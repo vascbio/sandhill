@@ -1,7 +1,9 @@
 //! Calls that read and write notebooks and files, add, edit and delete cells, and suggest cells.
 
 use super::*;
-use sandhill_proto::{CellMove, FileVersionReason, SavedChunks};
+use anyhow::ensure;
+use cells::chunks::Named;
+use sandhill_proto::{CellMove, ChunksNow, FileVersionReason, SavedChunks};
 
 use super::file_history::{before_first_write, is_ipynb, remember, remember_before_write};
 
@@ -219,79 +221,179 @@ impl Daemon {
         )?)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(super) async fn add_cell(
-        &self,
-        file: String,
-        code: String,
-        language: Option<String>,
-        after: Option<String>,
-        run: bool,
-        project: Option<String>,
-        by: Option<String>,
-    ) -> Result<Value> {
-        let path = windows::normalize(&files::resolve(&file)?);
+    /// Whether the document of an edit asked for is a Quarto page in a
+    /// window. Refuses one that several windows have, or one in a tab behind
+    /// another: its unsaved text would be written over.
+    fn held_as_page(&self, path: &Path) -> Result<bool> {
+        if cells::kind(path) != Some(cells::Kind::Quarto) {
+            return Ok(false);
+        }
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let held = self.windows.holding(path);
+        ensure!(
+            held.open + held.behind < 2,
+            "Nothing was changed: {name} is open in more than one Sandhill window, and each may have text of its own that is not saved. Ask the user to close it in all but one, then call again."
+        );
+        ensure!(
+            held.behind == 0,
+            "Nothing was changed: {name} is open in a tab behind another in Sandhill, and may have text that is not saved. Ask the user to bring its tab to the front, then call again. Don't write to the file instead."
+        );
+        Ok(held.page)
+    }
+
+    /// An edit's document, and what its window is told of it.
+    async fn edit_params(&self, file: &str, mut params: Value) -> Result<(PathBuf, String, Value)> {
+        let path = windows::normalize(&files::resolve(file)?);
         let file = path.to_string_lossy().into_owned();
-        let mut params = json!({"file": file, "code": code, "language": language, "after": after, "run": run, "by": by});
-        // Left out, not null: no `after` means after the last cell.
+        params["file"] = json!(file);
+        if cells::kind(&path) == Some(cells::Kind::Quarto) {
+            // Changed on disk since the window read it? It compares.
+            let meta = tokio::fs::metadata(&path).await;
+            params["mtime_ms"] = json!(meta.ok().map(|meta| files::mtime_ms(&meta)));
+        }
+        // Left out, not null.
         if let Some(map) = params.as_object_mut() {
             map.retain(|_, v| !v.is_null());
         }
-        let edited = match self.ask_window(&path, project, "add_cell", params).await? {
-            Some(edited) => edited,
+        Ok((path, file, params))
+    }
+
+    /// Writes an edit of a document no window has open.
+    async fn edit_on_disk(
+        &self,
+        file: String,
+        edit: impl FnOnce(&str) -> Result<cells::Written> + Send + 'static,
+    ) -> Result<CellEdited> {
+        let journal = self.journal.clone();
+        blocking(move || {
+            let written = edit(&file)?;
+            if let Err(err) = written.move_results(&journal, &file) {
+                tracing::warn!("results of {file} were not moved: {err:#}");
+            }
+            Ok(on_disk(file, written.edited))
+        })
+        .await
+    }
+
+    pub(super) async fn add_cell(&self, call: Call) -> Result<Value> {
+        let Call::AddCell {
+            file,
+            code,
+            language,
+            after,
+            after_code,
+            line,
+            run,
+            project,
+            by,
+        } = call
+        else {
+            unreachable!("handled by kind");
+        };
+        let params = json!({"code": code, "language": language, "after": after, "after_code": after_code, "line": line, "run": run, "by": by});
+        let (path, file, mut params) = self.edit_params(&file, params).await?;
+        // Where the user is: a page's window knows best, and goes by that.
+        let seen = match self.held_as_page(&path)? || after.is_some() {
+            true => None,
+            false => self.seen_in(&file, project.as_deref()),
+        };
+        if let Some(seen) = &seen {
+            params["after"] = json!(seen);
+        }
+        let ask = |params| self.ask_window(&path, project.clone(), "add_cell", params);
+        let answer = match ask(params.clone()).await {
+            // The cell the user was last seen in may be gone.
+            Err(err) if seen.is_some() && err.to_string().contains("has no cell") => {
+                params.as_object_mut().map(|map| map.remove("after"));
+                ask(params.clone()).await
+            }
+            answer => answer,
+        };
+        let edited = match answer? {
+            Some(mut edited) => {
+                let put = params["after"].as_str().map(str::to_owned);
+                edited.after = edited.after.or(put);
+                edited
+            }
             None => {
-                let edited = blocking({
-                    let file = file.clone();
-                    move || cells::add_cell(&file, &code, language.as_deref(), after.as_deref())
+                self.edit_on_disk(file, move |file| {
+                    let after = match (&after, &seen) {
+                        (Some(id), _) => cells::After::Named(Named {
+                            id,
+                            code: after_code.as_deref(),
+                            line: line.map(|line| line as usize),
+                            asks: "after_code",
+                        }),
+                        (None, Some(id)) => cells::After::Seen(id),
+                        (None, None) => cells::After::Last,
+                    };
+                    cells::add_cell(file, &code, language.as_deref(), after)
                 })
-                .await?;
-                on_disk(file, edited)
+                .await?
             }
         };
         self.windows.moved_to(&path, &edited.cell_id);
         Ok(serde_json::to_value(edited)?)
     }
 
-    pub(super) async fn edit_cell(
-        &self,
-        file: String,
-        cell_id: String,
-        code: String,
-        run: bool,
-        project: Option<String>,
-        by: Option<String>,
-    ) -> Result<Value> {
-        let path = windows::normalize(&files::resolve(&file)?);
-        let file = path.to_string_lossy().into_owned();
-        let params = json!({"file": file, "cell_id": cell_id, "code": code, "run": run, "by": by});
+    /// The cell of `file` the user was last seen in.
+    fn seen_in(&self, file: &str, project: Option<&str>) -> Option<String> {
+        let focus = self.windows.focus(&projects::normalize(project?).ok()?)?;
+        focus.cell.filter(|_| focus.file.as_deref() == Some(file))
+    }
+
+    pub(super) async fn edit_cell(&self, call: Call) -> Result<Value> {
+        let Call::EditCell {
+            file,
+            cell_id,
+            code,
+            old_code,
+            line,
+            run,
+            project,
+            by,
+        } = call
+        else {
+            unreachable!("handled by kind");
+        };
+        let params = json!({"cell_id": cell_id, "code": code, "old_code": old_code, "line": line, "run": run, "by": by});
+        let (path, file, params) = self.edit_params(&file, params).await?;
+        self.held_as_page(&path)?;
         let edited = match self.ask_window(&path, project, "edit_cell", params).await? {
             Some(edited) => edited,
             None => {
-                let edited = blocking({
-                    let file = file.clone();
-                    move || cells::edit_cell(&file, &cell_id, &code)
+                self.edit_on_disk(file, move |file| {
+                    let cell = Named {
+                        id: &cell_id,
+                        code: old_code.as_deref(),
+                        line: line.map(|line| line as usize),
+                        asks: "old_code",
+                    };
+                    cells::edit_cell(file, cell, &code)
                 })
-                .await?;
-                on_disk(file, edited)
+                .await?
             }
         };
         Ok(serde_json::to_value(edited)?)
     }
 
-    pub(super) async fn delete_cell(
-        &self,
-        file: String,
-        cell_id: String,
-        project: Option<String>,
-        by: Option<String>,
-    ) -> Result<Value> {
-        let path = windows::normalize(&files::resolve(&file)?);
-        let file = path.to_string_lossy().into_owned();
-        let params = json!({"file": file, "cell_id": cell_id, "by": by});
-        let edited = match self
-            .ask_window(&path, project, "delete_cell", params)
-            .await?
-        {
+    pub(super) async fn delete_cell(&self, call: Call) -> Result<Value> {
+        let Call::DeleteCell {
+            file,
+            cell_id,
+            old_code,
+            line,
+            project,
+            by,
+        } = call
+        else {
+            unreachable!("handled by kind");
+        };
+        let params = json!({"cell_id": cell_id, "old_code": old_code, "line": line, "by": by});
+        let (path, file, params) = self.edit_params(&file, params).await?;
+        self.held_as_page(&path)?;
+        let asked = self.ask_window(&path, project, "delete_cell", params).await;
+        let edited = match asked? {
             Some(edited) => edited,
             None => {
                 let edited = blocking({
@@ -303,5 +405,26 @@ impl Daemon {
             }
         };
         Ok(serde_json::to_value(edited)?)
+    }
+
+    /// The chunks of a Quarto document as its window shows them, else as
+    /// they are on disk. Never the file instead of a window that has it and
+    /// does not answer.
+    pub(super) async fn read_chunks(&self, file: String) -> Result<Value> {
+        let path = windows::normalize(&files::resolve(&file)?);
+        ensure!(
+            cells::kind(&path) == Some(cells::Kind::Quarto),
+            "{file} is not a Quarto or R Markdown document"
+        );
+        if let Some(answer) = self.windows.read_chunks(&path).await {
+            let mut now: ChunksNow =
+                serde_json::from_value(answer?).context("the window's answer made no sense")?;
+            now.in_window = true;
+            return Ok(serde_json::to_value(now)?);
+        }
+        let journal = self.journal.clone();
+        let file = path.to_string_lossy().into_owned();
+        let now = blocking(move || cells::chunks_on_disk(&journal, &file)).await?;
+        Ok(serde_json::to_value(now)?)
     }
 }

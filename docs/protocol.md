@@ -159,9 +159,10 @@ Responses can arrive out of order; match them by `id`.
 | `close_terminal` | `terminal` | `null` once its program has ended and its files are gone |
 | `set_focus` | `project`, `focus` | `null` |
 | `get_focus` | `project` | `Focus` or `null` |
-| `add_cell` | `file`, `code`, `language?`, `after?`, `run?`, `project?`, `by?` | `CellEdited` |
-| `edit_cell` | `file`, `cell_id`, `code`, `run?`, `project?`, `by?` | `CellEdited` |
-| `delete_cell` | `file`, `cell_id`, `project?`, `by?` | `CellEdited` |
+| `read_chunks` | `file` | `ChunksNow` |
+| `add_cell` | `file`, `code`, `language?`, `after?`, `after_code?`, `line?`, `run?`, `project?`, `by?` | `CellEdited` |
+| `edit_cell` | `file`, `cell_id`, `code`, `old_code?`, `line?`, `run?`, `project?`, `by?` | `CellEdited` |
+| `delete_cell` | `file`, `cell_id`, `old_code?`, `line?`, `project?`, `by?` | `CellEdited` |
 | `answer` | `id`, `result?`, `error?` | `null` |
 | `resource_inventory` | | `{resources: [{id, kind, label, project?, state}], errors}` |
 | `stop_resources` | `force` | `{stopped, remaining: [resource], errors}`; explicit force confirmation required by clients |
@@ -1110,7 +1111,7 @@ Each agent starts Sandhill's MCP server, `sandhilld mcp --project <folder>`.
 Its tools reach the user's live sessions through this
 same protocol: `list_sessions`, `list_variables`, `run_code` and
 `get_outputs`, `get_console`, `get_plots`, `view_table`, `get_viewer`, `get_help` and
-`list_packages`; and the user's documents (below): `get_focus`, `add_cell`,
+`list_packages`; and the user's documents (below): `get_focus`, `read_cells`, `add_cell`,
 `edit_cell` and `delete_cell`. Claude Code's prompt hook (`terminal-event prompt`) adds what
 the user added with @ and # to each prompt, never where the user is; the agent
 asks `get_focus` for that.
@@ -3613,10 +3614,11 @@ answer.
 ## Windows and agents' edits
 
 A project window tells the daemon where the user is with `set_focus`:
-`Focus` is `{file?, cell?, line?, selection?, open, table?, ts_ms}`, the document in
+`Focus` is `{file?, cell?, line?, selection?, open, page?, behind?, table?, ts_ms}`, the document in
 front, its current cell (the chunk with the cursor, or the notebook cell last
 in focus), the cursor's line, the selected text, and every document open in
-the window. The daemon keeps the latest place per project, also after the
+the window. `page` says that the document in front is a Quarto page, and
+`behind` lists the Quarto documents in tabs behind it. The daemon keeps the latest place per project, also after the
 window has gone (`ts_ms` says when); `get_focus` returns it.
 
 The window sends `table` only while a table viewer is focused, and clears it
@@ -3639,18 +3641,38 @@ in front. The daemon supplies `ts_ms`; old clients can omit `table`.
 `add_cell` puts code into a document as a new cell after cell `after`, or
 after the last cell (the request to a window then has no `after`): a chunk in a `.qmd`/`.Rmd`, a code cell in a notebook,
 or code at the end of an `.R`/`.py` script. `edit_cell` replaces a cell's
-code. `delete_cell` removes a notebook cell (only `.ipynb`; a window can bring
+code. `delete_cell` removes a notebook cell, or a chunk of a Quarto page a
+window has open (a window can bring
 it back). `by` names the agent asking, for the window to show. The result is `CellEdited`: `{file, cell_id, language, in_window,
-kernel?}`.
+kernel?, after?, unsaved?}`; `after` is the cell a new one was put under.
+
+An unlabelled chunk's id is its place in a `.qmd`/`.Rmd` (`chunk-3`), so an id
+can be another chunk's a moment later. There an agent also gives the code it
+read: `old_code` of the chunk to change or delete, `after_code` of the one to
+add under (a label is enough for that), and `line` when several chunks hold
+that code. When the chunk is not that any more, nothing is changed and the
+error says what is there now.
+
+`read_chunks` gives a `.qmd`/`.Rmd`'s chunks as they are now: `ChunksNow` is
+`{chunks: [{cell_id, language, line, code, run?, ran_ms?}], in_window, unsaved,
+caret?, caret_chunk?, selection?}`. The window that has it open answers (asked
+as below, with `{file}`), with the text not saved yet; the file on disk is read
+only when no window has it. `run` is the run of the chunk's result among
+`file_outputs`, whatever id that is kept under.
 
 - When a window has the file open (it is in that connection's `open`), the
   daemon asks the window, which edits the document as the user would (one ⌘Z
   undoes it), saves it, answers, and with `run` then runs the cell as its Run
-  button does. `in_window` is true. The run shows up in `file_outputs` under
+  button does. A Quarto page is left unsaved, for the user to look first
+  (`unsaved`); without `after` its window puts a new chunk where the user is.
+  The request carries `mtime_ms`, the file's time on disk, and the window
+  refuses when the file changed since it was read. `in_window` is true. The run shows up in `file_outputs` under
   `cell_id` (for a script, the console entry it runs as).
 - Otherwise the daemon edits the file itself and leaves running the cell to
   the caller. `kernel` is the kernel the document asks for: a notebook's
   kernelspec, or a Quarto document's `jupyter:`.
+- A Quarto document in a tab behind another (`behind`), or open in two
+  windows, is refused: its text there may not be saved.
 - Either way, the project's place moves to the new cell, so the next one
   goes below it.
 

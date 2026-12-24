@@ -25,6 +25,7 @@ use std::time::Duration;
 use nsh_base::editor::EditorEdit;
 use nsh_base::{EditorApi, EditorRange};
 use nsh_core::prelude::*;
+use sandhill_daemon::line_ends::differing;
 use sandhill_proto::{Call, FileStat};
 
 use crate::daemon::{Daemon, runtime};
@@ -263,25 +264,6 @@ fn replace_keeping_place(api: &EditorApi, text: &str) {
         new[start..new_end].to_string(),
     )]);
     api.set_scroll_offset(scroll);
-}
-
-/// Where `old` and `new` differ, in bytes on character boundaries:
-/// `old[start..old_end]` becomes `new[start..new_end]`, what comes before
-/// and after being the same in both.
-pub(crate) fn differing(old: &str, new: &str) -> (usize, usize, usize) {
-    let start = old
-        .char_indices()
-        .zip(new.chars())
-        .find(|((_, a), b)| a != b)
-        .map_or(old.len().min(new.len()), |((at, _), _)| at);
-    let mut same = 0;
-    for (a, b) in old[start..].chars().rev().zip(new[start..].chars().rev()) {
-        if a != b {
-            break;
-        }
-        same += a.len_utf8();
-    }
-    (start, old.len() - same, new.len() - same)
 }
 
 /// Reload: the file as it is on disk now, in place of the unsaved edits

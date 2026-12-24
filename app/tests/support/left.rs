@@ -354,6 +354,17 @@ pub fn start(
     exe: &Path,
     project: &Path,
 ) -> (Screen, Child) {
+    start_with(dir, root, exe, project, &[])
+}
+
+/// The same, `env` said to its daemon too.
+pub fn start_with(
+    dir: &crate::common::TempDir,
+    root: &Path,
+    exe: &Path,
+    project: &Path,
+    env: &[(&str, &str)],
+) -> (Screen, Child) {
     let (home, state, checks) = (root.join("home"), root.join("state"), root.join("checks"));
     for folder in [&home, &checks] {
         fs::create_dir_all(folder).unwrap();
@@ -364,6 +375,7 @@ pub fn start(
             .env("HOME", &home)
             .env("JUPYTER_PATH", home.join("jupyter"))
             .envs(crate::common::daemon_env(dir.path(), false))
+            .envs(env.iter().copied())
             .stdin(Stdio::null())
             .stderr(Stdio::null()),
         &state.join("sandhilld.sock"),

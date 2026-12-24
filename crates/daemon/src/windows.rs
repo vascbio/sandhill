@@ -116,7 +116,22 @@ impl Connection {
 #[derive(Default)]
 struct WindowFocus {
     open: Vec<PathBuf>,
+    /// Quarto documents in tabs behind the one in front.
+    behind: Vec<PathBuf>,
+    /// The document in front is a Quarto page (`Focus::page`).
+    page: bool,
     explore: bool,
+}
+
+/// How the windows have a document.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Held {
+    /// In front, in this many of them.
+    pub open: usize,
+    /// In a tab behind another, in this many.
+    pub behind: usize,
+    /// In front as a Quarto page, which answers for itself.
+    pub page: bool,
 }
 
 impl Windows {
@@ -128,16 +143,19 @@ impl Windows {
         mut focus: Focus,
     ) {
         focus.ts_ms = now_ms();
-        let open = focus.open.iter().map(|p| normalize(Path::new(p))).collect();
-        let explore = focus.explore;
+        let paths = |all: &[String]| all.iter().map(|p| normalize(Path::new(p))).collect();
+        let said = WindowFocus {
+            open: paths(&focus.open),
+            behind: paths(&focus.behind),
+            page: focus.page,
+            explore: focus.explore,
+        };
         let mut connections = self.connections.lock().unwrap();
         let window = connections
             .entry(connection)
             .or_insert_with(|| Connection::new(out));
         if !window.closed.contains(&project) {
-            window
-                .projects
-                .insert(project.clone(), WindowFocus { open, explore });
+            window.projects.insert(project.clone(), said);
         }
         drop(connections);
         self.focus.lock().unwrap().insert(project, focus);
@@ -252,14 +270,7 @@ impl Windows {
         let answer = self
             .ask_on(&out, None, window, method, params, ANSWER_TIMEOUT)
             .await?;
-        Some(answer.map_err(|err| match err {
-            Unanswered::Closed => anyhow!("the Sandhill window closed before it answered"),
-            Unanswered::Late => anyhow!(
-                "the Sandhill window with {} open didn't answer",
-                file.display()
-            ),
-            Unanswered::Said(message) => anyhow!("{message}"),
-        }))
+        Some(answer.map_err(|err| said_by(err, file)))
     }
 
     /// The step open in the Guide of a window that has `project` open now.
@@ -448,6 +459,48 @@ impl Windows {
         self.answer(id, answer) && waits
     }
 
+    pub fn holding(&self, file: &Path) -> Held {
+        let file = normalize(file);
+        let connections = self.connections.lock().unwrap();
+        let mut held = Held::default();
+        for window in connections.values().flat_map(|c| c.projects.values()) {
+            if window.open.contains(&file) {
+                held.open += 1;
+                held.page |= window.page;
+            } else if window.behind.contains(&file) {
+                held.behind += 1;
+            }
+        }
+        held
+    }
+
+    /// Asks a window that has the Quarto document `file` open, as a page in
+    /// front or in a tab behind, what its chunks are now. `None` when none
+    /// has: the file is what there is.
+    pub async fn read_chunks(&self, file: &Path) -> Option<Result<Value>> {
+        let name = normalize(file);
+        let (window, out) = {
+            let connections = self.connections.lock().unwrap();
+            let has = |window: &WindowFocus, front: bool| match front {
+                true => window.page && window.open.contains(&name),
+                false => window.behind.contains(&name),
+            };
+            let find = |front: bool| {
+                connections.values().find_map(|connection| {
+                    let mut all = connection.projects.iter();
+                    let (project, _) = all.find(|(_, window)| has(window, front))?;
+                    Some((project.clone(), connection.out.clone()))
+                })
+            };
+            find(true).or_else(|| find(false))?
+        };
+        let params = serde_json::json!({"file": name.to_string_lossy()});
+        let answer = self
+            .ask_on(&out, None, window, "read_chunks", params, ANSWER_TIMEOUT)
+            .await?;
+        Some(answer.map_err(|err| said_by(err, file)))
+    }
+
     fn window_with(
         &self,
         file: &Path,
@@ -468,6 +521,18 @@ impl Windows {
             }
         }
         found
+    }
+}
+
+/// What an agent is told when the window with `file` gave no answer.
+fn said_by(why: Unanswered, file: &Path) -> anyhow::Error {
+    match why {
+        Unanswered::Closed => anyhow!("the Sandhill window closed before it answered"),
+        Unanswered::Late => anyhow!(
+            "the Sandhill window with {} open didn't answer",
+            file.display()
+        ),
+        Unanswered::Said(message) => anyhow!("{message}"),
     }
 }
 

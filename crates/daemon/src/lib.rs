@@ -35,6 +35,7 @@ pub mod kernel;
 pub mod kernel_versions;
 pub mod kernelspecs;
 pub mod lifecycle;
+pub mod line_ends;
 pub mod logfile;
 pub mod lsp;
 pub mod mcp;
@@ -65,6 +66,7 @@ pub mod tables;
 pub mod terminal;
 #[doc(hidden)]
 pub mod test_runtime;
+pub mod ties;
 pub mod timings;
 pub mod tunnels;
 pub mod url;

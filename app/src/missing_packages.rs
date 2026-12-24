@@ -291,6 +291,25 @@ pub fn cell_ran(wb: &Workbench, cell: &str) {
     }
 }
 
+/// Chunks of the open Quarto page have other ids: what was asked under
+/// their errors goes with them, together, so that two can swap.
+pub(crate) fn cells_renamed(wb: &Workbench, renames: &HashMap<&str, &str>) {
+    let errors = wb.missing.errors;
+    let asked =
+        |id: &&str| errors.with_untracked(|all| all.contains_key(&Place::Cell((*id).to_owned())));
+    if renames.keys().any(asked) {
+        errors.update(|all| renamed(all, renames));
+    }
+}
+
+fn renamed<T>(all: &mut HashMap<Place, T>, renames: &HashMap<&str, &str>) {
+    let place = |id: &str| Place::Cell(id.to_string());
+    let moved: Vec<_> = (renames.iter())
+        .filter_map(|(old, new)| Some((place(new), all.remove(&place(old))?)))
+        .collect();
+    all.extend(moved);
+}
+
 /// Packages were installed (here, from the Packages pane or a project's
 /// setup): the package files, the lock and the bar are read again.
 pub fn installed(wb: &Workbench) {
@@ -397,7 +416,8 @@ pub fn refresh(wb: &Workbench, force: bool) {
 
 // ---- Asking and installing ---------------------------------------------
 
-/// Changes the attempt at `place` while it is still attempt `id`.
+/// Changes the attempt at `place` while it is still attempt `id`. A chunk's
+/// goes by `id` alone, as its place changes with the chunk's id.
 fn with_attempt(wb: &Workbench, place: &Place, id: u64, f: impl FnOnce(&mut Attempt)) -> bool {
     let m = &wb.missing;
     let mut found = false;
@@ -411,7 +431,7 @@ fn with_attempt(wb: &Workbench, place: &Place, id: u64, f: impl FnOnce(&mut Atte
             }
         }),
         _ => m.errors.update(|e| {
-            if let Some(a) = e.get_mut(place).filter(|a| a.id == id) {
+            if let Some(a) = e.values_mut().find(|a| a.id == id) {
                 f(a);
                 found = true;
             }
@@ -430,7 +450,7 @@ fn attempt(wb: &Workbench, place: &Place, id: u64) -> Option<Attempt> {
         }),
         _ => m
             .errors
-            .with_untracked(|e| e.get(place).filter(|a| a.id == id).cloned()),
+            .with_untracked(|e| e.values().find(|a| a.id == id).cloned()),
     }
 }
 
@@ -472,12 +492,8 @@ fn drop_attempt(wb: &Workbench, place: &Place, id: u64) {
             }
         }
         _ => {
-            if m.errors
-                .with_untracked(|e| e.get(place).is_some_and(|a| a.id == id))
-            {
-                m.errors.update(|e| {
-                    e.remove(place);
-                });
+            if m.errors.with_untracked(|e| e.values().any(|a| a.id == id)) {
+                m.errors.update(|e| e.retain(|_, a| a.id != id));
             }
         }
     }
@@ -1363,9 +1379,39 @@ pub fn console_error(
 
 #[cfg(test)]
 mod tests {
-    use super::{Format, Offer, missing_error, named_missing, r_name};
+    use super::{Format, HashMap, Offer, Place, missing_error, named_missing, r_name, renamed};
     use sandhill_proto::{InstallTarget, MissingPackage, MissingPackages};
     use serde_json::json;
+
+    #[test]
+    fn an_install_goes_with_its_chunk_when_ids_move() {
+        let cell = |id: &str| Place::Cell(id.to_string());
+        let mut all = HashMap::from([
+            (cell("chunk-2"), "Seurat"),
+            (cell("chunk-3"), "DESeq2"),
+            (cell("read"), "Matrix"),
+            (Place::Document("chunk-2".into()), "the bar's"),
+        ]);
+        // A chunk went in above the first; then the two change places.
+        renamed(
+            &mut all,
+            &HashMap::from([("chunk-2", "chunk-3"), ("chunk-3", "chunk-4")]),
+        );
+        assert_eq!(all.get(&cell("chunk-3")), Some(&"Seurat"));
+        assert_eq!(all.get(&cell("chunk-4")), Some(&"DESeq2"));
+        assert_eq!(all.get(&cell("chunk-2")), None);
+        renamed(
+            &mut all,
+            &HashMap::from([("chunk-3", "chunk-4"), ("chunk-4", "chunk-3")]),
+        );
+        assert_eq!(all.get(&cell("chunk-4")), Some(&"Seurat"));
+        assert_eq!(all.get(&cell("chunk-3")), Some(&"DESeq2"));
+        assert_eq!(all.get(&cell("read")), Some(&"Matrix"));
+        assert_eq!(
+            all.get(&Place::Document("chunk-2".into())),
+            Some(&"the bar's")
+        );
+    }
 
     #[test]
     fn document_prompt_names_installable_packages_in_order() {

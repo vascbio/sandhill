@@ -21,6 +21,15 @@ pub struct Focus {
     /// Every document open in the window.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub open: Vec<String>,
+    /// The document in front is a Quarto page: its window says where the
+    /// caret is and what its chunks are when asked (`read_chunks`), and
+    /// puts a new chunk where the user is by itself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub page: bool,
+    /// The Quarto documents open in tabs behind the one in front, whose text
+    /// may not be saved: nobody writes to them meanwhile.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub behind: Vec<String>,
     /// The table currently in front; absent when focus is elsewhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table: Option<TableFocus>,

@@ -23,11 +23,12 @@
 //! change with its place, and its results are moved to its new id
 //! (`Workbench::rename_cells`).
 
+pub mod agent;
 pub mod chunks;
 #[cfg(test)]
 mod chunks_edit_tests;
 pub mod code;
-pub mod endings;
+pub mod kept;
 pub mod language;
 #[cfg(test)]
 mod reopen_tests;
@@ -46,12 +47,13 @@ use nsh_base::{
     EditorApi, EditorBlock, EditorCommand, EditorDecoration, EditorFoldRange, EditorPosition,
     EditorRange,
 };
-use nsh_core::element::{Style, StyleRefinement};
+use nsh_core::element::{Style, StyleRefinement, after_render};
 use nsh_core::prelude::*;
 use sandhill_proto::Call;
 
 pub use chunks::Chunk;
 use chunks::{Grave, Tie};
+pub(crate) use sandhill_daemon::line_ends as endings;
 
 use crate::look::{self, palette};
 use crate::notebook::{self, Notebook};
@@ -63,6 +65,9 @@ pub const PAGE_CELL: &str = "quarto-page";
 
 /// Insert Chunk's key, RStudio's.
 pub const INSERT_CHUNK: &str = "alt+mod+i";
+
+/// How strongly the lines the agent just changed light up.
+const LIT: f32 = 0.16;
 
 /// How long typing pauses before the chunks are read again.
 const PAUSE: Duration = Duration::from_millis(400);
@@ -79,6 +84,8 @@ pub struct Page {
     folded: Signal<HashSet<u64>>,
     /// Where the text folds, as last read ([`shape::folds`]).
     folds: Signal<Vec<(u32, u32)>>,
+    /// What the agent changed in each chunk, by key, until kept or undone.
+    cards: Signal<HashMap<u64, agent::Card>>,
     inner: Rc<Inner>,
 }
 
@@ -98,6 +105,11 @@ struct Inner {
     /// The text last asked about, with its chunks ([`Page::parsed`]).
     parsed: RefCell<Option<Rc<code::Parsed>>>,
     code_folds: RefCell<shape::CodeFolds>,
+    /// The chunk an agent added last where the caret was, and the chunk
+    /// above the caret then: its next one goes under it.
+    added: Cell<Option<(Option<u64>, u64)>>,
+    /// The text without each chunk the agent deleted, as last read.
+    left: RefCell<HashMap<u64, String>>,
 }
 
 /// What a page left when another file's tab was shown, so that it comes
@@ -136,6 +148,7 @@ impl Page {
             heights: signal(HashMap::new()),
             folded: signal(HashSet::new()),
             folds: signal(Vec::new()),
+            cards: signal(HashMap::new()),
             inner: Rc::new(Inner::default()),
         }
     }
@@ -249,10 +262,24 @@ impl Page {
         *self.inner.place.borrow_mut() = place;
     }
 
+    /// The editor's text is `now`. It says so a moment after an edit; one
+    /// made here (an agent's) is taken at once, so that what comes next
+    /// works on the text as it is.
+    fn edited(&self, wb: &Workbench, now: &str) {
+        // The file's own line ends, which the editor doesn't hold.
+        let saved = wb.saved_text();
+        wb.edited(PAGE_CELL, &endings::kept(&text(wb), now, saved.as_deref()));
+        wb.find.refresh();
+        wb.outline.edits.update(|n| *n += 1);
+        self.typed(wb);
+        language::edited(wb);
+    }
+
     /// The text changed: the chunks are read again once typing pauses.
     fn typed(&self, wb: &Workbench) {
         let now = self.inner.typed.get() + 1;
         self.inner.typed.set(now);
+        self.follow_changes(wb);
         let (page, wb) = (self.clone(), wb.clone());
         spawn(async move {
             timer(PAUSE).await;
@@ -290,6 +317,7 @@ impl Page {
         if self.folds.with_untracked(|known| *known != folds) {
             self.folds.set(folds);
         }
+        self.show_cards(wb);
     }
 
     /// Each chunk's key and the line its results stand under now: from
@@ -488,9 +516,11 @@ pub fn clear_all(wb: &Workbench) {
     clear(wb, ids);
 }
 
-/// The chunk colour behind every chunk's lines, its fences included.
-fn chunk_marks(chunks: &[Chunk]) -> Vec<EditorDecoration> {
+/// The chunk colour behind every chunk's lines, its fences included; the
+/// accent behind those of chunk `lit`, which the agent just changed.
+fn chunk_marks(chunks: &[Chunk], lit: Option<&str>) -> Vec<EditorDecoration> {
     let style = Style::from(StyleRefinement::default().bg(palette().chunk));
+    let shine = Style::from(StyleRefinement::default().bg(look::accent_mark_a(LIT)));
     chunks
         .iter()
         .map(|c| {
@@ -499,7 +529,8 @@ fn chunk_marks(chunks: &[Chunk]) -> Vec<EditorDecoration> {
                 EditorPosition::new(c.open, 0),
                 EditorPosition::new(c.close, u32::MAX),
             );
-            d.line_style = Some(style.clone());
+            let lit = lit == Some(c.id.as_str());
+            d.line_style = Some(if lit { &shine } else { &style }.clone());
             d
         })
         .collect()
@@ -507,18 +538,15 @@ fn chunk_marks(chunks: &[Chunk]) -> Vec<EditorDecoration> {
 
 /// The editor pane with a Quarto page open.
 pub fn page_view(wb: &Workbench) -> AnyElement {
-    let Some(nb) = wb.notebook.get_untracked() else {
+    let empty = |nb: &Option<Notebook>| nb.as_ref().is_none_or(|nb| nb.cells.is_empty());
+    if wb.notebook.with_untracked(empty) {
         return view().into_element();
-    };
-    let Some(cell) = nb.cells.first().cloned() else {
-        return view().into_element();
-    };
+    }
     let page = wb.page.clone();
     let start = text(wb);
     let place = page.inner.place.take();
     page.open(wb, &start, place);
     let edit_wb = wb.clone();
-    let id = cell.id.clone();
     let typed_page = page.clone();
     // Long lines wrap as Quarto's saved choice says (on by default, as
     // Markdown's).
@@ -529,17 +557,15 @@ pub fn page_view(wb: &Workbench) -> AnyElement {
         crate::settings::editor_soft_wrap(crate::viewers::QUARTO_WRAP)
     });
     let marks_page = page.clone();
-    let marks = computed(move || marks_page.chunks.with(|c| chunk_marks(c)));
+    let lit = wb.lit_cell;
+    let marks = computed(move || {
+        let lit = lit.get();
+        marks_page.chunks.with(|c| chunk_marks(c, lit.as_deref()))
+    });
     // Today's Source view colouring: Markdown, with the YAML header and
     // each chunk in its own language.
     let editor = crate::editor::code_editor_with("quarto", &start, Some(marks), move |now| {
-        // The file's own line ends, which the editor doesn't hold.
-        let saved = edit_wb.saved_text();
-        edit_wb.edited(&id, &endings::kept(&text(&edit_wb), now, saved.as_deref()));
-        edit_wb.find.refresh();
-        edit_wb.outline.edits.update(|n| *n += 1);
-        typed_page.typed(&edit_wb);
-        language::edited(&edit_wb);
+        typed_page.edited(&edit_wb, now);
     });
     let api = editor.api;
     let focused = signal(false);
@@ -578,6 +604,15 @@ pub fn page_view(wb: &Workbench) -> AnyElement {
         });
     let code = crate::editor::edit_menu::follow(wb, code, api, false);
     let code = wb.find.attach(code, api, 0);
+    let (changes, card_wb) = (wb.agents.cell_ai.changes(), wb.clone());
+    effect(move || {
+        changes.with(|_| ());
+        untracked(|| card_wb.page.show_cards(&card_wb));
+    });
+    // The page can be read from here on: what the agent changed before the
+    // document was closed, or its tab left, shows again.
+    let card_wb = wb.clone();
+    after_render(move || card_wb.page.show_cards(&card_wb));
     bind_keys(wb);
     view()
         .flex_1()

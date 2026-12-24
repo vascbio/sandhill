@@ -3,7 +3,7 @@
 use super::*;
 
 /// A cell an agent added or changed.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct CellEdited {
     pub file: String,
     /// The cell's id now: a notebook cell id, a chunk label or
@@ -20,6 +20,50 @@ pub struct CellEdited {
     /// document's `jupyter:`), for whoever runs the cell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kernel: Option<String>,
+    /// A cell added: the one it was put under, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+    /// The window left the document unsaved, for the user to look first.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsaved: bool,
+}
+
+/// A Quarto or R Markdown document's chunks, in order
+/// ([`Call::ReadChunks`]).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ChunksNow {
+    pub chunks: Vec<ChunkNow>,
+    /// A window has it open, and this is what that shows.
+    #[serde(default)]
+    pub in_window: bool,
+    /// That is not all saved.
+    #[serde(default)]
+    pub unsaved: bool,
+    /// The caret's line in the window, from 1, and its chunk's id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caret: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caret_chunk: Option<String>,
+    /// The text selected there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ChunkNow {
+    pub cell_id: String,
+    /// Lower case: `r`, `python`.
+    pub language: String,
+    /// The line of its opening fence, from 1.
+    pub line: u32,
+    pub code: String,
+    /// Its latest run, if it has a result ([`CellOutputs::run`]): which of
+    /// the document's saved results is its own, whatever id that is under.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    /// When that started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ran_ms: Option<i64>,
 }
 
 /// Something the daemon asks a window to do (see [`Call::AddCell`]). The

@@ -20,6 +20,43 @@ const ASK_LIMIT: Duration = Duration::from_secs(4);
 const PLOT_MIMES: [&str; 4] = ["image/png", "image/svg+xml", "image/jpeg", "image/gif"];
 
 impl Agents {
+    /// Chunks of the open Quarto page at `path` have other ids (`renames`):
+    /// the messages being written name them so.
+    pub(crate) fn chips_moved(
+        &self,
+        wb: &Workbench,
+        path: &str,
+        renames: &std::collections::HashMap<&str, &str>,
+    ) {
+        self.chips_now(wb, path, |id| renames.get(id).map(|new| (*new).to_owned()));
+    }
+
+    /// The chips of chunks of the page open, as they are now.
+    pub(super) fn chips_follow(&self, wb: &Workbench) {
+        if let Some(path) = wb.page_path() {
+            wb.page.reread(wb);
+            self.chips_now(wb, &path, |_| None);
+        }
+    }
+
+    fn chips_now(&self, wb: &Workbench, path: &str, moved: impl Fn(&str) -> Option<String>) {
+        let rel = wb.open_file.get_untracked();
+        let Some(rel) = rel.filter(|rel| wb.join(rel).as_deref() == Some(path)) else {
+            return;
+        };
+        let here = |r: &Value| composer::ref_kind(r) == "chunk" && r["path"] == rel.as_str();
+        let any = |draft: &super::Draft| draft.refs.iter().any(here);
+        if !self.drafts.with_untracked(|all| all.values().any(any)) {
+            return;
+        }
+        let cells = open_cells(wb, path).unwrap_or_default();
+        self.drafts.update(|all| {
+            for draft in all.values_mut().filter(|draft| any(draft)) {
+                composer::chunks_now(&mut draft.refs, &rel, &moved, &cells);
+            }
+        });
+    }
+
     pub(super) fn mention(&self, wb: &Workbench, sign: char, query: String, typed: bool) {
         if let Some(Menu::Mention {
             sign: open,

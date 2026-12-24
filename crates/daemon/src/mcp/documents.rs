@@ -7,11 +7,11 @@
 
 use std::cmp::Reverse;
 
-use sandhill_proto::client::ClientError;
 use sandhill_proto::{CellEdited, CellOutputs, DocumentsRunIn, Focus};
 
 use super::*;
 use crate::cells;
+use crate::ties::same_code;
 
 /// How long a window may take to start running the cell it added (it may
 /// have to start the document's kernel first).
@@ -31,6 +31,9 @@ pub(super) struct Edit<'a> {
     pub language: Option<&'a str>,
     /// For add_cell, the cell to go after; for edit_cell, the cell to change.
     pub cell: Option<&'a str>,
+    /// The code of `cell` as the agent read it, and its line.
+    pub read: Option<&'a str>,
+    pub line: Option<u32>,
     pub run: bool,
     pub timeout: Duration,
 }
@@ -59,7 +62,7 @@ impl Tools {
         let client = self.client().await?;
         let linked = self.linked_document(&client).await;
         let mut text = match self.focus(&client).await {
-            Some(focus) => self.describe_focus(&focus).await,
+            Some(focus) => self.describe_focus(&client, &focus).await,
             None => "Sandhill hasn't said where the user is: no window of this project has been open since it started.".to_string(),
         };
         if let Some(linked) = linked {
@@ -114,19 +117,33 @@ impl Tools {
                 self.shown(&self.path(pin))
             ));
         }
-        if let Some(refs) = crate::terminal::choices::refs_text(&choices.refs) {
-            lines.push(refs);
-            // A cell named with # brings what it last showed, so "fix #3"
-            // needs no tool call to see the error.
-            for r in choices.refs.iter().filter(|r| r.kind == "chunk") {
-                let (Some(path), Some(cell)) = (r.path.as_deref(), r.cell.as_deref()) else {
-                    continue;
-                };
-                let shown = tokio::time::timeout(wait, self.latest_output(path, cell)).await;
-                if let Ok(Some(text)) = shown {
-                    lines.push(text);
+        // A cell named with # brings what it last showed, so "fix #3" needs
+        // no tool call to see the error.
+        let mut notes = Vec::new();
+        for r in choices.refs.iter_mut().filter(|r| r.kind == "chunk") {
+            let (Some(path), Some(cell)) = (r.path.clone(), r.cell.clone()) else {
+                continue;
+            };
+            if !quarto::is_quarto(&path) {
+                let shown = tokio::time::timeout(wait, self.latest_output(&path, &cell)).await;
+                notes.extend(shown.ok().flatten());
+                continue;
+            }
+            let now = tokio::time::timeout(wait, self.chunk_named(r)).await;
+            match now.ok().flatten() {
+                Some(text) => notes.push(text),
+                // Never another chunk's code or result in its place.
+                None => {
+                    let code = r.text.as_deref().unwrap_or_default();
+                    notes.push(format!(
+                        "Cell `{cell}` of {path} could not be read, or has changed since the user added it. It held:\n```\n{code}\n```"
+                    ));
                 }
             }
+        }
+        if let Some(refs) = crate::terminal::choices::refs_text(&choices.refs) {
+            lines.push(refs);
+            lines.append(&mut notes);
         }
         if !choices.refs.is_empty() {
             place["refs"] = json!(choices.refs.iter().map(|r| &r.name).collect::<Vec<_>>());
@@ -173,36 +190,21 @@ impl Tools {
             drop(client);
             return self.add_to_console(edit).await;
         };
-        let focus = self.focus(&client).await;
-        // Below the user's current cell, when they are in this document.
-        let mut after = edit.cell.map(str::to_string).or_else(|| {
-            focus
-                .as_ref()
-                .filter(|f| f.file.as_deref() == Some(file.as_str()))
-                .and_then(|f| f.cell.clone())
-        });
-        let call = |after: Option<String>| Call::AddCell {
-            file: file.clone(),
-            code: edit.code.into(),
-            language: edit.language.map(Into::into),
-            after,
-            run: edit.run,
-            project: self.project.clone(),
-            by: self.agent_name().map(Into::into),
-        };
         let since = now_ms();
-        let edited: CellEdited = match client.call(call(after.clone())).await {
-            Ok(edited) => edited,
-            // The cell the user was last seen in may be gone.
-            Err(ClientError::Remote(message))
-                if edit.cell.is_none() && after.is_some() && message.contains("has no cell") =>
-            {
-                after = None;
-                client.call(call(None)).await?
-            }
-            Err(err) => return Err(err.into()),
-        };
-        let place = match &after {
+        let edited: CellEdited = client
+            .call(Call::AddCell {
+                file,
+                code: edit.code.into(),
+                language: edit.language.map(Into::into),
+                after: edit.cell.map(Into::into),
+                after_code: edit.read.map(Into::into),
+                line: edit.line,
+                run: edit.run,
+                project: self.project.clone(),
+                by: self.agent_name().map(Into::into),
+            })
+            .await?;
+        let place = match &edited.after {
             Some(cell) => format!("below cell {cell}"),
             None => "after the last cell".into(),
         };
@@ -211,7 +213,13 @@ impl Tools {
             describe_cell(&edited),
             self.shown(&edited.file)
         );
-        self.finish(&mut client, &edited, edit, head, since).await
+        let mut items = (self.finish(&mut client, &edited, edit, head, since)).await?;
+        if quarto::is_quarto(&edited.file) && edited.after.is_some() {
+            items.push(text_item(
+                "Cells below it without a label are numbered one higher now.",
+            ));
+        }
+        Ok(items)
     }
 
     /// `add_cell` when the user has the agent's code go to the Console:
@@ -242,8 +250,7 @@ impl Tools {
                     file: file.clone(),
                     cell_id: String::new(),
                     language: language.clone(),
-                    in_window: false,
-                    kernel: None,
+                    ..CellEdited::default()
                 };
                 self.session_for(&client, &document).await?
             }
@@ -285,7 +292,16 @@ impl Tools {
         let here = focus
             .filter(|f| f.file.as_deref() == Some(file))
             .and_then(|f| f.cell.clone());
-        if let Some(cell) = here {
+        if quarto::is_quarto(file) && focus.is_some_and(|f| f.file.as_deref() == Some(file)) {
+            let now = self.chunks_now(client, file).await.ok();
+            let chunk = now.and_then(|now| {
+                let at = now.caret_chunk.or(here.clone())?;
+                now.chunks.into_iter().find(|chunk| chunk.cell_id == at)
+            });
+            if let Some(chunk) = chunk {
+                return Some(normalize_language(&chunk.language));
+            }
+        } else if let Some(cell) = here {
             let path = file.to_string();
             let code = tokio::task::spawn_blocking(move || cells::cell_code(&path, &cell))
                 .await
@@ -314,6 +330,8 @@ impl Tools {
                 file,
                 cell_id: cell.into(),
                 code: edit.code.into(),
+                old_code: edit.read.map(Into::into),
+                line: edit.line,
                 run: edit.run,
                 project: self.project.clone(),
                 by: self.agent_name().map(Into::into),
@@ -327,21 +345,31 @@ impl Tools {
         self.finish(&mut client, &edited, edit, head, since).await
     }
 
-    pub(super) async fn delete_cell(&self, cell: &str, file: Option<&str>) -> Result<Vec<Value>> {
+    pub(super) async fn delete_cell(
+        &self,
+        cell: &str,
+        file: Option<&str>,
+        read: Option<&str>,
+        line: Option<u32>,
+    ) -> Result<Vec<Value>> {
         let client = self.client().await?;
         let file = self.target(&client, file).await?;
         let edited: CellEdited = client
             .call(Call::DeleteCell {
                 file,
                 cell_id: cell.into(),
+                old_code: read.map(Into::into),
+                line,
                 project: self.project.clone(),
                 by: self.agent_name().map(Into::into),
             })
             .await?;
-        let how = if edited.in_window {
-            "; the user sees where it was and can bring it back"
-        } else {
-            ""
+        let how = match (edited.in_window, edited.unsaved) {
+            (true, true) => {
+                "; the user sees where it was and can bring it back, and saves the document themselves. Cells below it without a label are numbered one lower now"
+            }
+            (true, false) => "; the user sees where it was and can bring it back",
+            (false, _) => "",
         };
         Ok(vec![text_item(&format!(
             "Deleted cell {} of {}{how}.",
@@ -359,6 +387,10 @@ impl Tools {
         head: String,
         since: i64,
     ) -> Result<Vec<Value>> {
+        let head = match edited.unsaved {
+            true => format!("{head}, left unsaved for the user to look at first"),
+            false => head,
+        };
         if !edit.run {
             return Ok(vec![text_item(&format!("{head}. Not run."))]);
         }
@@ -383,8 +415,8 @@ impl Tools {
         let started = Instant::now();
         let Some((cell, seq)) = wait_for_run(
             client,
-            &edited.file,
-            &edited.cell_id,
+            edited,
+            edit.code,
             since,
             WINDOW_RUN_WAIT.min(edit.timeout),
         )
@@ -455,7 +487,7 @@ impl Tools {
     /// named with @ (or pinned), else, as the user has the agent's code go
     /// to the file, the document in front of them (Juanjose, 2026-11-16; before,
     /// the code then ran in the Console).
-    async fn target(&self, client: &Client, file: Option<&str>) -> Result<String> {
+    pub(super) async fn target(&self, client: &Client, file: Option<&str>) -> Result<String> {
         if let Some(named) = self.named_target(client, file).await {
             return Ok(named);
         }
@@ -478,7 +510,7 @@ impl Tools {
         self.linked_document(client).await
     }
 
-    async fn describe_focus(&self, focus: &Focus) -> String {
+    async fn describe_focus(&self, client: &Client, focus: &Focus) -> String {
         let Some(file) = &focus.file else {
             return focus
                 .table
@@ -486,6 +518,17 @@ impl Tools {
                 .map(table_focus_note)
                 .unwrap_or_else(|| "The user has no document in front.".into());
         };
+        let table = focus
+            .table
+            .as_ref()
+            .map(|table| format!("\n{}", table_focus_note(table)));
+        let table = table.unwrap_or_default();
+        let others = self.also_open(focus, file);
+        if focus.page
+            && let Some(page) = self.describe_page(client, file).await
+        {
+            return format!("{page}{others}{table}");
+        }
         let mut text = format!("The user is in {}", self.shown(file));
         if let Some(cell) = &focus.cell {
             text.push_str(&format!(", cell {cell}"));
@@ -513,24 +556,20 @@ impl Tools {
             }
         }
         if let Some(selection) = focus.selection.as_deref().filter(|s| !s.trim().is_empty()) {
-            text.push_str(&format!(
-                "\nSelected:\n```\n{}\n```",
-                text::shorten(selection, MAX_SELECTION)
-            ));
+            text.push_str(&selected_note(selection));
         }
-        let others: Vec<String> = focus
-            .open
-            .iter()
+        format!("{text}{others}{table}")
+    }
+
+    fn also_open(&self, focus: &Focus, file: &str) -> String {
+        let others: Vec<String> = (focus.open.iter())
             .filter(|f| *f != file)
             .map(|f| self.shown(f))
             .collect();
-        if !others.is_empty() {
-            text.push_str(&format!("\nAlso open: {}.", others.join(", ")));
+        match others.is_empty() {
+            true => String::new(),
+            false => format!("\nAlso open: {}.", others.join(", ")),
         }
-        if let Some(table) = &focus.table {
-            text.push_str(&format!("\n{}", table_focus_note(table)));
-        }
-        text
     }
 
     /// The session a document's cell runs in when no window runs it: the
@@ -593,6 +632,11 @@ impl Tools {
     }
 }
 
+pub(super) fn selected_note(selection: &str) -> String {
+    let selection = text::shorten(selection, MAX_SELECTION);
+    format!("\nSelected:\n```\n{selection}\n```")
+}
+
 fn table_focus_note(table: &sandhill_proto::TableFocus) -> String {
     format!(
         "The user is viewing table {} in session {}: filtered {} of {} rows.\nTable state (original column indices): {}",
@@ -607,22 +651,29 @@ fn table_focus_note(table: &sandhill_proto::TableFocus) -> String {
     )
 }
 
-/// Waits for a run of `cell_id` that started at `since` or later.
+/// Waits for the run of `edited` that started at `since` or later. A chunk
+/// of a Quarto document can get another id while it waits for its kernel: it
+/// is known by the agent's own `code`.
 async fn wait_for_run(
     client: &Client,
-    file: &str,
-    cell_id: &str,
+    edited: &CellEdited,
+    code: &str,
     since: i64,
     wait: Duration,
 ) -> Result<Option<(CellOutputs, i64)>> {
     let deadline = Instant::now() + wait;
+    let quarto = quarto::is_quarto(&edited.file);
     loop {
-        let outputs = client.file_outputs(file).await?;
-        if let Some(cell) = outputs
-            .cells
-            .into_iter()
-            .find(|c| c.cell_id == cell_id && c.started_ms >= since)
-        {
+        let outputs = client.file_outputs(&edited.file).await?;
+        let mut ran: Vec<CellOutputs> = (outputs.cells.into_iter())
+            .filter(|cell| cell.started_ms >= since)
+            .filter(|cell| match quarto {
+                true => (cell.code.as_deref()).is_some_and(|ran| same_code(ran, code)),
+                false => cell.cell_id == edited.cell_id,
+            })
+            .collect();
+        ran.sort_by_key(|cell| cell.cell_id != edited.cell_id);
+        if let Some(cell) = ran.into_iter().next() {
             return Ok(Some((cell, outputs.seq)));
         }
         if Instant::now() >= deadline {
@@ -670,7 +721,7 @@ fn language_name(language: &str) -> &str {
 }
 
 /// A cell's latest output as the agent is told it with a message.
-fn cell_output_note(file: &str, cell: &CellOutputs) -> String {
+pub(super) fn cell_output_note(file: &str, cell: &CellOutputs) -> String {
     let mut rendered = Rendered::default();
     for output in &cell.outputs {
         rendered.add_output(output);

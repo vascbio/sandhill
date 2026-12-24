@@ -1,6 +1,7 @@
-//! The page's line ends: its editor holds every one as `\n`, and the file
-//! keeps those it has, byte for byte. Only lines typed or changed get an
-//! end here: that of the line before them.
+//! The line ends of a Quarto page: its editor holds every one as `\n`, and
+//! the file keeps those it has, byte for byte. Only lines typed or changed
+//! get an end here: that of the line before them. The daemon writes an
+//! agent's edit of a page no window has open the same way (`cells`).
 
 use std::borrow::Cow;
 
@@ -46,6 +47,25 @@ pub fn kept(before: &str, now: &str, saved: Option<&str>) -> String {
         out.push_str(if last.is_empty() { "\n" } else { last });
     }
     out
+}
+
+/// Where `old` and `new` differ, in bytes on character boundaries:
+/// `old[start..old_end]` becomes `new[start..new_end]`, what comes before
+/// and after being the same in both.
+pub fn differing(old: &str, new: &str) -> (usize, usize, usize) {
+    let start = old
+        .char_indices()
+        .zip(new.chars())
+        .find(|((_, a), b)| a != b)
+        .map_or(old.len().min(new.len()), |((at, _), _)| at);
+    let mut same = 0;
+    for (a, b) in old[start..].chars().rev().zip(new[start..].chars().rev()) {
+        if a != b {
+            break;
+        }
+        same += a.len_utf8();
+    }
+    (start, old.len() - same, new.len() - same)
 }
 
 /// Each line of `text` and its end, the last one's empty.

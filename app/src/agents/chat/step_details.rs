@@ -167,6 +167,14 @@ pub fn step_view(
                 view.desc = "See where you are".into();
                 view.output = Some(text.clone());
             }
+            "read_cells" => {
+                view.desc = match input["cell"].as_str() {
+                    Some(c) => format!("Read {c}"),
+                    None => "Read the chunks".into(),
+                };
+                view.file = s(&input["file"]);
+                view.output = Some(text.clone());
+            }
             "get_outputs" => {
                 view.desc = match input["cell"].as_str() {
                     Some(c) => format!("Read the outputs of {c}"),

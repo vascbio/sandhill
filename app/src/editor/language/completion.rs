@@ -620,15 +620,10 @@ pub fn complete(
     // Its problems, as squiggles.
     let (marks, mark_source) = (wb.language.diagnostics.clone(), source.clone());
     let key = move || untracked(|| mark_source(None)).map(|s| (s.path, s.cell));
-    let menu_wb = wb.clone();
-    let editor = editor
-        .on_context_menu(move |event: &nsh_base::editor::EditorContextMenuEvent| {
-            crate::agents::selection_menu(&menu_wb, api, point(event.x, event.y))
-        })
-        .diagnostics(move || match key() {
-            Some((path, cell)) => marks.of(&path, cell),
-            None => Vec::new(),
-        });
+    let editor = asks(wb, editor, api).diagnostics(move || match key() {
+        Some((path, cell)) => marks.of(&path, cell),
+        None => Vec::new(),
+    });
     lists(wb, hovers(wb, editor, source.clone()), api, source, false)
 }
 
@@ -645,8 +640,20 @@ pub(crate) fn complete_page(
     source: Rc<SourceAt>,
     problems: impl Fn() -> Vec<nsh_base::EditorDiagnostic> + 'static,
 ) -> nsh_base::EditorElement {
-    let editor = editor.diagnostics(problems);
+    let editor = asks(wb, editor, api).diagnostics(problems);
     lists(wb, hovers(wb, editor, source.clone()), api, source, false)
+}
+
+/// The menu over what is selected, with Ask AI About Selection.
+fn asks(
+    wb: &crate::workbench::Workbench,
+    editor: nsh_base::EditorElement,
+    api: ComponentRef<Editor>,
+) -> nsh_base::EditorElement {
+    let wb = wb.clone();
+    editor.on_context_menu(move |event: &nsh_base::editor::EditorContextMenuEvent| {
+        crate::agents::selection_menu(&wb, api, point(event.x, event.y))
+    })
 }
 
 /// The explanation box, asked for the code `source` finds at the pointer.

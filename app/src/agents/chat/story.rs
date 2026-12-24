@@ -13,7 +13,9 @@
 
 use std::borrow::Cow;
 
-use sandhill_daemon::{mcp::IMAGE_SIZE_META_KEY, outputs::ImageDisplaySize};
+use sandhill_daemon::{
+    cells::chunks::read_as, mcp::IMAGE_SIZE_META_KEY, outputs::ImageDisplaySize,
+};
 use serde_json::{Value, json};
 use similar::{ChangeTag, TextDiff};
 
@@ -653,7 +655,7 @@ impl Change {
         Change {
             added: Some(added),
             removed: Some(removed),
-            diff: unified(old, new, cell),
+            diff: unified(old, new, cell, 3),
             earlier: None,
             made: false,
         }
@@ -849,6 +851,14 @@ pub fn changes(step: &Step) -> Vec<(String, Change)> {
                 // code is the cell in the version file history kept last.
                 Some("edit_cell") => {
                     let cell = input["cell"].as_str();
+                    // Of a Quarto chunk it says the earlier code too.
+                    if let (Some(path), Some(cell), Some(old)) =
+                        (&file, cell, input["old_code"].as_str())
+                        && crate::notebook::format_of(path) == Some(crate::notebook::Format::Quarto)
+                    {
+                        let change = chunk_change(&read_as(old), &read_as(code), cell);
+                        return vec![(path.clone(), change)];
+                    }
                     let earlier =
                         file.clone()
                             .zip(cell)
@@ -1059,11 +1069,11 @@ fn whole(lines: &[&str], sign: char, cell: Option<&str>) -> String {
 /// `old` to `new` as unified hunks, numbered from the start of `old`: a
 /// whole file's lines, else the passage's, or the cell's (named after the
 /// `@@`).
-fn unified(old: &str, new: &str, cell: Option<&str>) -> String {
+fn unified(old: &str, new: &str, cell: Option<&str>, around: usize) -> String {
     let (old, new) = (ended(old), ended(new));
     let diff = TextDiff::from_lines(old.as_ref(), new.as_ref())
         .unified_diff()
-        .context_radius(3)
+        .context_radius(around)
         .to_string();
     match cell {
         None => diff,
@@ -1077,6 +1087,17 @@ fn unified(old: &str, new: &str, cell: Option<&str>) -> String {
                 }
             })
             .collect(),
+    }
+}
+
+/// Quarto chunk `id`, `old` replaced by `new`, with every line of both:
+/// the chunk is found by its code when the change is taken back
+/// (`agents::take_out`), as its id is only its place.
+pub fn chunk_change(old: &str, new: &str, id: &str) -> Change {
+    let all = old.lines().count().max(new.lines().count());
+    Change {
+        diff: unified(old, new, Some(id), all),
+        ..Change::between(old, new, Some(id))
     }
 }
 

@@ -412,6 +412,7 @@ Each ends with Juanjose trying it on human data before the next starts.
    line; the AI's added and changed chunks as edits in the page (one ⌘Z),
    Keep and Undo under the chunk, `#` picking chunks, where the caret is,
    the brief highlight, Explain and Improve this document.
+   Built on 2026-12-24: see "Phase 3 as built".
 4. **Pages, long documents, and the end of Quarto cells.** Web pages and
    HTML widgets under their chunks; picture sizes from the daemon; the
    long-report check; then today's Quarto cell view, its Source switch and
@@ -530,10 +531,70 @@ Without a pause between the keys it is 44 to 57 before and 44 to 58 after.
 Other work on the Mac disturbed single runs, on both sides (up to 103
 before and 88 after). Pictures: `docs/design/ui/quarto-page/phase-2/`.
 
-For phase 3: settle the ids (`Workbench::settle_results`) before a chunk's
-id goes to the daemon or an agent, whose tools read results by id.
-`Page::now` and `code_at` give the chunk at a line; `shape::headings`,
-`qmd::fenced_blocks` and `qmd::front_matter_end` are there for phase 5.
+`shape::headings`, `qmd::fenced_blocks` and `qmd::front_matter_end` are there
+for phase 5.
+
+## Phase 3 as built (2026-12-24)
+
+Where this differs from the text above, this is what the app does.
+
+- **An agent names a chunk by its code.** An unlabelled chunk's id is its
+  place, another chunk's a moment later. So for `.qmd` and `.Rmd` an agent
+  gives, besides the id, the code it read (`old_code`; `after_code` for the
+  chunk to add under, where a label is enough), and `line` when several
+  chunks hold that code. The window compares with the page's text as it is
+  and edits in the same moment. When the chunk isn't that any more (typed
+  in, moved, deleted, a twin), nothing is changed, and the answer says what
+  is there now. The rule is one function (`cells/chunks.rs`), used by the
+  window, by today's cell view and for a file no window has open.
+- **Refused too, with the reason**: a file changed on disk since the page
+  read it, a page being saved, a document in a tab behind another or open in
+  two windows, and a change that would break the document's other chunks.
+- **Reading**: `read_cells`, a new tool, gives the chunks with the page's
+  unsaved text and each one's line, also for a tab behind; it only reads, so
+  it asks for nothing, like `get_focus`, which gives the chunk the caret is
+  in and what is selected. Results are found by their run, not by id.
+- **A change is one edit of the page**: one ⌘Z. The caret, the scrolling and
+  the keyboard stay where they were; with "Follow the AI's edits" on
+  in General, the page goes to the chunk and lights it, as in notebooks, and
+  the caret stays. The file stays unsaved (Q622).
+  `delete_cell` works on a page (before, only in `.ipynb`).
+- **Where a new chunk goes**: under the chunk the agent names, else where
+  the caret is, never inside a line of text. Several in a row stand in order.
+- **"Codex changed this cell · +2 −1", Keep and Undo** stand right under the
+  chunk, above its run line, so a tall result can't push them out of view. A
+  deleted chunk leaves a line where it was, with Undo and OK; Undo and ⌘Z
+  bring its result back too, and the line goes.
+- **Undo** takes back only the agent's own lines: what was typed since stays.
+  Where the same lines were typed on, it changes nothing and says so. ⌘Z and
+  ⇧⌘Z take the card along.
+- **Keep and Undo last** until one is pressed: over further typing, a save,
+  and closing and opening again (kept with the document's saved state,
+  `quarto_page/kept.rs`). After an outside change a card comes back only
+  under a chunk with the same code that no other chunk has; else it is let go.
+- **Chips** (Ask AI, `#`, Ask AI About Selection) follow their chunk while
+  the message is written. When it is sent, the code goes with it. A chunk
+  deleted meanwhile goes as the code it had, "(deleted since)".
+- **Taking a turn back** in the conversation finds the chunk by all its code
+  too, changes the page as one unsaved edit, and leaves a chunk that is not
+  as the agent left it. Added and deleted chunks are not taken back that way,
+  as in notebooks: their Undo is under the chunk.
+- **Approvals** are as before (`docs/decisions/agents.md`).
+
+Checked by `app/tests/quarto_ai.rs` (Claude Code's stand-in, `.qmd`, Python),
+`quarto_ai_codex.rs` (Codex's, `.Rmd`, R with Ark),
+`crates/daemon/tests/mcp_quarto.rs`, and property tests beside the code (any
+document: a chunk is never taken for another, everything else stays byte for
+byte; any typing: Undo leaves every line the agent didn't write).
+
+The editor reports an edit made in code a moment later. What edits the page
+that way calls `Page::edited` at once, or the page still works with the
+chunks from before (it ran the old code, and cards came loose).
+
+For phase 4: when the cell view goes, so do `edits::same_chunk` and
+`notebook/quarto_cells.rs`; `cells/chunks.rs` and `cell_ai` stay (notebooks
+use the second). New kinds of results need nothing for the AI: `get_outputs`
+reads what the daemon keeps, by its run.
 
 ## Questions for Juanjose
 

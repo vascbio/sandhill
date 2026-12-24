@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use super::composer;
 use crate::{
+    daemon::Daemon,
     layout::ConsoleTab,
     notebook::{CellKind, Format},
     welcome::widgets::{self, Kind, Size},
@@ -33,10 +34,19 @@ pub fn watch_focus(wb: &Workbench) {
             })
         })
     };
+    let notebook = wb.notebook;
+    let page = computed(move || {
+        notebook.with(|nb| {
+            nb.as_ref()
+                .is_some_and(crate::notebook::Notebook::quarto_source)
+        })
+    });
     effect(move || {
         let project = wb.project.get();
         let rel = wb.open_file.get();
         let cell = wb.focused_cell.get();
+        // Tabs closed behind it.
+        wb.tabs.with(|_| ());
         // The window says that it holds the project's Explore or guided
         // session, and which step its Guide shows: the daemon passes the
         // agent's Explore tools only to such a window (it said neither
@@ -46,6 +56,8 @@ pub fn watch_focus(wb: &Workbench) {
         let guide = guide.get();
         if let Some(project) = project.filter(|p| p.trusted) {
             let mut focus = focus_now(&wb, rel, cell);
+            focus.page = page.get();
+            focus.behind = wb.quarto_behind();
             if let Some(step) = guide {
                 focus.explore = true;
                 focus.guide_step = step;
@@ -76,7 +88,11 @@ fn focus_now(wb: &Workbench, rel: Option<String>, cell: Option<String>) -> Focus
         .focus_report
         .get_untracked()
         .filter(|focus| focus.file == file);
-    let cell = cell.or_else(|| previous.as_ref().and_then(|f| f.cell.clone()));
+    // The daemon asks the window for a page's chunk at the caret.
+    let cell = match wb.page_path() {
+        Some(_) => None,
+        None => cell.or_else(|| previous.as_ref().and_then(|f| f.cell.clone())),
+    };
     let editor = wb.find.focused_editor();
     let line = editor
         .as_ref()
@@ -134,12 +150,16 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
     if wb.project_path().as_deref() != Some(&request.project)
         || !matches!(
             request.method.as_str(),
-            "add_cell" | "edit_cell" | "delete_cell"
+            "add_cell" | "edit_cell" | "delete_cell" | "read_chunks"
         )
     {
         return;
     }
     let Some(daemon) = wb.daemon() else { return };
+    let file = request.params["file"].as_str().unwrap_or_default();
+    if request.method == "read_chunks" || wb.shows_page(file) {
+        return on_page_request(wb, &daemon, &request, file);
+    }
     let result = make_edit(wb, &request.method, &request.params);
     let id = request.id;
     match result {
@@ -192,6 +212,50 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
     }
 }
 
+/// The same for a Quarto page: its chunks as they are now, or an edit of
+/// its text, which stays unsaved for the user to look first (Q622).
+fn on_page_request(wb: &Workbench, daemon: &Daemon, request: &AppRequest, file: &str) {
+    use crate::quarto_page::{self, agent};
+    let id = request.id;
+    let answer = |result: anyhow::Result<Value>| {
+        let (result, error) = match result {
+            Ok(result) => (Some(result), None),
+            Err(err) => (None, Some(format!("{err:#}"))),
+        };
+        daemon.fire(Call::Answer { id, result, error });
+    };
+    if request.method == "read_chunks" {
+        let now = match wb.shows_page(file) {
+            true => agent::read(wb),
+            false => wb.chunks_behind(file),
+        };
+        return answer(now.and_then(|now| Ok(serde_json::to_value(now)?)));
+    }
+    let edit = || {
+        anyhow::ensure!(wb.trusted(), "Trust this folder before editing it");
+        agent::check_disk(wb, &request.params)?;
+        agent::edit(wb, &request.method, &request.params)
+    };
+    let edited = match edit() {
+        Ok(edited) => edited,
+        Err(err) => return answer(Err(err)),
+    };
+    let mut told = json!({
+        "cell_id": edited.cell_id,
+        "language": edited.language,
+        "unsaved": wb.dirty.get_untracked(),
+    });
+    if let Some(after) = edited.after {
+        told["after"] = json!(after);
+    }
+    answer(Ok(told));
+    let Some(key) = edited.key else { return };
+    agent::follow(wb, key);
+    if request.params["run"] == true {
+        quarto_page::run_keys(wb, &[key]);
+    }
+}
+
 pub(crate) fn selection_menu(
     wb: &Workbench,
     api: ComponentRef<nsh_base::Editor>,
@@ -224,7 +288,22 @@ pub(crate) fn selection_menu(
     let file = crate::welcome::base_name(&path);
     let mut chip =
         json!({"kind":"selection", "path":path, "name":format!("{file}:{lines}"), "text":text});
-    if let Some(focus) = wb.agents.focus_report.get_untracked()
+    if wb.page_path().is_some() {
+        // The chunk it is in, all of it.
+        wb.page.reread(wb);
+        let chunk = wb.page.chunks.with_untracked(|chunks| {
+            let holds =
+                |chunk: &&crate::quarto_page::Chunk| chunk.open < first && last <= chunk.close + 1;
+            chunks.iter().find(holds).map(|chunk| chunk.id.clone())
+        });
+        if let Some(id) = chunk
+            && let Some(item) = cell_mention(wb, &id)
+        {
+            let name = item["name"].as_str().unwrap_or(file);
+            chip["name"] = json!(format!("{name}:{lines}"));
+            chip["cell"] = json!(id);
+        }
+    } else if let Some(focus) = wb.agents.focus_report.get_untracked()
         && let Some(id) = focus.cell
         && let Some(file_path) = focus.file
         && let Some(cells) = super::mentions::open_cells(wb, &file_path)
@@ -273,19 +352,9 @@ pub(crate) fn make_edit(
         .get_untracked()
         .filter(|nb| nb.path == file)
         .context("This file is no longer open")?;
-    if let Some(cells) = nb.source_notebook() {
-        // The source editor can hold edits that are not in the parsed chunks.
-        let source = nb.cells.first().and_then(|cell| wb.source_text(&cell.id));
-        if let Some(source) = source {
-            nb = crate::notebook::parse_as(file, &source, cells.format)?;
-        } else {
-            nb = cells.clone();
-        }
-        // A Quarto page's chunks as typed: the code a chunk last ran with,
-        // kept under its id, must not stand in for them below.
-        for cell in &nb.cells {
-            wb.set_run_code(&cell.id, &cell.source);
-        }
+    if nb.quarto_source() {
+        let edited = crate::quarto_page::agent::edit(wb, method, params)?;
+        return Ok((edited.cell_id, edited.language));
     }
     let code = params["code"].as_str().unwrap_or_default();
     // Who made the edit, as its tools name it, for "Changed by Claude".
@@ -324,6 +393,10 @@ pub(crate) fn make_edit(
                 nb.can_add_cells(),
                 "This document has no editable code cells"
             );
+            // The daemon names the cell the user is in, without its code.
+            if nb.format == Format::Quarto && params["after_code"].is_string() {
+                same_chunk(wb, &nb, "after", "after_code", params)?;
+            }
             let at = match params["after"].as_str() {
                 Some(id) => by_id(&nb, id).with_context(|| format!("{file} has no cell {id}"))? + 1,
                 None => nb.cells.len(),
@@ -361,7 +434,16 @@ pub(crate) fn make_edit(
             let before = wb
                 .source_text(id)
                 .unwrap_or_else(|| nb.cells[at].source.clone());
-            ai.before_edit(file, id, before, by);
+            let kept = match nb.format {
+                // With its last line break, as on the document's page.
+                Format::Quarto => {
+                    same_chunk(wb, &nb, "cell_id", "old_code", params)?;
+                    [&before, code].map(|code| format!("{}\n", code.trim_end_matches('\n')))
+                }
+                _ => [before, code.to_owned()],
+            };
+            let [before, after] = kept;
+            ai.edited(file, id, by, before, after);
             nb.cells[at].source = code.into();
             (id.into(), lang)
         }
@@ -376,6 +458,9 @@ pub(crate) fn make_edit(
             // Shown where it was, with Undo.
             let gone = nb.cells[at].clone();
             let gone_source = wb.source_text(id).unwrap_or_else(|| gone.source.clone());
+            if nb.format == Format::Quarto {
+                same_chunk(wb, &nb, "cell_id", "old_code", params)?;
+            }
             if nb.format == Format::Quarto {
                 let sources = nb
                     .cells
@@ -405,6 +490,41 @@ pub(crate) fn make_edit(
     }
     wb.cells_changed(nb);
     Ok((id, lang))
+}
+
+/// Refuses an agent's change of a Quarto document shown as cells when the
+/// chunk it names is not the one it read any more, as its page does.
+fn same_chunk(
+    wb: &Workbench,
+    nb: &crate::notebook::Notebook,
+    cell: &str,
+    code: &str,
+    params: &Value,
+) -> anyhow::Result<()> {
+    use sandhill_daemon::{cells::chunks, line_ends, qmd};
+    let (Some(id), false) = (params[cell].as_str(), params["by"].is_null()) else {
+        return Ok(());
+    };
+    let named = chunks::Named {
+        id,
+        code: params[code].as_str(),
+        line: params["line"].as_u64().map(|line| line as usize),
+        asks: if code == "old_code" {
+            "old_code"
+        } else {
+            "after_code"
+        },
+    };
+    let text = |cell: &crate::notebook::Cell| {
+        let now = wb.source_text(&cell.id);
+        now.unwrap_or_else(|| cell.source.clone())
+    };
+    let sources: Vec<String> = nb.cells.iter().map(text).collect();
+    let text = nb.render(&sources)?;
+    let found = qmd::parse_chunks(&line_ends::shown(&text));
+    let name = crate::welcome::base_name(&nb.path);
+    chunks::find(&found, &named, name)?;
+    Ok(())
 }
 
 pub(super) fn code_menu(wb: &Workbench, code: String, language: Option<&str>) {

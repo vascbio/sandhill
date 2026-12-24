@@ -19,6 +19,7 @@ use serde_json::Value;
 
 use crate::daemon::{Arrived, Daemon};
 use crate::notebook::{self, Notebook};
+use crate::quarto_page::kept::Kept;
 use crate::quarto_page::stored::{Stored, Written};
 
 /// Names the file tree never shows (`app/src/panes/tree.rs`).
@@ -146,6 +147,8 @@ struct Edit {
     nb: Notebook,
     /// A Quarto page's chunks in that text.
     page: Option<Written>,
+    /// What the agent changed in it, for a Quarto document.
+    ai: Option<Kept>,
 }
 
 /// What a cell's latest run shows.
@@ -163,6 +166,8 @@ pub struct RunView {
     pub part: Option<ChunkPart>,
     /// The session it ran in (the missing-packages check asks it).
     pub session: String,
+    /// The daemon's name for the run; empty until it answers.
+    pub run: String,
 }
 
 impl RunView {
@@ -2103,6 +2108,7 @@ impl Workbench {
                             started_ms: Some(c.started_ms),
                             finished_ms: c.finished_ms,
                             session: c.session,
+                            run: c.run,
                         },
                     );
                 }
@@ -2115,6 +2121,9 @@ impl Workbench {
                 }
             }
             if current() {
+                if page_chunks.is_some() {
+                    wb.changes_opened(&nb.path, &nb.cells[0].source);
+                }
                 wb.notebook.set(Some(nb));
                 wb.fetch_pictures_for_notebook();
             }
@@ -2247,7 +2256,19 @@ impl Workbench {
     /// Remembers a document's kernel in the project's state
     /// (`SaveProjectState`), as today's app does.
     pub fn remember_kernel(&self, path: &str, kernel: &str) {
-        if self.remembered_kernel(path).as_deref() == Some(kernel) {
+        self.remember(path, "kernel", Value::String(kernel.to_string()));
+    }
+
+    /// What the project's state keeps as `what` of the document at `path`.
+    fn remembered(&self, path: &str, what: &str) -> Value {
+        self.project.with_untracked(|p| {
+            let state = p.as_ref().map(|p| &p.state["documents"][path][what]);
+            state.cloned().unwrap_or_default()
+        })
+    }
+
+    fn remember(&self, path: &str, what: &str, value: Value) {
+        if self.remembered(path, what) == value {
             return;
         }
         let mut state = None;
@@ -2262,7 +2283,7 @@ impl Workbench {
             if !p.state["documents"][path].is_object() {
                 p.state["documents"][path] = serde_json::json!({});
             }
-            p.state["documents"][path]["kernel"] = Value::String(kernel.to_string());
+            p.state["documents"][path][what] = value;
             state = Some((p.path.clone(), p.state.clone()));
         });
         if let (Some(daemon), Some((path, state))) = (self.daemon(), state) {
@@ -2520,6 +2541,15 @@ impl Workbench {
         let path = self
             .notebook
             .with_untracked(|nb| nb.as_ref().map(|nb| nb.path.clone()));
+        if let Some(path) = &path {
+            self.agents.cell_ai.rename(path, &map);
+            self.agents.chips_moved(self, path, &map);
+        }
+        crate::missing_packages::cells_renamed(self, &map);
+        let lit = self.lit_cell.get_untracked();
+        if let Some(new) = lit.and_then(|id| map.get(id.as_str()).copied()) {
+            self.lit_cell.set(Some(new.to_string()));
+        }
         for sent in self.inner.sent.borrow_mut().values_mut() {
             if let Some(new) = map.get(sent.now.as_str())
                 && Some(&sent.file) == path.as_ref()
@@ -2693,6 +2723,7 @@ impl Workbench {
         };
         Some(Edit {
             path: nb.path.clone(),
+            ai: self.changes_to_keep(&nb, &text),
             text,
             sources,
             mtime_ms: self.inner.mtime_ms.get(),
@@ -2750,6 +2781,7 @@ impl Workbench {
             let err = match written {
                 Ok(written) => {
                     let (path, page) = (edit.path.clone(), edit.page.take());
+                    let ai = edit.ai.take();
                     if still_open {
                         wb.saved(written, edit);
                     } else {
@@ -2757,6 +2789,9 @@ impl Workbench {
                     }
                     if let Some(page) = page {
                         wb.page_saved(&path, &page);
+                    }
+                    if let Some(ai) = ai {
+                        wb.keep_changes(&path, &ai);
                     }
                     return done(Saved::Written);
                 }
@@ -3208,7 +3243,8 @@ impl Workbench {
                 return;
             };
             let started = |runs: &mut HashMap<String, RunEvents>, started: RunStarted| {
-                let run = runs.entry(started.run).or_default();
+                let run = runs.entry(started.run.clone()).or_default();
+                run.view.run = started.run;
                 run.cell = Some(cell.clone());
                 run.view.code = sent_view.code;
                 run.view.part = sent_view.part;
@@ -3475,7 +3511,8 @@ fn apply_event(
     event: &sandhill_proto::Event,
 ) -> Option<(String, RunView, bool)> {
     let run_id = event.run.clone()?;
-    let run = runs.entry(run_id).or_default();
+    let run = runs.entry(run_id.clone()).or_default();
+    run.view.run = run_id;
     let mut images = false;
     match event.msg_type.as_str() {
         sandhill_proto::EVENT_RUN_STARTED => {

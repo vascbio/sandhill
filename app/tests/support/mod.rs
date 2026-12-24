@@ -12,6 +12,7 @@ pub mod guide_peaks;
 pub mod guide_world;
 pub mod left;
 pub mod menu_bar;
+pub mod quarto_agent;
 pub mod recovery;
 
 use std::ffi::OsStr;

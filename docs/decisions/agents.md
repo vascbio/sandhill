@@ -603,7 +603,8 @@ differs, this wins.
   every match), and a notebook cell's earlier source. Otherwise it comes
   from file history: the version kept last before the step began, for a
   whole file written by an agent that doesn't say and
-  for a cell changed with Sandhill's `edit_cell`. A file never opened or
+  for a cell changed with Sandhill's `edit_cell` (a Quarto or R Markdown
+  chunk's is the code the agent named it by: 2026-12-24). A file never opened or
   saved in Sandhill has no such version: a written file then counts as all
   added, a changed cell shows no counts. No count shows until it is known.
   A cell's changes are numbered from the cell, which the hunk names. The

@@ -3444,11 +3444,20 @@ pub enum Call {
     GetFocus {
         project: String,
     },
+    /// The chunks of a Quarto or R Markdown document as they are now: in
+    /// the window that shows it as a page, unsaved text too, else on disk.
+    /// Returns [`ChunksNow`].
+    ReadChunks {
+        file: String,
+    },
     /// Adds a code cell to a notebook or Quarto/R Markdown document, after
-    /// cell `after` or else after the last cell (a script gets the code at
-    /// its end). When a window has the file open, the window makes the edit
-    /// and saves, then with `run` runs the cell; otherwise the daemon edits
-    /// the file and leaves running it to the caller. Returns [`CellEdited`].
+    /// cell `after`, else where the user is in it, else after the last cell
+    /// (a script gets the code at its end). When a window has the file open,
+    /// the window makes the edit and saves (a Quarto page it leaves
+    /// unsaved), then with `run` runs the cell; otherwise the daemon edits
+    /// the file and leaves running it to the caller. Refused, saying why,
+    /// when it can't be made without touching what the user wrote. Returns
+    /// [`CellEdited`].
     AddCell {
         file: String,
         code: String,
@@ -3458,6 +3467,13 @@ pub enum Call {
         language: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after: Option<String>,
+        /// The code of `after` as the agent read it, in a Quarto or R
+        /// Markdown document, where an id is a chunk's place.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after_code: Option<String>,
+        /// The line of `after`, when several chunks have that code.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<u32>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         run: bool,
         /// The project asking, to pick its window when several have the file.
@@ -3473,6 +3489,13 @@ pub enum Call {
         file: String,
         cell_id: String,
         code: String,
+        /// Its code as the agent read it: a chunk of a Quarto or R Markdown
+        /// document changes only if it still holds that.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        old_code: Option<String>,
+        /// The chunk's line, when several have that code.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<u32>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         run: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3483,10 +3506,15 @@ pub enum Call {
     },
     /// Deletes a Jupyter notebook's cell, as [`Call::EditCell`] changes
     /// one: in the window that has the file open (which can bring it back),
-    /// else in the file. Returns [`CellEdited`] for the cell deleted.
+    /// else in the file; or a chunk of a Quarto page a window has open.
+    /// Returns [`CellEdited`] for the cell deleted.
     DeleteCell {
         file: String,
         cell_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        old_code: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project: Option<String>,
         /// The agent asking, as the window names it ("Claude Code").

@@ -3,10 +3,14 @@
 //! chunk, when the page is saved, when it leaves the screen, and when it
 //! closes, which is when the results of deleted chunks go.
 
-use sandhill_proto::{Call, CellMove, SavedChunks};
+use anyhow::Context as _;
+use sandhill_proto::{Call, CellMove, ChunksNow, SavedChunks};
+use serde_json::Value;
 
 use super::{Parked, Workbench};
 use crate::notebook::Notebook;
+use crate::quarto_page::agent::Gone;
+use crate::quarto_page::kept::Kept;
 use crate::quarto_page::stored::{Closed, Shown, Stored, Written};
 
 impl Parked {
@@ -25,7 +29,42 @@ impl Parked {
     }
 }
 
+/// The project's state keeps each document's changes under this name.
+const CHANGES: &str = "agent_changes";
+
 impl Workbench {
+    /// The document shown is the Quarto page at `path`.
+    pub(crate) fn shows_page(&self, path: &str) -> bool {
+        self.page_path().as_deref() == Some(path)
+    }
+
+    /// The Quarto documents in tabs behind the one shown.
+    pub(crate) fn quarto_behind(&self) -> Vec<String> {
+        let parked = self.inner.parked.borrow();
+        let docs = parked.values().filter_map(|doc| doc.notebook.as_ref());
+        let quarto = docs.filter(|nb| nb.format == crate::notebook::Format::Quarto);
+        let mut paths: Vec<String> = quarto.map(|nb| nb.path.clone()).collect();
+        paths.sort();
+        paths
+    }
+
+    /// The chunks of the Quarto document `path` in a tab behind the one
+    /// shown, as it holds them.
+    pub(crate) fn chunks_behind(&self, path: &str) -> anyhow::Result<ChunksNow> {
+        let parked = self.inner.parked.borrow();
+        let mut docs = parked.values();
+        let doc = docs.find(|doc| doc.notebook.as_ref().is_some_and(|nb| nb.path == path));
+        let place = doc.and_then(|doc| Some((doc, doc.place.as_ref()?)));
+        let (doc, place) = place
+            .context("Sandhill can’t read this document now. Ask the user to show its tab.")?;
+        Ok(ChunksNow {
+            chunks: crate::quarto_page::agent::chunks_now(&place.shown(&doc.cell_runs)),
+            in_window: true,
+            unsaved: doc.dirty,
+            ..ChunksNow::default()
+        })
+    }
+
     /// `with` on the results of the page at `path`, shown or in its tab;
     /// `None` when it is not open so, or not drawn yet.
     fn with_results<T>(
@@ -51,11 +90,66 @@ impl Workbench {
     }
 
     /// The path of the page shown.
-    fn page_path(&self) -> Option<String> {
+    pub(crate) fn page_path(&self) -> Option<String> {
         self.notebook.with_untracked(|nb| {
             let page = nb.as_ref().filter(|nb| nb.quarto_source())?;
             Some(page.path.clone())
         })
+    }
+
+    /// What the agent changed in the Quarto document `nb`, whose text is
+    /// `text`, for the project's state to keep once that is saved.
+    pub(super) fn changes_to_keep(&self, nb: &Notebook, text: &str) -> Option<Kept> {
+        if nb.format != crate::notebook::Format::Quarto {
+            return None;
+        }
+        let ai = self.agents.cell_ai;
+        let gone = ai.gone.with_untracked(|all| {
+            let here = |gone: &&Gone| gone.file == nb.path && !gone.back;
+            let here = all.iter().filter(here);
+            here.cloned().collect::<Vec<_>>()
+        });
+        if gone.is_empty() && !ai.changed_in(&nb.path) {
+            return Some(Kept::default());
+        }
+        Some(Kept::of(text, |id| ai.change(&nb.path, id), gone))
+    }
+
+    pub(super) fn keep_changes(&self, path: &str, kept: &Kept) {
+        let value = match kept.is_empty() {
+            true => Value::Null,
+            false => serde_json::to_value(kept).unwrap_or_default(),
+        };
+        self.remember(path, CHANGES, value);
+    }
+
+    fn kept_changes(&self, path: &str) -> Kept {
+        serde_json::from_value(self.remembered(path, CHANGES)).unwrap_or_default()
+    }
+
+    /// The Quarto document at `path` was opened with `text`: what the agent
+    /// changed in it before it was last saved.
+    pub(super) fn changes_opened(&self, path: &str, text: &str) {
+        let (changes, gone) = self.kept_changes(path).opened(text);
+        self.agents.cell_ai.opened(path, changes, gone);
+    }
+
+    /// The change `uid` in the document at `path` was kept or let go.
+    pub(crate) fn forget_change(&self, path: &str, uid: u64) {
+        let mut kept = self.kept_changes(path);
+        if kept.forget(uid) {
+            self.keep_changes(path, &kept);
+        }
+    }
+
+    /// The document at `from` is at `to` now, with what the agent changed.
+    pub(super) fn changes_moved(&self, from: &str, to: &str) {
+        self.agents.cell_ai.file_moved(from, to);
+        let kept = self.kept_changes(from);
+        if !kept.is_empty() {
+            self.keep_changes(to, &kept);
+            self.keep_changes(from, &Kept::default());
+        }
     }
 
     /// The daemon keeps each result of the page shown under its chunk's id

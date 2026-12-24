@@ -450,17 +450,19 @@ fn more_menu(wb: &Workbench, parts: &Parts, tools: bool) {
         }
     }
     let mut own = Vec::new();
-    if parts.kind == Kind::Notebook {
+    if matches!(parts.kind, Kind::Notebook | Kind::Page) {
         use crate::agents::cell_ai::{NotebookAction, ask_about_notebook};
-        let (explain, improve) = (wb.clone(), wb.clone());
-        own.push(
-            MenuItem::new("Explain this notebook")
-                .on_select(move || ask_about_notebook(&explain, NotebookAction::Explain)),
-        );
-        own.push(
-            MenuItem::new("Improve this notebook")
-                .on_select(move || ask_about_notebook(&improve, NotebookAction::Improve)),
-        );
+        let labels = match parts.kind {
+            Kind::Page => ["Explain this document", "Improve this document"],
+            _ => ["Explain this notebook", "Improve this notebook"],
+        };
+        let actions = [NotebookAction::Explain, NotebookAction::Improve];
+        for (label, action) in labels.into_iter().zip(actions) {
+            let wb = wb.clone();
+            own.push(MenuItem::new(label).on_select(move || ask_about_notebook(&wb, action)));
+        }
+    }
+    if parts.kind == Kind::Notebook {
         let suggesting = crate::settings::general().ghost_cells;
         own.push(
             MenuItem::new("Suggest the next cell after each run")

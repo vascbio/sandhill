@@ -1183,6 +1183,11 @@ pub fn follow_agent(wb: &Workbench, id: &str) {
         return;
     };
     cell.reveal(nsh_core::RevealOptions::default());
+    light(wb, id);
+}
+
+/// Lights up cell `id` for a moment.
+pub(crate) fn light(wb: &Workbench, id: &str) {
     wb.lit_cell.set(Some(id.to_string()));
     let (lit, id) = (wb.lit_cell, id.to_string());
     spawn(async move {

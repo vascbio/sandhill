@@ -22,6 +22,7 @@ use nsh_core::prelude::*;
 use sandhill_proto::{Call, Deleted, FileText, FileWritten};
 use serde_json::{Value, json};
 
+use self::chunks::Edit;
 use super::Conversation;
 use super::chat::{self, story::Change, story::MadeFile};
 use crate::{
@@ -29,6 +30,8 @@ use crate::{
     welcome::widgets::{self, Kind, Size},
     workbench::Workbench,
 };
+
+mod chunks;
 
 /// A take-out being asked about, or under way once `op` is set.
 #[derive(Clone, Debug, PartialEq)]
@@ -388,6 +391,16 @@ enum Becomes {
     /// The open notebook's cells, changed there and saved: each cell's
     /// text before and after.
     Cells(Vec<(String, String, String)>),
+    /// The chunks of the Quarto page shown, changed there.
+    Page(chunks::Moved),
+}
+
+/// The lines cells' texts add and remove, before and after.
+fn lines<'a>(cells: impl Iterator<Item = (&'a String, &'a String)>) -> (usize, usize) {
+    cells.fold((0, 0), |(a, r), (old, new)| {
+        let (x, y) = chat::story::line_changes(old, new);
+        (a + x, r + y)
+    })
 }
 
 impl Worked {
@@ -398,10 +411,8 @@ impl Worked {
             Becomes::Same => (0, 0),
             Becomes::Text(text) => chat::story::line_changes(now, text),
             Becomes::Remove => chat::story::line_changes(now, ""),
-            Becomes::Cells(cells) => cells.iter().fold((0, 0), |(a, r), (_, old, new)| {
-                let (x, y) = chat::story::line_changes(old, new);
-                (a + x, r + y)
-            }),
+            Becomes::Cells(cells) => lines(cells.iter().map(|(_, old, new)| (old, new))),
+            Becomes::Page(cells) => lines(cells.iter().map(|(_, old, new)| (old, new))),
         }
     }
 }
@@ -423,6 +434,36 @@ async fn work_out(
     let back = super::earlier::known_now(wb, &one.back);
     let again = super::earlier::known_now(wb, &one.again);
     let ipynb = crate::notebook::format_of(&path) == Some(crate::notebook::Format::Ipynb);
+    let edits = |changes: &[Change]| {
+        let all = changes.iter().map(|change| Edit::of(&path, change));
+        all.collect::<Option<Vec<Edit>>>()
+    };
+    if let (Some(back), Some(again)) = (edits(&back), edits(&again)) {
+        // The page holds the agent's changes, saved or not; a tab behind
+        // has no editor to change.
+        let becomes = if wb.shows_page(&path) {
+            match chunks::in_page(wb, &back, &again) {
+                Ok(moved) if moved.is_empty() => Some(Becomes::Same),
+                Ok(moved) => Some(Becomes::Page(moved)),
+                Err(_) if !again.is_empty() && chunks::in_page(wb, &again, &[]).is_ok() => {
+                    Some(Becomes::Same)
+                }
+                Err(why) => return Err(why),
+            }
+        } else if wb.quarto_behind().contains(&path) {
+            return Err(Why::Unable);
+        } else {
+            None
+        };
+        if let Some(becomes) = becomes {
+            return Ok(Worked {
+                path,
+                ipynb,
+                now: None,
+                becomes,
+            });
+        }
+    }
     let stat: Vec<sandhill_proto::FileStat> = daemon
         .call(Call::StatFiles {
             paths: vec![path.clone()],
@@ -507,6 +548,7 @@ async fn write(
     } = worked;
     match becomes {
         Becomes::Same => Ok(false),
+        Becomes::Page(moved) => chunks::write(wb, &moved),
         Becomes::Cells(cells) => {
             let cells: Vec<(String, String)> =
                 cells.into_iter().map(|(id, _, new)| (id, new)).collect();
@@ -673,6 +715,10 @@ pub(crate) fn undo(path: &str, now: &str, changes: &[Change]) -> Result<Back, Wh
                 Err(Why::Changed)
             };
         }
+        if let Some(edit) = Edit::of(path, change) {
+            text = edit.in_text(&text, false)?;
+            continue;
+        }
         text = match cell_of(&change.diff) {
             Some(cell) => {
                 let nb = crate::notebook::parse(path, &text).map_err(|_| Why::Unable)?;
@@ -759,6 +805,10 @@ pub(crate) fn redo(path: &str, now: Option<&str>, changes: &[Change]) -> Result<
             continue;
         }
         let before = text.as_deref().ok_or(Why::Changed)?;
+        if let Some(edit) = Edit::of(path, change) {
+            text = Some(edit.in_text(before, true)?);
+            continue;
+        }
         text = Some(match cell_of(&change.diff) {
             Some(cell) => {
                 let nb = crate::notebook::parse(path, before).map_err(|_| Why::Unable)?;

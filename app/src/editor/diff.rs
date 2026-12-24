@@ -6,6 +6,7 @@
 
 use std::time::Duration;
 
+use sandhill_daemon::ties::same_code;
 use similar::{Algorithm, ChangeTag, TextDiff};
 
 /// Unchanged lines shown around a change.
@@ -85,23 +86,6 @@ fn fold_unchanged(lines: Vec<DiffLine>) -> Vec<DiffLine> {
         folded.push(DiffLine::Gap(gap));
     }
     folded
-}
-
-/// Whether `current` is the code that ran, `before`: the same text, or the
-/// same lines once trailing whitespace is ignored, with only blank lines
-/// added at the end.
-pub fn same_code(current: &str, before: &str) -> bool {
-    if current == before {
-        return true;
-    }
-    let mut lines = current.split('\n');
-    for old in before.trim_end().lines().map(str::trim_end) {
-        match lines.next() {
-            Some(line) if line.trim_end() == old => {}
-            _ => return false,
-        }
-    }
-    lines.all(|line| line.trim().is_empty())
 }
 
 // ---- "edited since run" ------------------------------------------------

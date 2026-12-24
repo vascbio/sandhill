@@ -294,7 +294,7 @@ async fn agents_read_the_outputs_of_a_document() {
         .await
         .unwrap();
     let text = items[0]["text"].as_str().unwrap();
-    assert!(text.contains("## setup (python) · ok"), "{text}");
+    assert!(text.contains("## setup, line 1 (python) · ok"), "{text}");
     assert!(text.contains("hi"), "{text}");
     assert!(text.contains("42"), "{text}");
     assert!(text.contains("[plot 1]"), "{text}");
@@ -304,13 +304,18 @@ async fn agents_read_the_outputs_of_a_document() {
     assert_eq!(size["width"].as_f64(), Some(400.0));
     assert_eq!(size["height"].as_f64(), Some(300.0));
 
-    let other = call(
-        &tools,
-        "get_outputs",
-        json!({"file": "analysis.qmd", "cell": "plots"}),
-    )
-    .await;
-    assert!(other.contains("cell plots has no saved outputs"), "{other}");
+    let other = tools
+        .call(
+            "get_outputs",
+            &json!({"file": "analysis.qmd", "cell": "plots"}),
+        )
+        .await
+        .unwrap_err();
+    let other = format!("{other:#}");
+    assert!(
+        other.contains("has no cell plots now; its cells are setup (line 1)"),
+        "{other}"
+    );
 
     client.shutdown(&session).await.unwrap();
 }
@@ -435,7 +440,7 @@ async fn agents_write_cells_into_documents_on_disk() {
     let fixed = call(
         &tools,
         "edit_cell",
-        json!({"file": "notes/analysis.qmd", "cell": "chunk-2", "code": "print(y + 1)"}),
+        json!({"file": "notes/analysis.qmd", "cell": "chunk-2", "old_code": "y = 6 * 7\nprint(y)", "code": "print(y + 1)"}),
     )
     .await;
     assert!(fixed.contains("Changed Python cell chunk-2"), "{fixed}");

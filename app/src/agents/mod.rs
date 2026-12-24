@@ -3,6 +3,7 @@
 
 pub mod allowance;
 pub mod cell_ai;
+pub mod changes;
 pub mod chat;
 pub mod checks;
 pub mod composer;
@@ -910,7 +911,7 @@ impl Agents {
             .with_untracked(|all| all.iter().any(|c| c.info.id == id && c.read_only()))
     }
 
-    fn provider(&self) -> String {
+    pub(crate) fn provider(&self) -> String {
         let _ = self.preferences.get();
         self.current()
             .map_or_else(|| self.kind.get(), |c| c.info.kind)
@@ -1222,11 +1223,12 @@ impl Agents {
             None => (self.kind.get_untracked(), self.new_options.get_untracked()),
         };
         let options = action.options(&kind, options, &path);
+        let page = wb.page_path().is_some();
         let refs = options.refs.clone();
         self.select(None);
         self.send_with(
             wb,
-            Some((action.prompt(&path), refs)),
+            Some((action.prompt(&path, page), refs)),
             Some((kind, options)),
         );
     }
@@ -1291,6 +1293,7 @@ impl Agents {
             Some((kind, options)) => (options, kind),
             None => (self.options(c.as_ref()), kind),
         };
+        self.chips_follow(wb);
         let draft = self.draft();
         let (mut prompt, mut refs) = match message {
             Some((text, refs)) => (text, refs),
@@ -1307,6 +1310,7 @@ impl Agents {
         if prompt.is_empty() && refs.is_empty() {
             return;
         }
+        refs.iter_mut().for_each(composer::deleted_chunk);
         // The Guide chip goes with the box's message, never by itself.
         if from_box && let Some(chip) = self.guide_chip_of(wb, &draft) {
             refs.push(chip);

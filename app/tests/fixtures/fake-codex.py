@@ -541,15 +541,30 @@ elif "app-server" in sys.argv:
                 item["result"] = reply
                 send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
                 answer = "Tidied the first cell." if item["status"] == "completed" else f"Notebook problem: {reply}"
-            elif text.startswith("Guide tool "):
+            elif text.startswith(("Guide tool ", "Page tool ")):
                 # "Guide tool guide_run {json}": the tool, as asked; the
-                # next one after " | ", once the test says so.
-                for n, asked in enumerate(text.removeprefix("Guide tool ").split(" | ")):
+                # next one after " | ", once the test says so. "Page tool"
+                # shows it in the conversation, and logs its answer.
+                shown = text.startswith("Page tool ")
+                for n, asked in enumerate(text.split(" tool ", 1)[1].split(" | ")):
                     if n:
                         wait_for_test_file(directory / "go-on")
                         (directory / "go-on").unlink()
                     name, arguments = asked.split(" ", 1)
-                    reply = tool(name, json.loads(arguments))
+                    arguments = json.loads(arguments)
+                    item = {"type": "mcpToolCall", "id": f"page-{number}-{n}", "server": "sandhill",
+                            "tool": name, "arguments": arguments}
+                    if shown:
+                        send({"method": "item/started", "params": {"turnId": turn["id"], "item": item}})
+                    reply = tool(name, arguments)
+                    if shown:
+                        item["status"] = "failed" if reply["isError"] else "completed"
+                        item["result"] = reply
+                        send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
+                        said = "\n".join(part.get("text", "") for part in reply["content"])
+                        with (directory / "answers.jsonl").open("a") as log:
+                            log.write(json.dumps({"tool": name, "text": said,
+                                                  "error": bool(reply["isError"])}) + "\n")
                 answer = reply["content"][0]["text"]
             elif text == "Ask to run Quality check":
                 reply = tool("guide_run", {"step": "quality"})

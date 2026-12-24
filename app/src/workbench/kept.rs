@@ -210,6 +210,7 @@ impl Workbench {
                 && let Some(nb) = &mut doc.notebook
                 && let Some(path) = self.join(new)
             {
+                self.changes_moved(&nb.path, &path);
                 nb.moved_to(&path);
                 self.inner.parked.borrow_mut().insert(new.clone(), doc);
             }

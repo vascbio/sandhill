@@ -332,22 +332,8 @@ impl Notebook {
         };
         let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
         let (body, source_offset) = if kind == CellKind::Code {
-            // Use the daemon's fence, language and newline rules on an empty
-            // document; placement here also supports prose and "above".
-            let (chunk, _) = sandhill_daemon::cells::add_cell_to_text(
-                std::path::Path::new(&self.path),
-                "",
-                "",
-                Some(&language),
-                None,
-                &self.path,
-            )?;
-            let chunk = chunk.replace('\n', nl);
-            let source_offset = chunk.find(nl).context("chunk opening fence")? + nl.len();
-            (
-                chunk.trim_end_matches(['\n', '\r']).to_string(),
-                source_offset,
-            )
+            let fence = format!("```{{{language}}}{nl}");
+            (format!("{fence}{nl}```"), fence.len())
         } else {
             (String::new(), 0)
         };

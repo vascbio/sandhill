@@ -7,8 +7,8 @@
 //! access can't: `list_sessions`, `list_variables`, `run_code` and
 //! `get_outputs`, and what the panes show of them: `get_console`,
 //! `get_plots`, `view_table`, `get_help` and `list_packages`; the user's
-//! documents as they work on them: `get_focus`, `add_cell`, `edit_cell`
-//! and `delete_cell`; and the project's background jobs: `list_jobs` and
+//! documents as they work on them: `get_focus`, `read_cells`, `add_cell`,
+//! `edit_cell` and `delete_cell`; and the project's background jobs: `list_jobs` and
 //! `read_job_log`.
 
 pub(crate) mod connectors;
@@ -16,6 +16,7 @@ mod documents;
 pub(crate) mod guide;
 mod jobs;
 pub(crate) mod notes;
+mod quarto;
 pub(crate) mod quick;
 mod session;
 pub(crate) mod skills;
@@ -31,8 +32,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail};
 use sandhill_proto::client::Client;
 use sandhill_proto::{
-    BLOB_KEY, Call, CellRef, EVENT_INPUT_REPLY, EVENT_INPUT_REQUEST, EVENT_RUN_FINISHED,
-    FileOutputs, KernelspecInfo, ProjectSetup, RunFinished, SessionInfo, SessionStatus,
+    BLOB_KEY, Call, CellOutputs, CellRef, EVENT_INPUT_REPLY, EVENT_INPUT_REQUEST,
+    EVENT_RUN_FINISHED, FileOutputs, KernelspecInfo, ProjectSetup, RunFinished, SessionInfo,
+    SessionStatus,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -59,7 +61,8 @@ don't need to keep. get_console shows what the user ran lately (and its errors),
 their plots, view_table a data frame's first rows, get_help a function's help page and \
 list_packages what is installed, so look there before asking the user. delete_cell removes a \
 notebook cell (the user can bring it back). get_focus tells you where the user is (\"this \
-cell\", the selection). list_jobs and read_job_log show the scripts and pipelines the user runs in the background and \
+cell\", the selection), read_cells the chunks of their Quarto document with what they typed \
+and have not saved. list_jobs and read_job_log show the scripts and pipelines the user runs in the background and \
 what they printed.";
 
 pub struct Tools {
@@ -291,6 +294,7 @@ impl Tools {
                 self.get_outputs(file, text("cell")).await
             }
             "get_focus" => self.get_focus().await,
+            "read_cells" => self.read_cells(text("file"), text("cell")).await,
             "get_console" => {
                 self.get_console(text("session"), text("language"), args["runs"].as_u64())
                     .await
@@ -322,7 +326,8 @@ impl Tools {
             }
             "delete_cell" => {
                 let cell = text("cell").context("`cell` is required")?;
-                self.delete_cell(cell, text("file")).await
+                self.delete_cell(cell, text("file"), args["old_code"].as_str(), line(args))
+                    .await
             }
             "list_jobs" => self.list_jobs().await,
             "read_job_log" => self.read_job_log(text("job"), args["lines"].as_u64()).await,
@@ -336,6 +341,13 @@ impl Tools {
                     code,
                     language: text("language"),
                     cell: text(if name == "add_cell" { "after" } else { "cell" }),
+                    read: args[if name == "add_cell" {
+                        "after_code"
+                    } else {
+                        "old_code"
+                    }]
+                    .as_str(),
+                    line: line(args),
                     run: args["run"].as_bool().unwrap_or(true),
                     timeout: timeout(args),
                 };
@@ -611,6 +623,9 @@ impl Tools {
     }
 
     async fn get_outputs(&self, file: &str, cell: Option<&str>) -> Result<Vec<Value>> {
+        if quarto::is_quarto(file) {
+            return self.quarto_outputs(file, cell).await;
+        }
         let client = self.client().await?;
         let path = self.path(file);
         let outputs: FileOutputs = client.file_outputs(&path).await?;
@@ -626,37 +641,47 @@ impl Tools {
             })]);
         }
         let mut rendered = Rendered {
-            text: format!(
-                "{file}: outputs of the last run of {} cell{}\n",
-                cells.len(),
-                if cells.len() == 1 { "" } else { "s" }
-            ),
+            text: outputs_of(file, cells.len()),
             ..Default::default()
         };
         for cell in cells {
-            let mut head = format!("\n## {} ({})", cell.cell_id, cell.language);
-            match (&cell.status, cell.finished_ms) {
-                (Some(status), Some(finished)) => head.push_str(&format!(
-                    " · {status} · took {} · {} ago",
-                    text::duration_ms(finished - cell.started_ms),
-                    ago(now_ms() - finished)
-                )),
-                _ => head.push_str(" · still running"),
-            }
-            rendered.text.push_str(&head);
-            rendered.text.push('\n');
-            let before = rendered.text.len();
-            for output in &cell.outputs {
-                rendered.add_output(output);
-            }
-            if rendered.text.len() == before {
-                rendered.text.push_str("(no output)\n");
-            }
+            render_outputs(&mut rendered, &cell.cell_id, cell, "");
         }
         let mut items = vec![text_item(&rendered.finished_text())];
         items.extend(images(&client, &rendered).await);
         Ok(items)
     }
+}
+
+fn outputs_of(file: &str, cells: usize) -> String {
+    let s = if cells == 1 { "" } else { "s" };
+    format!("{file}: outputs of the last run of {cells} cell{s}\n")
+}
+
+/// Adds what `cell` showed under its `name` and a `note`.
+fn render_outputs(rendered: &mut Rendered, name: &str, cell: &CellOutputs, note: &str) {
+    let mut head = format!("\n## {name} ({})", cell.language);
+    match (&cell.status, cell.finished_ms) {
+        (Some(status), Some(finished)) => head.push_str(&format!(
+            " · {status} · took {} · {} ago",
+            text::duration_ms(finished - cell.started_ms),
+            ago(now_ms() - finished)
+        )),
+        _ => head.push_str(" · still running"),
+    }
+    rendered.text.push_str(&format!("{head}\n{note}"));
+    let before = rendered.text.len();
+    for output in &cell.outputs {
+        rendered.add_output(output);
+    }
+    if rendered.text.len() == before {
+        rendered.text.push_str("(no output)\n");
+    }
+}
+
+/// The line of a chunk, as an agent gives it.
+fn line(args: &Value) -> Option<u32> {
+    args["line"].as_u64().and_then(|line| line.try_into().ok())
 }
 
 /// What a run printed and how it ended.
@@ -687,6 +712,7 @@ async fn run(
     by: Option<&str>,
     timeout: Duration,
 ) -> Result<Outcome> {
+    let quarto_text = cell.as_ref().and_then(|cell| quarto::text_with(cell, code));
     client.subscribe(&session.id, None).await?;
     let started = Instant::now();
     let started_run: sandhill_proto::RunStarted = client
@@ -696,7 +722,7 @@ async fn run(
             cell,
             quiet: false,
             by: by.map(Into::into),
-            quarto_text: None,
+            quarto_text,
             chunk_lines: None,
         })
         .await?;
@@ -897,18 +923,30 @@ fn tool_list(explore: bool, guided: bool) -> Value {
         {
             "name": "get_focus",
             "title": "See where the user is",
-            "description": "Where the user is in Sandhill: the document in front, its current cell (the chunk with the cursor, or the selected notebook cell) with that cell's code, the cursor line, the selected text, the documents open, and the document this conversation is about. Use it when the user says \"this cell\", \"here\" or \"the selection\".",
+            "description": "Where the user is in Sandhill: the document in front, its current cell (the chunk with the cursor, or the selected notebook cell) with that cell's code as it is now, the cursor line, the selected text, the documents open, and the document this conversation is about. Use it when the user says \"this cell\", \"here\" or \"the selection\".",
             "inputSchema": {"type": "object", "properties": {}},
+            "annotations": {"readOnlyHint": true},
+        },
+        {
+            "name": "read_cells",
+            "title": "Read a document's chunks",
+            "description": "Read the chunks of a Quarto (.qmd) or R Markdown (.Rmd) document as they are now, each with its id, the line it starts on and its code. While the document is open in Sandhill this is what the user sees, also what they typed and have not saved, which the file on disk doesn't have. Read them here before edit_cell or delete_cell, whose `old_code` is this code. For a notebook, a script or the text between chunks, read the file.",
+            "inputSchema": {"type": "object", "properties": {
+                "file": {"type": "string", "description": "The document, relative to the project folder or absolute. Same default as add_cell."},
+                "cell": {"type": "string", "description": "Only this chunk."},
+            }},
             "annotations": {"readOnlyHint": true},
         },
         {
             "name": "add_cell",
             "title": "Add code to the user's document",
-            "description": "Write code into the user's document as a new code cell and run it there, so the user sees the code and its output together, as if they had written it. By default the cell goes into the document this conversation is about (else the one in front), right below the user's current cell (else after the last cell). Runs in the document's own R or Python session and returns the output, errors and plots. A Quarto/R Markdown chunk, a notebook cell, or for a script, code at its end. If the document is open in Sandhill, the edit happens in the editor, so the user can undo it. When the user has chosen to have your code go to the Console, the code runs in the Console in the document's session instead, and the document is left as it is.",
+            "description": "Write code into the user's document as a new code cell and run it there, so the user sees the code and its output together, as if they had written it. By default the cell goes into the document this conversation is about (else the one in front), right below the user's current cell (else after the last cell). Runs in the document's own R or Python session and returns the output, errors and plots. A Quarto/R Markdown chunk, a notebook cell, or for a script, code at its end. If the document is open in Sandhill, the edit happens in the editor, so the user can undo it; a Quarto/R Markdown document is then left unsaved for them to look first. Prefer this and edit_cell to writing a .qmd or .Rmd file yourself: they see what the user has typed and not saved. When the user has chosen to have your code go to the Console, the code runs in the Console in the document's session instead, and the document is left as it is.",
             "inputSchema": {"type": "object", "required": ["code"], "properties": {
                 "code": {"type": "string", "description": "The cell's code, without fences."},
                 "file": {"type": "string", "description": "The document, relative to the project folder or absolute."},
-                "after": {"type": "string", "description": "Put the cell after this cell id (a chunk label, chunk-<n>, or notebook cell id)."},
+                "after": {"type": "string", "description": "Put the cell after this cell id (a chunk label, chunk-<n>, or notebook cell id). Leave it out for where the user is, below the cell you added there last."},
+                "after_code": {"type": "string", "description": "With `after` chunk-<n> in a Quarto/R Markdown document: the code of that chunk as you read it, since chunk numbers change as the user edits."},
+                "line": {"type": "number", "description": "Only when several chunks have that code: the line the one you mean starts on."},
                 "language": {"type": "string", "enum": ["r", "python"], "description": "For a new chunk in a Quarto/R Markdown document; by default the language of the cell before it."},
                 "run": {"type": "boolean", "description": "Run the cell (default true)."},
                 "timeout_seconds": {"type": "number", "description": "How long to wait for it to finish (default 120)."},
@@ -918,10 +956,12 @@ fn tool_list(explore: bool, guided: bool) -> Value {
         {
             "name": "edit_cell",
             "title": "Change a cell in the user's document",
-            "description": "Replace the code of a cell in the user's document and run it again, for fixing a cell that failed or changing one the user points at. Same defaults as add_cell for the document.",
+            "description": "Replace the code of a cell in the user's document and run it again, for fixing a cell that failed or changing one the user points at. Same defaults as add_cell for the document. In a Quarto/R Markdown document give the chunk's present code as `old_code`: the change is made only if the chunk still holds it, and otherwise you are told what is there now.",
             "inputSchema": {"type": "object", "required": ["cell", "code"], "properties": {
                 "cell": {"type": "string", "description": "The cell id: a chunk label, chunk-<n>, or notebook cell id (as add_cell and get_focus give them)."},
                 "code": {"type": "string", "description": "The cell's new code."},
+                "old_code": {"type": "string", "description": "The cell's code as you read it, all of it, without fences. Needed in a Quarto/R Markdown document."},
+                "line": {"type": "number", "description": "Only when several chunks have that code: the line the one you mean starts on."},
                 "file": {"type": "string", "description": "The document, relative to the project folder or absolute."},
                 "run": {"type": "boolean", "description": "Run the cell (default true)."},
                 "timeout_seconds": {"type": "number", "description": "How long to wait for it to finish (default 120)."},
@@ -931,9 +971,11 @@ fn tool_list(explore: bool, guided: bool) -> Value {
         {
             "name": "delete_cell",
             "title": "Delete a cell of the user's notebook",
-            "description": "Delete a cell of a Jupyter notebook (.ipynb). If the notebook is open in Sandhill, the user sees where the cell was and can bring it back. Quarto and R Markdown chunks can't be deleted this way.",
+            "description": "Delete a cell of a Jupyter notebook (.ipynb), or a chunk of a Quarto/R Markdown document that is open in Sandhill (not of one that isn't). In an open document the user sees where the cell was and can bring it back.",
             "inputSchema": {"type": "object", "required": ["cell"], "properties": {
-                "cell": {"type": "string", "description": "The notebook cell id (as get_focus and add_cell give them)."},
+                "cell": {"type": "string", "description": "The cell id (as get_focus and add_cell give them)."},
+                "old_code": {"type": "string", "description": "A chunk's code as you read it, all of it, without fences. Needed in a Quarto/R Markdown document."},
+                "line": {"type": "number", "description": "Only when several chunks have that code: the line the one you mean starts on."},
                 "file": {"type": "string", "description": "The notebook, relative to the project folder or absolute. Same default as add_cell."},
             }},
             "annotations": {"readOnlyHint": false, "destructiveHint": true},
@@ -1025,7 +1067,7 @@ fn tool_list(explore: bool, guided: bool) -> Value {
         {
             "name": "get_outputs",
             "title": "Read a document's outputs",
-            "description": "Read the outputs a Quarto (.qmd), R Markdown (.Rmd), Jupyter (.ipynb) document or R/Python script got the last time each of its cells ran in Sandhill: printed text, values, errors and plots. Cells are named by their chunk label (or chunk-<n>) or notebook cell id.",
+            "description": "Read the outputs a Quarto (.qmd), R Markdown (.Rmd), Jupyter (.ipynb) document or R/Python script got the last time each of its cells ran in Sandhill: printed text, values, errors and plots. Cells are named by their chunk label (or chunk-<n>) or notebook cell id. In a Quarto/R Markdown document chunk-<n> is the n-th chunk now, so each result comes with the code it is of.",
             "inputSchema": {"type": "object", "required": ["file"], "properties": {
                 "file": {"type": "string", "description": "The document, relative to the project folder or absolute."},
                 "cell": {"type": "string", "description": "Only this cell."},

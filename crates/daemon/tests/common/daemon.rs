@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use sandhill_daemon::{Daemon, StateDir};
+use sandhill_daemon::{Daemon, DaemonOptions, StateDir};
 use sandhill_proto::client::Client;
 use sandhill_proto::{Call, CellRef, EVENT_RUN_FINISHED, RunStarted};
 use tokio::net::UnixListener;
@@ -21,6 +21,23 @@ pub struct TestDaemon {
 impl TestDaemon {
     pub async fn start(state: &Path) -> Self {
         let daemon = Daemon::open(StateDir::new(state)).await.unwrap();
+        Self::serve(daemon, state)
+    }
+
+    /// One whose terminals run under `sandhilld`, not this test, with a home
+    /// folder of their own.
+    pub async fn with_terminals(state: &Path, sandhilld: &str) -> Self {
+        std::fs::create_dir_all(state).unwrap();
+        let options = DaemonOptions {
+            executable: super::subprocess::sandhilld_with_own_home(sandhilld, state),
+            socket: state.join("test.sock"),
+            started_by: String::new(),
+        };
+        let opened = Daemon::open_with(StateDir::new(state), options).await;
+        Self::serve(opened.unwrap(), state)
+    }
+
+    fn serve(daemon: Arc<Daemon>, state: &Path) -> Self {
         let socket = state.join("test.sock");
         let _ = std::fs::remove_file(&socket);
         let listener = UnixListener::bind(&socket).unwrap();

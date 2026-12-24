@@ -27,13 +27,17 @@ def option(flag):
 
 settings = json.loads(option("--settings"))
 hooks = settings["hooks"]
-assert os.environ["MCP_TOOL_TIMEOUT"] == "725000"
 allowed = settings["permissions"]["allow"]
-assert "mcp__sandhill__guide_run" in allowed
+# Only a guided analysis has the Guide to run, and waits for it.
+guided = Path(".sandhill/analysis.json").is_file()
+assert os.environ.get("MCP_TOOL_TIMEOUT") == ("725000" if guided else None)
+assert ("mcp__sandhill__guide_run" in allowed) == guided
 assert "mcp__sandhill__guide_notebook" not in allowed
 server = json.loads(option("--mcp-config"))["mcpServers"]["sandhill"]
 transcript = Path(__file__).with_name("claude-guide-transcript.jsonl")
 messages = Path(__file__).with_name("claude-guide-messages.jsonl")
+# What each tool answered, for the tests that read it.
+answers = Path(__file__).with_name("answers.jsonl")
 # "cancel", "silent" or "quit", written by a test while a Guide run waits:
 # Claude stops waiting for it, telling the server or not, or quits.
 give_up = Path(__file__).with_name("give-up")
@@ -86,6 +90,9 @@ with subprocess.Popen([server["command"], *server["args"]],
         hook("PreToolUse", **details)
         reply = request("tools/call", dict(name=name, arguments=arguments))
         text = reply["content"][0]["text"]
+        said = "\n".join(part.get("text", "") for part in reply["content"])
+        with answers.open("a") as log:
+            log.write(json.dumps(dict(tool=name, text=said, error=bool(reply.get("isError")))) + "\n")
         if reply.get("isError"):
             hook("PostToolUseFailure", error=text, **details)
         else:
@@ -107,10 +114,10 @@ with subprocess.Popen([server["command"], *server["args"]],
             if text.startswith("Bypass"):
                 mode = "bypassPermissions"
             answer = tool("guide_run", {"step": "quality"})
-        elif text.startswith("Guide tool "):
+        elif text.startswith(("Guide tool ", "Page tool ")):
             # "Guide tool guide_run {json}": the tool, as asked; the next
             # one after " | ", once the test says so.
-            for n, asked in enumerate(text.removeprefix("Guide tool ").split(" | ")):
+            for n, asked in enumerate(text.split(" tool ", 1)[1].split(" | ")):
                 go_on = give_up.with_name("go-on")
                 while n and not go_on.is_file():
                     time.sleep(0.05)
@@ -144,8 +151,9 @@ with subprocess.Popen([server["command"], *server["args"]],
     hook("SessionStart", source="startup", model="claude-test")
     request("initialize", {"protocolVersion": "2025-06-18"})
     tools = {entry["name"]: entry for entry in request("tools/list")["tools"]}
-    assert tools["guide_run"]["annotations"]["readOnlyHint"] is False
-    assert "cores" in tools["guide_suggest"]["inputSchema"]["properties"]["changes"]["properties"]
+    if guided:
+        assert tools["guide_run"]["annotations"]["readOnlyHint"] is False
+        assert "cores" in tools["guide_suggest"]["inputSchema"]["properties"]["changes"]["properties"]
     os.write(1, "❯ ".encode())
     if "--" in args[:-1]:
         prompt(option("--"))

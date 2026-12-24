@@ -1419,10 +1419,10 @@ pub fn ask_view(ask: &Ask, linked: Option<&str>, agent: &str) -> AskView {
             };
             plain(wants(&format!("read {name}")), None, view)
         }
-        "grep" | "glob" | "list_variables" | "list_sessions" | "get_focus" | "get_outputs"
-        | "list_jobs" | "read_job_log" | "get_console" | "get_plots" | "view_table"
-        | "get_help" | "list_packages" | "guide_state" | "guide_suggest" | "quick_state"
-        | "quick_suggest" | "quick_make" | "notes_read" | "notes_suggest" => {
+        "grep" | "glob" | "list_variables" | "list_sessions" | "get_focus" | "read_cells"
+        | "get_outputs" | "list_jobs" | "read_job_log" | "get_console" | "get_plots"
+        | "view_table" | "get_help" | "list_packages" | "guide_state" | "guide_suggest"
+        | "quick_state" | "quick_suggest" | "quick_make" | "notes_read" | "notes_suggest" => {
             let title = if view.desc.is_empty() {
                 wants(&format!("use {}", view.name))
             } else {

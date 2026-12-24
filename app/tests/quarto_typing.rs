@@ -170,7 +170,22 @@ fn typing_in_a_page_of_300_chunks() {
         ("in the text near the end", "## TP53 in sample 290", 2),
     ];
     let typed = "counts of the largest gene in every sample ";
-    for (what, by, below) in places {
+    // Once more with a chunk an agent added, whose Keep and Undo wait.
+    let twice = places.map(|(what, by, below)| (what, by, below, false));
+    let added = places[1..3].iter();
+    let added = added.map(|(what, by, below)| (*what, *by, *below, true));
+    let mut waits = false;
+    for (what, by, below, agent) in twice.into_iter().chain(added) {
+        if agent && !waits {
+            s.say("caret 0 0 0");
+            s.say("agent-edit added = 1");
+            s.say("agent cells state");
+            waits = true;
+        }
+        let what = match agent {
+            true => format!("{what}, an agent's change waiting"),
+            false => what.to_owned(),
+        };
         let line = line_of(&s.doc().text, by) + below;
         if below == 0 {
             // An empty line in the chunk.

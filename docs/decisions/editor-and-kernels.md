@@ -73,7 +73,12 @@ by sentence); where an older plan differs, this wins.
     (`add_cell`, `edit_cell`, `delete_cell`), the file stays unsaved, as
     in today's Source view, so he can look and undo before saving
     (Juanjose, 2026-12-04, Q622). This replaces the plan's "make the
-    change, save" for the cell tools before phase 3.
+    change, save" for the cell tools before phase 3. It is one ⌘Z, with
+    Keep and Undo under the chunk until one is pressed, also after a save
+    and after opening the file again (built 2026-12-24). An agent names a
+    chunk by the code it read, not only its number: when the chunk was
+    changed, moved or deleted since, nothing is changed and the agent is
+    told why. What an agent may do without asking is as in `agents.md`.
   - The page comes back as it was left when another tab or project was
     in front: its unsaved text, the caret, the scrolling, the run lines
     and the results (Juanjose, 2026-12-22). So does every file with the

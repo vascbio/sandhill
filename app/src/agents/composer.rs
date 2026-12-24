@@ -4,7 +4,7 @@
 //! (cells of the notebooks named with @). Drawing is in `agents::view`.
 
 use sandhill_daemon::qmd;
-use sandhill_proto::{AgentOptions, TerminalInfo};
+use sandhill_proto::{AgentOptions, DELETED_CHUNK, TerminalInfo};
 use serde_json::{Value, json};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -867,17 +867,27 @@ pub fn document_cells(path: &str, text: &str) -> Vec<DocCell> {
         .collect()
 }
 
-/// A document's cells as # menu items: "cell 3", with its first line.
+/// A document's cells as # menu items: "cell 3", with its first line. A
+/// Quarto chunk says its code too: its id can be another chunk's by the
+/// time the message arrives, and the daemon looks it up by both.
 pub fn cell_mentions(path: &str, name: &str, cells: &[DocCell]) -> Vec<Mention> {
+    let quarto = !path.to_lowercase().ends_with(".ipynb");
+    let item = |cell: &DocCell| {
+        let mut item = json!({
+            "kind": "chunk",
+            "name": format!("{name} › {}", cell.name),
+            "path": path,
+            "cell": cell.id,
+        });
+        if quarto {
+            item["text"] = json!(cell.code);
+        }
+        item
+    };
     cells
         .iter()
         .map(|cell| Mention {
-            item: json!({
-                "kind": "chunk",
-                "name": format!("{name} › {}", cell.name),
-                "path": path,
-                "cell": cell.id,
-            }),
+            item: item(cell),
             source: None,
             label: Some(cell.name.clone()),
             detail: cell
@@ -888,6 +898,46 @@ pub fn cell_mentions(path: &str, name: &str, cells: &[DocCell]) -> Vec<Mention> 
                 .map(str::to_string),
         })
         .collect()
+}
+
+/// The chips of `refs` that name a chunk of the document `path` (within its
+/// project), as its chunks are now, `cells`. `moved` says what a chunk's id
+/// became. One deleted since keeps the code it had.
+pub fn chunks_now(
+    refs: &mut [Value],
+    path: &str,
+    moved: impl Fn(&str) -> Option<String>,
+    cells: &[DocCell],
+) {
+    let name = crate::welcome::base_name(path);
+    let now = cell_mentions(path, name, cells);
+    for r in refs.iter_mut() {
+        if ref_kind(r) != "chunk" || r["path"] != path {
+            continue;
+        }
+        if let Some(id) = r["cell"].as_str().and_then(&moved) {
+            r["cell"] = json!(id);
+        }
+        if let Some(chunk) = now.iter().find(|m| m.item["cell"] == r["cell"]) {
+            *r = chunk.item.clone();
+        }
+    }
+}
+
+/// A chip of a chunk deleted since goes as the code it had, which is no
+/// chunk of the document any more.
+pub fn deleted_chunk(r: &mut Value) {
+    let deleted = r["cell"]
+        .as_str()
+        .is_some_and(|id| id.starts_with(DELETED_CHUNK));
+    if ref_kind(r) == "chunk" && deleted {
+        *r = json!({
+            "kind": "selection",
+            "name": format!("{} (deleted since)", ref_name(r)),
+            "path": r["path"],
+            "text": r["text"],
+        });
+    }
 }
 
 /// The # menu: the cells matching `query` (a number finds that cell, words

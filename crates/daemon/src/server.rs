@@ -2056,35 +2056,10 @@ impl Daemon {
             Call::GetFocus { project } => {
                 serde_json::to_value(self.windows.focus(&projects::normalize(&project)?))?
             }
-            Call::AddCell {
-                file,
-                code,
-                language,
-                after,
-                run,
-                project,
-                by,
-            } => {
-                self.add_cell(file, code, language, after, run, project, by)
-                    .await?
-            }
-            Call::EditCell {
-                file,
-                cell_id,
-                code,
-                run,
-                project,
-                by,
-            } => {
-                self.edit_cell(file, cell_id, code, run, project, by)
-                    .await?
-            }
-            Call::DeleteCell {
-                file,
-                cell_id,
-                project,
-                by,
-            } => self.delete_cell(file, cell_id, project, by).await?,
+            call @ Call::AddCell { .. } => self.add_cell(call).await?,
+            call @ Call::EditCell { .. } => self.edit_cell(call).await?,
+            call @ Call::DeleteCell { .. } => self.delete_cell(call).await?,
+            Call::ReadChunks { file } => self.read_chunks(file).await?,
             Call::Answer { id, result, error } => {
                 let answer = match (result, error) {
                     (_, Some(error)) => Err(error),
@@ -2120,6 +2095,8 @@ fn on_disk(file: String, edited: cells::Edited) -> CellEdited {
         language: edited.language,
         in_window: false,
         kernel: edited.kernel,
+        after: edited.after,
+        unsaved: false,
     }
 }
 
