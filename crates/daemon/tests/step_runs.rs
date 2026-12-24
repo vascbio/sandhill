@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
+use sandhill_daemon::kernel;
 use sandhill_daemon::quick::{folder, guided, step_result};
 use sandhill_proto::client::{Client, ClientError};
 use sandhill_proto::{
@@ -805,6 +806,81 @@ async fn r_and_python_stay_while_no_daemon_runs() {
         })
         .await;
     }
+}
+
+/// A kernel stuck in code that takes no interrupt ends when it is forced
+/// to, and so does the shell that keeps Ark on Linux: under the daemon that
+/// started it, and on Linux under the next one, which only took it over (a
+/// Mac never kills by a saved number).
+#[tokio::test]
+async fn a_stuck_kernel_ends_when_forced() {
+    for mut world in worlds().await {
+        for (taken_over, all) in [(false, false), (false, true), (true, false), (true, true)] {
+            if taken_over && !cfg!(target_os = "linux") {
+                continue;
+            }
+            let window = world.window().await;
+            let session = window.session.clone();
+            world.idle(&window).await;
+            let sessions = window.client.list_sessions().await.unwrap();
+            let pid = sessions.iter().find(|s| s.id == session).unwrap().pid;
+            let pid = pid.unwrap();
+            let daemon = world.child.id().unwrap();
+            let keeper = parent(pid).filter(|parent| ![1, daemon].contains(parent));
+
+            let stuck = world.path("stuck");
+            let file = json!(stuck).to_string();
+            let code = match world.language {
+                GuidedLanguage::R => {
+                    format!("suspendInterrupts({{ file.create({file}); repeat Sys.sleep(1) }})")
+                }
+                GuidedLanguage::Python => format!(
+                    "import time\nopen({file}, 'w').close()\nwhile True:\n    try:\n        \
+                     time.sleep(1)\n    except KeyboardInterrupt:\n        pass"
+                ),
+            };
+            window
+                .client
+                .execute_quietly(&session, &code)
+                .await
+                .unwrap();
+            until("the stuck code", || stuck.exists()).await;
+            std::fs::remove_file(&stuck).unwrap();
+            if taken_over {
+                world.kill().await;
+                world.restart();
+            }
+            let client = world.client().await;
+            assert!(kernel::pid_alive(pid));
+            if all {
+                let stop = Call::StopResources { force: true };
+                let stopped: Value = client.call(stop).await.unwrap();
+                assert_eq!(stopped["stopped"], true, "{stopped}");
+            } else {
+                let force = Call::ForceStop { session };
+                client.call::<Value>(force).await.unwrap();
+            }
+            let ended = || {
+                let mut left = keeper.iter().chain([&pid]);
+                !left.any(|pid| kernel::pid_alive(*pid))
+            };
+            until("the kernel and its keeper to end", ended).await;
+            if all {
+                // It starts nothing more until the next one.
+                world.kill().await;
+                world.restart();
+            }
+        }
+    }
+}
+
+/// The process that started `pid` and is still there, or 1.
+fn parent(pid: u32) -> Option<u32> {
+    let ps = std::process::Command::new("ps")
+        .args(["-o", "ppid=", "-p", &pid.to_string()])
+        .output()
+        .unwrap();
+    String::from_utf8(ps.stdout).unwrap().trim().parse().ok()
 }
 
 /// The daemon killed before the request is sent, while R is at it, after

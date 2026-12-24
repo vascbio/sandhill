@@ -891,7 +891,8 @@ middle of each.
 - `steps.R` has the `load` lines of each opening, as before.
 - Not covered: CUT&RUN's Pathways found no terms in so small a study, so it drew
   no figures there. limma and edgeR aren't on the server, so ATAC-seq has them
-  only in the tests.
+  only in the tests. The server's open and closed rounds ran before Ark was kept
+  there (below), the killed ones after.
 
 **Tests.** `crates/daemon/tests/step_runs/figures.rs` (real Ark and IRkernel: the
 daemon ended at every request, between the tables and the figures, and between
@@ -914,7 +915,8 @@ What came out differently:
   server a killed or updated daemon lost the run ("R stopped"), and every other R
   that Ark ran, since long before this plan. Phase 3 didn't kill the daemon there,
   and the Mac, IRkernel and Sandhill's lock don't have it. A small shell stays as
-  Ark's parent now. An R that an older daemon started still ends with it, once.
+  Ark's parent now, and ends with it, also when a stuck R is forced to
+  (`tests/step_runs.rs`). An R that an older daemon started still ends with it, once.
   Without `setsid` on the server nothing changes, and the daemon's log says so.
 - **A Signal figure** saved with Save as Figure opened as a file's tab instead of
   in the plot window, because the window looked for the picture before it had
@@ -950,6 +952,10 @@ What came out differently:
   It did before this phase as well. Nothing saved changes.
 - The volcano places its genes' names by chance, so two runs of one step give
   pictures that differ in where the names stand.
+- On Linux, `tests/lifecycle.rs` built with musl, as the servers' daemon is,
+  crashed with a memory fault in 3 of 6 rounds when its tests ran side by side.
+  It did so before this phase as well (also 3 of 6), and each test passes
+  alone. The cause wasn't looked for.
 
 ### Phase 5: telling you (small to medium)
 
