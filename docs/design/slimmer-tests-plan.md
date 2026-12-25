@@ -4,8 +4,7 @@ Written on 2026-12-25 for Juanjose, who asked that day to slim down the 800 or
 so big tests ("把那约 800 项大的测试精简一下") and then all of them
 ("将所有测试都精简一下"). **His answer (Q1836, 2026-12-25): B**, the way of
 running, the waste and the repeats: steps 1 to 5 of section 7, each merged
-alone. Status: steps 1, 2 and 4 are built (sections 11 to 13); steps 3 and 5
-are open.
+alone. Status: steps 1 to 4 are built (sections 11 to 14); step 5 is open.
 
 The page for him, in Chinese:
 [`ui/slimmer-tests/index.html`](ui/slimmer-tests/index.html).
@@ -801,6 +800,78 @@ kept elsewhere.
 - **Once only**, in the first full run:
   `cell_map::figures::a_figure_from_seurat_has_the_maps_own_dots`. The test lets
   one warning of Seurat's through by its words, and here R's "Warning message:"
-  came as a piece of its own. It passed alone and in the final run. Not mended.
+  came as a piece of its own. It passed alone and in the final run. Mended in
+  step 3.
 - **The held tests** ran twice with nothing else in their final form, and in
   the final run beside the other thread's build: all passed.
+
+## 14. Step 3 as built (2026-12-25)
+
+The repeats of section 3.2 are out, a commit for each group (A and B share
+theirs), and the shaky figure test of step 2 is mended. Sandhill itself is
+unchanged. 16 big tests went, one became five, and there are 116 lines fewer.
+
+**Where the rule of each test that went is tested now:**
+
+| Test that went | Tested now by |
+| --- | --- |
+| Daemon, `step_runs::tables`: `a_blots_comparison_that_ends_early_is_put_away`, `…_keeps_the_old_files_until_the_end`, `…_is_put_in_place_as_one` | RT-qPCR's three (`a_pcr_comparison_…`), `a_blots_comparison_goes_on_at_every_request` with a blot's own files, and the small `a_run_leaves_one_outcome_once`, which takes a blot now |
+| App, `blots_draw_errors`, Compare groups: figure not drawn, table not saved, R stopped; and with the project closed: figure not drawn, R stopped, Stop | the same six in `qpcr_draw_errors`; on a blot's page `compare_groups_can_be_stopped` and `a_table_not_saved_while_the_project_is_closed_is_told` |
+| App, `blots_draw_errors`: Normalise's figures not drawn, and stopped | the same two of a step that has only figures in `qpcr_draw_errors`: `reference_genes_says_why_its_figure_was_not_drawn`, `reference_genes_can_be_stopped_while_it_draws`; on Normalise's own page `normalise_says_when_r_stopped`, `normalise_stays_done_when_its_figures_are_stopped`, and `the_steps_say_when_there_is_no_r` |
+| App, `guide_closing::closing_names_the_step_that_goes_on_and_its_result_is_there_later` | `step_runs`: `a_closed_projects_step_goes_on_and_is_joined` (Cancel, the question and its buttons) and `a_step_that_finished_meanwhile_says_when`; `step_runs_figures` for Find changed genes' words and its line in History. That every file is there is checked in each of the five new tests |
+| `guide_closing::quitting_names_the_step_that_goes_on_without_the_window` | `step_runs::quitting_leaves_the_step_to_the_background_program` |
+| `guide_closing::stop_all_ends_a_long_step_in_seconds` | `step_runs::stop_all_stops_the_step` |
+| `guide_closing::an_r_that_an_agent_used_stays` | the daemon's `close_project::a_kernel_in_use_stays_and_the_guide_takes_it_back` |
+| `step_runs::stop_kernels_and_close_stops_the_step` | `step_runs::stop_kernels_and_close_ends_an_agents_card`, which checks its words, History and `steps.R` too |
+
+**What else changed:**
+- **B.** 30 tests that ran in both R kernels run in one: IRkernel for Compare
+  groups, Ark for the rest, and the first R there is where that one is
+  missing. In `figures.rs` the two that section 3.2 names keep both, and so do
+  three more: R gone between two requests, and the two of missing figures.
+  The tests about stopping, killing and errors keep both as well. Those of
+  results on another disk ran in one before, and Compare groups' among them
+  take IRkernel now too.
+- **D.** The five Guides are `closing_leaves_bulk_rna_seqs_step` and its four
+  neighbours.
+- **E.** CUT&RUN's test is called what it checks now:
+  `the_ai_finds_changed_regions_by_the_spike_in`.
+- **F.** Immunofluorescence opens Sandhill twice instead of three times. Only
+  its card goes away until the report is written again, so a first report has
+  to be there. RT-qPCR's and Western blot's opened it once already.
+- **The figure test** (`cell_map`) collects what R says and judges it whole:
+  nothing, or Seurat's one warning. Anything more still fails.
+
+**A slip on the way.** The small test's new row for a blot first named
+RT-qPCR's file, and 10,000 cases said so at once: Sandhill always writes a
+blot's comparison into its own file. With that name mended all 10,000 pass.
+The daemon was right.
+
+**Tried again on the final code.** Four rules were broken in the program, one
+at a time, and the test that has to notice each did: answers changed while a
+blot's comparison ran (the gap of section 4.2), a blot's older comparison left
+standing when R ends, Stop that doesn't reach Ark, and a page that doesn't say
+that Stop Kernels and Close stopped the step.
+
+**Runs.** "Before" is step 2's first full run and "after" this step's on its
+final code. The 847 big tests that this step doesn't touch took 6,232 s and
+6,103 s, so the two compare.
+
+| Group | Before, added up | After |
+| --- | ---: | ---: |
+| A. A blot's comparison in the daemon (4 tests, now 1) | 121 s | 15 s |
+| B. One R kernel (the other 29 tests) | 769 s | 416 s |
+| C. A blot's page after a problem (13 tests, now 5) | 102 s | 33 s |
+| D. Closing and quitting (8 tests, now 7) | 160 s | 91 s |
+| E. The AI's walks (3 tests) | 163 s | 58 s |
+| F. The Report pages (11 tests) | 55 s | 31 s |
+
+- **The whole run**: 3,856 tests in 8.2 minutes, 116.7 added up, where it was
+  3,868 in 9.1 and 130.9. By name exactly the tests above went and came.
+- **Less than planned**, about 725 s and not 1,020. Most of the difference is
+  in group B, whose tests in `figures.rs` step 2 had already made quicker.
+- **3,852 passed and 4 failed**, the four known from steps 2 and 4: `own_lock`
+  and `own_environment` inside the lock that this run was itself in,
+  `no_figure_has_bold_text`, and PubOmixR's version. 147 were skipped and 27
+  left out a part, the same ones as before.
+- **clippy** and `cargo fmt` are clean on the final code on both sides.
