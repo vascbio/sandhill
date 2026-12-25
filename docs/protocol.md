@@ -3607,13 +3607,13 @@ until Run or Don't Run in a window. Nothing else starts what it asks for.
 | Method | Params | Result |
 |---|---|---|
 | `asked_guide_run` | `project` | `GuideAsked` or null, for a window that opens the project |
-| `approve_guide_run` | `project`, `asked`, `rows?`, `plans?`, `forms?` | `GuideApproved`, or null when the Guide changed since the agent asked: the card then says what, and nothing runs. This window may start the first step. `rows` is what the card showed; `plans` (`GuideStepPlan`) is what its steps ask for when they begin with no window there; `forms` (`GuideStepForm`: `{step, form}`) is what their pages held, which only the app reads |
+| `approve_guide_run` | `project`, `asked`, `rows?`, `plans?`, `forms?` | `GuideApproved`, or null when the Guide changed since the agent asked: the card then says what, and nothing runs. This window may start the first step. `rows` is what the card changes on its page, for History; `plans` (`GuideStepPlan`) is what its steps ask for when they begin with no window there; `forms` (`GuideStepForm`: `{step, form}`) is what their pages held, which only the app reads |
 | `decline_guide_run` | `project`, `asked` | null; the agent is told |
 | `waiting_guide_cards` | | `[GuideCardNews]`: what waits for the analyst in every project of the device, open or not |
 
-`GuideAsked` is `{id, card, asked_ago_ms, waits, rows?, changed?}`: `waits`
-while the agent's call still does, `rows` the choices that change, and
-`changed` what is no longer as it was.
+`GuideAsked` is `{id, card, asked_ago_ms, waits, changed?}`: `waits` while the
+agent's call still does, and `changed` what is no longer as it was. The window
+that shows the card says each choice it names beside what its own page has.
 
 - **Only a window answers.** That is a connection that has the project open and
   never spoke for an agent (`Windows::decides`). Anybody else is refused, also
@@ -3622,7 +3622,8 @@ while the agent's call still does, `rows` the choices that change, and
   step's state and last run, the samples, cutoffs, counts and the rest), and
   compares it at Run.
 - With the project open the agent's call waits for the answer, and the window is
-  first asked which choices change (`guide_run`, answered with `answer`). With
+  first asked whether its Guide takes the request (`guide_run`, answered with
+  `answer`). With
   the project closed, or once it closes, the call ends with
   `status: "waiting"`. What comes of the card then goes with the next message
   to that conversation, once.

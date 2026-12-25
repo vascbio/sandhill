@@ -161,7 +161,8 @@ pub(crate) struct Tell {
 
 impl Approved {
     /// Of the waiting card `asked`, with Run on it: one Run, one card, so
-    /// it keeps the id. `changes` is what it showed.
+    /// it keeps the id. `changes` is what it changes on its first step's
+    /// page, in the window that Run was pressed in.
     pub fn new(asked: &Asked, changes: Vec<GuideChangeRow>, chosen: Chosen) -> Self {
         let mut waits = vec![asked.card.request.step];
         waits.extend(&asked.card.request.then);
@@ -463,7 +464,6 @@ mod tests {
             None,
             GuidedKind::SingleCell,
             card(from, length),
-            None,
             Default::default(),
         );
         asked.request = Some(7);

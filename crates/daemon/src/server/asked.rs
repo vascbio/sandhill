@@ -34,7 +34,7 @@ impl Daemon {
     ) -> Result<Value> {
         self.settle_place(&project).await;
         // What is open or unfinished in the window is said now.
-        let rows = self.windows.card_rows(&project, &card).await?;
+        self.windows.card_fits(&project, &card).await?;
         let mut cards = self.approvals.cards.lock().await;
         ensure!(!self.at_work(&cards, &project), TAKEN);
         let root = PathBuf::from(&project);
@@ -43,14 +43,7 @@ impl Daemon {
             guide_work::validate_run(&root, &analysis, &card.request)?;
             let project = root.to_string_lossy().into_owned();
             let number = number::of(&root);
-            Ok(Asked::new(
-                project,
-                number,
-                analysis.kind,
-                card,
-                rows,
-                holds,
-            ))
+            Ok(Asked::new(project, number, analysis.kind, card, holds))
         })
         .await?;
         let mut card = match cards.asked.remove(&project) {
@@ -174,8 +167,7 @@ impl Daemon {
             return Ok(Value::Null);
         }
         let dir = self.state.step_runs_dir();
-        // What a window said before is what every window showed.
-        let approved = Approved::new(card, card.rows.clone().unwrap_or(rows), chosen);
+        let approved = Approved::new(card, rows, chosen);
         let saved = approved.save(&dir);
         saved.context("Sandhill couldn't write down what you approved.")?;
         card.forget(&dir);

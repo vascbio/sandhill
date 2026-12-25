@@ -262,7 +262,9 @@ differs, this wins.
     its phase 6 (2026-12-24) an agent can also ask while the analysis is
     closed: the card waits for the user's Run, for days if need be, and
     nothing starts without it. Run or Don't Run counts only in a window with
-    the analysis open. A card that no longer fits what it showed can't run
+    the analysis open. The card names every choice the agent named, also one
+    that the page has already, and Run starts what the card says at that
+    moment (2026-12-25). A card that no longer fits what it showed can't run
     and says what changed. One analysis has one card: the same request asked
     again is the same card. The card's later steps go on with the analysis
     closed where the user's Run settled what they ask for, in the same R or

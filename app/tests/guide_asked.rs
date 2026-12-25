@@ -298,11 +298,21 @@ fn a_card_that_waits_is_told_outside_its_project() {
 /// It asks for `steps` with the project open, and waits for the answer as
 /// long as it takes.
 fn asks_here(w: &World, codex: &Agent, steps: &[GuidedStepId]) -> JoinHandle<Value> {
+    asks_with(w, codex, steps, json!({}))
+}
+
+/// The same, with `changes` to the first step's choices.
+fn asks_with(
+    w: &World,
+    codex: &Agent,
+    steps: &[GuidedStepId],
+    changes: Value,
+) -> JoinHandle<Value> {
     let socket = w.socket.clone();
     let call = Call::GuideAgent {
         project: w.project.clone(),
         tool: GuideAgentTool::Run,
-        params: json!({"step": steps[0], "then": steps[1..]}),
+        params: json!({"step": steps[0], "then": steps[1..], "changes": changes}),
         agent: Some(codex.author.agent.clone()),
         conversation: Some(codex.author.conversation.clone()),
     };
@@ -534,6 +544,141 @@ fn a_card_whose_later_steps_choices_changed_cant_run() {
     wait_outside_on(&mut app, "Run to be ready", enabled);
     app.press("id:guide >> id:guide-run-no").unwrap();
     assert_eq!(answer.join().unwrap()["status"], "declined");
+    close(app, w);
+}
+
+/// The card in the Guide has a line with these words.
+fn says(app: &mut Headless, words: &str) {
+    wait_for(app, &format!("{CARD} >> text:{words}"));
+}
+
+/// Runs the card, which asks for Find changed genes: what it was asked for.
+fn runs_changed(app: &mut Headless, w: &World) -> Vec<QuickRequest> {
+    wait_outside_on(app, "Run to be ready", enabled);
+    start_step(app, w, GuidedStepId::Changed, RUN);
+    let requests = asked_for(app, w, GuidedStepId::Changed);
+    std::fs::remove_file(hold(w)).unwrap();
+    wait_outside(app, "its result", LONG, || {
+        stands(w, GuidedStepId::Changed).1 == 1
+    });
+    requests
+}
+
+/// What History says the agent changed in the run of Find changed genes.
+fn changes(w: &World) -> Vec<(String, Option<String>, String)> {
+    let analysis = record(&w.project);
+    let ran = step(&analysis, GuidedStepId::Changed).history.last();
+    let changes = ran.unwrap().changes.iter().cloned();
+    changes.map(|row| (row.label, row.from, row.to)).collect()
+}
+
+/// The agent names what the page has already (the second reading of phase
+/// 6): the card says it all the same, and can't run once the page has
+/// another.
+#[test]
+fn a_card_says_a_choice_that_the_page_has_already() {
+    let _alone = begin();
+    let Some(w) = unchanged_world() else {
+        return;
+    };
+    let changed = GuidedStepId::Changed;
+    slow_steps(&w);
+    let mut app = open(&w);
+    picks(&mut app, &w, "edgeR");
+    let answer = asks_with(&w, &codex(&w), &[changed], json!({"method": "edger"}));
+    open_step(&mut app, &w.project, changed, CARD);
+    says(&mut app, "Method  edgeR");
+    wait_outside_on(&mut app, "Run to be ready", enabled);
+    picks(&mut app, &w, "DESeq2");
+    says(&mut app, "/Find changed genes’ choices changed/");
+    assert!(!enabled(&app));
+    assert_eq!(stands(&w, changed).1, 0);
+    picks(&mut app, &w, "edgeR");
+    assert_eq!(method(&runs_changed(&mut app, &w)), QuickDeMethod::Edger);
+    assert_eq!(answer.join().unwrap()["status"], "completed");
+    assert_eq!(changes(&w), []);
+    close(app, w);
+}
+
+/// Asked for with the project closed, the page has it as it opens.
+#[test]
+fn a_card_says_sandhills_own_choice_when_the_agent_names_it() {
+    let _alone = begin();
+    let Some(w) = unchanged_world() else {
+        return;
+    };
+    let changed = GuidedStepId::Changed;
+    slow_steps(&w);
+    let asked = asks_with(&w, &codex(&w), &[changed], json!({"method": "deseq2"}));
+    assert_eq!(asked.join().unwrap()["status"], "waiting");
+    let mut app = open(&w);
+    says(&mut app, "Method  DESeq2");
+    wait_outside_on(&mut app, "Run to be ready", enabled);
+    picks(&mut app, &w, "limma-voom");
+    says(&mut app, "/Find changed genes’ choices changed/");
+    assert!(!enabled(&app));
+    assert_eq!(stands(&w, changed).1, 0);
+    picks(&mut app, &w, "DESeq2");
+    assert_eq!(method(&runs_changed(&mut app, &w)), QuickDeMethod::Deseq2);
+    assert_eq!(changes(&w), []);
+    close(app, w);
+}
+
+/// The page had it as the agent asked. Opened again, a step that never ran
+/// starts on Sandhill's own choice: the card says that it changes this one.
+#[test]
+fn a_card_says_what_it_changes_on_the_page_there_is_now() {
+    let _alone = begin();
+    let Some(w) = unchanged_world() else {
+        return;
+    };
+    let changed = GuidedStepId::Changed;
+    slow_steps(&w);
+    let mut app = open(&w);
+    picks(&mut app, &w, "edgeR");
+    let answer = asks_with(&w, &codex(&w), &[changed], json!({"method": "edger"}));
+    open_step(&mut app, &w.project, changed, CARD);
+    close_project(&mut app, &w);
+    assert_eq!(answer.join().unwrap()["status"], "waiting");
+    open_again(&mut app, &w);
+    says(&mut app, "Method  DESeq2 → edgeR");
+    assert_eq!(method(&runs_changed(&mut app, &w)), QuickDeMethod::Edger);
+    let change = ("Method".into(), Some("DESeq2".into()), "edgeR".into());
+    assert_eq!(changes(&w), [change]);
+    close(app, w);
+}
+
+/// The batches are said and guarded as the method is.
+#[test]
+fn a_card_says_the_batches_that_the_page_has_already() {
+    let _alone = begin();
+    let Some(w) = unchanged_world() else {
+        return;
+    };
+    let changed = GuidedStepId::Changed;
+    slow_steps(&w);
+    let mut app = open(&w);
+    // Beside day, which only it could take.
+    let chooses = |app: &mut Headless, choice: usize| {
+        app.press("id:guide >> id:de-batch").unwrap();
+        let choice = format!("id:de-batch-choice-{choice}");
+        wait_for(app, &choice);
+        app.press(&choice).unwrap();
+        app.wait_for_gone(&choice, LONG).unwrap();
+    };
+    open_step(&mut app, &w.project, changed, "id:guide >> id:de-batch");
+    chooses(&mut app, 1);
+    let batch = json!({"mode": "model", "factor": "day"});
+    let answer = asks_with(&w, &codex(&w), &[changed], json!({"batch": batch}));
+    says(&mut app, "Batch handling  Batch in the model");
+    says(&mut app, "/^Which factor identifies the batches.*day$/");
+    wait_outside_on(&mut app, "Run to be ready", enabled);
+    chooses(&mut app, 0);
+    says(&mut app, "/Find changed genes’ choices changed/");
+    assert!(!enabled(&app));
+    app.press("id:guide >> id:guide-run-no").unwrap();
+    assert_eq!(answer.join().unwrap()["status"], "declined");
+    assert_eq!(stands(&w, changed).1, 0);
     close(app, w);
 }
 

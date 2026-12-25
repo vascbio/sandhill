@@ -6,7 +6,7 @@
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    GroupFigureOptions, GuideRunCard, GuideStepForm, GuidedKind, GuidedStepId, ImageGroupTest,
+    GroupFigureOptions, GuideChanges, GuideStepForm, GuidedKind, GuidedStepId, ImageGroupTest,
     ImageMeasureAdjustment,
 };
 use serde::de::DeserializeOwned;
@@ -52,10 +52,10 @@ struct Groups {
 }
 
 /// What the pages of `steps` hold now, those that hold anything of their
-/// own, with the changes that `card` makes (tracked).
+/// own, with `changes` made to them (tracked).
 pub(super) fn held(
     wb: &Workbench,
-    card: &GuideRunCard,
+    changes: &GuideChanges,
     steps: impl IntoIterator<Item = GuidedStepId>,
 ) -> Vec<GuideStepForm> {
     let kind = wb.with_quick(|q| q.analysis.as_ref().map(|analysis| analysis.kind));
@@ -69,7 +69,7 @@ pub(super) fn held(
             // RT-qPCR's and Western blot's are saved as they are made.
             GuidedKind::Rtqpcr | GuidedKind::WesternBlot | GuidedKind::SampleSize => None,
             GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq | GuidedKind::ChipCut => {
-                (step == GuidedStepId::Changed).then(|| changed(wb, card))?
+                (step == GuidedStepId::Changed).then(|| changed(wb, changes))?
             }
         };
         form.map(|form| GuideStepForm { step, form })
@@ -77,10 +77,10 @@ pub(super) fn held(
     steps.into_iter().filter_map(held).collect()
 }
 
-fn changed(wb: &Workbench, card: &GuideRunCard) -> Option<Value> {
+fn changed(wb: &Workbench, changes: &GuideChanges) -> Option<Value> {
     wb.with_quick(|q| {
         let mut form = q.de.clone();
-        ai::apply(&mut form, &card.request.changes);
+        ai::apply(&mut form, changes);
         let typed = typed(q.inputs?).map(|field| field.get());
         to_value(Changed { form, typed }).ok()
     })?

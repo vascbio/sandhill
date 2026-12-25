@@ -180,6 +180,13 @@ pub struct GuideChangeRow {
     pub to: String,
 }
 
+impl GuideChangeRow {
+    /// Whether it was something else before.
+    pub fn changes(&self) -> bool {
+        self.from.as_ref() != Some(&self.to)
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GuideSuggestionState {

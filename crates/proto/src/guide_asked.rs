@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::{
-    GuideAuthor, GuideChangeRow, GuideRunCard, GuidedAnalysis, GuidedInputRole, GuidedKind,
-    GuidedStatus, GuidedStepId, Known, QuickCard, QuickFrom,
+    GuideAuthor, GuideRunCard, GuidedAnalysis, GuidedInputRole, GuidedKind, GuidedStatus,
+    GuidedStepId, Known, QuickCard, QuickFrom,
 };
 
 /// The daemon's message to a project's windows that a card came, went or
@@ -16,9 +16,8 @@ use crate::{
 pub const GUIDE_ASKED: &str = "guide_asked";
 
 /// The daemon's question to a window for a card that an agent asks for, a
-/// [`GuideRunCard`]: which choices change, as `Vec<GuideChangeRow>`, or why
-/// the Guide takes no request now.
-pub const GUIDE_CARD_ROWS: &str = "guide_run";
+/// [`GuideRunCard`]: whether the Guide takes it now, or why not.
+pub const GUIDE_CARD_FITS: &str = "guide_run";
 
 /// A card that waits for Run or Don't Run.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -30,11 +29,6 @@ pub struct GuideAsked {
     /// the analyst's next message.
     #[serde(default)]
     pub waits: bool,
-    /// The choices that change, as the window which was open said them.
-    /// `None` when the agent asked with the project closed: whichever
-    /// window shows the card works them out from its form.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rows: Option<Vec<GuideChangeRow>>,
     /// What changed in the Guide since: such a card can't run any more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed: Option<String>,

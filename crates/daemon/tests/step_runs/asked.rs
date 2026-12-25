@@ -104,10 +104,7 @@ async fn nothing_an_agent_sends_begins_what_it_asked_for() {
     assert_eq!(reply["waiting"], json!([FIRST, STEP]));
     let looks = world.client().await;
     let card = asked(&looks, &world.project).await.unwrap();
-    assert_eq!(
-        (card.waits, &card.changed, &card.rows),
-        (false, &None, &None)
-    );
+    assert_eq!((card.waits, &card.changed), (false, &None));
 
     for restarted in [false, true] {
         if restarted {

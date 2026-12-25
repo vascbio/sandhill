@@ -1256,8 +1256,20 @@ another at Run, nothing runs and the card says which ("the cutoffs changed"). Th
 choices on the page of a step that never ran are in the window alone, so the
 window compares those, for every step on the card ("Find changed genes’ choices
 changed"). What is typed there and never run still goes as the project closes:
-opened again, the card stands for what the page shows then. An
-analysis deleted and made again under the same name doesn't get the card. One
+opened again, the card stands for what the page shows then.
+
+**What a card says is what runs.** The card names every choice that the agent
+named, also one that the page has already ("Method  edgeR"; "Method  DESeq2 →
+edgeR" where it changes it), and it is worked out from the page it is shown
+beside, as it is at that moment. Until the second reading (2026-12-25) a choice
+that the page had already was left out, from the page as it was when the agent
+asked: with another method picked since, the card said nothing and Run still used
+the agent's. Batches that the page can't take, because their factor is the one
+that is compared, keep Run off and are said on the card; they would have run with
+another factor. A property test goes through random orders of choices on the page
+and Run (`ai_work.rs`, `what_a_card_says_is_what_runs`).
+
+An analysis deleted and made again under the same name doesn't get the card. One
 fault was found by asking in every Guide with the project closed: opening a
 project reads the organism from the counts, and the card then said "the organism
 changed" and couldn't be run. Only another organism counts as a change now.

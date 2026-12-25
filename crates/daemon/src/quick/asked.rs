@@ -7,9 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use sandhill_proto::{
-    GuideAsked, GuideChangeRow, GuideHolds, GuideRunCard, GuidedAnalysis, GuidedKind,
-};
+use sandhill_proto::{GuideAsked, GuideHolds, GuideRunCard, GuidedAnalysis, GuidedKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -33,9 +31,6 @@ pub(crate) struct Asked {
     pub kind: GuidedKind,
     pub card: GuideRunCard,
     asked_ms: i64,
-    /// The choices that change, once a window has said them.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rows: Option<Vec<GuideChangeRow>>,
     pub holds: GuideHolds,
     /// The number that the agent's call waits with, in this daemon.
     #[serde(skip)]
@@ -52,7 +47,6 @@ impl Asked {
         number: Option<String>,
         kind: GuidedKind,
         card: GuideRunCard,
-        rows: Option<Vec<GuideChangeRow>>,
         holds: GuideHolds,
     ) -> Self {
         Self {
@@ -63,7 +57,6 @@ impl Asked {
             kind,
             card,
             asked_ms: now_ms(),
-            rows,
             holds,
             request: None,
             ends: None,
@@ -128,7 +121,6 @@ impl Asked {
             card: self.card.clone(),
             asked_ago_ms: u64::try_from(now_ms() - self.asked_ms).unwrap_or_default(),
             waits,
-            rows: self.rows.clone(),
             changed,
         }
     }

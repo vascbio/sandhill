@@ -13,8 +13,9 @@
 use nsh_core::prelude::*;
 use sandhill_daemon::quick::step_result;
 use sandhill_proto::{
-    Call, GUIDE_REF, GuideChanges, GuideSuggestion, GuideSuggestionState, GuidedAnalysis,
-    GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, QuickDeSettings, guide_words,
+    Call, GUIDE_REF, GuideChangeRow, GuideChanges, GuideSuggestion, GuideSuggestionState,
+    GuidedAnalysis, GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, QuickDeSettings,
+    guide_words,
 };
 use serde_json::{Value, json};
 
@@ -117,6 +118,15 @@ pub(super) fn form_says(form: &DeForm, label: &str) -> Option<String> {
         ),
         _ => None,
     }
+}
+
+/// The choices that `changes` names, from what `form` has.
+pub(super) fn named(form: &DeForm, changes: &GuideChanges) -> Vec<GuideChangeRow> {
+    let mut rows = changes.rows(None);
+    for row in &mut rows {
+        row.from = form_says(form, &row.label);
+    }
+    rows
 }
 
 /// The step's choices changed since `suggestion` was made: one of the

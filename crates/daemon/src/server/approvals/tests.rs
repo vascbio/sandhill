@@ -11,7 +11,7 @@ use proptest::prelude::*;
 use proptest::test_runner::TestRunner;
 use sandhill_proto::client::Client;
 use sandhill_proto::{
-    GUIDE_CARD_ROWS, GuideAgentTool, GuideApproved, GuideAsked, GuideCardNews, GuideHolds,
+    GUIDE_CARD_FITS, GuideAgentTool, GuideApproved, GuideAsked, GuideCardNews, GuideHolds,
     GuideStepForm, GuideStepPlan, GuideStepWork, GuidedKind, GuidedLanguage, GuidedStatus,
     QuickRequest, StepRunStart,
 };
@@ -187,10 +187,10 @@ impl Side {
                     let Some(client) = client.upgrade() else {
                         return;
                     };
-                    if asked.method == GUIDE_CARD_ROWS {
+                    if asked.method == GUIDE_CARD_FITS {
                         let answer = Call::Answer {
                             id: asked.id,
-                            result: Some(json!([])),
+                            result: Some(Value::Null),
                             error: None,
                         };
                         let _ = client.call::<Value>(answer).await;

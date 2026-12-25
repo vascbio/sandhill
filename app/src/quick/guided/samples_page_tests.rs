@@ -137,7 +137,7 @@ fn fresh() -> Quick {
 }
 
 /// Four factors, wider together than a narrow window's step.
-fn wide() -> Quick {
+pub(super) fn wide() -> Quick {
     let mut q = fresh();
     if let Some(known) = q.card.factors.as_mut() {
         for name in ["donor", "batch"] {

@@ -12,9 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
-use sandhill_proto::{
-    AppRequest, Focus, GUIDE_CARD_ROWS, GuideChangeRow, GuideRunCard, ServerMessage,
-};
+use sandhill_proto::{AppRequest, Focus, GUIDE_CARD_FITS, GuideRunCard, ServerMessage};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 
@@ -378,33 +376,28 @@ impl Windows {
         }
     }
 
-    /// What `card` changes in the choices that a window of `project` shows,
-    /// or why its Guide takes no request now. `None` with no window there.
-    pub async fn card_rows(
-        &self,
-        project: &str,
-        card: &GuideRunCard,
-    ) -> Result<Option<Vec<GuideChangeRow>>> {
+    /// Whether the Guide in a window of `project` takes `card` now, or why
+    /// not. With no window there, nothing is against it.
+    pub async fn card_fits(&self, project: &str, card: &GuideRunCard) -> Result<()> {
         let out = self.connections.lock().unwrap().values().find_map(|c| {
             let shows = c.projects.get(project).filter(|focus| focus.explore);
             shows.map(|_| c.out.clone())
         });
         let Some(out) = out else {
-            return Ok(None);
+            return Ok(());
         };
         let params = serde_json::to_value(card)?;
         let asked = self.ask_on(
             &out,
             project.to_owned(),
-            GUIDE_CARD_ROWS,
+            GUIDE_CARD_FITS,
             params,
             ANSWER_TIMEOUT,
         );
         match asked.await {
-            Some(Ok(rows)) => Ok(Some(serde_json::from_value(rows)?)),
             Some(Err(Unanswered::Said(why))) => Err(anyhow!("{why}")),
             Some(Err(Unanswered::Late)) => Err(anyhow!("The Sandhill window didn't answer.")),
-            Some(Err(Unanswered::Closed)) | None => Ok(None),
+            Some(Ok(_) | Err(Unanswered::Closed)) | None => Ok(()),
         }
     }
 

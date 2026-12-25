@@ -7,9 +7,10 @@ use nsh_core::prelude::*;
 use sandhill_daemon::quick::approved::STOPPED;
 use sandhill_daemon::quick::asked::changed_since;
 use sandhill_proto::{
-    AppRequest, Call, GuideApproved, GuideAsked, GuideAuthor, GuideChangeRow, GuideHistory,
-    GuideHolds, GuideNotebook, GuideNotebookState, GuideReportFigure, GuideRunCard, GuideStepForm,
-    GuideStepPlan, GuidedAnalysis, GuidedKind, GuidedStatus, GuidedStepId,
+    AppRequest, Call, GuideApproved, GuideAsked, GuideAuthor, GuideChangeRow, GuideChanges,
+    GuideHistory, GuideHolds, GuideNotebook, GuideNotebookState, GuideReportFigure, GuideRunCard,
+    GuideStepForm, GuideStepPlan, GuidedAnalysis, GuidedKind, GuidedStatus, GuidedStepId,
+    guide_words,
 };
 use serde_json::Value;
 
@@ -72,8 +73,7 @@ struct Waits {
 #[derive(Clone, Debug, PartialEq)]
 struct Stood {
     holds: GuideHolds,
-    /// The choices that the card changes.
-    rows: Vec<GuideChangeRow>,
+    /// What the pages of its steps had.
     forms: Vec<GuideStepForm>,
 }
 
@@ -225,41 +225,37 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
     }
     // What the analyst has open or unfinished on a step's page is said now,
     // rather than run past.
-    let asked = &card.request;
-    let problem = window_problem(wb, asked.step)
+    let problem = window_problem(wb, card.request.step)
         .map(str::to_owned)
-        .or_else(|| {
-            std::iter::once(&asked.step)
-                .chain(&asked.then)
-                .find_map(|step| untracked(|| cells_problem(wb, *step)))
-        });
-    if let Some(problem) = problem {
-        return answer(wb, request.id, Err(problem));
-    }
-    let rows = rows(wb, &card).unwrap_or_default();
-    answer(
-        wb,
-        request.id,
-        serde_json::to_value(rows).map_err(|err| err.to_string()),
-    );
+        .or_else(|| untracked(|| batches_problem(wb, &card)))
+        .or_else(|| steps(&card).find_map(|step| untracked(|| cells_problem(wb, step))));
+    answer(wb, request.id, problem.map_or(Ok(Value::Null), Err));
 }
 
-/// The choices in the form that `card` changes, from what they are now.
-fn rows(wb: &Workbench, card: &GuideRunCard) -> Option<Vec<GuideChangeRow>> {
-    wb.with_quick_untracked(|quick| {
-        let mut proposed = quick.de.clone();
-        ai::apply(&mut proposed, &card.request.changes);
-        let rows = card.request.changes.rows(None).into_iter();
-        rows.filter_map(|row| {
-            let from = ai::form_says(&quick.de, &row.label);
-            let to = ai::form_says(&proposed, &row.label)?;
-            (from.as_ref() != Some(&to)).then_some(GuideChangeRow {
-                label: row.label,
-                from,
-                to,
-            })
-        })
-        .collect()
+/// Every choice that `card` names, from what its page has now, also where
+/// that is the same (tracked): Run starts the step with these.
+fn named(wb: &Workbench, card: &GuideRunCard) -> Vec<GuideChangeRow> {
+    let changes = &card.request.changes;
+    wb.with_quick(|quick| ai::named(&quick.de, changes))
+        .unwrap_or_default()
+}
+
+/// Why Find changed genes can't take the batches that `card` names, if it
+/// can't with what its page compares now (tracked): it would take others.
+fn batches_problem(wb: &Workbench, card: &GuideRunCard) -> Option<String> {
+    let factor = card.request.changes.batch.as_ref()?.factor()?;
+    let takes = wb.with_quick(|quick| {
+        let mut form = quick.de.clone();
+        ai::apply(&mut form, &card.request.changes);
+        let table = super::counts_table(quick)?;
+        let choices = form.choices(&quick.card, table);
+        let (first, second) = form.chosen(&choices);
+        let takes = form.batch_factor(&choices, first, second);
+        Some(takes == Some(factor))
+    })?;
+    let step = name_in(wb, card.request.step);
+    (takes == Some(false)).then(|| {
+        format!("With what {step} compares now, {factor} can’t be the factor of the batches.")
     })
 }
 
@@ -289,13 +285,10 @@ pub(crate) fn shows(wb: &Workbench) {
     let Some((holds, _)) = holds(wb) else {
         return;
     };
-    let forms = ai_forms::held(wb, &card, steps(&card));
+    let forms = pages(wb, &card);
     state.update(|work| {
         if let Some(waits) = &mut work.waits {
-            // Those the agent was shown, where a window was open then.
-            let said = waits.asked.rows.clone();
-            let rows = said.or_else(|| rows(wb, &card)).unwrap_or_default();
-            waits.shown = Some(Stood { holds, rows, forms });
+            waits.shown = Some(Stood { holds, forms });
         }
     });
 }
@@ -303,6 +296,12 @@ pub(crate) fn shows(wb: &Workbench) {
 fn steps(card: &GuideRunCard) -> impl Iterator<Item = GuidedStepId> {
     let request = &card.request;
     std::iter::once(request.step).chain(request.then.iter().copied())
+}
+
+/// What the pages of `card`'s steps have now, without what it changes
+/// (tracked).
+fn pages(wb: &Workbench, card: &GuideRunCard) -> Vec<GuideStepForm> {
+    ai_forms::held(wb, &GuideChanges::default(), steps(card))
 }
 
 /// What changed since the agent asked, after which its card can't run
@@ -315,21 +314,28 @@ fn changed(wb: &Workbench, waits: &Waits) -> Option<String> {
     let card = &waits.asked.card;
     let (now, kind) = holds(wb)?;
     was.holds.changed(&now, kind).or_else(|| {
-        let form = wb.with_quick(|q| {
-            let mut rows = was.rows.iter();
-            rows.any(|row| ai::form_says(&q.de, &row.label) != row.from)
-        });
-        let other = if form == Some(true) {
-            Some(card.request.step)
-        } else {
-            ai_forms::other(&was.forms, &ai_forms::held(wb, card, steps(card)))
-        };
-        other.map(|step| {
+        ai_forms::other(&was.forms, &pages(wb, card)).map(|step| {
             let label = step.label_in(kind);
             let of = if label.ends_with('s') { "’" } else { "’s" };
             format!("{label}{of} choices changed")
         })
     })
+}
+
+/// Why the first step can't run as the card says, if it can't (tracked).
+fn problem(wb: &Workbench, waits: &Waits) -> Option<String> {
+    let card = &waits.asked.card;
+    cells_problem(wb, card.request.step)
+        .or_else(|| batches_problem(wb, card))
+        .or_else(|| waits.problem.clone())
+}
+
+/// Whether Run on the card starts what it says (tracked).
+fn can_run(wb: &Workbench, waits: &Waits) -> bool {
+    waits.shown.is_some()
+        && ready(wb, waits.asked.card.request.step)
+        && changed(wb, waits).is_none()
+        && problem(wb, waits).is_none()
 }
 
 fn decide(wb: &Workbench, id: &str, run_it: bool) {
@@ -355,19 +361,20 @@ fn decide(wb: &Workbench, id: &str, run_it: bool) {
         return;
     }
     let locating = wb.guide.links;
-    if untracked(|| changed(wb, &waits).is_some() || cells_problem(wb, step).is_some())
-        || !ready(wb, step)
+    if !untracked(|| can_run(wb, &waits))
         || locating.with_untracked(|links| links.locating.is_some())
     {
         return;
     }
-    let (Some(Stood { rows, .. }), Some((holds, _))) = (waits.shown, untracked(|| holds(wb)))
-    else {
+    let Some((holds, _)) = untracked(|| holds(wb)) else {
         return;
     };
     let card = &waits.asked.card;
+    // For the run's line in History.
+    let mut rows = untracked(|| named(wb, card));
+    rows.retain(GuideChangeRow::changes);
     let plans = ai_plans::plans(wb, card);
-    let forms = untracked(|| ai_forms::held(wb, card, steps(card)));
+    let forms = untracked(|| ai_forms::held(wb, &card.request.changes, steps(card)));
     answered(wb, id, None);
     state.update(|work| {
         work.takes = Takes::Asks;
@@ -512,7 +519,8 @@ fn left(wb: &Workbench) -> Option<(GuideApproved, Settled, Vec<GuideStepForm>)> 
         Some((card.clone(), work.settled.clone()?))
     })?;
     let steps = approved.waits.iter().copied();
-    let forms = untracked(|| ai_forms::held(wb, &approved.card, steps));
+    let changes = &approved.card.request.changes;
+    let forms = untracked(|| ai_forms::held(wb, changes, steps));
     (!approved.waits.is_empty()).then_some((approved, settled, forms))
 }
 
@@ -934,7 +942,8 @@ pub(super) fn as_planned(wb: &Workbench, same: impl FnOnce(&[GuideStepPlan]) -> 
     let Some((settled, card)) = work.settled.zip(work.approved) else {
         return true;
     };
-    let forms = untracked(|| ai_forms::held(wb, &card.card, steps(&card.card)));
+    let changes = &card.card.request.changes;
+    let forms = untracked(|| ai_forms::held(wb, changes, steps(&card.card)));
     settled.holds.other_choices(&now)
         || ai_forms::other(&settled.forms, &forms).is_some()
         || same(&settled.plans)
@@ -1376,6 +1385,16 @@ fn needs_window(analysis: &GuidedAnalysis, then: &[GuidedStepId]) -> Option<Stri
     })
 }
 
+/// "Method  DESeq2 → edgeR", or "Method  edgeR" where the page has it.
+fn says(row: &GuideChangeRow) -> String {
+    let (label, to) = (&row.label, &row.to);
+    match &row.from {
+        _ if !row.changes() => format!("{label}  {to}"),
+        Some(from) => format!("{label}  {from} → {to}"),
+        None => format!("{label}  {} → {to}", guide_words::NOT_SET),
+    }
+}
+
 pub(crate) fn card(
     wb: &Workbench,
     step: Option<GuidedStepId>,
@@ -1399,10 +1418,8 @@ pub(crate) fn card(
         .w_full()
         .gap(px(look::GAP_8))
         .child(t(format!("{agent} wants to run {name}")).font_weight(FontWeight::SEMIBOLD));
-    let shown = waits.shown.as_ref().map(|stood| &stood.rows);
-    for row in shown.or(waits.asked.rows.as_ref()).into_iter().flatten() {
-        let from = row.from.as_deref().unwrap_or("Not set");
-        body = body.child(line(format!("{}  {from} → {}", row.label, row.to), p.muted));
+    for row in named(wb, card) {
+        body = body.child(line(says(&row), p.muted));
     }
     if !req.then.is_empty() {
         let then = req
@@ -1451,8 +1468,7 @@ pub(crate) fn card(
         body = body.child(line(place, p.muted));
     }
     let changed = changed(wb, &waits);
-    let problem = cells_problem(wb, req.step).or_else(|| waits.problem.clone());
-    let problem = problem.filter(|_| changed.is_none());
+    let problem = problem(wb, &waits).filter(|_| changed.is_none());
     if let Some(changed) = &changed {
         body = body.child(line(changed_since(agent, changed), p.muted));
     } else if let Some(problem) = &problem {
@@ -1478,7 +1494,7 @@ pub(crate) fn card(
             .text_size(move || px(look::small())),
         );
     }
-    let ready = ready(wb, req.step);
+    let can_run = can_run(wb, &waits);
     let no = wb.clone();
     let yes = wb.clone();
     let (id, yes_id) = (waits.asked.id.clone(), waits.asked.id.clone());
@@ -1514,7 +1530,7 @@ pub(crate) fn card(
             widgets::button("Run", None, main, size)
                 .test_id("guide-run-yes")
                 .on_press(move || decide(&yes, &yes_id, true)),
-            ready && waits.shown.is_some() && changed.is_none() && problem.is_none(),
+            can_run,
         ));
     // In the conversation Don't Run and Run stay together at the right,
     // going under Show in Guide together in a narrow pane.
@@ -1628,9 +1644,23 @@ fn history_line(entry: &GuideHistory) -> View {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+    use std::sync::Mutex;
+
+    use nsh_engine::EngineConfig;
+    use proptest::prelude::*;
+    use proptest::test_runner::TestRunner;
+    use sandhill_proto::{
+        GuideStepWork, Known, QuickDeBatch, QuickDeMethod, QuickDeSettings, QuickFactor,
+        QuickRequest, guide_words,
+    };
     use serde_json::json;
 
+    use super::super::run::changed_asks;
+    use super::super::samples_page_tests::wide;
     use super::*;
+    use crate::quick::differential::{BatchChoice, DeForm};
+    use crate::quick::{Inputs, Quick};
 
     const QUALITY: GuidedStepId = GuidedStepId::Quality;
     const CLUSTERS: GuidedStepId = GuidedStepId::Clusters;
@@ -1643,6 +1673,184 @@ mod tests {
         .unwrap()
     }
 
+    const METHODS: [QuickDeMethod; 3] = [
+        QuickDeMethod::Deseq2,
+        QuickDeMethod::Edger,
+        QuickDeMethod::Limma,
+    ];
+    /// The samples' factors, the first of which the page compares.
+    const FACTORS: [&str; 3] = ["group", "donor", "batch"];
+
+    /// Bulk RNA-seq at Find changed genes, whose factors can all be told
+    /// apart.
+    fn quick() -> Quick {
+        let mut quick = wide();
+        quick.inputs = Some(Inputs::new());
+        quick.de.by_order = true;
+        let table = &mut quick.card.tables[0];
+        table.gene = Some(Known::found("gene_id".into()));
+        let samples = table.samples.as_ref().unwrap().value.clone();
+        let factor = |n: usize| {
+            let level = |at: usize| ["a", "b"][(at >> n) % 2].to_owned();
+            let pairs = samples.iter().enumerate();
+            let pairs = pairs.map(|(at, sample)| (sample.clone(), level(at)));
+            QuickFactor::from_pairs(FACTORS[n].into(), pairs.collect())
+        };
+        quick.card.factors.as_mut().unwrap().value = (0..FACTORS.len()).map(factor).collect();
+        quick
+    }
+
+    /// One change on the page: which choice, and what it becomes.
+    fn changes_page(form: &mut DeForm, (choice, to): (usize, usize)) {
+        let factor = |to: usize| FACTORS.get(to % 4).map(|name| (*name).to_owned());
+        match choice {
+            0 => form.method = METHODS[to % 3],
+            1 => (form.batch, form.effect) = (BatchChoice::ALL[to % 7], None),
+            2 => form.batch_factor = factor(to),
+            3 => form.first = factor(to),
+            4 => form.second = factor(to),
+            // As the project opened again has it.
+            _ => *form = quick().de,
+        }
+    }
+
+    fn batch(choice: usize, factor: usize) -> QuickDeBatch {
+        BatchChoice::ALL[choice]
+            .request(Some(FACTORS[factor]))
+            .unwrap()
+    }
+
+    fn settings(requests: &[QuickRequest]) -> &QuickDeSettings {
+        let mut found = requests.iter().filter_map(|request| match request {
+            QuickRequest::Differential { settings, .. } => Some(settings),
+            _ => None,
+        });
+        found.next().expect("it finds changed genes")
+    }
+
+    type Change = (usize, usize);
+
+    /// The page has `before` as the agent asks for `changes`; then `after`
+    /// happens on it, one by one.
+    fn card_runs(
+        wb: &Workbench,
+        before: Vec<Change>,
+        changes: &GuideChanges,
+        after: Vec<Change>,
+        ran: &Cell<usize>,
+    ) -> Result<(), TestCaseError> {
+        let mut quick = quick();
+        for change in before {
+            changes_page(&mut quick.de, change);
+        }
+        let asked_on = quick.de.clone();
+        wb.quick.set(Some(quick));
+        let mut card = card();
+        card.request.step = GuidedStepId::Changed;
+        card.request.then.clear();
+        card.request.changes = changes.clone();
+        let mut work = Work::default();
+        work.hears_asked(Some(GuideAsked {
+            id: "a".into(),
+            card: card.clone(),
+            asked_ago_ms: 0,
+            waits: true,
+            changed: None,
+        }));
+        wb.guide.ai_work.set(work);
+        shows(wb);
+        let form = |form: &DeForm| serde_json::to_string(form).unwrap();
+        for change in std::iter::once(None).chain(after.into_iter().map(Some)) {
+            match change {
+                Some((6, _)) => wb.update_quick(|q| q.de = asked_on.clone()),
+                Some(change) => wb.update_quick(|q| changes_page(&mut q.de, change)),
+                None => (),
+            }
+            shows(wb);
+            let waits = wb.guide.ai_work.with(|work| work.waits.clone()).unwrap();
+            let mut quick = wb.with_quick(Quick::clone).unwrap();
+            let same = form(&quick.de) == form(&asked_on);
+            let fits = batches_problem(wb, &card).is_none();
+            prop_assert_eq!(can_run(wb, &waits), same && fits);
+            if !(same && fits) {
+                continue;
+            }
+            let said: Vec<String> = named(wb, &card).iter().map(says).collect();
+            // As the window starts it.
+            ai::apply(&mut quick.de, changes);
+            let Ok(asks) = changed_asks(&quick) else {
+                continue;
+            };
+            ran.set(ran.get() + 1);
+            let runs = settings(&asks.requests);
+            let mut expected = Vec::new();
+            if changes.method.is_some() {
+                expected.push((guide_words::METHOD, runs.method.label()));
+            }
+            if changes.batch.is_some() {
+                expected.push((guide_words::BATCH, runs.batch.label()));
+                let factor = runs.batch.factor();
+                expected.extend(factor.map(|factor| (guide_words::BATCH_FACTOR, factor)));
+            }
+            prop_assert_eq!(said.len(), expected.len(), "{:?}", said);
+            for (said, (label, value)) in said.iter().zip(expected) {
+                let says = said.starts_with(label) && said.ends_with(value);
+                prop_assert!(says, "{said} runs with {value}");
+            }
+            let plans = ai_plans::plans(wb, &card);
+            let [GuideStepPlan { work, .. }] = &plans[..] else {
+                panic!("one plan");
+            };
+            let GuideStepWork::Run { run, .. } = work else {
+                panic!("a run");
+            };
+            prop_assert_eq!(&run.requests, &asks.requests);
+        }
+        Ok(())
+    }
+
+    static RAN: Mutex<Option<Result<(), String>>> = Mutex::new(None);
+
+    #[component]
+    fn Cards() -> impl IntoElement {
+        let wb = Workbench::new("local".into());
+        let page = |choices: usize| (0..choices, 0..84usize);
+        let cases = (
+            prop::collection::vec(page(6), 0..5),
+            prop::option::of(0..METHODS.len()),
+            prop::option::of((0..BatchChoice::ALL.len(), 0..FACTORS.len())),
+            prop::collection::vec(page(7), 0..6),
+        );
+        let mut runner = TestRunner::new(ProptestConfig::with_source_file(file!()));
+        let cards = Cell::new(0);
+        let ran = runner.run(&cases, |(before, method, batches, after)| {
+            let changes = GuideChanges {
+                method: method.map(|method| METHODS[method]),
+                batch: batches.map(|(choice, factor)| batch(choice, factor)),
+                cores: None,
+            };
+            untracked(|| card_runs(&wb, before, &changes, after, &cards))
+        });
+        assert!(cards.get() > 0, "no card could run");
+        *RAN.lock().unwrap() = Some(ran.map_err(|err| err.to_string()));
+        t("Every card ran")
+    }
+
+    /// Whatever the page has as the agent asks, whatever changes on it while
+    /// the card waits, and whenever Run is pressed: the card says each
+    /// choice the agent named, and the step is asked for with those, from
+    /// the window and without one. Once the page has other choices the card
+    /// can't run, and it can when they are back.
+    #[test]
+    fn what_a_card_says_is_what_runs() {
+        let config = EngineConfig::new(nsh_testing::windowed_root::<Cards>());
+        let mut app = nsh_testing::Headless::start(config).unwrap();
+        app.wait_for_within("text:Every card ran", Duration::from_secs(60))
+            .unwrap();
+        let ran = RAN.lock().unwrap().take();
+        ran.expect("it ran").unwrap_or_else(|err| panic!("{err}"));
+    }
+
     /// The waiting card is the background program's: it goes once this
     /// window has answered it, comes back if that did nothing, and another
     /// one starts anew.
@@ -1653,7 +1861,6 @@ mod tests {
             card: card(),
             asked_ago_ms: 5_000,
             waits: true,
-            rows: None,
             changed: changed.map(Into::into),
         };
         let mut work = Work::default();
@@ -1662,7 +1869,6 @@ mod tests {
         let since = work.waiting().unwrap().since_ms;
         let shown = Some(Stood {
             holds: GuideHolds::default(),
-            rows: Vec::new(),
             forms: Vec::new(),
         });
         work.waits.as_mut().unwrap().shown = shown.clone();
