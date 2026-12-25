@@ -10,9 +10,10 @@ use std::path::Path;
 use std::time::Duration;
 
 use common::daemon::{TestDaemon, have_kernel};
+use sandhill_daemon::{qmd, ties};
 use sandhill_proto::client::Client;
 use sandhill_proto::{
-    Call, CellMove, CellRef, ChunkPart, DELETED_CHUNK, EVENT_RUN_FINISHED, FileOutputs,
+    AWAY_CHUNK, Call, CellMove, CellRef, ChunkPart, DELETED_CHUNK, EVENT_RUN_FINISHED, FileOutputs,
     FileWritten, RunStarted, SavedChunks,
 };
 
@@ -269,6 +270,61 @@ async fn a_deleted_chunks_result_waits_aside_and_is_let_go_on_close() {
         .collect();
     assert_eq!(ran, ["TP53 8", "GAPDH 13"]);
     page.client.shutdown(&page.session).await.unwrap();
+}
+
+#[tokio::test]
+async fn the_result_of_a_chunk_gone_on_disk_waits_for_it() {
+    if !have_kernel("python3").await {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let daemon = TestDaemon::start(&dir.path().join("state")).await;
+    let mut page = Page::open(&daemon, &dir.path().join("genes.qmd"), TWO).await;
+    page.run(TWO, "chunk-1", None).await;
+    page.run(TWO, "chunk-2", None).await;
+    let file = page.file.clone();
+    let away = format!("{AWAY_CHUNK}1");
+    let gone = Call::MoveCellOutputs {
+        file: file.clone(),
+        moves: moves(&[("chunk-1", &away), ("chunk-2", "chunk-1")]),
+        saved: None,
+    };
+    page.call(gone).await;
+    let after = [("chunk-1", "GAPDH 13"), (&*away, "TP53 8")];
+    assert_eq!(page.shown().await, pairs(&after));
+    // Closing the document lets a deleted chunk's go, not this one.
+    let let_go = Call::LetGoCellOutputs {
+        file: file.clone(),
+        cell_ids: vec![away.clone()],
+    };
+    assert!(page.client.call::<usize>(let_go).await.is_err());
+    assert_eq!(page.shown().await, pairs(&after));
+    folder_has(&file, &after).await;
+
+    // Another daemon, another day: shown again with the same chunk, wherever
+    // that is, and under no other one in its place.
+    page.client.shutdown(&page.session).await.unwrap();
+    drop(page.client);
+    drop(daemon);
+    let again = TestDaemon::start(&dir.path().join("state")).await;
+    let kept = again.client().await.file_outputs(&file).await.unwrap();
+    let ties = |text: &str| {
+        let found = qmd::parse_chunks(text);
+        let tied = ties::tie_saved(text, &found, &kept.cells, &kept.quarto_sources);
+        assert!(tied.left_over.is_empty());
+        let said = |run: Option<usize>| run.map(|run| said(&kept.cells[run].outputs));
+        tied.runs.into_iter().map(said).collect::<Vec<_>>()
+    };
+    let (tp53, gapdh) = (Some("TP53 8".into()), Some("GAPDH 13".into()));
+    assert_eq!(ties(TWO), [tp53.clone(), gapdh.clone()]);
+    let chunks = qmd::parse_chunks(TWO);
+    let other = TWO.replace(&chunks[0].code, "import math\nmath.pi");
+    assert_eq!(ties(&other), [None, gapdh]);
+    // With a line more it could be another one: nothing is shown.
+    let edited = TWO.replace(&chunks[0].code, &format!("{}\n1 + 1", chunks[0].code));
+    assert_eq!(ties(&edited)[0], None);
+    let last = format!("{}\n```{{python}}\n{}\n```\n", other, chunks[0].code);
+    assert_eq!(ties(&last)[2], tp53);
 }
 
 #[tokio::test]

@@ -63,6 +63,16 @@ pub struct Grave {
     pub id: String,
 }
 
+/// How the text changed that is read again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Changed {
+    /// In the page, typed or by an agent.
+    Here,
+    /// By another program, on disk: as when a page is opened, a chunk with
+    /// other code is not known by its place alone (`qmd::continues_code`).
+    OnDisk,
+}
+
 /// What [`read_again`] finds.
 #[derive(Debug, PartialEq)]
 pub struct Again {
@@ -81,10 +91,11 @@ pub fn read_again(
     mut graves: Vec<Grave>,
     found: &[qmd::Chunk],
     carried: &HashMap<u64, u32>,
+    edit: Changed,
     mut fresh: impl FnMut() -> u64,
     aside: impl Fn(u64) -> String,
 ) -> Again {
-    let tied = tie(known, &graves, found, carried);
+    let tied = tie(known, &graves, found, carried, edit);
     let mut renames = Vec::new();
     let keys = (found.iter().zip(&tied))
         .map(|(chunk, tie)| {
@@ -135,15 +146,17 @@ pub enum Tie {
 /// For each chunk of `found` (read again from the text), the chunk of
 /// `known` it is, if any: the same label; else identical code, a deleted
 /// chunk's too; else the first one left between the chunks tied around it
-/// (the chunk being typed in, whose code changed); else a deleted one with
-/// its label. Each is tied at most once.
+/// (the chunk being typed in, whose code changed; after an edit on disk
+/// only when its code continues the old one's); else a deleted one with its
+/// label. Each is tied at most once.
 pub fn tie(
     known: &[Chunk],
     graves: &[Grave],
     found: &[qmd::Chunk],
     carried: &HashMap<u64, u32>,
+    edit: Changed,
 ) -> Vec<Option<Tie>> {
-    let known_ties = tie_known(known, graves, found, carried);
+    let known_ties = tie_known(known, graves, found, carried, edit);
     let mut tied = known_ties;
     // Typed back with other code: a label is still its own.
     for (j, chunk) in found.iter().enumerate() {
@@ -164,6 +177,7 @@ fn tie_known(
     graves: &[Grave],
     found: &[qmd::Chunk],
     carried: &HashMap<u64, u32>,
+    edit: Changed,
 ) -> Vec<Option<Tie>> {
     let mut tied: Vec<Option<usize>> = vec![None; found.len()];
     let mut used = HashSet::new();
@@ -250,7 +264,14 @@ fn tie_known(
             .min()
             .copied()
             .unwrap_or(known.len());
-        if let Some(i) = (after..before).find(|i| !used.contains(i)) {
+        let edited = |i: &usize| {
+            let old = &known[*i];
+            edit == Changed::Here
+                || old.label == found[j].label
+                    && old.language == found[j].language
+                    && qmd::continues_code(&old.code, &codes[j])
+        };
+        if let Some(i) = (after..before).find(|i| !used.contains(i) && edited(i)) {
             tied[j] = Some(i);
             used.insert(i);
         }
@@ -286,7 +307,17 @@ mod tests {
         let known = known(before);
         let fresh = || 0;
         let aside = |key| format!("gone-{key}");
-        read_again(&known, Vec::new(), &read(text), carried, fresh, aside).keys
+        let graves = Vec::new();
+        read_again(
+            &known,
+            graves,
+            &read(text),
+            carried,
+            Changed::Here,
+            fresh,
+            aside,
+        )
+        .keys
     }
 
     const DOC: &str = "---\ntitle: QC\n---\n\n```{r}\nx <- 1\n```\n\nText.\n\n```{r}\n#| label: top-genes\nhead(top)\n```\n\n```{python}\nprint(2)\n```\n";

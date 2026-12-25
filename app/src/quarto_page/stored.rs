@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 
 use sandhill_daemon::qmd;
-use sandhill_proto::{CellMove, CellOutputs, DELETED_CHUNK, SavedChunks};
+use sandhill_proto::{AWAY_CHUNK, CellMove, CellOutputs, DELETED_CHUNK, SavedChunks};
 
 use super::chunks::{Chunk, Grave, SavedTies};
 use super::endings;
@@ -204,9 +204,10 @@ impl Stored {
         })
     }
 
-    /// The page closes. As it is on disk, the results of deleted chunks go;
-    /// its changes `discarded` for the text saved last, its results go back
-    /// to where that has them, and none goes.
+    /// The page closes. As it is on disk, the results of deleted chunks go,
+    /// but for those a change on disk took away ([`away`]); its changes
+    /// `discarded` for the text saved last, its results go back to where
+    /// that has them, and none goes.
     pub fn close(&mut self, page: &Shown, discarded: bool) -> Closed {
         if !self.moves {
             return Closed::default();
@@ -220,7 +221,9 @@ impl Stored {
         }
         let moves = self.settle_page(page);
         let graves = page.graves.iter().map(|grave| &grave.id);
-        let gone = graves.filter(|id| page.results.contains_key(*id));
+        let gone = graves
+            .filter(|id| page.results.contains_key(*id))
+            .filter(|id| !id.starts_with(AWAY_CHUNK));
         let mut let_go: Vec<String> = gone
             .filter_map(|id| self.kept_id(id).map(str::to_owned))
             .collect();
@@ -292,10 +295,19 @@ pub struct Closed {
 /// A new id for the result of a deleted chunk, used by no other page, now
 /// or when this one opens again.
 pub fn aside(key: u64) -> String {
+    format!("{DELETED_CHUNK}{}", never_used(key))
+}
+
+/// The same for a chunk that went as the file was changed on disk.
+pub fn away(key: u64) -> String {
+    format!("{AWAY_CHUNK}{}", never_used(key))
+}
+
+fn never_used(key: u64) -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |time| time.as_nanos());
-    format!("{DELETED_CHUNK}{now:x}-{key}")
+    format!("{now:x}-{key}")
 }
 
 #[cfg(test)]

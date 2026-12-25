@@ -569,6 +569,17 @@ impl EditorApi {
             .collect()
     }
 
+    /// Puts the app's blocks beside the lines its `blocks` gives them. One
+    /// edit over the lines of several leaves them where it began, and
+    /// `blocks` gives nothing new when their lines are the same after it.
+    pub fn put_blocks_back(&self) {
+        let items = self.ed.props.blocks.get_untracked();
+        let moved = self.ed.st.borrow_mut().set_blocks(items);
+        if moved {
+            self.ed.bump_text();
+        }
+    }
+
     /// What this editor, about to go, holds beside its text: its undo
     /// history (moved out of it), selections, folds and scroll.
     pub fn leave(&self) -> EditorKept {

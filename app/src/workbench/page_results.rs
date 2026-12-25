@@ -198,7 +198,7 @@ impl Workbench {
     }
 
     /// The page at `path` was saved as `written`.
-    pub(super) fn page_saved(&self, path: &str, written: &Written) {
+    pub(crate) fn page_saved(&self, path: &str, written: &Written) {
         let told = self.with_results(path, |stored, page| stored.saved(page, written));
         if let Some((moves, saved)) = told.flatten() {
             self.move_results(path.to_string(), moves, Some(saved));

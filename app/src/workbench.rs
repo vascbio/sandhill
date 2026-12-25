@@ -13,8 +13,8 @@ use std::rc::Rc;
 use nsh_core::prelude::*;
 use sandhill_daemon::line_ends::{kept, shown};
 use sandhill_proto::{
-    BLOB_KEY, Blob, Call, CellRef, ChunkPart, DirEntry, EntryKind, FileOutputs, FileText,
-    KernelspecInfo, ProjectInfo, RunStarted, SessionInfo, Subscribed,
+    BLOB_KEY, Blob, Call, CellRef, ChunkPart, DirEntry, EntryKind, FileOutputs, KernelspecInfo,
+    ProjectInfo, RunStarted, SessionInfo, Subscribed,
 };
 use serde_json::Value;
 
@@ -365,7 +365,7 @@ pub struct Workbench {
     pub asking_save: Signal<Option<String>>,
     /// A save is under way.
     pub saving: Signal<bool>,
-    /// What the line over an open script or text file says about the file
+    /// What the line over the open document says about the file
     /// on disk, for the document shown when it was said (its
     /// `document_load`): `crate::on_disk`.
     pub on_disk: Signal<Option<(u64, crate::on_disk::OnDisk)>>,
@@ -515,7 +515,9 @@ struct Inner {
 /// showing for it to be swapped back (nothing typed since).
 pub struct Shape {
     notebook: Notebook,
-    cell_runs: HashMap<String, RunView>,
+    /// `None` for a change on disk, which leaves the runs as they are:
+    /// those made since stay.
+    cell_runs: Option<HashMap<String, RunView>>,
     dirty: bool,
     expected: Vec<String>,
     /// What its editors held beside their text, by their order.
@@ -1562,7 +1564,7 @@ impl Workbench {
         }
         Some(Shape {
             notebook,
-            cell_runs: self.cell_runs.get_untracked(),
+            cell_runs: Some(self.cell_runs.get_untracked()),
             dirty: self.dirty.get_untracked(),
             expected: Vec::new(),
             editors: HashMap::new(),
@@ -1587,8 +1589,14 @@ impl Workbench {
     /// After a restore that showed `sources`: `before` goes on the undo
     /// stack, and redo is forgotten.
     pub(crate) fn restored(&self, mut before: Shape, sources: Vec<String>) {
+        /// A program can write the file every second for hours.
+        const MOST: usize = 20;
         before.expected = sources;
-        self.inner.restore_undo.borrow_mut().push(before);
+        let mut undo = self.inner.restore_undo.borrow_mut();
+        undo.push(before);
+        let over = undo.len().saturating_sub(MOST);
+        undo.drain(..over);
+        drop(undo);
         self.inner.restore_redo.borrow_mut().clear();
     }
 
@@ -1601,7 +1609,7 @@ impl Workbench {
         } else {
             &self.inner.restore_undo
         };
-        let Some(top) = stack.borrow_mut().pop() else {
+        let Some(mut top) = stack.borrow_mut().pop() else {
             return false;
         };
         if self.current_sources() != top.expected {
@@ -1612,12 +1620,27 @@ impl Workbench {
             stack.borrow_mut().push(top);
             return false;
         };
+        if top.cell_runs.is_none() {
+            back.cell_runs = None;
+        }
         back.expected = top
             .notebook
             .cells
             .iter()
             .map(|c| c.source.clone())
             .collect();
+        // The cells it leaves as they are keep their editors' undo.
+        for (ix, cell) in top.notebook.cells.iter().enumerate() {
+            let same = |c: &notebook::Cell| c.id == cell.id && c.source == cell.source;
+            if !top.editors.contains_key(&ix)
+                && let Some(at) = back.notebook.cells.iter().position(same)
+                && let Some(kept) = back.editors.remove(&at)
+            {
+                top.editors.insert(ix, kept);
+            }
+        }
+        // Unsaved when it was, or when something else was saved since.
+        let unsaved = top.dirty || back.expected != *self.inner.saved.borrow();
         if redo {
             self.inner.restore_undo.borrow_mut().push(back);
         } else {
@@ -1630,8 +1653,10 @@ impl Workbench {
                 sources.insert(cell.id.clone(), cell.source.clone());
             }
         }
-        self.cell_runs.set(top.cell_runs);
-        self.dirty.set(top.dirty);
+        if let Some(runs) = top.cell_runs {
+            self.cell_runs.set(runs);
+        }
+        self.dirty.set(unsaved);
         // The cells are made again from it.
         let target = self.notebook;
         let dirty = self.dirty;
@@ -1643,7 +1668,7 @@ impl Workbench {
         self.task(async move {
             timer(std::time::Duration::ZERO).await;
             target.set(Some(notebook));
-            dirty.set(top.dirty);
+            dirty.set(unsaved);
         });
         true
     }
@@ -1967,26 +1992,8 @@ impl Workbench {
                     saved: None,
                 })
             });
-            let (text, truncated) = if is_notebook {
-                let text = match daemon
-                    .call::<FileText>(Call::ReadDocument {
-                        path: path.clone(),
-                        max_bytes: None,
-                    })
-                    .await
-                {
-                    Ok(t) => Ok(t),
-                    Err(_) if format == Some(notebook::Format::Ipynb) => {
-                        daemon
-                            .call::<FileText>(Call::ReadNotebook { path: path.clone() })
-                            .await
-                    }
-                    Err(_) => {
-                        daemon
-                            .call::<FileText>(Call::ReadFile { path: path.clone() })
-                            .await
-                    }
-                };
+            let (text, truncated) = if let Some(format) = format.filter(|_| is_notebook) {
+                let text = crate::documents::read_whole(&daemon, &path, format).await;
                 (text, false)
             } else {
                 match crate::documents::read_text_preview(daemon.clone(), path.clone(), project)
@@ -2460,16 +2467,29 @@ impl Workbench {
         self.inner.mtime_ms.set(mtime_ms);
     }
 
+    /// The cells' text as last read or saved.
+    pub(crate) fn saved_texts(&self) -> Vec<String> {
+        self.inner.saved.borrow().clone()
+    }
+
     /// The open document's text as last read or saved, its first cell's
     /// (a script or text file has one).
     pub(crate) fn saved_text(&self) -> Option<String> {
         self.inner.saved.borrow().first().cloned()
     }
 
-    /// The open script or text file now holds `nb`, read from disk at
-    /// `mtime_ms`: what later saves start from and compare with, so it is
-    /// not unsaved. The caller puts its text in the editor.
+    /// The open document now holds `nb`, read from disk at `mtime_ms`: what
+    /// later saves start from and compare with, so it is not unsaved. The
+    /// caller puts its text in the editor.
     pub(crate) fn took_up(&self, nb: Notebook, mtime_ms: i64) {
+        self.read_from_disk(&nb, mtime_ms);
+        batch(|| {
+            self.notebook.set(Some(nb));
+            self.dirty.set(false);
+        });
+    }
+
+    fn read_from_disk(&self, nb: &Notebook, mtime_ms: i64) {
         let texts: Vec<String> = nb.cells.iter().map(|c| c.source.clone()).collect();
         {
             let mut sources = self.inner.sources.borrow_mut();
@@ -2479,16 +2499,13 @@ impl Workbench {
         }
         *self.inner.saved.borrow_mut() = texts;
         self.inner.mtime_ms.set(mtime_ms);
-        batch(|| {
-            self.notebook.set(Some(nb));
-            self.dirty.set(false);
-        });
     }
 
-    /// The open script or text file's file on disk holds `text` (Keep
-    /// Mine, `crate::on_disk`): its edits are unsaved against that.
-    pub(crate) fn saved_as(&self, text: String) {
-        *self.inner.saved.borrow_mut() = vec![text];
+    /// The open document's file on disk holds `texts`, one for each of its
+    /// cells (Keep Mine, `crate::on_disk`): its edits are unsaved against
+    /// that.
+    pub(crate) fn saved_as(&self, texts: Vec<String>) {
+        *self.inner.saved.borrow_mut() = texts;
         let dirty = self.current_sources() != *self.inner.saved.borrow();
         self.dirty.set(dirty);
     }
@@ -2847,8 +2864,8 @@ impl Workbench {
                     _ => done(Saved::Failed),
                 }
             } else if format!("{err:#}").contains(sandhill_proto::CONFLICT_ERROR) {
-                // A script or text file asks in the line over it; a save
-                // Sandhill makes by itself and a notebook say so as before.
+                // Asked in the line over the document; a save Sandhill makes
+                // by itself says so as before.
                 if asks && still_open && crate::on_disk::follows(&edit.nb) {
                     wb.on_disk
                         .set(Some((wb.document_load(), crate::on_disk::OnDisk::SaveOver)));

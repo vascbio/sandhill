@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 6b3d10f91e318d03e5058bf4c0356d9550ee7d9e3a87241f5026ccf344a6707c # shrinks to steps = [Insert(Index(0), false), Save, Run(Index(0), false), Insert(Index(0), false), Run(Index(0), false), Ended, Close { save: true }]
+cc b5dcdd1a9a92eff108ca8ea52ea6eb15b3d0fc0180b566907364f1f06014ffbc # shrinks to steps = [Outside(Index(0), Insert), Run(Index(0), false), Outside(Index(0), Delete), Close { save: false }, Outside(Index(0), Back), Close { save: true }]

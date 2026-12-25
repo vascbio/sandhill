@@ -90,6 +90,9 @@ pub(super) fn carried_closing_lines(wb: &Workbench) -> HashMap<u64, u32> {
 /// The room under the box, before the next line of text.
 const AFTER_BOX: f32 = 6.0;
 
+/// The box's end with nothing in it: some room, then the bottom border.
+const BOX_END: f32 = 5.0;
+
 /// The blocks under every chunk, at the line its results stand under now.
 /// Reads the chunks, their runs and the heights drawn.
 pub(super) fn blocks(wb: &Workbench, page: &Page) -> Vec<EditorBlock> {
@@ -140,7 +143,7 @@ pub(super) fn blocks(wb: &Workbench, page: &Page) -> Vec<EditorBlock> {
             {
                 out.push(height(Part::Out(n), estimate(output)));
             }
-            out.push(height(Part::End, 1.0 + AFTER_BOX));
+            out.push(height(Part::End, BOX_END + AFTER_BOX));
             for (n, _) in gone.iter().filter(|(_, below)| *below == at + 1) {
                 out.push(height(Part::Gone(*n), line_height));
             }
@@ -736,7 +739,7 @@ fn end(wb: &Workbench, page: &Page, key: u64) -> View {
                 Some(r) if matches!(r.status.as_deref(), Some(s) if s != "ok") => p.err,
                 _ => p.line,
             })
-            .pb(px(4.0))
+            .pb(px(BOX_END - 1.0))
             .child(dynamic(move || {
                 let id = id().filter(|_| !folded.with(|folded| folded.contains(&key)));
                 id.map(|id| crate::missing_packages::cell_error(&install, &id))

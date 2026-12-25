@@ -10,6 +10,7 @@ use base64::Engine;
 use sandhill_proto::{Call, FileBytes, FileText, MAX_READ_BYTES};
 
 use crate::daemon::Daemon;
+use crate::notebook::Format;
 
 /// Text files open up to this size; larger ones show their first part,
 /// read-only (`app/src/editor/delimited.rs`).
@@ -82,6 +83,22 @@ fn trim_preview(bytes: &mut Vec<u8>) -> Result<()> {
         bytes.truncate(newline + 1);
     }
     Ok(())
+}
+
+/// A notebook or a Quarto document whole, as it opens: a notebook with the
+/// big values of its outputs as blob references.
+pub async fn read_whole(daemon: &Daemon, path: &str, format: Format) -> Result<FileText> {
+    let path = path.to_string();
+    let read = daemon.call(Call::ReadDocument {
+        path: path.clone(),
+        max_bytes: None,
+    });
+    match read.await {
+        Ok(text) => Ok(text),
+        // An older daemon.
+        Err(_) if format == Format::Ipynb => daemon.call(Call::ReadNotebook { path }).await,
+        Err(_) => daemon.call(Call::ReadFile { path }).await,
+    }
 }
 
 /// Keep small-file exact reads on the established bounded-read path. Only a

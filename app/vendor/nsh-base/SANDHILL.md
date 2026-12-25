@@ -168,13 +168,22 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   editors anew each time its tab shows (`app/src/editor/find.rs`), and an
   nsh editor starts with none of these; its ref can set the selections,
   folds and scroll, but not read or set the undo. The undo and folds are
-  taken only by an editor of the same text.
+  taken only by an editor of the same text. `EditorKept::place` gives only
+  the selections and scroll, moved, to an editor of a changed text, while
+  the undo waits with the text it goes with (2026-12-24).
 - `src/editor/controller.rs`: the caret's blink runs under the editor's
   own owner, as its other tasks do, not under whatever called in
   (2026-12-23). A blink begun under an owner that outlives the editor went
   on after it was gone and wrote a disposed signal, which panics: seen when
   a file being typed in was coloured as another kind, which makes its
   editor again. The released 0.10.0 still does this.
+- `src/editor/mod.rs`, `src/editor/state.rs` and `src/editor/display.rs`:
+  `EditorApi::block_lines` reads the line each of the app's blocks is
+  beside, which edits carry along, and `EditorApi::put_blocks_back` sets
+  the blocks beside the lines `blocks` gives them (2026-12-24). An edit over
+  the lines of several blocks leaves them all where it began; when `blocks`
+  gives the same lines as before the edit, the release does not set them
+  again, and a Quarto page's results stood above their code.
 
 ## What 0.10.0 already provides
 

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use proptest::prelude::*;
 
-use super::chunks::{Saved, Tie, code_of, keyed, read, tie, tie_saved};
+use super::chunks::{Changed, Saved, Tie, code_of, keyed, read, tie, tie_saved};
 
 /// A chunk of the document: its language, label (if any) and code.
 #[derive(Clone, Debug)]
@@ -173,7 +173,13 @@ proptest! {
         let found = read(&text(&before));
         let keys: Vec<u64> = (1..=found.len() as u64).collect();
         let known = keyed(&found, &keys);
-        let tied = tie(&known, &[], &read(&text(&after)), &HashMap::new());
+        let tied = tie(
+            &known,
+            &[],
+            &read(&text(&after)),
+            &HashMap::new(),
+            Changed::Here,
+        );
         let was: Vec<_> = was.into_iter().map(|i| i.map(Tie::Chunk)).collect();
         prop_assert_eq!(tied, was);
     }

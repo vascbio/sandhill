@@ -19,6 +19,7 @@ mod common;
 mod support;
 
 use support::document::write_later;
+use support::left::SOON;
 use support::quarto_agent::{self, COUNTS, REPORT, TOP};
 
 /// The closed document `from` renamed to `to` in Files, and opened.
@@ -144,11 +145,30 @@ fn what_an_agent_changed_stays_until_kept_or_undone() {
     page.becomes("Undo after the cell view", &changed);
     page.saves("report.qmd", &changed);
 
-    // Changed on disk under the page: nothing goes over it.
+    // Changed on disk under the page: nothing goes over it, while the page
+    // is about to read it again and beside unsaved text.
     let outside = changed.replace("## The end", "## The end, by hand");
+    let file = page.project.join("report.qmd");
     let mut later = SystemTime::now();
-    write_later(&page.project.join("report.qmd"), &outside, &mut later);
     let with = json!({"file": "report.qmd", "cell": "counts", "old_code": COUNTS, "code": "1"});
-    page.refuses("edit_cell", &with, &["changed on disk"]);
-    assert_eq!(page.on_disk("report.qmd"), outside);
+    let hold = page.s.checks.join("hold-disk-change");
+    std::fs::write(&hold, "").unwrap();
+    write_later(&file, &outside, &mut later);
+    let held = hold.with_extension("waiting");
+    support::wait_outside(&mut page.s.app, "the change read", SOON, || held.is_file());
+    page.refuses("edit_cell", &with, &["changed on disk", "reading it again"]);
+    std::fs::remove_file(&hold).unwrap();
+    page.becomes("the change", &outside);
+    page.go_to("## The end, by hand", 0);
+    page.type_text("Mine ");
+    page.becomes(
+        "typed",
+        &outside.replace("## The end, by", "Mine ## The end, by"),
+    );
+    let theirs = outside.replace("by hand", "by another hand");
+    write_later(&file, &theirs, &mut later);
+    page.s.wait_for("id:on-disk-reload");
+    let says = ["changed on disk", "Reload or Keep Mine"];
+    page.refuses("edit_cell", &with, &says);
+    assert_eq!(page.on_disk("report.qmd"), theirs);
 }

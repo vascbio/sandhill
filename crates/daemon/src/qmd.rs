@@ -221,7 +221,9 @@ fn match_unique(
     }
 }
 
-fn continues_code(before: &str, after: &str) -> bool {
+/// Whether `after` can be `before` edited: they share a statement, or one
+/// begins with the words of the other.
+pub fn continues_code(before: &str, after: &str) -> bool {
     // An unchanged statement is evidence even if the lines around it
     // changed. A call with added arguments can also keep its original
     // identifying words, such as summary(TP53_counts).

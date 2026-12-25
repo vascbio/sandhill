@@ -61,9 +61,14 @@ pub trait Saved {
         self.quarto_id().unwrap_or(self.id())
     }
     /// Its chunk was deleted from the page, which has not been closed
-    /// since: it is tied only to that same chunk back again.
+    /// since.
     fn deleted(&self) -> bool {
         self.id().starts_with(sandhill_proto::DELETED_CHUNK)
+    }
+    /// Its chunk went from the open page, deleted there or with a change on
+    /// disk: it is tied only to that same chunk back again.
+    fn set_aside(&self) -> bool {
+        self.deleted() || self.id().starts_with(sandhill_proto::AWAY_CHUNK)
     }
     fn started_ms(&self) -> i64 {
         0
@@ -148,7 +153,7 @@ pub fn tie_saved<S: Saved>(
             left_over.push(i);
         }
         if let Some((current, same)) = place
-            && (same || !result.deleted())
+            && (same || !result.set_aside())
             && runs[current].is_none_or(|other: usize| {
                 (saved[other].started_ms(), other) < (result.started_ms(), i)
             })
@@ -176,7 +181,7 @@ pub fn tie_saved<S: Saved>(
                         .get(result.chunk_id())
                         .is_some_and(|group| group.len() > 1)
                     && matches(chunk, result)
-                    && (!result.deleted() || same_source(chunk, result))
+                    && (!result.set_aside() || same_source(chunk, result))
             }) {
                 tied[j] = Some(i);
                 used.insert(i);
@@ -207,7 +212,7 @@ pub fn tie_saved<S: Saved>(
     let mut legacy = Vec::new();
     let mut ambiguous = HashSet::new();
     for (i, saved) in saved.iter().enumerate() {
-        if saved.quarto_source().is_some() || saved.deleted() {
+        if saved.quarto_source().is_some() || saved.set_aside() {
             continue;
         }
         let Some(group) = by_legacy_id.get(saved.id()).filter(|group| group.len() > 1) else {

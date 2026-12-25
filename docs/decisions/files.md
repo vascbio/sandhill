@@ -235,6 +235,20 @@ wins.
   answered: the notice of a change waits for it. Asked with a file's
   history or the Guide in front, the document comes forward (Juanjose,
   2026-12-23). A save Sandhill makes by itself (an
-  agent's edit) still refuses. Notebooks (`.ipynb`) and Quarto pages are
-  left as they were: their outputs, runs and "edited since run" belong to
-  their cells, and an AI's chunk edits stay unsaved on purpose (Q622).
+  agent's edit) still refuses.
+- Quarto pages and notebooks (`.ipynb`) follow their files by the same rule
+  and in the same words (Juanjose, 2026-12-24; until then they were left as
+  they were, and said so only at saving). Each result stays with its own
+  chunk or cell, "edited since run" where the code changed; an AI's chunk
+  edits not saved yet (Q622) count as unsaved edits. As when a page is
+  opened, a chunk is not known by its place alone: one with quite other code
+  shows no result. That of the chunk that went waits for it, also after the
+  page was closed: it shows again with ⌘Z or when the chunk is back (at the
+  next opening, if the page was opened without it). A notebook's cells are
+  taken up together: ⌘Z in a cell, before anything is typed, brings back all
+  of what it was, and the next ⌘Z what was typed before; results of cells
+  run since stay. A change to its outputs only counts too, as a save writes
+  them. A file that is not a notebook any more (half written, a merge's
+  marks) is said and not shown. A Quarto document shown as cells is not
+  followed: its chunks' ids there are their places, so a result would show
+  under another chunk's code.

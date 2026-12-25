@@ -4,7 +4,7 @@
 //! (cells of the notebooks named with @). Drawing is in `agents::view`.
 
 use sandhill_daemon::qmd;
-use sandhill_proto::{AgentOptions, DELETED_CHUNK, TerminalInfo};
+use sandhill_proto::{AWAY_CHUNK, AgentOptions, DELETED_CHUNK, TerminalInfo};
 use serde_json::{Value, json};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -937,7 +937,7 @@ pub fn chunks_now(
 pub fn deleted_chunk(r: &mut Value) {
     let deleted = r["cell"]
         .as_str()
-        .is_some_and(|id| id.starts_with(DELETED_CHUNK));
+        .is_some_and(|id| id.starts_with(DELETED_CHUNK) || id.starts_with(AWAY_CHUNK));
     if ref_kind(r) == "chunk" && deleted {
         *r = json!({
             "kind": "selection",

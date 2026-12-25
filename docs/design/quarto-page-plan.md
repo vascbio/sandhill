@@ -504,6 +504,12 @@ Where this differs from the text above, this is what the app does.
   another program renamed is known by its number on the disk and the moment
   it was made (`document_files` in the journal), and gets its results when
   it is opened (`sidecar::opened`).
+- **A change on disk** by anything else [since 2026-12-24] is taken up
+  within a second when nothing is unsaved, else said in a line above the page
+  with Reload and Keep Mine, as for scripts (`app/src/on_disk.rs`,
+  `Page::take_up`; the rule is in `docs/decisions/files.md`). A chunk that
+  goes that way leaves its result under an id of its own (`away-chunk/…`),
+  which closing the page keeps. The cell view does not follow its file.
 - **An older daemon** has neither call: the page then behaves as in phase 1.
 - **Line ends**: the page shows a file with Windows line ends as any other,
   and saves every one of them; a new line gets the end of the line before

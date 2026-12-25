@@ -52,7 +52,7 @@ use nsh_core::prelude::*;
 use sandhill_proto::Call;
 
 pub use chunks::Chunk;
-use chunks::{Grave, Tie};
+use chunks::{Changed, Grave, Tie};
 pub(crate) use sandhill_daemon::line_ends as endings;
 
 use crate::look::{self, palette};
@@ -102,6 +102,11 @@ struct Inner {
     graves: RefCell<Vec<Grave>>,
     /// Where the page about to be made was left ([`Page::come_back`]).
     place: RefCell<Option<Place>>,
+    /// The text is becoming what its file holds now ([`Page::take_up`]).
+    from_disk: Cell<bool>,
+    /// The chunks that went that way once: their results wait for them,
+    /// also when ⌘Z and ⇧⌘Z bring them back and take them away again.
+    went: RefCell<HashSet<u64>>,
     /// The text last asked about, with its chunks ([`Page::parsed`]).
     parsed: RefCell<Option<Rc<code::Parsed>>>,
     code_folds: RefCell<shape::CodeFolds>,
@@ -298,19 +303,41 @@ impl Page {
         self.inner.read.set(self.inner.typed.get());
         let parsed = self.now(wb);
         let found = &parsed.chunks;
+        let on_disk = self.inner.from_disk.get();
+        let aside = |key| {
+            let mut went = self.inner.went.borrow_mut();
+            if on_disk {
+                went.insert(key);
+            }
+            match went.contains(&key) {
+                true => stored::away(key),
+                false => stored::aside(key),
+            }
+        };
         let again = chunks::read_again(
             &self.chunks.get_untracked(),
             self.inner.graves.take(),
             found,
             &results::carried_closing_lines(wb),
+            if on_disk {
+                Changed::OnDisk
+            } else {
+                Changed::Here
+            },
             || self.fresh_key(),
-            stored::aside,
+            aside,
         );
         self.inner.graves.replace(again.graves);
         batch(|| {
             wb.rename_cells(&again.renames);
             self.chunks.set(chunks::keyed(found, &again.keys));
         });
+        // One edit over several chunks (the file's new text, the whole text
+        // pasted) left their blocks where it began. When the chunks are on
+        // the lines they were on before, nothing else sets the blocks again.
+        if let Some((api, _)) = wb.find.editor(0) {
+            api.put_blocks_back();
+        }
         let folds = self.folds_of(&parsed);
         if self.folds.with_untracked(|known| *known != folds) {
             self.folds.set(folds);
@@ -331,7 +358,7 @@ impl Page {
         let found = &parsed.chunks;
         let graves = self.inner.graves.borrow();
         let carried = results::carried_closing_lines(wb);
-        let tied = chunks::tie(&known, &graves, found, &carried);
+        let tied = chunks::tie(&known, &graves, found, &carried, Changed::Here);
         known
             .iter()
             .enumerate()
@@ -614,9 +641,13 @@ pub fn page_view(wb: &Workbench) -> AnyElement {
     let card_wb = wb.clone();
     after_render(move || card_wb.page.show_cards(&card_wb));
     bind_keys(wb);
+    // The page follows its file on disk, as every document does.
+    let path = wb.page_path().unwrap_or_default();
+    crate::on_disk::watch(wb, path.clone());
     view()
         .flex_1()
         .min_h(px(0.0))
+        .child(crate::on_disk::line(wb, path))
         .child(view().flex_1().min_h(px(0.0)).relative().child(code))
         .into_element()
 }

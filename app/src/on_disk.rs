@@ -1,8 +1,9 @@
-//! An open script or text file follows changes made to it on disk by
-//! anything else (an agent, a version switch, the Console, the Terminal,
-//! git), checked once a second through the daemon while it shows, on This
-//! Mac and on servers, as the Files pane is (Juanjose, 2026-12-19; the
-//! check of Q1519, `docs/decisions/files.md`).
+//! An open document follows changes made to its file on disk by anything
+//! else (an agent, a version switch, the Console, the Terminal, git),
+//! checked once a second through the daemon while it shows, on This Mac and
+//! on servers, as the Files pane is (Juanjose, 2026-12-19; the check of
+//! Q1519, `docs/decisions/files.md`; Quarto pages and notebooks since
+//! 2026-12-24).
 //!
 //! - With no unsaved edits it takes the change up by itself: one edit of
 //!   the part that changed, so the caret and the scroll stay, and ⌘Z
@@ -16,21 +17,27 @@
 //! - A save asked for over a change asks in the same line: Cancel, then
 //!   the red Save Over; Escape is Cancel.
 //!
-//! Notebooks (`.ipynb`) and Quarto pages are left as they were: their
-//! outputs and runs belong to their cells.
+//! On a Quarto page and in a notebook each result stays with its chunk or
+//! cell, which says "edited since run" when its code changed. A notebook's
+//! cells are taken up together: ⌘Z brings back all of what it was. A
+//! Quarto document shown as cells is left as it is: a chunk's id there is
+//! its place, so results would show under other code.
 
 use std::rc::Rc;
 use std::time::Duration;
 
+use lsp_types::Position;
 use nsh_base::editor::EditorEdit;
-use nsh_base::{EditorApi, EditorRange};
+use nsh_base::{EditorApi, EditorPosition, EditorRange};
 use nsh_core::prelude::*;
 use sandhill_daemon::line_ends::{differing, kept, shown};
-use sandhill_proto::{Call, FileStat};
+use sandhill_proto::{Call, FileStat, FileText};
 
 use crate::daemon::{Daemon, runtime};
+use crate::editor::find::position;
+use crate::editor::language::doc::position_byte;
 use crate::look::{self, palette};
-use crate::notebook::{self, Format, Notebook};
+use crate::notebook::{self, Cell, Format, Notebook};
 use crate::workbench::{Link, Workbench};
 
 const EVERY: Duration = Duration::from_secs(1);
@@ -43,24 +50,24 @@ const GONE_AFTER: u8 = 2;
 pub enum OnDisk {
     /// It changed on disk while the document held unsaved edits: Reload
     /// or Keep Mine. `mtime_ms` is the change's, so each change is said
-    /// once; `text` is what the file holds now (`None` over 5 MB).
-    Changed { mtime_ms: i64, text: Option<String> },
+    /// once; `texts` is what the file's cells hold now, a script's or a
+    /// page's its whole text (`None`: over 5 MB, or not a notebook any
+    /// more).
+    Changed {
+        mtime_ms: i64,
+        texts: Option<Vec<String>>,
+    },
     /// It is gone from disk: Close or Keep.
     Deleted,
     /// A save asked for found it changed on disk: Cancel or Save Over.
     SaveOver,
 }
 
-/// Whether `nb` follows its file on disk: a script or a text file (plain
-/// text, Markdown, CSV and TSV) shown whole, not a notebook, a Quarto page
-/// or the first 5 MB of a larger file.
+/// Whether `nb` follows its file on disk: any document shown whole (not the
+/// first 5 MB of a larger file), but for a Quarto document shown as cells.
 pub(crate) fn follows(nb: &Notebook) -> bool {
-    matches!(
-        nb.format,
-        Format::Script | Format::Text | Format::Markdown | Format::Delimited
-    ) && !nb.quarto_source()
-        && !nb.truncated
-        && nb.cells.len() == 1
+    let as_cells = nb.format == Format::Quarto && !nb.quarto_source();
+    !as_cells && !nb.truncated
 }
 
 /// Lives with the document view of `path`: checks the file once a second
@@ -70,6 +77,9 @@ pub(crate) fn watch(wb: &Workbench, path: String) {
     spawn(async move {
         let rt = runtime();
         let mut gone = 0u8;
+        // The change that could not be read (written half by now, or not a
+        // notebook any more).
+        let mut unread = None;
         let mut first = true;
         loop {
             if !first {
@@ -114,7 +124,16 @@ pub(crate) fn watch(wb: &Workbench, path: String) {
             if mtime == base || told || said == Some(OnDisk::SaveOver) {
                 continue;
             }
-            follow(&wb, &daemon, &path, load, base).await;
+            let read = follow(&wb, &daemon, &path, load, base).await;
+            if read || !still(&wb, &path, load, base) {
+                unread = None;
+            } else if unread.replace(mtime) == Some(mtime) {
+                // Said once, not read again until it changes.
+                let texts = None;
+                let mtime_ms = mtime;
+                wb.on_disk
+                    .set(Some((load, OnDisk::Changed { mtime_ms, texts })));
+            }
         }
     });
 }
@@ -152,32 +171,75 @@ fn said(wb: &Workbench, load: u64) -> Option<OnDisk> {
         .map(|(_, said)| said)
 }
 
-/// The file changed on disk: reads it as opening does and takes it up,
-/// or says so when the document holds unsaved edits.
-async fn follow(wb: &Workbench, daemon: &Rc<Daemon>, path: &str, load: u64, base: i64) {
+/// Reads the open document's file as opening does, and whether it is only
+/// its first 5 MB.
+fn read(
+    wb: &Workbench,
+    daemon: Rc<Daemon>,
+    path: String,
+) -> impl Future<Output = anyhow::Result<(FileText, bool)>> + 'static {
     let project = wb.project_path();
-    let Ok((read, truncated)) =
-        crate::documents::read_text_preview(Rc::clone(daemon), path.to_string(), project).await
-    else {
-        return;
+    let format = (wb.notebook).with_untracked(|nb| nb.as_ref().map(|nb| nb.format));
+    async move {
+        match format {
+            Some(format @ (Format::Ipynb | Format::Quarto)) => {
+                let read = crate::documents::read_whole(&daemon, &path, format).await;
+                read.map(|read| (read, false))
+            }
+            _ => crate::documents::read_text_preview(daemon, path, project).await,
+        }
+    }
+}
+
+/// The file changed on disk: reads it and takes it up, or says so when the
+/// document holds unsaved edits. `false` when it could not be read, or holds
+/// no such document.
+async fn follow(wb: &Workbench, daemon: &Rc<Daemon>, path: &str, load: u64, base: i64) -> bool {
+    let Ok((read, truncated)) = read(wb, Rc::clone(daemon), path.to_string()).await else {
+        return false;
     };
     crate::checks::hold_disk_change().await;
     // "Save over?" asked while it was read stays until it is answered; the
     // next check says the change, if it still holds.
     if !still(wb, path, load, base) || said(wb, load) == Some(OnDisk::SaveOver) {
-        return;
+        return true;
     }
-    let changed = |text| {
+    let changed = |texts| {
         let mtime_ms = read.mtime_ms;
-        Some((load, OnDisk::Changed { mtime_ms, text }))
+        Some((load, OnDisk::Changed { mtime_ms, texts }))
     };
     // Now over 5 MB: the editor can't hold it whole, so it is said.
     if truncated {
-        return wb.on_disk.set(changed(None));
+        wb.on_disk.set(changed(None));
+        return true;
     }
     let Some(again) = parsed(wb, path, &read.text) else {
-        return;
+        return false;
     };
+    let same = if again.single_editor() {
+        same_text(wb, &again, read.mtime_ms)
+    } else {
+        same_cells(wb, &again, read.mtime_ms)
+    };
+    if same {
+        // Also when a change said before was taken back.
+        wb.on_disk.set(None);
+        return true;
+    }
+    if wb.dirty.get_untracked() {
+        let texts = again.cells.iter().map(|cell| cell.source.clone());
+        wb.on_disk.set(changed(Some(texts.collect())));
+    } else {
+        // Not yet in its editor (a tab just shown): the next check tries
+        // again.
+        take_up(wb, again, read.mtime_ms);
+    }
+    true
+}
+
+/// Whether `again`, read at `mtime_ms`, holds the text the open script, text
+/// file or page has already, which then counts as read from it.
+fn same_text(wb: &Workbench, again: &Notebook, mtime_ms: i64) -> bool {
     let new = again.cells[0].source.clone();
     let id = again.cells[0].id.clone();
     let saved = wb.saved_text();
@@ -189,20 +251,45 @@ async fn follow(wb: &Workbench, daemon: &Rc<Daemon>, path: &str, load: u64, base
         // which are the document's too then: later saves expect it.
         if *saved != new {
             wb.edited(&id, &kept(&new, &shown(current), None));
-            wb.saved_as(new);
+            wb.saved_as(vec![new]);
         }
-        return wb.set_disk_mtime(read.mtime_ms);
+        wb.set_disk_mtime(mtime_ms);
+        return true;
     }
-    if current.is_some_and(|current| shown(&current) == shown(&new)) {
-        // The unsaved edits are what is on disk now.
-        wb.took_up(again, read.mtime_ms);
-        return wb.on_disk.set(None);
+    // The unsaved edits are what is on disk now.
+    let same = current.is_some_and(|current| shown(&current) == shown(&new));
+    if same {
+        wb.took_up(again.clone(), mtime_ms);
     }
-    if wb.dirty.get_untracked() {
-        return wb.on_disk.set(changed(Some(new)));
+    same
+}
+
+/// The same for a notebook, its saved outputs and all: what the next save
+/// writes comes from them too.
+fn same_cells(wb: &Workbench, again: &Notebook, mtime_ms: i64) -> bool {
+    let Some(nb) = wb.notebook.get_untracked() else {
+        return false;
+    };
+    let texts = |nb: &Notebook| {
+        nb.cells
+            .iter()
+            .map(|c| c.source.clone())
+            .collect::<Vec<_>>()
+    };
+    let now = |c: &Cell| wb.source_text(&c.id).unwrap_or_else(|| c.source.clone());
+    let Ok(on_disk) = again.render(&texts(again)) else {
+        return false;
+    };
+    let holds = |texts: &[String]| nb.render(texts).is_ok_and(|text| text == on_disk);
+    if holds(&wb.saved_texts()) {
+        wb.set_disk_mtime(mtime_ms);
+        return true;
     }
-    // Not yet in its editor (a tab just shown): the next check tries again.
-    take_up(wb, again, read.mtime_ms);
+    let same = holds(&nb.cells.iter().map(now).collect::<Vec<_>>());
+    if same {
+        wb.took_up_same_cells(again.clone(), mtime_ms);
+    }
+    same
 }
 
 /// `text`, read from `path`, as the open document: of its kind (as it was
@@ -211,6 +298,13 @@ async fn follow(wb: &Workbench, daemon: &Rc<Daemon>, path: &str, load: u64, base
 fn parsed(wb: &Workbench, path: &str, text: &str) -> Option<Notebook> {
     let nb = wb.notebook.get_untracked().filter(|nb| nb.path == path)?;
     let mut again = notebook::parse_as(path, text, nb.format).ok()?;
+    if nb.quarto_source() {
+        let sources: Vec<String> = again.cells.iter().map(|c| c.source.clone()).collect();
+        return Some(crate::quarto_page::as_page(&again, &sources)).filter(Notebook::quarto_source);
+    }
+    if nb.format == Format::Ipynb {
+        return Some(again);
+    }
     if again.cells.len() != 1 {
         return None;
     }
@@ -219,19 +313,35 @@ fn parsed(wb: &Workbench, path: &str, text: &str) -> Option<Notebook> {
     Some(again)
 }
 
-/// Puts `again`, read at `mtime_ms`, in the open document and its editor;
-/// whether it could. Only when the editor shown holds the document's text:
+/// Puts `again`, read at `mtime_ms`, in the open document and its editors;
+/// whether it could. Only when the editors shown hold the document's text:
 /// a tab just shown may not have its editor yet (or still the last tab's),
 /// and taking it up then would leave the old text on screen counted as the
 /// new, for the next save to write over the change.
 fn take_up(wb: &Workbench, again: Notebook, mtime_ms: i64) -> bool {
-    let Some(api) = holding(wb, 0) else {
-        return false;
-    };
-    let text = shown(&again.cells[0].source).into_owned();
-    // What saves compare with first, so the editor's change is not unsaved.
-    wb.took_up(again, mtime_ms);
-    replace_keeping_place(&api, &text);
+    if again.single_editor() {
+        let Some(api) = holding(wb, 0) else {
+            return false;
+        };
+        if again.quarto_source() {
+            wb.page.take_up(wb, &api, again, mtime_ms);
+        } else {
+            let text = shown(&again.cells[0].source).into_owned();
+            // What saves compare with first, so the editor's change is not
+            // unsaved.
+            wb.took_up(again, mtime_ms);
+            replace_keeping_place(&api, &text);
+        }
+    } else {
+        // Typed a moment ago, an editor says so a moment later.
+        let cells = (wb.notebook).with_untracked(|nb| nb.as_ref().map_or(0, |nb| nb.cells.len()));
+        let behind = |ix: &usize| wb.find.editor(*ix).is_some() && holding(wb, *ix).is_none();
+        if (0..cells).any(|ix| behind(&ix)) {
+            return false;
+        }
+        wb.took_up_cells(again, mtime_ms);
+    }
+    wb.on_disk.set(None);
     true
 }
 
@@ -245,6 +355,21 @@ pub(crate) fn holding(wb: &Workbench, index: usize) -> Option<Rc<EditorApi>> {
         .with_untracked(|nb| nb.as_ref()?.cells.get(index).map(|c| c.id.clone()))?;
     let text = wb.source_text(&id)?;
     (api.value() == *shown(&text)).then_some(api)
+}
+
+/// Where the place `at` of `old` is in `new`: with the text around it, as
+/// one edit of the part that differs carries it.
+pub(crate) fn carried(old: &str, new: &str, at: EditorPosition) -> EditorPosition {
+    let (start, old_end, new_end) = differing(old, new);
+    let byte = position_byte(old, Position::new(at.line, at.column));
+    let now = if byte < start {
+        byte
+    } else if byte >= old_end {
+        byte - old_end + new_end
+    } else {
+        new_end
+    };
+    position(new, now)
 }
 
 /// Makes the editor's text `new` by one edit of the part that differs:
@@ -273,8 +398,7 @@ fn reload(wb: &Workbench, path: String) {
         return;
     };
     let load = wb.document_load();
-    let project = wb.project_path();
-    let read = crate::documents::read_text_preview(daemon, path.clone(), project);
+    let read = read(wb, daemon, path.clone());
     let wb2 = wb.clone();
     wb.task(async move {
         let read = read.await;
@@ -290,13 +414,14 @@ fn reload(wb: &Workbench, path: String) {
             Ok((_, true)) => wb.notice.problem(format!(
                 "{name} is now over 5 MB: close it and open it again to see it."
             )),
-            Ok((read, false)) => {
-                if let Some(again) = parsed(&wb, &path, &read.text)
-                    && take_up(&wb, again, read.mtime_ms)
-                {
-                    wb.on_disk.set(None);
+            Ok((read, false)) => match parsed(&wb, &path, &read.text) {
+                Some(again) => {
+                    take_up(&wb, again, read.mtime_ms);
                 }
-            }
+                None => wb.notice.problem(format!(
+                    "Reloading failed: what {name} holds now is not a notebook."
+                )),
+            },
             Err(err) => wb.notice.problem(format!("Reloading failed: {err:#}")),
         }
     });
@@ -332,6 +457,13 @@ fn save_over(wb: &Workbench, path: String) {
     });
 }
 
+/// The line over the open document is there (tracked): a notebook's strip
+/// then stands above it instead of floating.
+pub(crate) fn says(wb: &Workbench) -> bool {
+    let load = wb.document_load();
+    (wb.on_disk).with(|said| said.as_ref().is_some_and(|(said_for, _)| *said_for == load))
+}
+
 /// The quiet line over the editor of `path`, while there is something
 /// to say about its file on disk. Said for another document shown before
 /// (another tab, or this file before it was closed), it stays unsaid: the
@@ -359,7 +491,7 @@ fn bar(wb: &Workbench, path: &str, said: OnDisk) -> View {
             .on_press(act)
     };
     let (words, buttons) = match said {
-        OnDisk::Changed { mtime_ms, text } => {
+        OnDisk::Changed { mtime_ms, texts } => {
             let (reload_wb, keep_wb) = (wb.clone(), wb.clone());
             let reload_path = path.to_string();
             (
@@ -377,9 +509,11 @@ fn bar(wb: &Workbench, path: &str, said: OnDisk) -> View {
                             // The next save writes the edits over the
                             // change, and they are unsaved against it.
                             keep_wb.set_disk_mtime(mtime_ms);
-                            if let Some(text) = text.clone() {
-                                keep_wb.saved_as(text);
+                            if let Some(texts) = texts.clone() {
+                                keep_wb.saved_as(texts);
                             }
+                            // Also when only a notebook's outputs differ.
+                            keep_wb.dirty.set(true);
                             keep_wb.on_disk.set(None);
                         }),
                     ),
@@ -449,7 +583,7 @@ fn bar(wb: &Workbench, path: &str, said: OnDisk) -> View {
 
 #[cfg(test)]
 mod tests {
-    use super::differing;
+    use super::*;
     use proptest::prelude::*;
 
     fn apply(old: &str, new: &str) -> String {
@@ -476,7 +610,38 @@ mod tests {
         assert_eq!(differing("基因 TP53", "基因组 TP53"), (6, 6, 9));
     }
 
+    #[test]
+    fn a_caret_goes_with_the_text_around_it() {
+        let place = |line, column| EditorPosition::new(line, column);
+        let old = "genes <- 基因\nsummary(TP53)\n";
+        let new = "# theirs\ngenes <- 基因\nsummary(TP53)\n";
+        assert_eq!(carried(old, new, place(0, 11)), place(1, 11));
+        // A part that changed: after what is there now.
+        assert_eq!(carried("a TP53 b", "a MYC b", place(0, 4)), place(0, 5));
+        assert_eq!(carried("a TP53 b", "a MYC b", place(0, 8)), place(0, 7));
+    }
+
     proptest! {
+        /// A caret outside the part that changed has the same text before
+        /// it, or after it, as it had.
+        #[test]
+        fn a_caret_keeps_the_text_beside_it(
+            old in "[a-c\n基 ]{0,12}",
+            new in "[a-c\n基 ]{0,12}",
+            at in any::<prop::sample::Index>(),
+        ) {
+            let places: Vec<usize> = old.char_indices().map(|(i, _)| i).chain([old.len()]).collect();
+            let byte = *at.get(&places);
+            let now = carried(&old, &new, position(&old, byte));
+            let now = position_byte(&new, Position::new(now.line, now.column));
+            let (start, old_end, _) = differing(&old, &new);
+            if byte < start {
+                prop_assert_eq!(&new[..now], &old[..byte]);
+            } else if byte >= old_end {
+                prop_assert_eq!(&new[now..], &old[byte..]);
+            }
+        }
+
         /// The edit made from `differing` turns `old` into `new`, on
         /// character boundaries, and leaves nothing out when they are the same.
         #[test]

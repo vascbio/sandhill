@@ -57,6 +57,21 @@ pub struct EditorKept {
     scroll: Point<Points>,
 }
 
+impl EditorKept {
+    /// Only its selections and scroll, for an editor of another text where
+    /// each place is what `at` says. The undo stays in this one.
+    pub fn place(&self, at: impl Fn(EditorPosition) -> EditorPosition) -> EditorKept {
+        let moved = |s: &EditorSelection| EditorSelection::new(at(s.anchor), at(s.head));
+        EditorKept {
+            text: self.text,
+            history: History::default(),
+            selections: self.selections.iter().map(moved).collect(),
+            folds: Vec::new(),
+            scroll: self.scroll,
+        }
+    }
+}
+
 /// How long a forward move of the sink's own caret waits for the text it
 /// may belong to (`sink_selection`).
 const SINK_TEXT_WAIT: Duration = Duration::from_millis(50);

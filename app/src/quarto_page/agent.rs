@@ -20,6 +20,7 @@ use sandhill_daemon::{
         self,
         chunks::{self as places, Change as Splice, Named, Place, Removed},
     },
+    line_ends::{differing, shown},
     ties::digest,
 };
 use sandhill_proto::{ChunkNow, ChunksNow};
@@ -33,6 +34,7 @@ use crate::agents::{
     changes::{Added, Change, Taken, new_uid},
 };
 use crate::editor::diff::{self, DiffLine};
+use crate::notebook::Notebook;
 use crate::workbench::Workbench;
 
 /// An edit made, as the daemon and the run after it need it.
@@ -329,6 +331,34 @@ pub fn edit(wb: &Workbench, method: &str, params: &Value) -> Result<Edited> {
     }
 }
 
+impl Page {
+    /// The page's file holds `again` now, read at `mtime_ms`
+    /// (`crate::on_disk`): one edit of the part that changed, which ⌘Z takes
+    /// back, the caret and the lines in view with their text. Each result
+    /// stays with its chunk, kept with this text; that of a chunk that went
+    /// waits for it, also once the page is closed.
+    pub(crate) fn take_up(&self, wb: &Workbench, api: &EditorApi, again: Notebook, mtime_ms: i64) {
+        // The chunks as they are before the change, typed a moment ago too.
+        self.reread(wb);
+        let page = self.now(wb);
+        let path = again.path.clone();
+        let new = shown(&again.cells[0].source).into_owned();
+        let (start, old_end, new_end) = differing(&page.text, &new);
+        let change = Splice {
+            at: start..old_end,
+            text: new[start..new_end].to_owned(),
+        };
+        // What saves compare with first, so the edit is not unsaved.
+        wb.took_up(again, mtime_ms);
+        self.inner.from_disk.set(true);
+        splice(wb, api, &page, &[&change], || {});
+        self.inner.from_disk.set(false);
+        if let Some(written) = self.written(wb) {
+            wb.page_saved(&path, &written);
+        }
+    }
+}
+
 /// Refuses an agent's edit while the page is not what the file would become:
 /// a save under way, or a file on disk that changed since the page read it
 /// (`mtime_ms`, as the daemon sees it now).
@@ -340,8 +370,12 @@ pub fn check_disk(wb: &Workbench, params: &Value) -> Result<()> {
     );
     match params["mtime_ms"].as_i64() {
         Some(mtime) if mtime == wb.disk_mtime() => Ok(()),
+        // The page reads it by itself within a second.
+        Some(_) if !wb.dirty.get_untracked() => bail!(
+            "Nothing was changed: {name} changed on disk, and Sandhill is reading it again. Wait a moment, read it and call again."
+        ),
         Some(_) => bail!(
-            "Nothing was changed: {name} changed on disk since Sandhill read it, so the user's window shows an older text. Ask the user to close {name} and open it again, or to save it over the file, then read it and call again."
+            "Nothing was changed: {name} changed on disk while it has unsaved changes in the user's window. Ask the user to choose Reload or Keep Mine above it, then read it and call again."
         ),
         None => bail!(
             "Nothing was changed: {name} is no longer on disk. Ask the user what to do with it."

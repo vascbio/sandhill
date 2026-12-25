@@ -13,8 +13,8 @@ use sandhill_daemon::{outputs, sidecar};
 use sandhill_proto::{CellOutputs, CellRef, ChunkPart, DELETED_CHUNK, SessionStatus};
 use serde_json::json;
 
-use super::chunks::{self, Chunk, Grave};
-use super::stored::{Closed, Shown, Stored, Written, aside};
+use super::chunks::{self, Changed, Chunk, Grave};
+use super::stored::{Closed, Shown, Stored, Written, aside, away};
 use crate::workbench::RunView;
 
 /// A chunk in the text: which one it is, and its code now.
@@ -55,6 +55,9 @@ enum Step {
     Run(prop::sample::Index, bool),
     Clear(prop::sample::Index),
     Save,
+    /// Changed on disk and taken up, when all is saved: a chunk put in, the
+    /// one that went last put back, one taken out, or another in its place.
+    Outside(prop::sample::Index, Outside),
     /// Closed as saved, or its changes discarded; and opened again.
     Close {
         save: bool,
@@ -63,7 +66,21 @@ enum Step {
     Ended,
 }
 
+#[derive(Clone, Copy, Debug)]
+enum Outside {
+    Insert,
+    Back,
+    Delete,
+    Replace,
+}
+
 fn step() -> impl Strategy<Value = Step> {
+    let outside = prop::sample::select(vec![
+        Outside::Insert,
+        Outside::Back,
+        Outside::Delete,
+        Outside::Replace,
+    ]);
     let at = any::<prop::sample::Index>;
     prop_oneof![
         3 => (at(), any::<bool>()).prop_map(|(at, labelled)| Step::Insert(at, labelled)),
@@ -74,6 +91,7 @@ fn step() -> impl Strategy<Value = Step> {
         4 => (at(), any::<bool>()).prop_map(|(at, whole)| Step::Run(at, whole)),
         1 => at().prop_map(Step::Clear),
         2 => Just(Step::Save),
+        3 => (at(), outside).prop_map(|(at, what)| Step::Outside(at, what)),
         2 => any::<bool>().prop_map(|save| Step::Close { save }),
         1 => Just(Step::Ended),
     ]
@@ -93,6 +111,11 @@ struct Page<'a> {
     runs: usize,
     /// The code of each chunk's latest run, by its name.
     ran: HashMap<usize, String>,
+    /// The chunks that went with a change on disk, and are not back.
+    away: Vec<Typed>,
+    /// Those that came back with one: the result of a chunk that came back
+    /// after an opening without it shows from the next opening on.
+    back: HashSet<usize>,
 }
 
 impl Page<'_> {
@@ -106,8 +129,11 @@ impl Page<'_> {
     }
 
     /// As `Page::reread` and `Workbench::rename_cells`.
-    fn typed(&mut self, now: Vec<Typed>) {
+    fn typed(&mut self, now: Vec<Typed>, edit: Changed) {
         self.typed = now;
+        let typed = &self.typed;
+        self.away
+            .retain(|gone| typed.iter().all(|chunk| chunk.name != gone.name));
         let found = chunks::read(&text(&self.typed));
         let next = &mut self.next;
         let fresh = || {
@@ -116,7 +142,11 @@ impl Page<'_> {
         };
         let graves = std::mem::take(&mut self.graves);
         let none = HashMap::new();
-        let again = chunks::read_again(&self.chunks, graves, &found, &none, fresh, aside);
+        let aside = match edit {
+            Changed::Here => aside,
+            Changed::OnDisk => away,
+        };
+        let again = chunks::read_again(&self.chunks, graves, &found, &none, edit, fresh, aside);
         let renames: HashMap<&str, &str> = (again.renames.iter())
             .map(|(old, new)| (&**old, &**new))
             .collect();
@@ -135,7 +165,25 @@ impl Page<'_> {
 
     fn change(&mut self, now: Vec<Typed>) {
         self.undo.push(self.typed.clone());
-        self.typed(now);
+        self.typed(now, Changed::Here);
+    }
+
+    /// As `Page::take_up`: the file holds `now`.
+    fn outside(&mut self, now: Vec<Typed>) {
+        self.undo.push(self.typed.clone());
+        let gone = |chunk: &&Typed| now.iter().all(|c| c.name != chunk.name);
+        let gone: Vec<Typed> = self.typed.iter().filter(gone).cloned().collect();
+        self.typed(now, Changed::OnDisk);
+        self.away.extend(gone);
+        self.save();
+    }
+
+    /// Closed: a result stays for a chunk of the text, and for one that went
+    /// with a change on disk.
+    fn forget(&mut self) {
+        let chunks = self.typed.iter().chain(&self.away);
+        let names: HashSet<usize> = chunks.map(|chunk| chunk.name).collect();
+        self.ran.retain(|name, _| names.contains(name));
     }
 
     fn told(&self, closed: Closed) {
@@ -302,31 +350,62 @@ impl Page<'_> {
             }
             Step::Undo => {
                 if let Some(before) = self.undo.pop() {
-                    self.typed(before);
+                    self.typed(before, Changed::Here);
                 }
             }
             Step::Run(at, whole) if some => self.run(at.index(now.len()), *whole),
             Step::Clear(at) if some => self.clear(at.index(now.len())),
             Step::Save => self.save(),
+            Step::Outside(at, what) if self.typed == self.saved => match what {
+                Outside::Insert | Outside::Replace => {
+                    if matches!(what, Outside::Replace) && some {
+                        now.remove(at.index(now.len()));
+                    }
+                    self.next += 1;
+                    let name = self.next;
+                    let chunk = Typed {
+                        name,
+                        labelled: false,
+                        code: format!("KLK3_{name} <- {name}\nplot(KLK3_{name})"),
+                    };
+                    now.insert(at.index(now.len() + 1), chunk);
+                    self.outside(now);
+                }
+                Outside::Back => {
+                    if let Some(chunk) = self.away.last().cloned() {
+                        self.back.insert(chunk.name);
+                        now.insert(at.index(now.len() + 1), chunk);
+                        self.outside(now);
+                    }
+                }
+                Outside::Delete if some => {
+                    now.remove(at.index(now.len()));
+                    self.outside(now);
+                }
+                Outside::Delete => {}
+            },
             Step::Close { save: true } => {
                 self.save();
                 let before = self.shows()?;
                 let deleted: HashSet<usize> = (self.graves.iter())
+                    .filter(|grave| grave.id.starts_with(DELETED_CHUNK))
                     .filter_map(|grave| Some(made_by(&self.results.get(&grave.id)?.outputs)))
                     .filter(|name| !before.contains(name))
                     .collect();
                 self.close_and_open();
-                prop_assert_eq!(self.shows()?, before.clone());
+                let shows = self.shows()?;
+                prop_assert!(shows.is_superset(&before), "{shows:?}, not {before:?}");
+                let more: HashSet<usize> = shows.difference(&before).copied().collect();
+                prop_assert!(more.is_subset(&self.back), "{more:?} not shown before");
                 let left = self.set_aside();
                 prop_assert!(left.is_disjoint(&deleted), "{left:?} of {deleted:?} kept");
                 // One that was only in another's way goes at the next close,
                 // once an opening has looked for its chunk.
                 self.close_and_open();
-                prop_assert_eq!(self.shows()?, before);
+                prop_assert_eq!(self.shows()?, shows);
                 prop_assert_eq!(self.set_aside(), HashSet::new());
                 // One gone from the text is let go, also if typed again.
-                let typed: HashSet<usize> = self.typed.iter().map(|c| c.name).collect();
-                self.ran.retain(|name, _| typed.contains(name));
+                self.forget();
             }
             Step::Close { save: false } | Step::Ended => {
                 if matches!(step, Step::Close { .. }) {
@@ -335,8 +414,7 @@ impl Page<'_> {
                     let closed = stored.close(&shown, discarded);
                     self.told(closed);
                     if !discarded {
-                        let typed: HashSet<usize> = self.typed.iter().map(|c| c.name).collect();
-                        self.ran.retain(|name, _| typed.contains(name));
+                        self.forget();
                     }
                 }
                 self.open();
@@ -392,6 +470,8 @@ fn opened<'a>(journal: &'a Journal, file: &Path) -> Page<'a> {
         next: 0,
         runs: 0,
         ran: HashMap::new(),
+        away: Vec::new(),
+        back: HashSet::new(),
     };
     page.open();
     page
@@ -426,6 +506,57 @@ fn a_result_in_anothers_way_goes_once_its_chunk_was_looked_for() {
     page.close_and_open();
     assert_eq!(page.shows().unwrap(), first);
     assert_eq!(page.set_aside(), HashSet::new());
+}
+
+/// A chunk that goes as the file is changed on disk, with another in its
+/// place: its result is not shown under that one, and is there again with
+/// its own, however often the page was closed.
+#[test]
+fn a_result_waits_for_a_chunk_that_went_on_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = journal(dir.path());
+    let mut page = opened(&journal, &dir.path().join("counts.qmd"));
+    let chunk = |name: usize| Typed {
+        name,
+        labelled: false,
+        code: format!("TP53_{name}\nplot(TP53_{name})"),
+    };
+    page.change(vec![chunk(1), chunk(2), chunk(3)]);
+    page.save();
+    for at in 0..3 {
+        page.run(at, true);
+    }
+    page.outside(vec![chunk(1), chunk(4), chunk(3)]);
+    let rest = HashSet::from([1, 3]);
+    for _ in 0..3 {
+        assert_eq!(page.shows().unwrap(), rest);
+        page.close_and_open();
+    }
+    page.outside(vec![chunk(1), chunk(2), chunk(3)]);
+    page.close_and_open();
+    assert_eq!(page.shows().unwrap(), HashSet::from([1, 2, 3]));
+}
+
+/// What the property below found in this rule: a chunk that came back after
+/// the page was opened without it has its result at the next opening.
+#[test]
+fn a_chunk_back_on_disk_has_its_result_at_the_next_opening() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = journal(dir.path());
+    let mut page = opened(&journal, &dir.path().join("counts.qmd"));
+    let chunk = Typed {
+        name: 1,
+        labelled: false,
+        code: "KLK3_1 <- 1\nplot(KLK3_1)".into(),
+    };
+    page.outside(vec![chunk.clone()]);
+    page.run(0, false);
+    page.outside(Vec::new());
+    page.close_and_open();
+    page.outside(vec![chunk]);
+    assert_eq!(page.shows().unwrap(), HashSet::new());
+    page.close_and_open();
+    assert_eq!(page.shows().unwrap(), HashSet::from([1]));
 }
 
 #[test]

@@ -84,7 +84,7 @@ pub fn editor_pane(wb: &Workbench) -> View {
     // stage 3, question 380), as today's does;
     // code editors and previews keep a stacked one (look.md), and so does a
     // notebook while the bar shows, as today's, or the line saying it is
-    // from the Guide, which the strip would cover.
+    // from the Guide or changed on disk, which the strip would cover.
     let bar_wb = wb.clone();
     let floating = computed(move || {
         history.with(Option::is_none)
@@ -93,6 +93,7 @@ pub fn editor_pane(wb: &Workbench) -> View {
                 Shows::Cells(_, _) | Shows::Nothing | Shows::Opening
             )
             && !barred.get()
+            && !crate::on_disk::says(&bar_wb)
             && !crate::quick::guided::ai_work::notebook_is_open(&bar_wb)
     });
     let bar_wb = wb.clone();
@@ -405,10 +406,12 @@ fn cell_list(wb: &Workbench) -> impl IntoElement {
     let mut list = view()
         .pl(px(6.0))
         .pr(px(24.0))
-        // Under the floating strip; with the missing-packages bar or the
-        // Guide's line the strip stacks above the cells instead.
+        // Under the floating strip; with the missing-packages bar, the
+        // Guide's line or that of a change on disk the strip stacks above
+        // the cells instead.
         .pt(move || {
             if crate::missing_packages::bar_shown(&bar_wb)
+                || crate::on_disk::says(&bar_wb)
                 || crate::quick::guided::ai_work::notebook_is_open(&bar_wb)
             {
                 px(10.0)
@@ -436,11 +439,19 @@ fn cell_list(wb: &Workbench) -> impl IntoElement {
         });
     }
     list = list.child(crate::agents::cell_ai::deleted_lines(wb, nb.cells.len()));
-    wb.page_scroll
+    // A notebook follows its file on disk (`crate::on_disk`).
+    let on_disk = crate::on_disk::follows(&nb).then(|| {
+        crate::on_disk::watch(wb, nb.path.clone());
+        crate::on_disk::line(wb, nb.path.clone())
+    });
+    let cells = wb
+        .page_scroll
         .follow(scroll(), wb.cells_scroll)
         .flex_1()
+        .min_h(px(0.0))
         .test_id("cells")
-        .child(list)
+        .child(list);
+    view().flex_1().min_h(px(0.0)).child(on_disk).child(cells)
 }
 
 fn text_cell(wb: &Workbench, index: usize, cell: &notebook::Cell) -> View {

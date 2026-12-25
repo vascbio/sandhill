@@ -9,11 +9,13 @@ use std::rc::Rc;
 
 use nsh_base::editor::EditorKept;
 use nsh_core::prelude::*;
+use sandhill_daemon::line_ends::shown;
 use sandhill_proto::{Call, SessionInfo, SessionStatus, Subscribed};
 
 use super::{Parked, Session, Workbench};
 use crate::daemon::Daemon;
 use crate::notebook::{self, Notebook};
+use crate::on_disk::carried;
 
 /// What a document's editors hold beside their text, by their order, and
 /// where its page was.
@@ -75,6 +77,45 @@ impl Workbench {
     /// out: its editors are made again, those of the other cells as they
     /// were, the keyboard in the one that had it. Unsaved until it is saved.
     pub(crate) fn cells_changed(&self, nb: Notebook) {
+        self.cells_are(nb, true, None);
+    }
+
+    /// The open notebook's file, read at `mtime_ms`, holds what it holds
+    /// itself, its unsaved edits too: nothing is unsaved.
+    pub(crate) fn took_up_same_cells(&self, nb: Notebook, mtime_ms: i64) {
+        self.read_from_disk(&nb, mtime_ms);
+        self.cells_are(nb, false, None);
+    }
+
+    /// The open notebook's file holds `nb` now, read at `mtime_ms`
+    /// (`crate::on_disk`): its cells are those, each with its results, the
+    /// keyboard and the page where they were. ⌘Z brings back what it was,
+    /// unsaved edits too.
+    pub(crate) fn took_up_cells(&self, nb: Notebook, mtime_ms: i64) {
+        let Some(mut before) = self.shape_now() else {
+            return;
+        };
+        // Nothing on disk holds it now.
+        before.dirty = true;
+        before.cell_runs = None;
+        let sources: Vec<String> = nb.cells.iter().map(|c| c.source.clone()).collect();
+        self.read_from_disk(&nb, mtime_ms);
+        before.editors = self.cells_are(nb, false, Some(&before.notebook));
+        self.restored(before, sources);
+        self.fetch_pictures_for_notebook();
+    }
+
+    /// The cells of `nb` in place of the open notebook's, each with what its
+    /// editor held. Given what the notebook `was`, a cell with other text
+    /// since has only the caret, with the text around it: its undo goes with
+    /// the text it had. Gives back what goes into no editor, by the order
+    /// the cells had.
+    fn cells_are(
+        &self,
+        nb: Notebook,
+        unsaved: bool,
+        was: Option<&Notebook>,
+    ) -> HashMap<usize, EditorKept> {
         let now: HashMap<usize, usize> = self.notebook.with_untracked(|old| {
             let old = old.iter().flat_map(|old| old.cells.iter().enumerate());
             old.filter_map(|(ix, cell)| {
@@ -83,6 +124,7 @@ impl Workbench {
             })
             .collect()
         });
+        let mut left = HashMap::new();
         let focused = self
             .find
             .focused_order()
@@ -92,17 +134,28 @@ impl Workbench {
             self.swap_shape();
         } else {
             let mut editors = self.leave_editors();
-            editors.kept = editors
-                .kept
-                .into_iter()
-                .filter_map(|(ix, kept)| Some((*now.get(&ix)?, kept)))
-                .collect();
+            for (ix, kept) in std::mem::take(&mut editors.kept) {
+                let Some(&at) = now.get(&ix) else {
+                    left.insert(ix, kept);
+                    continue;
+                };
+                let new = &nb.cells[at].source;
+                match was.map(|was| &was.cells[ix].source) {
+                    Some(old) if old != new => {
+                        let (old, new) = (shown(old), shown(new));
+                        let place = kept.place(|at| carried(&old, &new, at));
+                        editors.kept.insert(at, place);
+                        left.insert(ix, kept);
+                    }
+                    _ => drop(editors.kept.insert(at, kept)),
+                }
+            }
             self.find.clear();
             self.come_back(editors);
         }
         batch(|| {
             self.notebook.set(Some(nb));
-            self.dirty.set(true);
+            self.dirty.set(unsaved);
             self.agents
                 .editor_changes
                 .update(|rev| *rev = rev.wrapping_add(1));
@@ -110,6 +163,7 @@ impl Workbench {
         if let Some(ix) = focused {
             self.give_keyboard(ix);
         }
+        left
     }
 
     /// `focus` says whether anything in the window has the keyboard.

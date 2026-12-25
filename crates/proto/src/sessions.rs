@@ -303,6 +303,11 @@ pub struct SavedChunks {
 /// until their document closes: ⌘Z brings a chunk back with its result.
 pub const DELETED_CHUNK: &str = "deleted-chunk/";
 
+/// The same for a chunk that went as its document was changed on disk (git,
+/// another program): its result stays when the document closes, as that of
+/// one changed while it was closed does, and is there again with the chunk.
+pub const AWAY_CHUNK: &str = "away-chunk/";
+
 /// A session's runs, for its Console.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SessionRuns {

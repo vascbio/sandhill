@@ -3998,7 +3998,10 @@ the app edits files the same way locally and on a server.
   so that undoing the deletion can move it back. `let_go_cell_outputs` takes
   such results (it refuses other ids) out of the results folder and of
   `file_outputs`, once the document has closed without their chunks. Their
-  runs stay in `session_runs`, and are not marked as cleared.
+  runs stay in `session_runs`, and are not marked as cleared. The result of
+  a chunk that went as the open document was changed on disk moves to an id
+  starting with `away-chunk/`: it is not let go, and opening the document
+  shows it again under that same chunk, once it is back.
 - `move_path` takes the results along: the runs of the file, or of every
   file in the folder, and a document's results folder; when one of them
   can't go, the file keeps its name and the call fails. A run going on ends
