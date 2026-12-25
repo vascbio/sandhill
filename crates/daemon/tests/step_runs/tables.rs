@@ -3,7 +3,9 @@
 //! Guide's Quality check, and Compare groups in RT-qPCR and Western blot,
 //! with the Guide's own R code on made-up human numbers. Each request can be
 //! held, or fail, before that code: wherever the window or the daemon goes,
-//! the project ends the same as with both there.
+//! the project ends the same as with both there. The R kernels are shared
+//! out: the Quality check runs in Ark and Compare groups in IRkernel, and
+//! `figures.rs` has each rule about R's end in both.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -18,7 +20,7 @@ use sandhill_proto::{
 use serde_json::{Value, json};
 
 use super::figures;
-use super::{SOON, Window, World, common, how, signal, until};
+use super::{Rs, SOON, Window, World, common, how, one_r, signal, until};
 
 pub(super) const SAMPLES: [&str; 6] = [
     "Vehicle_1",
@@ -58,14 +60,29 @@ pub(super) enum Results {
 
 /// One for each R kernel.
 pub(super) async fn tables(kind: GuidedKind) -> Vec<Tables> {
-    tables_at(kind, Results::Inside).await
+    tables_at(kind, Results::Inside, Rs::Each).await
 }
 
-async fn tables_at(kind: GuidedKind, results: Results) -> Vec<Tables> {
-    let kernels = common::list_kernels().await;
-    let speaks_r = |k: &&sandhill_proto::KernelspecInfo| k.language.eq_ignore_ascii_case("r");
+/// One, or none without R.
+pub(super) async fn tables_in_one(kind: GuidedKind) -> Vec<Tables> {
+    tables_at(kind, Results::Inside, Rs::One).await
+}
+
+async fn r_kernels(kind: GuidedKind, rs: Rs) -> Vec<sandhill_proto::KernelspecInfo> {
+    let mut kernels = common::list_kernels().await;
+    if rs == Rs::One {
+        one_r(&mut kernels, if kind.bench() { "IRkernel" } else { "Ark" });
+    }
+    kernels.retain(|k| k.language.eq_ignore_ascii_case("r"));
+    if kernels.is_empty() {
+        skips::test(skips::kernel("R"));
+    }
+    kernels
+}
+
+async fn tables_at(kind: GuidedKind, results: Results, rs: Rs) -> Vec<Tables> {
     let mut all = Vec::new();
-    for kernel in kernels.iter().filter(speaks_r) {
+    for kernel in r_kernels(kind, rs).await {
         #[cfg(target_os = "macos")]
         let mut disk = None;
         let project = |root: &Path| {
@@ -84,13 +101,6 @@ async fn tables_at(kind: GuidedKind, results: Results) -> Vec<Tables> {
             it.disk = disk;
         }
         all.push(it);
-        if results != Results::Inside {
-            // Which R it is makes no difference to where files go.
-            break;
-        }
-    }
-    if all.is_empty() {
-        skips::test(skips::kernel("R"));
     }
     all
 }
@@ -612,8 +622,8 @@ impl Tables {
 /// The window closed or the daemon killed as each request runs: the same
 /// record, files and steps.R, each request asked once, and one line in
 /// History. Meanwhile a second run is refused.
-pub(super) async fn goes_on(kind: GuidedKind, results: Results) {
-    for mut it in tables_at(kind, results).await {
+pub(super) async fn goes_on(kind: GuidedKind, results: Results, rs: Rs) {
+    for mut it in tables_at(kind, results, rs).await {
         let mut window = it.window().await;
         let (first, script) = it.undisturbed(&mut window).await;
         let names = it.names();
@@ -682,9 +692,9 @@ pub(super) async fn until_gone(it: &Tables) {
 /// 2026-12-23, Q1807), but a bench Guide's comparison is put away, and one
 /// whose tables came into the project waits for its figures. A figure's
 /// error leaves the others to be drawn and is told.
-pub(super) async fn ends_early(kind: GuidedKind, results: Results) {
+pub(super) async fn ends_early(kind: GuidedKind, results: Results, rs: Rs) {
     let compares = kind.bench();
-    for it in tables_at(kind, results).await {
+    for it in tables_at(kind, results, rs).await {
         let mut window = it.window().await;
         let (first, _) = it.undisturbed(&mut window).await;
         let names = it.names();
@@ -716,7 +726,7 @@ pub(super) async fn ends_early(kind: GuidedKind, results: Results) {
             assert!(!after[script.len()..].contains("quality\""), "{after}");
         }
 
-        // Two figures' errors, or the one figure's that a blot has.
+        // A figure that can't be drawn.
         let plots = it.plots();
         it.run(&window).await;
         assert_eq!(how(&window.ended().await), StepRunHow::Finished);
@@ -761,7 +771,7 @@ pub(super) async fn ends_early(kind: GuidedKind, results: Results) {
 /// R killed right after each request saved what it made: every file of the
 /// run before is there as it was, and nothing of this one beside it.
 async fn keeps_the_old(kind: GuidedKind, results: Results) {
-    for it in tables_at(kind, results).await {
+    for it in tables_at(kind, results, Rs::One).await {
         let mut window = it.window().await;
         let (first, script) = it.undisturbed(&mut window).await;
         it.other_numbers();
@@ -791,7 +801,7 @@ async fn keeps_the_old(kind: GuidedKind, results: Results) {
 /// saved, or an error, leaves the file before; the answer brings the new.
 #[tokio::test]
 async fn what_a_window_asks_for_keeps_the_old_file_until_the_end() {
-    for it in tables(GuidedKind::Rtqpcr).await {
+    for it in tables_in_one(GuidedKind::Rtqpcr).await {
         let mut window = it.window().await;
         let (first, script) = it.undisturbed(&mut window).await;
         it.other_numbers();
@@ -839,12 +849,10 @@ async fn what_a_window_asks_for_keeps_the_old_file_until_the_end() {
 /// the run before is there as it was.
 #[cfg(target_os = "macos")]
 async fn says_when_the_disk_is_full(kind: GuidedKind, results: Results) {
-    let kernels = common::list_kernels().await;
-    let speaks_r = |k: &&sandhill_proto::KernelspecInfo| k.language.eq_ignore_ascii_case("r");
     let mut all = Vec::new();
     if results == Results::Inside {
         // The whole project is on it.
-        for kernel in kernels.iter().filter(speaks_r) {
+        for kernel in r_kernels(kind, Rs::One).await {
             let mut disk = None;
             let on_it = |root: &Path| {
                 let small = disk.insert(Disk::new(root));
@@ -856,7 +864,7 @@ async fn says_when_the_disk_is_full(kind: GuidedKind, results: Results) {
             all.push(it);
         }
     } else {
-        all = tables_at(kind, results).await;
+        all = tables_at(kind, results, Rs::One).await;
     }
     for it in all {
         let disk = it.disk.as_ref().unwrap();
@@ -928,7 +936,7 @@ async fn says_when_the_disk_is_full(kind: GuidedKind, results: Results) {
 /// The daemon killed as it puts the files in their places, one by one: the
 /// next start puts the rest there too, and the record with them.
 async fn puts_all_in_place(kind: GuidedKind, results: Results) {
-    for mut it in tables_at(kind, results).await {
+    for mut it in tables_at(kind, results, Rs::One).await {
         let mut window = it.window().await;
         let (first, _) = it.undisturbed(&mut window).await;
         it.other_numbers();
@@ -963,32 +971,29 @@ async fn puts_all_in_place(kind: GuidedKind, results: Results) {
 
 #[tokio::test]
 async fn a_bulk_quality_check_goes_on_at_every_request() {
-    goes_on(GuidedKind::BulkRnaseq, Results::Inside).await;
+    goes_on(GuidedKind::BulkRnaseq, Results::Inside, Rs::One).await;
 }
 
 #[tokio::test]
 async fn a_pcr_comparison_goes_on_at_every_request() {
-    goes_on(GuidedKind::Rtqpcr, Results::Inside).await;
+    goes_on(GuidedKind::Rtqpcr, Results::Inside, Rs::One).await;
 }
 
+/// The one of these with a blot's own files. What is left of a comparison
+/// that ended early is in `a_run_leaves_one_outcome_once`.
 #[tokio::test]
 async fn a_blots_comparison_goes_on_at_every_request() {
-    goes_on(GuidedKind::WesternBlot, Results::Inside).await;
+    goes_on(GuidedKind::WesternBlot, Results::Inside, Rs::One).await;
 }
 
 #[tokio::test]
 async fn a_bulk_quality_check_that_ends_early_says_so() {
-    ends_early(GuidedKind::BulkRnaseq, Results::Inside).await;
+    ends_early(GuidedKind::BulkRnaseq, Results::Inside, Rs::One).await;
 }
 
 #[tokio::test]
 async fn a_pcr_comparison_that_ends_early_is_put_away() {
-    ends_early(GuidedKind::Rtqpcr, Results::Inside).await;
-}
-
-#[tokio::test]
-async fn a_blots_comparison_that_ends_early_is_put_away() {
-    ends_early(GuidedKind::WesternBlot, Results::Inside).await;
+    ends_early(GuidedKind::Rtqpcr, Results::Inside, Rs::One).await;
 }
 
 #[tokio::test]
@@ -1009,16 +1014,6 @@ async fn a_pcr_comparison_keeps_the_old_files_until_the_end() {
 #[tokio::test]
 async fn a_pcr_comparison_is_put_in_place_as_one() {
     puts_all_in_place(GuidedKind::Rtqpcr, Results::Inside).await;
-}
-
-#[tokio::test]
-async fn a_blots_comparison_keeps_the_old_files_until_the_end() {
-    keeps_the_old(GuidedKind::WesternBlot, Results::Inside).await;
-}
-
-#[tokio::test]
-async fn a_blots_comparison_is_put_in_place_as_one() {
-    puts_all_in_place(GuidedKind::WesternBlot, Results::Inside).await;
 }
 
 #[cfg(target_os = "macos")]
@@ -1063,14 +1058,14 @@ mod on_another_disk {
     #[tokio::test]
     async fn a_step_that_ends_early_changes_nothing() {
         tokio::join!(
-            ends_early(KIND, Results::Mounted),
-            ends_early(GuidedKind::BulkRnaseq, Results::Linked),
+            ends_early(KIND, Results::Mounted, Rs::One),
+            ends_early(GuidedKind::BulkRnaseq, Results::Linked, Rs::One),
         );
     }
 
     #[tokio::test]
     async fn a_step_goes_on_at_every_request() {
-        goes_on(KIND, Results::Linked).await;
+        goes_on(KIND, Results::Linked, Rs::One).await;
     }
 
     #[tokio::test]
@@ -1086,7 +1081,7 @@ mod on_another_disk {
     #[tokio::test]
     async fn one_that_cant_take_them_is_said_first() {
         use std::os::unix::fs::PermissionsExt;
-        for it in tables_at(KIND, Results::Linked).await {
+        for it in tables_at(KIND, Results::Linked, Rs::One).await {
             let mut window = it.window().await;
             let (first, script) = it.undisturbed(&mut window).await;
             it.other_numbers();

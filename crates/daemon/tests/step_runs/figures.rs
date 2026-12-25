@@ -16,9 +16,11 @@ use sandhill_proto::{
 };
 use serde_json::{Value, json};
 
-use super::tables::until_gone;
-use super::tables::{SAMPLES, Tables, ends_early, goes_on, groups, numbers, tables};
-use super::{Window, how, signal, until};
+use super::tables::{
+    Results, SAMPLES, Tables, ends_early, goes_on, groups, numbers, tables, tables_in_one,
+    until_gone,
+};
+use super::{Rs, Window, how, signal, until};
 
 const KIND: GuidedKind = GuidedKind::BulkAtacseq;
 const COUNTS: &str = "LNCaP_regions";
@@ -172,12 +174,12 @@ async fn new_files(it: &Tables, window: &mut Window) -> BTreeMap<String, Vec<u8>
 
 #[tokio::test]
 async fn a_comparison_goes_on_at_every_request() {
-    goes_on(KIND, super::tables::Results::Inside).await;
+    goes_on(KIND, Results::Inside, Rs::Each).await;
 }
 
 #[tokio::test]
 async fn a_comparison_that_ends_early_says_so() {
-    ends_early(KIND, super::tables::Results::Inside).await;
+    ends_early(KIND, Results::Inside, Rs::Each).await;
 }
 
 /// R killed right after each request saved what it made, and Stop as each
@@ -185,7 +187,7 @@ async fn a_comparison_that_ends_early_says_so() {
 /// no figure is left of the old ones.
 #[tokio::test]
 async fn figures_are_never_beside_other_tables() {
-    for it in tables(KIND).await {
+    for it in tables_in_one(KIND).await {
         let mut window = it.window().await;
         it.undisturbed(&mut window).await;
         let names = it.names();
@@ -264,7 +266,7 @@ async fn an_r_that_ends_between_two_requests_was_lost() {
 /// both moments: the next start has all of a moment's, and goes on.
 #[tokio::test]
 async fn each_moments_files_are_put_in_place_as_one() {
-    for mut it in tables(KIND).await {
+    for mut it in tables_in_one(KIND).await {
         let mut window = it.window().await;
         it.undisturbed(&mut window).await;
         let runs = 2 + THEN.len();
@@ -310,7 +312,7 @@ async fn each_moments_files_are_put_in_place_as_one() {
 /// tables and none of the figures.
 #[tokio::test]
 async fn between_tables_and_figures_the_project_is_whole() {
-    for mut it in tables(KIND).await {
+    for mut it in tables_in_one(KIND).await {
         let mut window = it.window().await;
         it.undisturbed(&mut window).await;
         for name in THEN {
@@ -384,7 +386,7 @@ fn titles(it: &Tables) -> Vec<Option<String>> {
 /// says of it, or not at all.
 #[tokio::test]
 async fn figures_drawn_again_change_one_by_one() {
-    for mut it in tables(KIND).await {
+    for mut it in tables_in_one(KIND).await {
         let mut window = it.window().await;
         it.undisturbed(&mut window).await;
         let left = |it: &Tables| (it.step().status, it.history(), it.step().last_run_ms);
@@ -474,7 +476,7 @@ async fn figures_drawn_again_change_one_by_one() {
 /// together or not at all, and the comparison isn't run again.
 #[tokio::test]
 async fn new_cutoffs_change_with_their_figures() {
-    for mut it in tables(KIND).await {
+    for mut it in tables_in_one(KIND).await {
         let mut window = it.window().await;
         it.undisturbed(&mut window).await;
         let ran = (it.step().last_run_ms, it.history());
@@ -614,7 +616,7 @@ fn shut(at: &Path, how: &str, on: bool) {
 /// new ones.
 #[tokio::test]
 async fn a_figure_that_cant_go_keeps_the_new_tables_waiting() {
-    for it in tables(KIND).await {
+    for it in tables_in_one(KIND).await {
         let mut window = it.window().await;
         it.undisturbed(&mut window).await;
         let figure = it.step().figures[1].file.clone();
@@ -676,7 +678,7 @@ fn how_ended(run: &sandhill_proto::StepRun, id: &str) -> StepRunHow {
 /// ones before: it is out of date once the new ones are there.
 #[tokio::test]
 async fn a_report_written_before_the_figures_is_out_of_date() {
-    for it in tables(KIND).await {
+    for it in tables_in_one(KIND).await {
         let mut window = it.window().await;
         it.undisturbed(&mut window).await;
         let project = Path::new(&it.world.project);
@@ -999,7 +1001,7 @@ const NEW: QuickCutoffs = QuickCutoffs {
 /// for with the cutoffs before. The same goes for figures drawn again.
 #[tokio::test]
 async fn what_waits_to_be_saved_isnt_thrown_away() {
-    for it in tables(KIND).await {
+    for it in tables_in_one(KIND).await {
         let mut window = it.window().await;
         it.undisturbed(&mut window).await;
         let figure = Path::new(&it.world.project).join(&it.step().figures[1].file);
@@ -1058,7 +1060,7 @@ async fn what_waits_to_be_saved_isnt_thrown_away() {
 /// works at the new place.
 #[tokio::test]
 async fn what_was_lost_isnt_told_as_saved() {
-    for mut it in tables(KIND).await {
+    for mut it in tables_in_one(KIND).await {
         let mut window = it.window().await;
         it.undisturbed(&mut window).await;
         for own in [false, true] {
@@ -1112,7 +1114,7 @@ async fn what_was_lost_isnt_told_as_saved() {
 /// one, the run goes on to its end.
 #[tokio::test]
 async fn a_newer_sandhills_run_is_left_alone() {
-    for mut it in tables(KIND).await {
+    for mut it in tables_in_one(KIND).await {
         let mut window = it.window().await;
         it.undisturbed(&mut window).await;
         for (round, name) in ["differential", THEN[1]].into_iter().enumerate() {

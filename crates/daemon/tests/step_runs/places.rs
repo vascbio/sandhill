@@ -1,7 +1,8 @@
 //! Which analysis a run belongs to (Juanjose, 2026-12-23,
 //! `docs/design/done/guide-background-plan.md`): one folder is one analysis by
 //! whichever path it was opened, a folder renamed or replaced isn't, and a
-//! result that isn't kept says so.
+//! result that isn't kept says so. All of it is the daemon's own doing: one R
+//! and Python.
 
 use std::path::Path;
 
@@ -9,7 +10,9 @@ use sandhill_daemon::quick::{guided, step_result};
 use sandhill_proto::{Call, GuidedStepId, ProjectInfo, SessionInfo, StepRunHow};
 use serde_json::{Value, json};
 
-use super::{Agent, FIRST, STEP, TABLE, World, analysis, how, left_of, takes, until, worlds};
+use super::{
+    Agent, FIRST, Rs, STEP, TABLE, World, analysis, how, left_of, takes, until, worlds_with,
+};
 
 impl World {
     /// The project by a link to the folder it is in, as `~/data` leads to a
@@ -63,7 +66,7 @@ impl World {
 /// no second run at once.
 #[tokio::test]
 async fn an_analysis_opened_by_two_paths_is_one() {
-    for mut world in worlds().await {
+    for mut world in worlds_with(Rs::One).await {
         let mut window = world.first().await;
         world.hold();
         let run = world.run_until_asked(&window).await;
@@ -105,7 +108,7 @@ async fn an_analysis_opened_by_two_paths_is_one() {
 /// History that it isn't kept.
 #[tokio::test]
 async fn a_result_that_gives_way_says_so() {
-    for world in worlds().await {
+    for world in worlds_with(Rs::One).await {
         let mut window = world.first().await;
         world.hold();
         world.run_until_asked(&window).await;
@@ -140,7 +143,7 @@ async fn a_result_that_gives_way_says_so() {
 /// one counts, and the other says in History that it doesn't.
 #[tokio::test]
 async fn two_runs_that_an_older_daemon_left_become_one() {
-    for mut world in worlds().await {
+    for mut world in worlds_with(Rs::One).await {
         let window = world.first().await;
         world.hold();
         let run = world.run_until_asked(&window).await;
@@ -171,7 +174,7 @@ async fn two_runs_that_an_older_daemon_left_become_one() {
 #[tokio::test]
 async fn a_renamed_analysis_says_that_the_result_is_lost() {
     for end_first in [false, true] {
-        for mut world in worlds().await {
+        for mut world in worlds_with(Rs::One).await {
             let mut window = world.first().await;
             world.run(&window).await;
             assert_eq!(how(&window.ended().await), StepRunHow::Finished);
@@ -230,7 +233,7 @@ async fn a_renamed_analysis_says_that_the_result_is_lost() {
 /// Python had made by then is put in place after all, though it has ended.
 #[tokio::test]
 async fn a_folder_that_gets_its_name_back_gets_the_result() {
-    for mut world in worlds().await {
+    for mut world in worlds_with(Rs::One).await {
         let window = world.first().await;
         world.hold();
         let run = world.run_until_asked(&window).await;
@@ -264,7 +267,7 @@ async fn a_folder_that_gets_its_name_back_gets_the_result() {
 #[tokio::test]
 async fn a_new_analysis_under_the_old_name_gets_nothing_of_it() {
     for opened_at_once in [false, true] {
-        for mut world in worlds().await {
+        for mut world in worlds_with(Rs::One).await {
             let window = world.first().await;
             let old = window.session.clone();
             world.hold();
@@ -300,7 +303,7 @@ async fn a_new_analysis_under_the_old_name_gets_nothing_of_it() {
 /// an analysis of its own: the result goes to the one that ran it.
 #[tokio::test]
 async fn a_copy_of_the_project_is_another() {
-    for mut world in worlds().await {
+    for mut world in worlds_with(Rs::One).await {
         let mut window = world.first().await;
         world.hold();
         let run = world.run_until_asked(&window).await;
@@ -330,7 +333,7 @@ async fn a_copy_of_the_project_is_another() {
 #[tokio::test]
 async fn a_card_goes_with_its_analysis() {
     for renamed in [false, true] {
-        for mut world in worlds().await {
+        for mut world in worlds_with(Rs::One).await {
             let window = world.first().await;
             let agent = Agent::new(&world).await;
             let card = agent.approve(&world, &window).await.unwrap();

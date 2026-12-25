@@ -67,10 +67,38 @@ struct Window {
     session: String,
 }
 
+/// Which of the kernels that run R a test takes.
+#[derive(Clone, Copy, PartialEq)]
+enum Rs {
+    /// IRkernel and Ark: for what R itself does at a Stop, an error or its
+    /// end, which each kernel does in its own way.
+    Each,
+    /// One of them: for what the daemon does, whichever R it is.
+    One,
+}
+
+/// Leaves one R among the kernels: this one, or the first if it isn't there.
+fn one_r(kernels: &mut Vec<KernelspecInfo>, engine: &str) {
+    let r = |k: &&KernelspecInfo| k.language.eq_ignore_ascii_case("r");
+    let one = kernels
+        .iter()
+        .filter(r)
+        .min_by_key(|k| k.engine.as_deref() != Some(engine))
+        .map(|k| k.name.clone());
+    kernels.retain(|k| !r(&k) || Some(&k.name) == one.as_ref());
+}
+
 /// One world for each of the test's kernels: IRkernel and Ark both run R.
 async fn worlds() -> Vec<World> {
+    worlds_with(Rs::Each).await
+}
+
+async fn worlds_with(rs: Rs) -> Vec<World> {
     let mut worlds = Vec::new();
-    let kernels = common::list_kernels().await;
+    let mut kernels = common::list_kernels().await;
+    if rs == Rs::One {
+        one_r(&mut kernels, "Ark");
+    }
     for language in [GuidedLanguage::R, GuidedLanguage::Python] {
         let speaks = |k: &&KernelspecInfo| k.language.eq_ignore_ascii_case(language.label());
         for kernel in kernels.iter().filter(speaks) {
