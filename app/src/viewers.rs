@@ -90,7 +90,7 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
     let language = editor_language(&nb).unwrap_or_default();
     let editor = crate::editor::code_editor(&language, &cell.source, move |text| {
         source.set(text.to_string());
-        edit_wb.edited(&id, text);
+        edit_wb.typed(&id, text);
         edit_wb.find.refresh();
         crate::editor::language::edited(&edit_wb, &id);
         edit_wb.outline.edits.update(|n| *n += 1);

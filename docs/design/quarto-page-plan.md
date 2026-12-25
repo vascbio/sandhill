@@ -506,7 +506,9 @@ Where this differs from the text above, this is what the app does.
   it is opened (`sidecar::opened`).
 - **An older daemon** has neither call: the page then behaves as in phase 1.
 - **Line ends**: the page shows a file with Windows line ends as any other,
-  and saves every one of them; a new line gets the end of the line before.
+  and saves every one of them; a new line gets the end of the line before
+  [since 2026-12-24 the one most lines of the file have, and the same in
+  scripts and text files].
 - **Language servers** see a page's chunks of one language as one document,
   as they see a notebook's cells. A kernel answers only for its own
   language (before, a Python kernel was asked about R code in a mixed

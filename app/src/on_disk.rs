@@ -25,7 +25,7 @@ use std::time::Duration;
 use nsh_base::editor::EditorEdit;
 use nsh_base::{EditorApi, EditorRange};
 use nsh_core::prelude::*;
-use sandhill_daemon::line_ends::differing;
+use sandhill_daemon::line_ends::{differing, kept, shown};
 use sandhill_proto::{Call, FileStat};
 
 use crate::daemon::{Daemon, runtime};
@@ -179,12 +179,21 @@ async fn follow(wb: &Workbench, daemon: &Rc<Daemon>, path: &str, load: u64, base
         return;
     };
     let new = again.cells[0].source.clone();
-    if wb.saved_text().as_deref().map(lines) == Some(new.clone()) {
-        // Written again as it was (touched): later saves expect it.
+    let id = again.cells[0].id.clone();
+    let saved = wb.saved_text();
+    let current = wb.source_text(&id);
+    if let (Some(saved), Some(current)) = (&saved, &current)
+        && shown(saved) == shown(&new)
+    {
+        // Written again as it was (touched), or only with other line ends,
+        // which are the document's too then: later saves expect it.
+        if *saved != new {
+            wb.edited(&id, &kept(&new, &shown(current), None));
+            wb.saved_as(new);
+        }
         return wb.set_disk_mtime(read.mtime_ms);
     }
-    let current = wb.source_text(&again.cells[0].id);
-    if current.as_deref().map(lines) == Some(new.clone()) {
+    if current.is_some_and(|current| shown(&current) == shown(&new)) {
         // The unsaved edits are what is on disk now.
         wb.took_up(again, read.mtime_ms);
         return wb.on_disk.set(None);
@@ -196,15 +205,9 @@ async fn follow(wb: &Workbench, daemon: &Rc<Daemon>, path: &str, load: u64, base
     take_up(wb, again, read.mtime_ms);
 }
 
-/// `text` with its line ends as the editor holds them (`\r\n` as `\n`),
-/// so a file saved with Windows line ends compares as the editor reports
-/// it and is not unsaved once taken up.
-fn lines(text: &str) -> String {
-    text.replace("\r\n", "\n")
-}
-
 /// `text`, read from `path`, as the open document: of its kind (as it was
-/// opened) and in its colouring, with its cell's id.
+/// opened) and in its colouring, with its cell's id. It keeps the file's
+/// line ends, which the next save writes again.
 fn parsed(wb: &Workbench, path: &str, text: &str) -> Option<Notebook> {
     let nb = wb.notebook.get_untracked().filter(|nb| nb.path == path)?;
     let mut again = notebook::parse_as(path, text, nb.format).ok()?;
@@ -213,7 +216,6 @@ fn parsed(wb: &Workbench, path: &str, text: &str) -> Option<Notebook> {
     }
     again.language = nb.language.clone();
     again.cells[0].id = nb.cells[0].id.clone();
-    again.cells[0].source = lines(&again.cells[0].source);
     Some(again)
 }
 
@@ -226,7 +228,7 @@ fn take_up(wb: &Workbench, again: Notebook, mtime_ms: i64) -> bool {
     let Some(api) = holding(wb, 0) else {
         return false;
     };
-    let text = again.cells[0].source.clone();
+    let text = shown(&again.cells[0].source).into_owned();
     // What saves compare with first, so the editor's change is not unsaved.
     wb.took_up(again, mtime_ms);
     replace_keeping_place(&api, &text);
@@ -242,20 +244,18 @@ pub(crate) fn holding(wb: &Workbench, index: usize) -> Option<Rc<EditorApi>> {
         .notebook
         .with_untracked(|nb| nb.as_ref()?.cells.get(index).map(|c| c.id.clone()))?;
     let text = wb.source_text(&id)?;
-    (api.value() == lines(&text)).then_some(api)
+    (api.value() == *shown(&text)).then_some(api)
 }
 
-/// Makes the editor's text `text` by one edit of the part that differs:
+/// Makes the editor's text `new` by one edit of the part that differs:
 /// the caret and selections move with the text around them, the scroll
 /// stays, and ⌘Z takes it back in one step.
-fn replace_keeping_place(api: &EditorApi, text: &str) {
+fn replace_keeping_place(api: &EditorApi, new: &str) {
     let old = api.value();
-    // The editor holds `\r\n` as `\n`.
-    let new = text.replace("\r\n", "\n");
     if old == new {
         return;
     }
-    let (start, old_end, new_end) = differing(&old, &new);
+    let (start, old_end, new_end) = differing(&old, new);
     let at = |byte: usize| api.offset_to_position(old[..byte].encode_utf16().count() as u32);
     let range = EditorRange::new(at(start), at(old_end));
     let scroll = api.scroll_offset();

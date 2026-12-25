@@ -1,0 +1,11 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 411a20d5c3f1aa7fba5753e0cc98b511f57a8a1172f246913d454a634a4217d7 # shrinks to before = "TP53 é0\nTP53 é1\rTP53 é2\n", from = Index(5929310595120927306), to = Index(5929310595120927306), typed = "\n\nKRAS"
+cc fbe30dc92baf35178a64413edd6cfee8728e03898f02e3f959c9daf0f5571fcb # shrinks to before = "TP53 é0\nTP53 é1\rTP53 é2\nTP53 é3\n", from = Index(13461137567301564693), to = Index(4487045855767188231), typed = "\n\n"
+cc 1c9e05e57bd2d2a4ac066181957ef913fb398e15523ffc40d0b4fe6a00c2221b # shrinks to before = "TP53 é0\nTP53 é1\rTP53 é2\nTP53 é3\nTP53 é4\n", from = Index(10426420563401050914), to = Index(3609145579638825317), typed = "\n"
+cc f52ee865fece7bb698a6675369e9d994ad3d0ff17fd118a67fee8fba07d75e9a # shrinks to before = "TP53 é0\nTP53 é1\rTP53 é2\nTP53 é3\nTP53 é4\nTP53 é5\nMYC", from = Index(2862425804541137320), to = Index(8587277413623411960), typed = "\n\n"
+cc 1251fb07832b6cbac34a9ab443a012a5d3b625487b077258a307e22a2c2553b9 # shrinks to before = "TP53 é0\nTP53 é1\rTP53 é2\nMYC", from = Index(16066519031940577214), to = Index(5355506343980192405), typed = "\n\n"

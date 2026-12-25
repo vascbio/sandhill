@@ -289,6 +289,27 @@ fn a_switch_takes_one_versions_changes_back_and_makes_the_others() {
     );
 }
 
+#[test]
+fn a_file_with_windows_line_ends_keeps_them() {
+    let before = "library(DESeq2)\nx <- 1\ny <- 2\n";
+    let after = "library(DESeq2)\nx <- 10\nnew <- 3\ny <- 2\n";
+    let windows = |text: &str| text.replace('\n', "\r\n");
+    let changes = [change(before, after)];
+    let (old, new) = (windows(before), windows(after));
+    assert_eq!(
+        switch_file(P, Some(&new), &changes, &[]),
+        Ok(Some(old.clone()))
+    );
+    assert_eq!(switch_file(P, Some(&old), &[], &changes), Ok(Some(new)));
+    // One line of the Mac among them stays one.
+    let mixed = "library(DESeq2)\nx <- 10\r\nnew <- 3\r\ny <- 2\r\n";
+    let back = "library(DESeq2)\nx <- 1\r\ny <- 2\r\n";
+    assert_eq!(
+        switch_file(P, Some(mixed), &changes, &[]),
+        Ok(Some(back.into()))
+    );
+}
+
 /// Sandhill's own `edit_cell` made again in that cell.
 #[test]
 fn a_notebook_cells_change_is_made_again_in_that_cell() {

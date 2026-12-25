@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
+use sandhill_daemon::line_ends::{kept, shown};
 use sandhill_proto::{
     BLOB_KEY, Blob, Call, CellRef, ChunkPart, DirEntry, EntryKind, FileOutputs, FileText,
     KernelspecInfo, ProjectInfo, RunStarted, SessionInfo, Subscribed,
@@ -228,7 +229,7 @@ impl Sending {
         let now = quarto_run_text(nb, sources);
         let Some(lines) = lines else {
             return Sending {
-                code: sources.get(cell).cloned().unwrap_or_default(),
+                code: (sources.get(cell)).map_or_else(String::new, |code| shown(code).into_owned()),
                 part: None,
                 document: now,
             };
@@ -2070,7 +2071,7 @@ impl Workbench {
                 let mine: Vec<(String, sandhill_proto::CellOutputs)> = match &page_chunks {
                     Some(found) => {
                         let tied = crate::quarto_page::chunks::tie_saved(
-                            &crate::quarto_page::endings::shown(&nb.cells[0].source),
+                            &shown(&nb.cells[0].source),
                             found,
                             &saved.cells,
                             &saved.quarto_sources,
@@ -2405,11 +2406,14 @@ impl Workbench {
         let Some(mut nb) = self.notebook.get_untracked().filter(|nb| nb.path == path) else {
             return false;
         };
+        let mut texts = Vec::new();
         for (id, text) in cells {
             let Some(cell) = nb.cells.iter_mut().find(|cell| &cell.id == id) else {
                 return false;
             };
-            cell.source = text.clone();
+            let now = self.source_text(id);
+            cell.source = kept(now.as_ref().unwrap_or(&cell.source), text, None);
+            texts.push((id, cell.source.clone()));
         }
         // Unsaved edits in the other cells stay, as `make_edit` keeps them.
         for cell in nb.cells.iter_mut() {
@@ -2420,8 +2424,8 @@ impl Workbench {
             }
         }
         self.cells_changed(nb);
-        for (id, text) in cells {
-            self.edited(id, text);
+        for (id, text) in texts {
+            self.edited(id, &text);
         }
         true
     }
@@ -2497,7 +2501,32 @@ impl Workbench {
         self.dirty.set(true);
     }
 
-    /// A cell's editor changed its text.
+    /// The editor of `cell` holds `text`: its text is that with the line
+    /// ends of the file, which the editor doesn't hold (`line_ends`).
+    pub(crate) fn typed(&self, cell: &str, text: &str) {
+        let now = {
+            let sources = self.inner.sources.borrow();
+            let before = sources.get(cell).map_or("", String::as_str);
+            let saved = self.inner.saved.borrow();
+            self.notebook.with_untracked(|nb| {
+                let cells = nb.as_ref().filter(|nb| !nb.single_editor());
+                let read = match cells {
+                    Some(nb) => nb.text_read(cell),
+                    None => saved.first().map(String::as_str),
+                };
+                kept(before, text, read)
+            })
+        };
+        self.edited(cell, &now);
+    }
+
+    /// The text of `cell` of the open document now, as its editor holds it.
+    pub(crate) fn text_shown(&self, cell: &notebook::Cell) -> String {
+        let sources = self.inner.sources.borrow();
+        shown(sources.get(&cell.id).unwrap_or(&cell.source)).into_owned()
+    }
+
+    /// The text of a cell changed, its line ends as the file has them.
     pub fn edited(&self, cell: &str, text: &str) {
         self.inner
             .sources
@@ -3514,7 +3543,7 @@ fn quarto_run_text(notebook: &Notebook, sources: &HashMap<String, String>) -> Op
         .map(|cell| sources.get(&cell.id).unwrap_or(&cell.source).clone())
         .collect();
     let text = notebook.render(&current).ok()?;
-    Some(crate::quarto_page::endings::shown(&text).into_owned())
+    Some(shown(&text).into_owned())
 }
 
 /// One kernel event added to the runs it belongs to: the cell it ran for,

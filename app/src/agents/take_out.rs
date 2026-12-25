@@ -19,6 +19,7 @@
 use std::time::Duration;
 
 use nsh_core::prelude::*;
+use sandhill_daemon::line_ends::{kept, shown};
 use sandhill_proto::{Call, Deleted, FileText, FileWritten};
 use serde_json::{Value, json};
 
@@ -497,14 +498,9 @@ async fn work_out(
             .all(|c| cell_of(&c.diff).is_some())
     {
         let source = |cell: &str| {
-            wb.source_text(cell).or_else(|| {
-                wb.notebook.with_untracked(|nb| {
-                    nb.as_ref()?
-                        .cells
-                        .iter()
-                        .find(|c| c.id == cell)
-                        .map(|c| c.source.clone())
-                })
+            wb.notebook.with_untracked(|nb| {
+                let mut cells = nb.as_ref()?.cells.iter();
+                Some(wb.text_shown(cells.find(|c| c.id == cell)?))
             })
         };
         let becomes = match shift_cells(&source, &back, &again) {
@@ -526,7 +522,7 @@ async fn work_out(
         });
     }
     let text = now.as_ref().map(|n| n.text.as_str());
-    let becomes = match switch_text(&path, text, &back, &again)? {
+    let becomes = match switch_file(&path, text, &back, &again)? {
         None if text.is_none() => Becomes::Same,
         None => Becomes::Remove,
         Some(new) if Some(new.as_str()) == text => Becomes::Same,
@@ -768,6 +764,19 @@ pub(crate) fn switch_text(
         Err(_) if holds(path, base.as_deref(), again) => Ok(base),
         Err(why) => Err(why),
     }
+}
+
+/// [`switch_text`] of a file as it is on disk, which keeps its own line
+/// ends: the changes can name its lines without them.
+fn switch_file(
+    path: &str,
+    now: Option<&str>,
+    back: &[Change],
+    again: &[Change],
+) -> Result<Option<String>, Why> {
+    let lines = now.map(shown);
+    let new = switch_text(path, lines.as_deref(), back, again)?;
+    Ok(new.map(|new| kept(now.unwrap_or_default(), &new, None)))
 }
 
 /// `now` with `back` taken back: `None` when the changes made the file.

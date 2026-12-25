@@ -250,7 +250,8 @@ fn add_cell_to_text(
                 after: None,
                 held: None,
             };
-            (append(text, code), edited)
+            let after = append(&shown(text), &shown(code));
+            (kept(text, &after, None), edited)
         }
     })
 }
@@ -430,7 +431,12 @@ fn edit_notebook_cell(
     if cell["cell_type"] != "code" {
         bail!("cell {cell_id} of {path} is not a code cell");
     }
-    cell["source"] = json!(notebook::split_lines(code.trim_end_matches('\n')));
+    let code = kept(
+        &join_source(&cell["source"]),
+        code.trim_end_matches('\n'),
+        None,
+    );
+    cell["source"] = json!(notebook::split_lines(&code));
     // Its outputs were of the old code.
     cell["outputs"] = json!([]);
     cell["execution_count"] = Value::Null;
@@ -534,16 +540,15 @@ pub(crate) fn write_notebook(nb: &Value) -> Result<String> {
 
 /// A script's text with `code` added at its end, a blank line apart.
 fn append(text: &str, code: &str) -> String {
-    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let code = code.trim_end_matches(['\n', '\r']);
+    let code = code.trim_end_matches('\n');
     let separator = if text.trim().is_empty() {
         ""
     } else if text.ends_with('\n') {
-        nl
+        "\n"
     } else {
         "\n\n"
     };
-    format!("{}{separator}{code}{nl}", text.trim_end_matches(' '))
+    format!("{}{separator}{code}\n", text.trim_end_matches(' '))
 }
 
 #[cfg(test)]
@@ -728,6 +733,34 @@ mod tests {
         assert_eq!(written["nbformat_minor"], 5);
         assert!(written["cells"][0]["id"].is_string());
         assert_eq!(written["cells"][1]["id"], edited.cell_id.as_str());
+    }
+
+    #[test]
+    fn windows_line_ends_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let read = |path: &str| std::fs::read_to_string(path).unwrap();
+        for (text, wanted) in [
+            ("x <- 1\r\n", "x <- 1\r\n\r\ny <- 2\r\nz <- 3\r\n"),
+            // Without an end at the last line, and one line of the Mac.
+            (
+                "w <- 0\r\nv <- 0\nx <- 1\r\nu <- 0",
+                "w <- 0\r\nv <- 0\nx <- 1\r\nu <- 0\r\n\r\ny <- 2\r\nz <- 3\r\n",
+            ),
+        ] {
+            let script = file(dir.path(), "w.R", text);
+            add_cell(&script, "y <- 2\nz <- 3", None, After::Last).unwrap();
+            assert_eq!(read(&script), wanted);
+        }
+        let cell = json!({"cell_type": "code", "id": "genes", "metadata": {}, "outputs": [],
+            "execution_count": null, "source": "x = 1\r\ny = 2"});
+        let nb = json!({"cells": [cell], "metadata": {}, "nbformat": 4, "nbformat_minor": 5});
+        let nb = file(dir.path(), "w.ipynb", &nb.to_string());
+        edit_cell(&nb, named("genes", None), "x = 1\ny = 3\nz = 4").unwrap();
+        let after: Value = serde_json::from_str(&read(&nb)).unwrap();
+        assert_eq!(
+            join_source(&after["cells"][0]["source"]),
+            "x = 1\r\ny = 3\r\nz = 4"
+        );
     }
 
     #[test]

@@ -266,9 +266,7 @@ impl Page {
     /// made here (an agent's) is taken at once, so that what comes next
     /// works on the text as it is.
     fn edited(&self, wb: &Workbench, now: &str) {
-        // The file's own line ends, which the editor doesn't hold.
-        let saved = wb.saved_text();
-        wb.edited(PAGE_CELL, &endings::kept(&text(wb), now, saved.as_deref()));
+        wb.typed(PAGE_CELL, now);
         wb.find.refresh();
         wb.outline.edits.update(|n| *n += 1);
         self.typed(wb);

@@ -5,6 +5,7 @@ use nsh_core::{
     element::desktop::{MenuItem, popup_menu, popup_menu_at},
     prelude::*,
 };
+use sandhill_daemon::line_ends::{kept, shown};
 use sandhill_proto::{AppRequest, Call, Focus, RunStarted, Variables};
 use serde_json::{Value, json};
 
@@ -373,7 +374,7 @@ pub(crate) fn make_edit(
         let edited = crate::quarto_page::agent::edit(wb, method, params)?;
         return Ok((edited.cell_id, edited.language));
     }
-    let code = params["code"].as_str().unwrap_or_default();
+    let mut code = params["code"].as_str().unwrap_or_default().to_owned();
     // Who made the edit, as its tools name it, for "Changed by Claude".
     let by = params["by"].as_str().unwrap_or("the agent");
     let ai = wb.agents.cell_ai;
@@ -390,18 +391,20 @@ pub(crate) fn make_edit(
             "This document has no editable code cells"
         );
         let cell = nb.cells.first().context("This script has no editor")?;
-        let mut text = wb
+        let before = wb
             .source_text(&cell.id)
             .unwrap_or_else(|| cell.source.clone());
+        let mut text = shown(&before).into_owned();
         if !text.is_empty() && !text.ends_with('\n') {
             text.push('\n');
         }
         text.push_str(code.trim_end());
         text.push('\n');
+        // With the script's own line ends.
+        wb.edited(&cell.id, &kept(&before, &text, None));
         if let Some((api, _)) = wb.find.editor(0) {
-            api.set_value(text.clone());
+            api.set_value(text);
         }
-        wb.edited(&cell.id, &text);
         return Ok((cell.id.clone(), language(&nb, 0)));
     }
     let (id, lang) = match method {
@@ -438,7 +441,7 @@ pub(crate) fn make_edit(
                 nb.insert_cell(at, CellKind::Code);
                 at
             };
-            nb.cells[index].source = code.into();
+            nb.cells[index].source.clone_from(&code);
             ai.added(file, index);
             (nb.cells[index].id.clone(), lang)
         }
@@ -451,17 +454,19 @@ pub(crate) fn make_edit(
             let before = wb
                 .source_text(id)
                 .unwrap_or_else(|| nb.cells[at].source.clone());
-            let kept = match nb.format {
+            // With the cell's own line ends.
+            code = kept(&before, &code, nb.text_read(id));
+            let texts = match nb.format {
                 // With its last line break, as on the document's page.
                 Format::Quarto => {
                     same_chunk(wb, &nb, "cell_id", "old_code", params)?;
-                    [&before, code].map(|code| format!("{}\n", code.trim_end_matches('\n')))
+                    [&before, &code].map(|code| format!("{}\n", code.trim_end_matches('\n')))
                 }
-                _ => [before, code.to_owned()],
+                _ => [before, code.clone()],
             };
-            let [before, after] = kept;
+            let [before, after] = texts;
             ai.edited(file, id, by, before, after);
-            nb.cells[at].source = code.into();
+            nb.cells[at].source.clone_from(&code);
             (id.into(), lang)
         }
         "delete_cell" => {
@@ -503,7 +508,7 @@ pub(crate) fn make_edit(
         }
     }
     if method != "delete_cell" {
-        wb.edited(&id, code);
+        wb.edited(&id, &code);
     }
     wb.cells_changed(nb);
     Ok((id, lang))

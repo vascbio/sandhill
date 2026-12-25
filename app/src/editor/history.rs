@@ -12,6 +12,7 @@ use std::ops::RangeInclusive;
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
+use sandhill_daemon::line_ends::shown;
 use sandhill_proto::{Call, FileText, FileVersionInfo, FileVersionReason, NotebookHistory};
 
 use super::diff::{DiffLine, diff, every_line};
@@ -308,11 +309,18 @@ fn restore_into(wb: &Workbench, comparison: &Comparison) {
         // editor first, holding its text (at most 2 s).
         wb.history.close();
         let (wb, text) = (wb.clone(), comparison.text.clone());
+        let Some(id) = nb.cells.first().map(|cell| cell.id.clone()) else {
+            return;
+        };
         wb.clone().task(async move {
             for _ in 0..40 {
                 if let Some(api) = crate::on_disk::holding(&wb, 0) {
-                    if api.value() != text {
-                        api.set_value(text);
+                    // The version with its own line ends, which the editor
+                    // doesn't hold.
+                    let shown = shown(&text).into_owned();
+                    wb.edited(&id, &text);
+                    if api.value() != shown {
+                        api.set_value(shown);
                     }
                     return;
                 }

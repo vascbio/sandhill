@@ -500,7 +500,7 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
     let current = signal(cell.source.clone());
     let editor = crate::editor::code_editor(language, &cell.source, move |text| {
         current.set(text.to_string());
-        edit_wb.edited(&edit_id, text);
+        edit_wb.typed(&edit_id, text);
         edit_wb.find.refresh();
         crate::editor::language::edited(&edit_wb, &edit_id);
     });

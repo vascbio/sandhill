@@ -210,6 +210,13 @@ wins.
   (FSEvents, inotify) were planned and not adopted: the check measured
   0.10% of one core for the app and 0.05% for the daemon at rest
   (Juanjose, 2026-12-18, Q1519; `docs/design/files-pane-notices-plan.md`).
+- A script or text file keeps its line ends, byte for byte, as a Quarto
+  page does (Juanjose, 2026-12-24; `crates/daemon/src/line_ends.rs`). One
+  with Windows line ends, or a mixture, shows as any other; a save writes
+  each line's own end again, and only new lines get one: the end most lines
+  of the file have. The same holds after the file was changed on disk, an
+  earlier version was restored, or an agent changed it, and for the code of
+  a notebook's cell.
 - An open script or text file (R, Python, shell, plain text, Markdown, CSV
   and TSV) follows changes made to it on disk (agents, a version switch,
   the Console, the Terminal, git), checked once a second through the daemon

@@ -331,9 +331,7 @@ pub fn items(wb: &Workbench) -> Vec<Item> {
     let language = nb.language.clone().unwrap_or_else(|| "text".into());
     let mut out = Vec::new();
     for (i, cell) in nb.cells.iter().enumerate() {
-        let text = wb
-            .source_text(&cell.id)
-            .unwrap_or_else(|| cell.source.clone());
+        let text = wb.text_shown(cell);
         let lang = match cell.kind {
             CellKind::Text => "markdown",
             CellKind::Code => nb.cell_language(i).unwrap_or(&language),
@@ -400,9 +398,7 @@ pub fn length(wb: &Workbench) -> Option<String> {
     wb.notebook.with(|n| {
         let n = n.as_ref().filter(|n| n.single_editor())?;
         let cell = n.cells.first()?;
-        let text = wb
-            .source_text(&cell.id)
-            .unwrap_or_else(|| cell.source.clone());
+        let text = wb.text_shown(cell);
         Some(line_count(&text))
     })
 }

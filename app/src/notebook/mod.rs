@@ -152,6 +152,16 @@ impl Notebook {
         !self.is_text_document()
     }
 
+    /// The text cell `id` was read from, for its line ends: a Quarto
+    /// document's whole, whose chunks can be of one line.
+    pub(crate) fn text_read(&self, id: &str) -> Option<&str> {
+        if let Original::Text(text) = &self.original {
+            return Some(text);
+        }
+        let cell = self.cells.iter().find(|cell| cell.id == id)?;
+        Some(&cell.source)
+    }
+
     /// The actual language of a cell, including mixed-language Quarto chunks.
     pub(crate) fn cell_language(&self, ix: usize) -> Option<&str> {
         let cell = self.cells.get(ix)?;

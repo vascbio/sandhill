@@ -81,7 +81,7 @@ fn source_at(wb: &Workbench, nb: &Notebook, index: usize, language: &str) -> Opt
         .iter()
         .enumerate()
         .filter(|(i, c)| c.kind == CellKind::Code && notebook_language(nb, *i) == Some(language))
-        .map(|(i, c)| (i, wb.source_text(&c.id).unwrap_or_else(|| c.source.clone())))
+        .map(|(i, c)| (i, wb.text_shown(c)))
         .collect();
     let (lsp_session, kernel_session) = sessions(wb, language);
     let revision = wb.language.diagnostics.revision(&nb.path, language);
