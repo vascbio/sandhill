@@ -50,6 +50,7 @@ pub enum Session {
 
 mod kept;
 mod page_results;
+mod restored;
 
 /// A kernel of the project that runs.
 struct ProjectKernel {
@@ -515,9 +516,8 @@ struct Inner {
 /// showing for it to be swapped back (nothing typed since).
 pub struct Shape {
     notebook: Notebook,
-    /// `None` for a change on disk, which leaves the runs as they are:
-    /// those made since stay.
-    cell_runs: Option<HashMap<String, RunView>>,
+    /// Those its cells get back with it.
+    results: restored::Results,
     dirty: bool,
     expected: Vec<String>,
     /// What its editors held beside their text, by their order.
@@ -1564,7 +1564,7 @@ impl Workbench {
         }
         Some(Shape {
             notebook,
-            cell_runs: Some(self.cell_runs.get_untracked()),
+            results: restored::Results::default(),
             dirty: self.dirty.get_untracked(),
             expected: Vec::new(),
             editors: HashMap::new(),
@@ -1580,15 +1580,9 @@ impl Workbench {
         Some(shape)
     }
 
-    /// Before a notebook version is restored: the notebook as it is, for
-    /// ⌘Z. The restore then calls [`Self::restored`].
-    pub(crate) fn before_restore(&self) -> Option<Shape> {
-        self.shape_left()
-    }
-
     /// After a restore that showed `sources`: `before` goes on the undo
     /// stack, and redo is forgotten.
-    pub(crate) fn restored(&self, mut before: Shape, sources: Vec<String>) {
+    fn restored(&self, mut before: Shape, sources: Vec<String>) {
         /// A program can write the file every second for hours.
         const MOST: usize = 20;
         before.expected = sources;
@@ -1620,9 +1614,6 @@ impl Workbench {
             stack.borrow_mut().push(top);
             return false;
         };
-        if top.cell_runs.is_none() {
-            back.cell_runs = None;
-        }
         back.expected = top
             .notebook
             .cells
@@ -1639,6 +1630,10 @@ impl Workbench {
                 top.editors.insert(ix, kept);
             }
         }
+        self.cell_runs.update(|runs| {
+            let made_by = |cell: &str, run: &RunView| restored::made_by(&top.notebook, cell, run);
+            back.results = top.results.swapped(runs, made_by);
+        });
         // Unsaved when it was, or when something else was saved since.
         let unsaved = top.dirty || back.expected != *self.inner.saved.borrow();
         if redo {
@@ -1652,9 +1647,6 @@ impl Workbench {
             for cell in &top.notebook.cells {
                 sources.insert(cell.id.clone(), cell.source.clone());
             }
-        }
-        if let Some(runs) = top.cell_runs {
-            self.cell_runs.set(runs);
         }
         self.dirty.set(unsaved);
         // The cells are made again from it.

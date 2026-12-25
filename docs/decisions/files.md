@@ -91,7 +91,13 @@ wins.
   history, and no key typed over the history reaches it. Saving with the
   history in front writes the text last typed. Picking a file's tab closes
   the history and shows the file. A version restored over unsaved text is
-  one step of undo, which brings that text back (Juanjose, 2026-12-23).
+  one step of undo, which brings that text back (Juanjose, 2026-12-23). In
+  a notebook ⌘Z also gives the changed cells the results the restore cleared,
+  but the result of a cell run since stays through ⌘Z and ⇧⌘Z, "edited since
+  run" where the code differs, as after a change on disk (Juanjose,
+  2026-12-25). Where a cell is known only by its place (a Quarto document
+  shown as cells, a notebook without cell ids), a result shows only over the
+  code it is of.
 - Renaming a file or folder in Files takes its open tabs along: they show
   the new name, keep their place and undo, and save under it. A file or
   folder with unsaved changes in any tab, the one shown or one behind it,

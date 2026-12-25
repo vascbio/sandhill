@@ -340,8 +340,6 @@ fn restore_into(wb: &Workbench, comparison: &Comparison) {
         .snapshot
         .clone()
         .unwrap_or_else(|| comparison.text.clone());
-    // What the restore replaces, for ⌘Z (today's undo of a restore).
-    let before = wb.before_restore();
     let (restored, kept) = match nb.history_edit(&sources, &version) {
         Ok(r) => r,
         Err(err) => {
@@ -351,32 +349,10 @@ fn restore_into(wb: &Workbench, comparison: &Comparison) {
         }
     };
     // Cells that changed lose their outputs; the others keep theirs.
-    let kept_ids: std::collections::HashSet<String> = kept
-        .iter()
-        .filter_map(|(new, _)| restored.cells.get(*new).map(|c| c.id.clone()))
-        .collect();
-    wb.cell_runs
-        .update(|runs| runs.retain(|id, _| kept_ids.contains(id)));
-    for cell in &restored.cells {
-        wb.edited(&cell.id, &cell.source);
-    }
-    wb.dirty.set(true);
-    if let Some(before) = before {
-        wb.restored(
-            before,
-            restored.cells.iter().map(|c| c.source.clone()).collect(),
-        );
-    }
+    let same = kept.iter().map(|(_, new)| restored.cells[*new].id.clone());
+    let same = same.collect();
     wb.history.close();
-    // The cells are made again from the restored notebook.
-    let target = wb.notebook;
-    target.set(None);
-    // The project's owner: the history list that asked has closed and the
-    // notebook was emptied, both drawn again (`crate::tasks`).
-    wb.task(async move {
-        timer(std::time::Duration::ZERO).await;
-        target.set(Some(restored));
-    });
+    wb.restore_cells(restored, &same);
 }
 
 /// A version's date as today's list writes it: "Nov 24, 2026 14:05".

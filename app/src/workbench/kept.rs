@@ -12,7 +12,8 @@ use nsh_core::prelude::*;
 use sandhill_daemon::line_ends::shown;
 use sandhill_proto::{Call, SessionInfo, SessionStatus, Subscribed};
 
-use super::{Parked, Session, Workbench};
+use super::restored::Results;
+use super::{Parked, Session, Shape, Workbench};
 use crate::daemon::Daemon;
 use crate::notebook::{self, Notebook};
 use crate::on_disk::carried;
@@ -92,15 +93,38 @@ impl Workbench {
     /// keyboard and the page where they were. ⌘Z brings back what it was,
     /// unsaved edits too.
     pub(crate) fn took_up_cells(&self, nb: Notebook, mtime_ms: i64) {
+        self.replaced_by(nb, false, |before, nb| {
+            // Nothing on disk holds it now.
+            before.dirty = true;
+            self.read_from_disk(nb, mtime_ms);
+        });
+    }
+
+    /// An earlier version of the open notebook, `nb`, is restored: the same,
+    /// but unsaved, and the results of the cells not in `same`, whose code
+    /// it changes, are cleared.
+    pub(crate) fn restore_cells(&self, nb: Notebook, same: &HashSet<String>) {
+        self.replaced_by(nb, true, |before, nb| {
+            let cells = before.notebook.cells.iter().chain(&nb.cells);
+            let changed = cells.map(|cell| cell.id.clone());
+            let changed = changed.filter(|id| !same.contains(id)).collect();
+            self.cell_runs
+                .update(|runs| before.results = Results::cleared(changed, runs));
+            for cell in &nb.cells {
+                self.edited(&cell.id, &cell.source);
+            }
+        });
+    }
+
+    /// The open notebook is `nb` now, a step of undo; `then` is given what it
+    /// was, first.
+    fn replaced_by(&self, nb: Notebook, unsaved: bool, then: impl FnOnce(&mut Shape, &Notebook)) {
         let Some(mut before) = self.shape_now() else {
             return;
         };
-        // Nothing on disk holds it now.
-        before.dirty = true;
-        before.cell_runs = None;
+        then(&mut before, &nb);
         let sources: Vec<String> = nb.cells.iter().map(|c| c.source.clone()).collect();
-        self.read_from_disk(&nb, mtime_ms);
-        before.editors = self.cells_are(nb, false, Some(&before.notebook));
+        before.editors = self.cells_are(nb, unsaved, Some(&before.notebook));
         self.restored(before, sources);
         self.fetch_pictures_for_notebook();
     }

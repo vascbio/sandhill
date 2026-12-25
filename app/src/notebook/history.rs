@@ -15,6 +15,14 @@ impl Notebook {
         }
     }
 
+    /// Whether `id` only says where a cell is: in a Quarto document, and
+    /// where a notebook's file gives the cell no id. Another cell may have
+    /// had it before.
+    pub(crate) fn names_a_place(&self, id: &str) -> bool {
+        let known = self.cells.iter().find(|cell| cell.id == id);
+        self.format == Format::Quarto || known.is_some_and(|cell| cell.new_id)
+    }
+
     /// Replace cell order, kinds and sources, retaining only outputs whose
     /// cell and code still match. Matching ids keep a cell's current metadata.
     pub(crate) fn history_edit(
