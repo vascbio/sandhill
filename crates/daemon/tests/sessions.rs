@@ -402,13 +402,8 @@ async fn ark_keeps_its_language_service_if_its_definition_is_removed() {
     let home = dir.path().join("home");
     std::fs::create_dir(&home).unwrap();
     let serve = || async {
-        let mut command =
-            common::subprocess::isolated_daemon(env!("CARGO_BIN_EXE_sandhilld"), &state, &home);
-        // CI installs Ark outside the system paths allowed by test discovery.
-        if let Some(ark) = std::env::var_os("SANDHILL_TEST_ARK") {
-            command.env("SANDHILL_TEST_ARK", ark);
-        }
-        let child = command
+        let daemon = env!("CARGO_BIN_EXE_sandhilld");
+        let child = common::subprocess::isolated_daemon(daemon, &state, &home)
             .envs(common::daemon_env(dir.path(), false))
             .env("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin")
             .kill_on_drop(true)

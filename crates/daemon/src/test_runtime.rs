@@ -328,8 +328,13 @@ pub fn daemon_env(
         ("PYTHONDONTWRITEBYTECODE", "1".into()),
         ("PYTHONNOUSERSITE", "1".into()),
     ];
+    // The kernels the test finds with these (`system_r`), its daemon does too.
+    let named = ["SANDHILL_TEST_ARK", "SANDHILL_TEST_RSCRIPT"]
+        .into_iter()
+        .filter_map(|name| Some((name, std::env::var_os(name)?)));
     let isolated_r = std::env::var_os("SANDHILL_TEST_R_LIBS");
     base.into_iter()
+        .chain(named)
         .chain(isolated_r.into_iter().flat_map(|dir| {
             [
                 ("R_LIBS", dir.clone()),
