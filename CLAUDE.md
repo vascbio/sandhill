@@ -201,7 +201,7 @@ The plans are history: where they differ from this file or
 - `docs/design/done/nsh-rewrite-plan.md`: the rewrite of the Mac app on nsh, which it runs on now.
 - `docs/design/done/welcome-back-plan.md`: Welcome as the window Sandhill starts on, with Recent and Start an Analysis.
 - `docs/design/look-refresh-plan.md`: the look and feel refresh (conversations, message box, panes, popups, motion).
-- `docs/design/quarto-page-plan.md`: Quarto documents as one page with results under each chunk. Open: phase 5.
+- `docs/design/done/quarto-page-plan.md`: Quarto documents as one page with results under each chunk, larger headings, and pictures in the text. Open: whether the old cell view goes (Show as Cells).
 - `docs/design/done/cell-map-plan.md`: the cell map, a UMAP drawn by the Mac's graphics card in a tab: colours by a column or a gene, picking cells, saving a figure.
 - `docs/design/less-code-plan.md`: removing code and files that Sandhill does not use. Open: phase 5, which waits on nsh.
 - `docs/design/property-tests-plan.md`: property tests for past bugs and the rules the code relies on.

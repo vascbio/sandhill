@@ -1,4 +1,4 @@
-//! An R Markdown page with a real R kernel (`docs/design/quarto-page-plan.md`,
+//! An R Markdown page with a real R kernel (`docs/design/done/quarto-page-plan.md`,
 //! phase 2): `.Rmd` is as good as `.qmd`, and R as Python
 //! (`quarto_editing.rs`). Ark answers for the chunks, options and labels in
 //! the fence included:

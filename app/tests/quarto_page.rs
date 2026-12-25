@@ -1,4 +1,4 @@
-//! Quarto documents as one page (`docs/design/quarto-page-plan.md`,
+//! Quarto documents as one page (`docs/design/done/quarto-page-plan.md`,
 //! phase 1), with a real Python kernel, a home and a daemon of the test's
 //! own.
 //!

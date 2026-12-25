@@ -178,7 +178,7 @@ Counted three ways.
   and others) and `crates/daemon/src/test_runtime.rs`.
 - **Already scheduled.** `as_quarto_notebook` and `restore_quarto_cell`
   in `app/src/notebook/quarto_cells.rs` go with the old Quarto cell view
-  in phase 4 of `docs/design/quarto-page-plan.md`. This plan doesn't
+  in phase 4 of `docs/design/done/quarto-page-plan.md`. This plan doesn't
   count them.
 - **To read one by one.** About 160 lines:
   - `app/src/notebook/mod.rs` `set_kind`, `move_cell`,

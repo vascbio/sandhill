@@ -482,7 +482,7 @@ code, which is Elastic License 2.0). Pointing at a cell shows its tools in a
 bar just above its top right corner, clear of the code (2026-11-03): Run
 first, then run the cells above, run it and those below, fold or clear its
 outputs, move it up or down, and delete it. [For Quarto replaced on
-2026-12-04 by the Quarto page, `docs/design/quarto-page-plan.md`: the
+2026-12-04 by the Quarto page, `docs/design/done/quarto-page-plan.md`: the
 run line under each chunk holds Run, Ask AI and ⋯.] Run uses the same round hover
 background as the other icons (2026-11-05). The line under the
 cell says how its run went: waiting while it waits its turn, the time so

@@ -1,6 +1,6 @@
 //! In a folder that isn't trusted, a Quarto page shows the pictures of its
 //! own folder and asks nothing of the web: the picture there says so
-//! (`docs/design/quarto-page-plan.md`, phase 5). Trusted, it is asked for.
+//! (`docs/design/done/quarto-page-plan.md`, phase 5). Trusted, it is asked for.
 //! nsh's headless driver loads no picture, so the internet isn't used.
 
 #![cfg(target_os = "macos")]

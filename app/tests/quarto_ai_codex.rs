@@ -1,4 +1,4 @@
-//! Codex in an R Markdown page (`docs/design/quarto-page-plan.md`, phase 3;
+//! Codex in an R Markdown page (`docs/design/done/quarto-page-plan.md`, phase 3;
 //! `quarto_ai.rs`: Claude Code and `.qmd`), with its stand-in, Sandhill's
 //! real tools, and Ark for the chunks; the file has Windows line ends:
 //!

@@ -1,8 +1,8 @@
 //! What an agent changed in a Quarto page stays, with Keep and Undo under its
 //! chunk, until one is pressed: beside other tabs, over a save, and with the
 //! document closed, renamed and opened again
-//! (`docs/design/quarto-page-plan.md`, phase 3). A tab behind can be read and not changed, and nothing goes over
-//! a file that changed on disk.
+//! (`docs/design/done/quarto-page-plan.md`, phase 3). A tab behind can be read
+//! and not changed, and nothing goes over a file that changed on disk.
 //!
 //! The counts are made up and name human genes. Skips (with a message)
 //! without `sandhilld` or a Python with ipykernel (`SANDHILL_TEST_PYTHON`,

@@ -1,5 +1,5 @@
 //! Which saved result belongs to which chunk of a Quarto document
-//! (`docs/design/quarto-page-plan.md`, "Tying results to chunks"): the page
+//! (`docs/design/done/quarto-page-plan.md`, "Tying results to chunks"): the page
 //! asks when it opens, and the daemon before it tells an agent what a chunk
 //! of a document no window has open showed, or moves its results.
 

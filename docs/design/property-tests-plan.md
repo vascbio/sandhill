@@ -826,7 +826,7 @@ green after each one. Times are per push, with Q658 A.
 
 - **Phase 1's fixes.** A fix that changes something Juanjose decided
   waits for his answer, as section 5 says: how chunk ids are made
-  (`docs/design/quarto-page-plan.md`), what a late Cancel keeps
+  (`docs/design/done/quarto-page-plan.md`), what a late Cancel keeps
   (`docs/decisions/files.md`), whether a two-line `.txt` opens as a
   table (`files.md`), and whether saving a linked file in `data/` writes
   to the person's own file or asks first (`docs/decisions/devices.md`,

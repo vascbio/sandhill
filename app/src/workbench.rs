@@ -2015,7 +2015,7 @@ impl Workbench {
             };
             // A Quarto or R Markdown document opens as one page, its
             // results under its chunks (Juanjose, 2026-12-04,
-            // `docs/design/quarto-page-plan.md`).
+            // `docs/design/done/quarto-page-plan.md`).
             let nb = if nb.format == notebook::Format::Quarto && !nb.truncated {
                 let sources: Vec<String> = nb.cells.iter().map(|c| c.source.clone()).collect();
                 crate::quarto_page::as_page(&nb, &sources)

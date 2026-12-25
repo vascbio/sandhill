@@ -1,5 +1,5 @@
 //! Web pages and HTML widgets under a Quarto page's chunks
-//! (`docs/design/quarto-page-plan.md`, phase 4), with a real Python kernel,
+//! (`docs/design/done/quarto-page-plan.md`, phase 4), with a real Python kernel,
 //! a home and a daemon of the test's own. The test Python has no plotly,
 //! altair or pandas: chunks send what those send, by hand. The headless
 //! driver runs no WebKit, so what is told here is that a page's view stays

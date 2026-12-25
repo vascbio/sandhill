@@ -1,7 +1,7 @@
 //! A Quarto document's results follow its chunks: moved to the ids the
 //! chunks have now, kept so that the next opening finds them again, and
 //! let go with the chunks deleted
-//! (`docs/design/quarto-page-plan.md`, "Tying results to chunks").
+//! (`docs/design/done/quarto-page-plan.md`, "Tying results to chunks").
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;

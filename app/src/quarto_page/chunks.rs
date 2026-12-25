@@ -1,5 +1,5 @@
 //! The page's chunks as read from its text, and which results are whose
-//! (`docs/design/quarto-page-plan.md`, "Tying results to chunks"):
+//! (`docs/design/done/quarto-page-plan.md`, "Tying results to chunks"):
 //!
 //! - On open ([`tie_saved`]): compare the current text with the saved
 //!   text. Older runs fall back to label, id and code. An old shared id

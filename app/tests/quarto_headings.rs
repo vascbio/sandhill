@@ -1,5 +1,5 @@
 //! The headings of a Quarto page are drawn larger than its text, as typed
-//! (`docs/design/quarto-page-plan.md`, phase 5; Q601 B), and a line of
+//! (`docs/design/done/quarto-page-plan.md`, phase 5; Q601 B), and a line of
 //! another height is a line like the others: the caret, a selection, Find,
 //! the folds, the outline, ⌘Z and leaving the tab work on it as on any. The
 //! document is longer than what is coloured at once

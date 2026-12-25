@@ -1,6 +1,6 @@
 //! What an agent changed in a cell or a chunk, until the user keeps it or
 //! takes it back, and how it is taken back
-//! (`docs/design/quarto-page-plan.md`, phase 3).
+//! (`docs/design/done/quarto-page-plan.md`, phase 3).
 //!
 //! On a Quarto page the user goes on typing: Undo takes back the agent's
 //! lines and leaves theirs, by a merge line by line, and refuses when they

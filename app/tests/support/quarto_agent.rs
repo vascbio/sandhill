@@ -1,5 +1,5 @@
 //! A Quarto page beside an agent's stand-in
-//! (`docs/design/quarto-page-plan.md`, phase 3), on nsh's headless driver:
+//! (`docs/design/done/quarto-page-plan.md`, phase 3), on nsh's headless driver:
 //! the stand-in calls Sandhill's real tools as a message tells it to, and
 //! writes down what each answered.
 

@@ -1,5 +1,5 @@
 //! Agents and the chunks of a Quarto document, with real kernels
-//! (`docs/design/quarto-page-plan.md`, phase 3): an unlabelled chunk's id is
+//! (`docs/design/done/quarto-page-plan.md`, phase 3): an unlabelled chunk's id is
 //! its place, which changes under the agent, so it never changes or reads
 //! another chunk than the one it means. A client of the test stands in for
 //! the window that has the page open.

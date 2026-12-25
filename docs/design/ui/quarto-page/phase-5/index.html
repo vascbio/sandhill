@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Quarto 单页里标题更大，正文里的图片直接显示</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .pair { --gx-grid-min: 420px; }
+  .p .gx-grid + p, .p .gx-grid + ul, .p .gx-grid + .wide, .wide + p, p + .wide { margin-top: 16px; }
+  .pair figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  .wide { overflow-x: auto; }
+  td, th { vertical-align: top; text-align: left; }
+  td { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Quarto 单页 · 第 5 阶段 · 2026-12-25</span>
+    <h1>标题更大，正文里的图片直接显示</h1>
+    <p class="gx-lede">这是单页计划的最后一个阶段，按你选的 B 做的。文件里的字还是原样，一个字都不改，只是显示得更像一份文档。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">图里是人的数据：PBMC 3k</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <section class="p">
+    <h3>1. 标题更大</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="headings-light.jpg" alt="浅色，二级和三级标题比正文大，下面是代码块和它写出来的图"><figcaption>浅色。二级标题、三级标题，下面是代码块。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="headings-dark.jpg" alt="深色，同一处"><figcaption>深色，同一处。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>一级、二级、三级标题是 22、17、15，正文是 14。前面的 # 还在。</li>
+      <li>在 Settings 的 General 里改字的大小，标题跟着变，而且总比正文大。</li>
+      <li>光标、选中、收起一节、查找和 ⌘Z，在大的标题行上和以前一样用。</li>
+    </ul>
+  </section>
+
+  <section class="p">
+    <h3>2. 正文里的图片，显示在那一行下面</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="picture-light.jpg" alt="浅色，一级标题，正文里写着一张图片，下面显示出 UMAP"><figcaption>浅色。写 ![说明](figures/map.png)，下面就是那张图。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="picture-dark.jpg" alt="深色，同一张图，下面垫白色"><figcaption>深色，同一张图，下面垫白色。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>图片按原来的大小显示，最宽和代码块画的图一样。页面窄的时候跟着变窄。</li>
+      <li>代码块重新写了 figures 里的图，正文里的图一两秒后自己换成新的。换的时候，你正在看的那几行不会动。</li>
+      <li>网上的图片也显示，地址要用 https 开头。</li>
+    </ul>
+  </section>
+
+  <section class="p">
+    <h3>3. 显示不了的，会写清楚为什么</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="words-light.jpg" alt="浅色，七张显示不了的图片，每张下面一行灰色的字写着原因"><figcaption>浅色。七种情况，每种一行字。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="words-dark.jpg" alt="深色，同样的七行"><figcaption>深色，同样的七种。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>从上到下是：没有这个文件、在文件夹外面、太大、不是图片、文件坏了、地址不是 https、网站没有给。</li>
+      <li>「太大」是超过 50 MB，或者超过 1 亿个像素，比如整张切片的扫描图。</li>
+      <li>没有信任的文件夹里，不会去网上读任何图片，只写一行字说要先信任这个文件夹。文件夹自己的图片照样显示。</li>
+    </ul>
+  </section>
+
+  <h2>写字和滚动快不快</h2>
+  <p>我用一份长报告比过：300 个代码块，正文里写了 60 张图片。数字是 Sandhill 每次要算多少毫秒，越小越快。</p>
+  <div class="wide">
+  <table>
+    <thead><tr><th></th><th>以前</th><th>现在</th></tr></thead>
+    <tbody>
+      <tr><td>滚动，每次</td><td>10</td><td>10</td></tr>
+      <tr><td>在靠近开头的文字里写字，每个键</td><td>89</td><td>88</td></tr>
+      <tr><td>在靠近开头的代码块里写字</td><td>103</td><td>106</td></tr>
+      <tr><td>在靠近结尾的代码块里写字</td><td>102</td><td>107</td></tr>
+      <tr><td>在靠近结尾的文字里写字</td><td>88</td><td>88</td></tr>
+      <tr><td>打开文档</td><td>266</td><td>252</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>滚动和写正文跟以前一样快。在代码块里写字，每个键多算大约 4 毫秒，手上感觉不出来。</p>
+  <p>这次两列都比第 4 阶段那张表大，多半是因为当时 Mac 上还有别的测试在跑，所以只看两列差多少。</p>
+
+  <h2>你可能会碰到的</h2>
+  <ul>
+    <li>用 R 存的高分辨率的图，像素很多，会按最宽的样子显示，看起来比打印出来大。文件不会变。</li>
+    <li>Quarto 里写在图片后面的宽度，比如 {width=50%}，单页里还不照着做。导出的时候 Quarto 自己会照着做。</li>
+    <li>打开单独的 .md 文件，或者看笔记本里的文字时，没有信任的文件夹也会去网上读图片。这是以前就有的，这次没有改。</li>
+  </ul>
+
+  <h2>没试到的</h2>
+  <ul>
+    <li>试的时候 Mac 锁着屏，所以上面的图是 Sandhill 自己画出来的窗口，不是截屏。</li>
+    <li>在远程服务器上的文件夹里看图片，没有在真的服务器上试。</li>
+  </ul>
+
+  <h2>整个计划还剩什么</h2>
+  <p>五个阶段都做完了，只等你一句话：旧的单元格视图，⋯ 里的 Show as Cells，还要不要。等你在新版本里用过单页再说。</p>
+</gx-page>
+</body>
+</html>

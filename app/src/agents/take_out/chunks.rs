@@ -1,5 +1,5 @@
 //! An agent's changes to chunks of a Quarto document, taken back out and
-//! made again (`docs/design/quarto-page-plan.md`, phase 3). A chunk's id is
+//! made again (`docs/design/done/quarto-page-plan.md`, phase 3). A chunk's id is
 //! its place, which other chunks take as the document changes: it is found
 //! by its code, all of it, which the change says. One that holds other code
 //! by now, or that can't be told from its twin, is left as it is.

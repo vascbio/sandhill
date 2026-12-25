@@ -1,5 +1,5 @@
 //! The chunks of a Quarto or R Markdown document as agents name them, and
-//! what agents do to them (`docs/design/quarto-page-plan.md`, "Phase 3 as
+//! what agents do to them (`docs/design/done/quarto-page-plan.md`, "Phase 3 as
 //! built"). The window with the page open and the daemon, for a document no
 //! window has open, both go by this.
 //!

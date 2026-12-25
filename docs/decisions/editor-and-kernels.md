@@ -40,7 +40,7 @@ by sentence); where an older plan differs, this wins.
   lines, remembered per file type on this Mac; Markdown and plain text wrap
   by default, code does not (Juanjose, 2026-11-13). [2026-12-04: Quarto
   pages (`.qmd`, `.Rmd`) wrap by default too, as Markdown does;
-  `docs/design/quarto-page-plan.md`.]
+  `docs/design/done/quarto-page-plan.md`.]
 - Brackets
   and quotes close themselves, brackets are coloured by depth.
 - In R, ⌥- types `<-` and ⇧⌘M types a pipe, with a space before it after
@@ -55,13 +55,13 @@ by sentence); where an older plan differs, this wins.
 
 ## Notebook cells and outputs
 - Quarto documents open as one page with results under each chunk
-  (Juanjose, 2026-12-04); the plan is `docs/design/quarto-page-plan.md`.
+  (Juanjose, 2026-12-04); the plan is `docs/design/done/quarto-page-plan.md`.
   One editor holds the whole `.qmd` or `.Rmd` as it is on disk (YAML
   header, text and chunks, with line numbers); each chunk sits on the
   chunk colour, and under its closing fence come its run line and its
-  results, which follow it as you type. `.ipynb` keeps its cells. It is
-  built in phases; today's Quarto cells stay under ⋯ "Show as Cells" until
-  Juanjose has used the page and says they can go. His answers
+  results, which follow it as you type. `.ipynb` keeps its cells. All
+  five phases are built (2026-12-25); the old Quarto cells stay under ⋯
+  "Show as Cells" until Juanjose has used the page and says they can go. His answers
   (2026-12-04):
   - ⌘↵ on a line inside a chunk (Q600 A): its result shows under the
     chunk, in place of the chunk's last result, as in RStudio, and the

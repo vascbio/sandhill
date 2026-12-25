@@ -1,4 +1,4 @@
-//! An agent working in a Quarto page (`docs/design/quarto-page-plan.md`,
+//! An agent working in a Quarto page (`docs/design/done/quarto-page-plan.md`,
 //! phase 3), with the Claude Code stand-in, Sandhill's real tools and a real
 //! Python kernel (`quarto_ai_codex.rs`: Codex, `.Rmd` and R;
 //! `quarto_ai_kept.rs`: after a save and opening again):

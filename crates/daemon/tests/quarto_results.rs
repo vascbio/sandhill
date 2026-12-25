@@ -1,5 +1,5 @@
 //! A Quarto page's results and its chunks, with a real kernel
-//! (`docs/design/quarto-page-plan.md`, phase 2): moved with their chunks,
+//! (`docs/design/done/quarto-page-plan.md`, phase 2): moved with their chunks,
 //! let go with deleted ones, cleared for good, kept with the lines that ran,
 //! gone along with a file or folder that is renamed, and pictures with their
 //! size.

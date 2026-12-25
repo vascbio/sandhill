@@ -6,7 +6,7 @@ wins.
 
 - Notebook formats: Jupyter `.ipynb` and Quarto `.qmd`/`.Rmd`. No marimo.
 - Quarto documents open as one page with results under each chunk
-  (Juanjose, 2026-12-04); the plan is `docs/design/quarto-page-plan.md`.
+  (Juanjose, 2026-12-04); the plan is `docs/design/done/quarto-page-plan.md`.
   His rules for it (⌘↵ in a chunk, the text between chunks) are under
   "Notebook cells and outputs" in [Editor and kernels](editor-and-kernels.md).
   `.ipynb` keeps its cells.
@@ -73,7 +73,7 @@ wins.
   Rendered Markdown (files, notebook and Quarto
   text cells [Quarto text cells replaced on 2026-12-04: the Quarto page
   shows the text as typed, with its pictures under their lines
-  (`editor-and-kernels.md`); `docs/design/quarto-page-plan.md`]) shows tables and images: project images through the daemon
+  (`editor-and-kernels.md`); `docs/design/done/quarto-page-plan.md`]) shows tables and images: project images through the daemon
   (none outside the project), `https://` images, notebook attachments.
 - File history (Juanjose, 2026-11-18): Files and the command palette open a
   tab with saved and opened versions on the left and a diff against the

@@ -1,8 +1,12 @@
 # Quarto as one page: plan
 
 *Written 2026-12-04; approved by Juanjose on 2026-12-04 (Q599), with Q600
-A and Q601 B. Phase 1 is built first. Drawings: [`ui/quarto-page/quarto-page.html`](ui/quarto-page/quarto-page.html),
+A and Q601 B. Drawings: [`../ui/quarto-page/quarto-page.html`](../ui/quarto-page/quarto-page.html),
 in Light and Dark.*
+
+*Built: all five phases, 2026-12-04 to 2026-12-25. One thing waits for
+Juanjose: whether the old cell view (⋯ → Show as Cells) can go, once he has
+used the page. "Phase 4 as built" says what goes with it.*
 
 ## What Juanjose chose (2026-12-04)
 
@@ -426,6 +430,7 @@ Each ends with Juanjose trying it on human data before the next starts.
    page and says they can go (2026-12-24). See "Phase 4 as built".
 5. **Text that reads like a document**, if Q601 asks for it: headings drawn
    larger, pictures under their Markdown line.
+   Built on 2026-12-25: see "Phase 5 as built".
 
 ## Tests
 
@@ -741,6 +746,95 @@ Python has no pandas, plotly or Altair: their results were made by hand in
 the form those packages send.
 Pictures: `docs/design/ui/quarto-page/phase-4/`.
 
+## Phase 5 as built (2026-12-25)
+
+- **Headings.** The text still shows as typed, in the code font, `#`
+  included. A heading is bold and as large as in a rendered document: 22,
+  17, 15 and 15 points at General's defaults, for `#`, `##`, `###` and
+  below (`look::page_heading`). They follow General's text size, and are
+  always a point larger at least than the code size, the size of the text
+  around them. A `#` in a chunk, in the YAML header or in a fenced example
+  is no heading (`shape::prose`).
+- **A line of another height.** The sizes are read from the text as it is at
+  that moment, not from the colours, which come a little later in a long
+  document: a line would otherwise be as tall as the heading that stood
+  there before. The caret is as tall as its line's text (a change in
+  Sandhill's copy of nsh, `app/vendor/nsh-base/SANDHILL.md`). Caret,
+  selection, folding, search and ⌘Z on such lines are checked by
+  `app/tests/quarto_headings.rs`.
+- **Pictures.** `![Volcano](figures/volcano.png)` shows the figure under its
+  line, level with the text (`quarto_page/pictures/`). It is as large as it
+  is in pixels, at most 720 points wide (as a plot), 1,440 high, and as wide
+  as the page. White is under it in Dark too, as a figure's empty parts are
+  paper; a thin line shows where a white one ends in Light. Two pictures in
+  one line stand one below the other. A picture in the YAML header, in a
+  chunk, between backticks or in an HTML comment is none, and neither is
+  what Pandoc doesn't take for one (`pictures/find.rs`, with property
+  tests).
+- **The page doesn't jump.** The daemon says a file's width and height with
+  its size and time of change (`stat_files` with `pixels`,
+  `docs/protocol.md`), so the room is there before the file comes. A kind
+  whose size it can't say, and a picture from the web, say "Loading the
+  picture…" on one line until they are there. When a picture above what is
+  being read gets another height, the page scrolls along, and the lines
+  stay where they are.
+- **A figure written again.** The files of the pictures seen are looked at
+  once a second, as the document itself is. A changed one is drawn anew; the
+  one before stays until the new one is there. So a chunk that writes
+  `figures/volcano.png` shows it in the text below within a second or two.
+- **What can't be shown says so** on one line under its line, with the
+  address:
+
+  | What is the matter | What it says |
+  |---|---|
+  | No such file | No such file in this project: … |
+  | Outside the folder | Outside this project, so not shown: … |
+  | Over 50 MB, or 100 million pixels | Too large to show here (46,000 × 32,914 pixels): … |
+  | A PDF, a folder, another kind | Not a kind of picture shown here: … |
+  | Empty or broken off | Could not be read: … |
+  | A web address without `https` | Only https:// pictures are loaded from the web: … |
+  | A site that doesn't answer | Could not be loaded: … |
+  | From the web, in Restricted Mode | Restricted Mode: trust this folder to load pictures from the web. |
+
+  In Restricted Mode nothing is asked of the web, and the project's own pictures still show, as in Files. A
+  web address that failed is asked again when the document is opened again.
+- **Not followed**: what Quarto reads after a picture, such as
+  `{width=50%}`. It counts when Quarto exports the document.
+- **Not the same everywhere, left as it is**: rendered Markdown (`.md`, text
+  cells of notebooks) loads pictures from the web in Restricted Mode too.
+
+Typing in the text and scrolling are as quick as before; in a chunk a key
+costs about 4 ms more, in work done partly beside the window's own
+(`quarto_typing.rs`, `typing_in_a_long_report`: 300 chunks, 123 KB, now
+also with 60 pictures written in the text; release builds, milliseconds of
+work, the middle of 43 keys at 8 a second or of 150 turns of the wheel; the
+mean of two rounds taken in turn, 2026-12-25):
+
+| The long report | Before phase 5 | After |
+|---|---|---|
+| Scrolling, each turn | 9.9 | 9.9 |
+| Text near the top | 89 | 88 |
+| A chunk near the top | 103 | 106 |
+| A chunk near the end | 102 | 107 |
+| Text near the end | 88 | 88 |
+| A chunk with an agent's change waiting | 103 | 107 |
+| Opening it | 266 | 252 |
+
+Both sides are higher than in phase 4's table, most likely as other tests
+ran on the Mac at the time, so only the difference counts. The extra in a
+chunk is the headings going to the editor again with each new colouring; a
+profile showed no single step worth removing.
+
+Seen in a real window (release build, the main display) on the PBMC 3k
+report of 320 chunks with 20 figures written in its text, and on a short
+one: light and dark, a page 640 points wide, a chunk writing the figure its
+text shows, a figure above written again at another height (the lines below
+stayed the same to the pixel), and one picture from the web. The Mac's
+screen was locked, so the pictures are the app's own drawing of its window
+and not photographs of the screen. The tests load nothing from the web.
+
+Pictures: `docs/design/ui/quarto-page/phase-5/`.
+
 ## Questions for Juanjose
 
 - **Q599. Approve this plan?** Approve, or change it (with a note).
@@ -768,7 +862,7 @@ moved the ones in `editor-and-kernels.md` since.
 outputs", and **`docs/decisions/files.md`**, after "Notebook formats":
 
 > Quarto documents open as one page with results under each chunk; the
-> plan is `docs/design/quarto-page-plan.md`, waiting for approval
+> plan is `docs/design/done/quarto-page-plan.md`, waiting for approval
 > (Juanjose, 2026-12-04).
 
 (Once approved, "waiting for approval" becomes "approved on <date>", with

@@ -1,6 +1,6 @@
 //! In a folder that isn't trusted, a Quarto page runs no web page kept with
 //! the document: the result is its name and Open in the Viewer, as before
-//! (`docs/design/quarto-page-plan.md`, phase 4). Trusted, the page is there.
+//! (`docs/design/done/quarto-page-plan.md`, phase 4). Trusted, the page is there.
 
 #![cfg(target_os = "macos")]
 

@@ -1,4 +1,4 @@
-//! Writing and running code in a Quarto page (`docs/design/quarto-page-plan.md`,
+//! Writing and running code in a Quarto page (`docs/design/done/quarto-page-plan.md`,
 //! phase 2), with a real Python kernel, stand-ins for the Python language
 //! servers (`fixtures/language-server.py`), and a home and a daemon of the
 //! test's own:

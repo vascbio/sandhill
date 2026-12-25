@@ -7,7 +7,7 @@
 //! [`nsh_base::EditorBlock::keep`]). Past [`MOST`] of them one out of view
 //! is let go, the longest unseen first, and those the reader pressed in only
 //! once no other is left. One let go starts again when it comes back into
-//! view (`docs/design/quarto-page-plan.md`, phase 4).
+//! view (`docs/design/done/quarto-page-plan.md`, phase 4).
 
 use std::cell::Cell;
 use std::collections::HashSet;

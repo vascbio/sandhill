@@ -1,4 +1,4 @@
-//! The AI in the page (`docs/design/quarto-page-plan.md`, phase 3): what an
+//! The AI in the page (`docs/design/done/quarto-page-plan.md`, phase 3): what an
 //! agent reads of the page as it is, unsaved text too, and what it changes,
 //! each change one edit of the page's text that one ⌘Z takes back. The page
 //! is left unsaved, for the user to look first (Q622).

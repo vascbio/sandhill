@@ -1,6 +1,6 @@
 //! A page's results stay with their own chunks, in the daemon's own
 //! journal, whatever is typed, run, saved and closed in between
-//! (`docs/design/quarto-page-plan.md`, phase 2).
+//! (`docs/design/done/quarto-page-plan.md`, phase 2).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

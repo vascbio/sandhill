@@ -55,7 +55,7 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   with the test id `editor-caret`. Since 0.8 each caret has its own row's
   height (rows can be taller than a line); the caret is centred in that,
   and as much taller as the row is, so it is one em of a heading's text too
-  (2026-12-25, phase 5 of `docs/design/quarto-page-plan.md`).
+  (2026-12-25, phase 5 of `docs/design/done/quarto-page-plan.md`).
 - `src/editor/mod.rs` and `src/editor/completion.rs`:
   `EditorApi::text_revision_tracked` and
   `EditorApi::completion_open_tracked`, the text's revision and whether
@@ -189,7 +189,7 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
 - `src/editor/data.rs`, `src/editor/state.rs` and `src/editor/view.rs`:
   `EditorBlock::keep` (default no): what was rendered for a block stays, and
   is hidden, while the block is out of view, in a fold or without room
-  (2026-12-24, phase 4 of `docs/design/quarto-page-plan.md`). The release
+  (2026-12-24, phase 4 of `docs/design/done/quarto-page-plan.md`). The release
   makes a block again each time it comes back into view, which for a web
   page under a Quarto chunk is a new page: a table's search or a plot's zoom
   was gone. For the same reason a block of a new height, or one now kept, is

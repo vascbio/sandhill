@@ -1,6 +1,6 @@
 //! What a Quarto page's text is made of, beside its chunks: its outline,
 //! where it folds, and where Insert Chunk puts a chunk
-//! (`docs/design/quarto-page-plan.md`, phase 2). Pure functions of the text
+//! (`docs/design/done/quarto-page-plan.md`, phase 2). Pure functions of the text
 //! as the editor holds it (`endings::shown`); lines count from 0.
 
 use std::collections::HashMap;

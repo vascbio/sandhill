@@ -1,5 +1,5 @@
 //! The results of a Quarto page stay with their own chunks through saving,
-//! closing and opening again (`docs/design/quarto-page-plan.md`, phase 2:
+//! closing and opening again (`docs/design/done/quarto-page-plan.md`, phase 2:
 //! ids moved on save, results of deleted chunks let go on close), with a
 //! real Python kernel, a home and a daemon of the test's own.
 //!

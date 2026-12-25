@@ -1,7 +1,7 @@
 //! The code of a Quarto page at its caret: which chunk a line is in, what
 //! ⌘↵ runs there (Q600 A: the statement at the caret, or the selection,
 //! its result under the chunk), and Insert Chunk
-//! (`docs/design/quarto-page-plan.md`, phase 2).
+//! (`docs/design/done/quarto-page-plan.md`, phase 2).
 
 use std::cell::OnceCell;
 use std::ops::RangeInclusive;

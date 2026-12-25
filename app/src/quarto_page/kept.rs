@@ -1,7 +1,7 @@
 //! What the agent changed in a Quarto document and nobody has kept or
 //! undone yet, in the project's state from save to save, so that Keep and
 //! Undo stand under the same chunks when the document opens again
-//! (`docs/design/quarto-page-plan.md`, phase 3).
+//! (`docs/design/done/quarto-page-plan.md`, phase 3).
 //!
 //! A chunk without a label is named by its place, so its id says which one
 //! it is only in the text that was saved. Where the file was changed

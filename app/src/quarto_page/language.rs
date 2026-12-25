@@ -1,5 +1,5 @@
 //! The language features inside a Quarto page's chunks
-//! (`docs/design/quarto-page-plan.md`, phase 2): completion, hover, the
+//! (`docs/design/done/quarto-page-plan.md`, phase 2): completion, hover, the
 //! signature hint and problems, as in today's cells
 //! (`crate::editor::language`). The page is one editor, so where the caret
 //! or the pointer is says which chunk is meant; the YAML header, the text

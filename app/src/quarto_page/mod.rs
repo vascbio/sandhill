@@ -1,5 +1,5 @@
 //! Quarto and R Markdown documents as one page
-//! (`docs/design/quarto-page-plan.md`, approved by Juanjose on 2026-12-04;
+//! (`docs/design/done/quarto-page-plan.md`, approved by Juanjose on 2026-12-04;
 //! this is its phase 1, "Read and run").
 //!
 //! One editor holds the whole `.qmd` or `.Rmd` as it is on disk: the YAML

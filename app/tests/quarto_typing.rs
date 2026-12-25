@@ -1,5 +1,5 @@
 //! How long a key and a turn of the wheel take in a long Quarto page
-//! (`docs/design/quarto-page-plan.md`, phases 2 and 4): 300 chunks with
+//! (`docs/design/done/quarto-page-plan.md`, phases 2 and 4): 300 chunks with
 //! their saved results (all text; or a report's, with a plot under every
 //! fifth, a web page under every tenth and a picture in every fifth's text),
 //! text between them, a Python
