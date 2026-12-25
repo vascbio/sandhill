@@ -3,6 +3,10 @@
 
 use nsh_core::{element::ImageSrc, geometry::size, image::Natural, prelude::*};
 use sandhill_daemon::outputs::ImageDisplaySize;
+use sandhill_proto::PIXELS_KEY;
+use serde_json::Value;
+
+use crate::notebook::multiline;
 
 /// Read dimensions without decoding pixels. Most plots are PNGs, so only
 /// decode the start of their base64, or of a GIF's, to read the header.
@@ -21,6 +25,20 @@ pub(crate) fn intrinsic_size(mime: &str, data: &str) -> Option<Size<Points>> {
         _ => Natural::of(&sandhill_proto::decode_base64(data).ok()?),
     }?;
     Some(natural.points(1.0))
+}
+
+/// How tall an output's picture will be drawn, before it is there: `value`
+/// is the picture, or what stands for one the daemon keeps, which says its
+/// size in pixels.
+pub(crate) fn height(mime: &str, value: &Value, display: ImageDisplaySize) -> f32 {
+    let kept = value.get(PIXELS_KEY).and_then(|pixels| {
+        let number = |at: usize| pixels[at].as_u64().filter(|n| *n > 0);
+        Some(size(px(number(0)? as f32), px(number(1)? as f32)))
+    });
+    let intrinsic = kept.or_else(|| intrinsic_size(mime, &multiline(value)));
+    let display = display_size(display, intrinsic);
+    let width = display.width.0.min(crate::look::PLOT_MAX_WIDTH);
+    width * display.height.0 / display.width.0
 }
 
 fn display_size(display: ImageDisplaySize, intrinsic: Option<Size<Points>>) -> Size<Points> {

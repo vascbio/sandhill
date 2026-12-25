@@ -61,9 +61,39 @@ impl Page {
     }
 }
 
+/// The page in an output, as what is kept with the result where there is
+/// that: the file R's viewer named is in R's own temporary folder, gone once
+/// R ends, and the daemon put all it holds into the HTML beside it.
+pub fn kept_page(output: &Value) -> Option<Page> {
+    let (data, metadata) = (&output["data"], &output["metadata"]);
+    if !is_page(data, metadata) && !is_styled(data) {
+        return None;
+    }
+    html(&data["text/html"]).or_else(|| page(data, metadata))
+}
+
+/// A page's HTML, in the output or in the daemon's blob store.
+fn html(html: &Value) -> Option<Page> {
+    match html {
+        Value::Null => None,
+        html if html[BLOB_KEY].is_string() => {
+            Some(Page::Blob(html[BLOB_KEY].as_str()?.to_string()))
+        }
+        html => Some(Page::Html(multiline(html))),
+    }
+}
+
+/// Whether an output is a table pandas styled (`df.style`): its colours are
+/// rules in its HTML, and its text only names the object. A long one, kept
+/// as a blob, is a page already.
+fn is_styled(data: &Value) -> bool {
+    data.get("text/html").is_some_and(|html| !html.is_null())
+        && multiline(&data["text/plain"]).starts_with("<pandas.io.formats.style.Styler")
+}
+
 /// The page in an output's data, if it is one.
 fn page(data: &Value, metadata: &Value) -> Option<Page> {
-    if !is_page(data, metadata) {
+    if !is_page(data, metadata) && !is_styled(data) {
         return None;
     }
     let named = &data[VIEWER_MIME];
@@ -73,12 +103,8 @@ fn page(data: &Value, metadata: &Value) -> Option<Page> {
     if let Some(url) = named["url"].as_str() {
         return Some(Page::Url(url.to_string()));
     }
-    match &data["text/html"] {
-        Value::Null => {}
-        html if html[BLOB_KEY].is_string() => {
-            return Some(Page::Blob(html[BLOB_KEY].as_str()?.to_string()));
-        }
-        html => return Some(Page::Html(multiline(html))),
+    if let Some(page) = html(&data["text/html"]) {
+        return Some(page);
     }
     match &data[PLOTLY_MIME] {
         figure if figure[BLOB_KEY].is_string() => {
@@ -316,5 +342,12 @@ mod tests {
         let table = json!({"output_type": "execute_result",
             "data": {"text/html": "<table></table>", "text/plain": "   a\n0  1"}, "metadata": {}});
         assert!(matches!(show(&table), Shown::Text(_)));
+        // One pandas styled is a page: its text says nothing.
+        let html =
+            "<style type=\"text/css\">\n#T_1 td {color: red}\n</style>\n<table id=\"T_1\"></table>";
+        let styled = json!({"output_type": "execute_result", "data": {"text/html": html,
+            "text/plain": ["<pandas.io.formats.style.Styler at 0x10>"]}, "metadata": {}});
+        assert_eq!(show(&styled), Shown::Page(Page::Html(html.into())));
+        assert_eq!(kept_page(&styled), Some(Page::Html(html.into())));
     }
 }

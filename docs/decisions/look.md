@@ -68,7 +68,8 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   notebook cell (an htmlwidget, a plotly figure) is the same: white under
   it in Dark, inside the output's rounded frame, its own background
   painting over it, nothing under it in Light (Juanjose, 2026-12-21, "Do
-  it"; pictures in `docs/design/ui/cell-white-page/`). The title bar matches
+  it"; pictures in `docs/design/ui/cell-white-page/`), and so is one under
+  a Quarto chunk (2026-12-25). The title bar matches
   the columns below it, colour only (Juanjose, 2026-11-29: "Match what's
   below"; window.md, Title bar), and the columns stay flat (Juanjose,
   2026-11-29: "Keep them flat"). Welcome keeps its look (the main

@@ -613,24 +613,7 @@ fn fetch(wb: &Workbench, page: &Page) {
             p.insert(key.clone(), Picture::Loading);
         });
         let served_file = matches!(page, Page::File(_));
-        let got: anyhow::Result<String> = match page {
-            Page::Blob(hash) => daemon
-                .call::<sandhill_proto::Blob>(Call::GetBlob { hash, near })
-                .await
-                .map(|b| b.data),
-            Page::PlotlyBlob(hash) => daemon
-                .call::<sandhill_proto::Blob>(Call::GetBlob { hash, near })
-                .await
-                .and_then(|b| {
-                    let figure: Value = serde_json::from_str(&b.data)?;
-                    Ok(notebook::plotly_page(&figure))
-                }),
-            Page::File(path) => daemon
-                .serve_file(path)
-                .await
-                .map(|u| format!("http://127.0.0.1:{}{}", u.port, u.path)),
-            Page::Html(_) | Page::Url(_) => return,
-        };
+        let got = crate::workbench::page_source(&daemon, page, near).await;
         if served_file && !wb2.is_current_daemon(&daemon) {
             return;
         }

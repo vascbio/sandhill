@@ -60,8 +60,9 @@ by sentence); where an older plan differs, this wins.
   header, text and chunks, with line numbers); each chunk sits on the
   chunk colour, and under its closing fence come its run line and its
   results, which follow it as you type. `.ipynb` keeps its cells. It is
-  built in phases; until phase 4 removes them, today's Quarto cells stay
-  under ⋯ "Show as Cells". His answers (2026-12-04):
+  built in phases; today's Quarto cells stay under ⋯ "Show as Cells" until
+  Juanjose has used the page and says they can go. His answers
+  (2026-12-04):
   - ⌘↵ on a line inside a chunk (Q600 A): its result shows under the
     chunk, in place of the chunk's last result, as in RStudio, and the
     run line names the lines it ran (built 2026-12-23; the names follow
@@ -94,6 +95,22 @@ by sentence); where an older plan differs, this wins.
     cells, by the chunk's own language, and not in the YAML header or the
     text (built 2026-12-23). A kernel is asked only about code in its own
     language, in notebooks too.
+  - A result that is a web page (an R widget such as DT or plotly,
+    Python's plotly and Altair, a table styled with pandas) shows in the
+    page under its chunk, 420 points tall, with Open in the Viewer under
+    it (plan of 2026-12-04, built 2026-12-25). What was searched, sorted,
+    turned or zoomed in it stays while the text is typed in, other chunks
+    run, the document is scrolled, saved or folded. It starts anew when its
+    own chunk runs again, when the document's tab is left or closed, and
+    when it is let go: a page starts once it is on screen, one left within a
+    second of loading starts again on the way back, and at most six run at a
+    time in a document, the six used last, those pressed in before those only
+    seen. Open in the Viewer shows the Viewer's column too. A page may do
+    what one under a notebook's cell may: run its own code, load what it
+    names from the internet and open its links in its own box; it reads no
+    file of the Mac's, opens no window, downloads nothing and gets no camera
+    or microphone. In Restricted Mode there is its name and Open in the
+    Viewer, as before.
 - Scripts, Markdown, every other text file, Quarto pages and notebooks
   come back as they were left when another tab or project was in front:
   the unsaved text, the caret and what is selected, the scrolling, folded

@@ -30,6 +30,7 @@ mod chunks_edit_tests;
 pub mod code;
 pub mod kept;
 pub mod language;
+pub mod live;
 #[cfg(test)]
 mod reopen_tests;
 mod results;
@@ -37,6 +38,7 @@ pub mod shape;
 pub mod stored;
 #[cfg(test)]
 mod stored_tests;
+mod web;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -86,6 +88,8 @@ pub struct Page {
     folds: Signal<Vec<(u32, u32)>>,
     /// What the agent changed in each chunk, by key, until kept or undone.
     cards: Signal<HashMap<u64, agent::Card>>,
+    /// Its web pages that are alive.
+    live: live::Live,
     inner: Rc<Inner>,
 }
 
@@ -154,6 +158,7 @@ impl Page {
             folded: signal(HashSet::new()),
             folds: signal(Vec::new()),
             cards: signal(HashMap::new()),
+            live: live::Live::new(),
             inner: Rc::new(Inner::default()),
         }
     }
@@ -635,6 +640,17 @@ pub fn page_view(wb: &Workbench) -> AnyElement {
         });
     let code = crate::editor::edit_menu::follow(wb, code, api, false);
     let code = wb.find.attach(code, api, 0);
+    // The editor answers once it is made, after this view.
+    let made = signal(false);
+    let live = page.live.clone();
+    let in_view = computed(move || {
+        let editor = made.get().then(|| api.api::<EditorApi>()).flatten();
+        editor.map_or_else(Vec::new, |editor| editor.blocks_in_view_tracked())
+    });
+    effect(move || {
+        let blocks = in_view.get();
+        untracked(|| live.sees(blocks));
+    });
     let (changes, card_wb) = (wb.agents.cell_ai.changes(), wb.clone());
     effect(move || {
         changes.with(|_| ());
@@ -643,7 +659,10 @@ pub fn page_view(wb: &Workbench) -> AnyElement {
     // The page can be read from here on: what the agent changed before the
     // document was closed, or its tab left, shows again.
     let card_wb = wb.clone();
-    after_render(move || card_wb.page.show_cards(&card_wb));
+    after_render(move || {
+        made.set(true);
+        card_wb.page.show_cards(&card_wb);
+    });
     bind_keys(wb);
     // The page follows its file on disk, as every document does.
     let path = wb.page_path().unwrap_or_default();

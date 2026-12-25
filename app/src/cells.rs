@@ -940,45 +940,55 @@ pub(crate) fn render_output(
                     other => fetched(&crate::workbench::page_key(other)),
                 }
             };
-            let frame = view()
-                .h(px(look::PAGE_HEIGHT))
-                .rounded(px(look::RADIUS))
-                .overflow_hidden();
-            if by_address {
-                let address = move || match source() {
-                    Some(Ok(url)) => url,
-                    _ => "about:blank".into(),
-                };
-                frame
-                    .child(
-                        web_view(address)
-                            .size_full()
-                            .bg(look::web_page_backing())
-                            .test_id("page")
-                            .on_error(|e: &str| tracing::warn!("page under a cell: {e}")),
-                    )
-                    .into_element()
-            } else {
-                let html = move || match source() {
-                    Some(Ok(html)) => html,
-                    Some(Err(e)) => format!(
-                        "<p style=\"font: 13px -apple-system\">The page could not be shown: {e}</p>"
-                    ),
-                    None => String::new(),
-                };
-                frame
-                    .child(
-                        web_view_html(html, None)
-                            .size_full()
-                            .bg(look::web_page_backing())
-                            .test_id("page")
-                            .on_load(|_: &WebNavigation| tracing::info!("page under a cell loaded"))
-                            .on_error(|e: &str| tracing::warn!("page under a cell: {e}")),
-                    )
-                    .into_element()
-            }
+            let source = move || match source() {
+                Some(Ok(source)) => source,
+                _ if by_address => "about:blank".into(),
+                Some(Err(e)) => format!(
+                    "<p style=\"font: 13px -apple-system\">The page could not be shown: {e}</p>"
+                ),
+                None => String::new(),
+            };
+            web_frame()
+                .child(web_page(by_address, || (), source))
+                .into_element()
         }
     }
+}
+
+/// The box of a web page in an output.
+pub(crate) fn web_frame() -> View {
+    view()
+        .h(px(look::PAGE_HEIGHT))
+        .rounded(px(look::RADIUS))
+        .overflow_hidden()
+}
+
+/// A web page in an output, by its HTML or its address. The one place that
+/// makes it, under a notebook's cell and under a Quarto chunk, so what a page
+/// may do is the same in both. It runs its own code and loads what it names
+/// from the internet, as in a browser. The HTML has no address of its own,
+/// so it reads no file of the Mac's and nothing of other sites. A link
+/// opens in the page's own box; one that asks for a new window opens
+/// nothing. nsh refuses the camera, the microphone and `file:` addresses.
+/// `loaded` hears each time it has loaded.
+pub(crate) fn web_page(
+    by_address: bool,
+    loaded: impl Fn() + 'static,
+    source: impl Fn() -> String + 'static,
+) -> WebView {
+    let page = if by_address {
+        web_view(source)
+    } else {
+        web_view_html(source, None)
+    };
+    page.size_full()
+        .bg(look::web_page_backing())
+        .test_id("page")
+        .on_load(move |_: &WebNavigation| {
+            tracing::info!("page under a cell loaded");
+            loaded();
+        })
+        .on_error(|e: &str| tracing::warn!("page under a cell: {e}"))
 }
 
 /// A plot's picture, with `tools` over its top right corner when given.

@@ -30,10 +30,11 @@ use nsh_core::element::desktop::{MenuItem, popup_menu};
 use nsh_core::prelude::*;
 use serde_json::Value;
 
-use super::{Page, Span, agent, run_line_height};
+use super::{Page, Span, agent, run_line_height, web};
 use crate::agents::cell_ai;
 use crate::look::{self, palette};
 use crate::notebook::{self, Shown};
+use crate::plot_image;
 use crate::workbench::{RunView, Session, Workbench};
 
 /// What a block of `key` holds.
@@ -99,20 +100,22 @@ pub(super) fn blocks(wb: &Workbench, page: &Page) -> Vec<EditorBlock> {
     let lines = page.closing_lines(wb);
     let heights = page.heights.get();
     let folded = page.folded.get();
+    let live = page.live.blocks();
+    let trusted = (wb.project).with(|p| p.as_ref().is_none_or(|p| p.trusted));
     let ids: HashMap<u64, String> = page
         .chunks
         .with(|c| c.iter().map(|c| (c.key, c.id.clone())).collect());
     let mut out = Vec::new();
-    let drawn = |key: u64, part: Part, estimate: f32| {
+    let drawn = |key: u64, part: Part, estimate: &dyn Fn() -> f32| {
         let id = block_id(key, part);
-        let h = heights.get(&id).copied().unwrap_or(estimate);
+        let h = heights.get(&id).copied().unwrap_or_else(estimate);
         (id, px(h))
     };
     let gone = gone_places(wb, page);
     let line_height = look::control_row() + AFTER_BOX;
     // Above the first chunk, or in a page that has none left.
     for (n, _) in gone.iter().filter(|(_, at)| *at == 0) {
-        let (id, height) = drawn(0, Part::Gone(*n), line_height);
+        let (id, height) = drawn(0, Part::Gone(*n), &|| line_height);
         let first = page.chunks.with(|chunks| chunks.first().cloned());
         // Its opening fence, where its closing one is now.
         let line = first.map_or(0, |chunk| {
@@ -125,27 +128,32 @@ pub(super) fn blocks(wb: &Workbench, page: &Page) -> Vec<EditorBlock> {
     wb.cell_runs.with(|runs| {
         for (at, (key, line)) in lines.into_iter().enumerate() {
             let run = ids.get(&key).and_then(|id| runs.get(id));
-            let height = |part: Part, estimate: f32| {
+            let height = |part: Part, estimate: &dyn Fn() -> f32| {
                 let (id, height) = drawn(key, part, estimate);
                 EditorBlock::below(id, line, height)
             };
             if let Some(card) = cards.get(&key) {
                 let rows = card.lines.len() as f32 * look::code_line();
-                out.push(height(Part::Change, look::control_row() + 6.0 + rows));
+                let change = look::control_row() + 6.0 + rows;
+                out.push(height(Part::Change, &|| change));
             }
-            out.push(height(Part::Run, run_line_height()));
-            for (n, output) in run
-                .filter(|_| !folded.contains(&key))
-                .map(|r| r.outputs.as_slice())
-                .unwrap_or_default()
-                .iter()
-                .enumerate()
-            {
-                out.push(height(Part::Out(n), estimate(output)));
+            out.push(height(Part::Run, &run_line_height));
+            let outputs = run.map(|r| r.outputs.as_slice()).unwrap_or_default();
+            for (n, output) in outputs.iter().enumerate() {
+                let part = Part::Out(n);
+                if !folded.contains(&key) {
+                    let result = height(part, &|| estimate(output, trusted));
+                    let keep = live.contains(&result.id);
+                    out.push(result.keep(keep));
+                } else if live.contains(&block_id(key, part)) {
+                    // Folded away, but alive: without room.
+                    let result = EditorBlock::below(block_id(key, part), line, px(0.0));
+                    out.push(result.keep(true));
+                }
             }
-            out.push(height(Part::End, BOX_END + AFTER_BOX));
+            out.push(height(Part::End, &|| BOX_END + AFTER_BOX));
             for (n, _) in gone.iter().filter(|(_, below)| *below == at + 1) {
-                out.push(height(Part::Gone(*n), line_height));
+                out.push(height(Part::Gone(*n), &|| line_height));
             }
         }
     });
@@ -169,8 +177,9 @@ fn gone_places(wb: &Workbench, page: &Page) -> Vec<(usize, usize)> {
 
 /// A result's height before it is drawn: its rows for text (the code font
 /// makes lines exact; wrapping is corrected once drawn), its size for a
-/// plot, its rows for a table, one line for the rest.
-fn estimate(output: &Value) -> f32 {
+/// plot (a narrow page is corrected once drawn), its rows for a table, one
+/// line for the rest.
+fn estimate(output: &Value, trusted: bool) -> f32 {
     let pad = 4.0;
     let line = look::code_line();
     let capped = |h: f32| h.min(look::OUTPUT_MAX_HEIGHT) + pad;
@@ -178,20 +187,16 @@ fn estimate(output: &Value) -> f32 {
         Shown::Text(s) | Shown::Warning(s) | Shown::Error(s) => {
             capped(s.trim_end_matches('\n').split('\n').count().max(1) as f32 * line)
         }
-        Shown::Plot { display_size, .. } => {
-            // Its display size when the kernel gave one (scaled to at most
-            // 720 wide), else a common plot's; corrected once drawn.
-            let height = match (display_size.width, display_size.height) {
-                (Some(w), Some(h)) if w > look::PLOT_MAX_WIDTH => h * look::PLOT_MAX_WIDTH / w,
-                (_, Some(h)) => h,
-                _ => 300.0,
-            };
-            height + pad
-        }
+        Shown::Plot {
+            mime,
+            value,
+            display_size,
+        } => plot_image::height(&mime, &value, display_size) + pad,
         Shown::Table(table) => {
             capped((table.rows.len() + 1) as f32 * look::dense_row() + line + look::control_row())
         }
-        Shown::Note(_) | Shown::Page(_) => look::control_row() + pad,
+        Shown::Page(_) => web::height(trusted) + pad,
+        Shown::Note(_) => look::control_row() + pad,
     }
 }
 
@@ -590,17 +595,25 @@ fn chunk_menu(wb: &Workbench, key: u64, id: String) {
 fn output(wb: &Workbench, page: &Page, key: u64, n: usize) -> AnyElement {
     let run = run_of(wb, page, key);
     let ran = run.clone();
+    // A web page is made anew only for another run, whatever else changes.
+    let web = {
+        let run = run.clone();
+        computed(move || run().and_then(|r| web::Found::new(&r.run, r.outputs.get(n)?)))
+    };
+    let live = page.live.clone();
     let item = computed(move || run().and_then(|r| r.outputs.get(n).cloned()));
     let (pictures, pages) = (wb.pictures, wb.pages);
     let workbench = wb.clone();
     let chunks = page.chunks;
     let body = dynamic(move || {
+        let wb = workbench.clone();
+        if let Some(found) = web.get() {
+            return web::result(&wb, &live, block_id(key, Part::Out(n)), key, &found);
+        }
         let Some(output) = item.get() else {
             return view().into_element();
         };
-        let wb = workbench.clone();
         match notebook::show(&output) {
-            Shown::Page(found) => web_page_line(&wb, key, &output, found),
             Shown::Table(table) => {
                 let code = chunks
                     .with_untracked(|c| c.iter().find(|c| c.key == key).map(|c| c.code.clone()));
@@ -674,38 +687,6 @@ fn capped(content: AnyElement) -> AnyElement {
         .bounces(false)
         .max_h(px(look::OUTPUT_MAX_HEIGHT))
         .child(content)
-        .into_element()
-}
-
-/// A web page or an HTML widget, until phase 4 draws it under its chunk:
-/// one line naming it, and Open in the Viewer.
-fn web_page_line(wb: &Workbench, key: u64, output: &Value, found: notebook::Page) -> AnyElement {
-    let p = palette();
-    let title = notebook::page_title(output);
-    let wb = wb.clone();
-    let shown = title.clone();
-    view()
-        .flex_row()
-        .items_center()
-        .gap(px(look::GAP_8))
-        .child(
-            text(title)
-                .text_size(move || px(look::small()))
-                .text_color(p.muted)
-                .number_of_lines(1),
-        )
-        .child(
-            crate::viewers::bar_button(Some("viewer"), "Open in the Viewer")
-                .test_id("result-open-viewer")
-                .on_press(move || {
-                    crate::panes::viewer::show_page(
-                        &wb,
-                        format!("quarto-result:{key}:{shown}"),
-                        shown.clone(),
-                        found.clone(),
-                    );
-                }),
-        )
         .into_element()
 }
 
@@ -783,9 +764,30 @@ mod tests {
         let line = look::code_line();
         let text =
             serde_json::json!({"output_type": "stream", "name": "stdout", "text": "a\nb\nc\n"});
-        assert_eq!(estimate(&text), 3.0 * line + 4.0);
+        assert_eq!(estimate(&text, true), 3.0 * line + 4.0);
         // Long text stops at 480, and scrolls.
         let long = serde_json::json!({"output_type": "stream", "name": "stdout", "text": "x\n".repeat(400)});
-        assert_eq!(estimate(&long), look::OUTPUT_MAX_HEIGHT + 4.0);
+        assert_eq!(estimate(&long, true), look::OUTPUT_MAX_HEIGHT + 4.0);
+
+        // A picture's own size, at most as wide as plots are drawn, whether
+        // the daemon keeps it or it is in the output.
+        let plot = |value: Value, shown: Value| {
+            let output = serde_json::json!({"output_type": "display_data",
+                "data": {"image/png": value}, "metadata": {"image/png": shown}});
+            estimate(&output, true) - 4.0
+        };
+        let none = || serde_json::json!({});
+        let kept = |pixels: Value| serde_json::json!({"sandhill_blob": "ab", "pixels": pixels});
+        let widest = look::PLOT_MAX_WIDTH;
+        assert_eq!(plot(kept([500, 350].into()), none()), 350.0);
+        assert_eq!(plot(kept([1400, 700].into()), none()), widest / 2.0);
+        // One dimension given: the picture's own ratio says the other.
+        let half = serde_json::json!({"width": 700});
+        assert_eq!(plot(kept([1400, 700].into()), half), 350.0);
+        // Kept by an older daemon, or not a size: a common plot's.
+        assert_eq!(plot(kept(Value::Null), none()), 400.0);
+        assert_eq!(plot(kept([0, 0].into()), none()), 400.0);
+        let small = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+        assert_eq!(plot(small.into(), none()), 1.0);
     }
 }

@@ -14,6 +14,7 @@ pub mod left;
 pub mod menu_bar;
 pub mod quarto_agent;
 pub mod recovery;
+pub mod web;
 
 use std::ffi::OsStr;
 use std::os::unix::net::UnixStream;

@@ -3403,7 +3403,7 @@ impl Workbench {
                 crate::quick::guided::ai_work::notebook_finished(self, more);
             }
             if images {
-                self.fetch_pictures(&view.outputs);
+                self.fetch_run_pictures(&view.outputs);
             }
             if view.finished
                 && let Some(summary) = self.latency()
@@ -3439,7 +3439,19 @@ impl Workbench {
                 }
             }
         }
-        self.fetch_pictures(&outputs);
+        self.fetch_run_pictures(&outputs);
+    }
+
+    /// [`Self::fetch_pictures`] for the document's own results. A Quarto
+    /// page reads the HTML of its web pages itself, each only while it is
+    /// alive: megabytes each, and a long report has many.
+    fn fetch_run_pictures(&self, outputs: &[Value]) {
+        let page = |nb: &Option<Notebook>| nb.as_ref().is_some_and(Notebook::quarto_source);
+        if !self.notebook.with_untracked(page) {
+            return self.fetch_pictures(outputs);
+        }
+        let plots = outputs.iter().filter(|o| notebook::kept_page(o).is_none());
+        self.fetch_pictures(&plots.cloned().collect::<Vec<_>>());
     }
 
     /// Makes `data:` URLs of the outputs' images and fetches pages kept as
@@ -3507,30 +3519,8 @@ impl Workbench {
                         let Some(d) = daemon else {
                             return;
                         };
-                        let blob = |hash: String| {
-                            d.call::<Blob>(Call::GetBlob {
-                                hash,
-                                near: near.clone(),
-                            })
-                        };
                         let served_file = matches!(page, notebook::Page::File(_));
-                        let got: anyhow::Result<String> = match page {
-                            // A blob's HTML.
-                            notebook::Page::Blob(hash) => blob(hash).await.map(|b| b.data),
-                            // A plotly figure kept as a blob, drawn by
-                            // plotly.js in a page of its own.
-                            notebook::Page::PlotlyBlob(hash) => blob(hash).await.and_then(|b| {
-                                let figure: Value = serde_json::from_str(&b.data)?;
-                                Ok(notebook::plotly_page(&figure))
-                            }),
-                            // An HTML file (R's viewer), served by the
-                            // daemon with the folder it is in.
-                            notebook::Page::File(path) => d
-                                .serve_file(path)
-                                .await
-                                .map(|u| format!("http://127.0.0.1:{}{}", u.port, u.path)),
-                            _ => return,
-                        };
+                        let got = page_source(&d, page, near).await;
                         if served_file && !wb.is_current_daemon(&d) {
                             return;
                         }
@@ -3605,6 +3595,33 @@ fn apply_event(
         }
     }
     Some((run.cell.clone()?, run.view.clone(), images))
+}
+
+/// What shows a web page: its HTML, or its address. `near`: the document
+/// it is in, beside which its results may be kept.
+pub(crate) async fn page_source(
+    daemon: &Daemon,
+    page: notebook::Page,
+    near: Option<String>,
+) -> anyhow::Result<String> {
+    let blob = |hash: String| daemon.call::<Blob>(Call::GetBlob { hash, near });
+    match page {
+        notebook::Page::Html(html) => Ok(html),
+        notebook::Page::Url(address) => Ok(address),
+        notebook::Page::Blob(hash) => blob(hash).await.map(|b| b.data),
+        // A plotly figure kept as a blob, drawn by plotly.js in a page of
+        // its own.
+        notebook::Page::PlotlyBlob(hash) => {
+            let figure: Value = serde_json::from_str(&blob(hash).await?.data)?;
+            Ok(notebook::plotly_page(&figure))
+        }
+        // An HTML file (R's viewer), served by the daemon with the folder
+        // it is in.
+        notebook::Page::File(path) => {
+            let served = daemon.serve_file(path).await?;
+            Ok(format!("http://127.0.0.1:{}{}", served.port, served.path))
+        }
+    }
 }
 
 pub fn page_key(page: &notebook::Page) -> String {

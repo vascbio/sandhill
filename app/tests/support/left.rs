@@ -383,6 +383,16 @@ pub fn start(
     start_with(dir, root, exe, project, &[])
 }
 
+/// The same, in Restricted Mode.
+pub fn start_restricted(
+    dir: &crate::common::TempDir,
+    root: &Path,
+    exe: &Path,
+    project: &Path,
+) -> (Screen, Child) {
+    opened(dir, root, exe, project, &[], false)
+}
+
 /// The same, `env` said to its daemon too.
 pub fn start_with(
     dir: &crate::common::TempDir,
@@ -390,6 +400,17 @@ pub fn start_with(
     exe: &Path,
     project: &Path,
     env: &[(&str, &str)],
+) -> (Screen, Child) {
+    opened(dir, root, exe, project, env, true)
+}
+
+fn opened(
+    dir: &crate::common::TempDir,
+    root: &Path,
+    exe: &Path,
+    project: &Path,
+    env: &[(&str, &str)],
+    trusted: bool,
 ) -> (Screen, Child) {
     let (home, state, checks) = (root.join("home"), root.join("state"), root.join("checks"));
     for folder in [&home, &checks] {
@@ -418,7 +439,12 @@ pub fn start_with(
     sandhill::init().unwrap();
     let mut app = Headless::start(super::app_config(1650.0, 962.0)).unwrap();
     super::open_project(&mut app, project, LONG);
-    super::trust_project(&mut app, LONG);
+    if trusted {
+        super::trust_project(&mut app, LONG);
+    } else {
+        app.wait_for_within("id:trust-folder", LONG).unwrap();
+        app.press("text:Open in Restricted Mode").unwrap();
+    }
     // Until the project is there, a key does nothing.
     app.wait_for_within("text:other.txt", LONG).unwrap();
     app.wait(Duration::from_millis(500)).unwrap();

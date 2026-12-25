@@ -1,13 +1,17 @@
-//! How long a key takes in a long Quarto page
-//! (`docs/design/quarto-page-plan.md`, phase 2): 300 chunks with their
-//! saved results, text between them, a Python kernel running and stand-ins
-//! for Python's language servers (`fixtures/language-server.py`). In a chunk
-//! it types on an empty line, where names are completed. It
-//! measures and prints, and judges nothing, so it runs only when asked:
+//! How long a key and a turn of the wheel take in a long Quarto page
+//! (`docs/design/quarto-page-plan.md`, phases 2 and 4): 300 chunks with
+//! their saved results (all text; or a report's, with a plot under every
+//! fifth and a web page under every tenth), text between them, a Python
+//! kernel running and stand-ins for Python's language servers
+//! (`fixtures/language-server.py`). In a chunk it types on an empty line,
+//! where names are completed. It measures and prints, and judges nothing,
+//! so it runs only when asked, one after the other:
 //!
 //! ```sh
-//! cargo test --release --test quarto_typing -- --ignored --nocapture
+//! cargo test --release --test quarto_typing -- --ignored --nocapture --test-threads=1
 //! ```
+//!
+//! What a web page itself costs is not in it: tests draw none.
 
 #![cfg(target_os = "macos")]
 
@@ -48,18 +52,48 @@ fn page() -> String {
     text
 }
 
-fn saved_results(project: &Path, text: &str) {
+/// What the chunks gave, kept beside the document.
+#[derive(Clone, Copy, PartialEq)]
+enum Results {
+    Text,
+    Report,
+}
+
+/// The result of chunk `n`.
+fn result(n: usize, results: Results) -> serde_json::Value {
+    let shown = |data: serde_json::Value, metadata: serde_json::Value| serde_json::json!({"output_type": "display_data", "data": data, "metadata": metadata});
+    match (results, n % 10) {
+        (Results::Report, 4) => {
+            let page = format!("<html><body>{n}<script>{n}</script></body></html>");
+            shown(
+                serde_json::json!({ "text/html": page }),
+                serde_json::json!({}),
+            )
+        }
+        (Results::Report, 1 | 6) => shown(
+            serde_json::json!({ "image/png": PNG }),
+            serde_json::json!({"image/png": {"width": 700, "height": 500}}),
+        ),
+        _ => serde_json::json!({"output_type": "stream", "name": "stdout",
+            "text": "counted 1\ncounted 2\ncounted 3\n"}),
+    }
+}
+
+/// A 1 × 1 PNG.
+const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+fn saved_results(project: &Path, text: &str, results: Results) {
     let chunks = sandhill_daemon::qmd::parse_chunks(text);
     let cells: serde_json::Map<String, serde_json::Value> = chunks
         .iter()
-        .map(|chunk| {
+        .enumerate()
+        .map(|(n, chunk)| {
             let cell = serde_json::json!({
                 "code": chunk.code, "language": "python", "kernel": "python3",
                 "run": format!("earlier-{}", chunk.cell_id),
                 "started_ms": 1_764_800_000_000_i64, "finished_ms": 1_764_800_000_400_i64,
                 "status": "ok", "execution_count": 3,
-                "outputs": [{"output_type": "stream", "name": "stdout",
-                    "text": "counted 1\ncounted 2\ncounted 3\n"}]
+                "outputs": [result(n, results)]
             });
             (chunk.cell_id.clone(), cell)
         })
@@ -103,10 +137,29 @@ fn keys(s: &mut Screen, what: &str, letters: &str, between: Duration) {
         }
         took.push(worked() - from);
     }
+    say(what, "keys", took);
+}
+
+/// Scrolls down from the top, 300 points at a time as the wheel does in one
+/// quick turn, and says how much work each was.
+fn scrolls(s: &mut Screen, what: &str) {
+    s.say("editor-scroll 0 0 0");
+    s.app.wait(Duration::from_millis(1500)).unwrap();
+    let mut took = Vec::new();
+    for n in 1..=150 {
+        let from = worked();
+        s.say(&format!("editor-scroll 0 0 {}", n * 300));
+        s.app.wait(Duration::from_millis(16)).unwrap();
+        took.push(worked() - from);
+    }
+    say(what, "turns", took);
+}
+
+fn say(what: &str, of: &str, mut took: Vec<f64>) {
     took.sort_by(f64::total_cmp);
     let at = |part: f64| took[((took.len() - 1) as f64 * part) as usize];
     println!(
-        "{what}: {} keys, middle {:.1} ms, 9 in 10 under {:.1} ms, longest {:.1} ms",
+        "{what}: {} {of}, middle {:.1} ms, 9 in 10 under {:.1} ms, longest {:.1} ms",
         took.len(),
         at(0.5),
         at(0.9),
@@ -117,6 +170,16 @@ fn keys(s: &mut Screen, what: &str, letters: &str, between: Duration) {
 #[test]
 #[ignore = "measures; run it by hand"]
 fn typing_in_a_page_of_300_chunks() {
+    measured(Results::Text);
+}
+
+#[test]
+#[ignore = "measures; run it by hand"]
+fn typing_in_a_long_report() {
+    measured(Results::Report);
+}
+
+fn measured(results: Results) {
     let Some(exe) = support::sandhilld() else {
         return;
     };
@@ -141,7 +204,7 @@ fn typing_in_a_page_of_300_chunks() {
             include_str!("fixtures/language-server.py"),
         );
     }
-    saved_results(&project, &text);
+    saved_results(&project, &text, results);
     println!(
         "{CHUNKS} chunks, {} lines, {} KB",
         text.lines().count(),
@@ -155,6 +218,7 @@ fn typing_in_a_page_of_300_chunks() {
     println!("opened in {:.0} ms", opened.elapsed().as_secs_f64() * 1e3);
     s.app.press("id:run-line-TP53-0 >> id:chunk-run").unwrap();
     s.wait_for("text:/largest 13/");
+    scrolls(&mut s, "scrolling down");
 
     // Each place: the line it is found by, and how far below it.
     let places = [
