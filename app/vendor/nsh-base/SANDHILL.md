@@ -53,7 +53,9 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   tall in the middle of its row), in place of the 2-point bar the row's
   full height (Sandhill's one caret wherever code is typed, 2026-11-26),
   with the test id `editor-caret`. Since 0.8 each caret has its own row's
-  height (rows can be taller than a line); the caret is centred in that.
+  height (rows can be taller than a line); the caret is centred in that,
+  and as much taller as the row is, so it is one em of a heading's text too
+  (2026-12-25, phase 5 of `docs/design/quarto-page-plan.md`).
 - `src/editor/mod.rs` and `src/editor/completion.rs`:
   `EditorApi::text_revision_tracked` and
   `EditorApi::completion_open_tracked`, the text's revision and whether

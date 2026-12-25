@@ -124,6 +124,31 @@ impl Colouring {
     }
 }
 
+/// Finds the headings of a text: the line of each, from 0, and its level, 1
+/// for `#`.
+pub type Headings = fn(&str) -> Vec<(u32, usize)>;
+
+/// What a page of text and code adds to its editor's colouring.
+pub struct Marks {
+    /// Decorations after the colours (the Quarto page's chunk colour).
+    pub extra: Memo<Vec<EditorDecoration>>,
+    /// Its headings, drawn larger (`look::page_heading`).
+    pub headings: Headings,
+}
+
+/// A heading's size, over its whole line. Its end is the next line's start,
+/// so that a letter typed at the heading's end is in it at once, before the
+/// text is coloured again.
+fn heading_mark(line: u32, level: usize) -> EditorDecoration {
+    let mut mark = EditorDecoration::default();
+    mark.range = EditorRange::new(
+        EditorPosition::new(line, 0),
+        EditorPosition::new(line + 1, 0),
+    );
+    mark.font_size = Some(px(look::page_heading(level)));
+    mark
+}
+
 /// Each look's classes, made once.
 fn class(look: Look) -> SharedString {
     thread_local! {
@@ -254,16 +279,19 @@ pub fn code_editor(language: &str, text: &str, changed: impl Fn(&str) + 'static)
     code_editor_with(language, text, None, changed)
 }
 
-/// [`code_editor`] with `extra` decorations after its colouring (the Quarto
-/// page's chunk colour).
+/// [`code_editor`] with the `marks` of a page (the Quarto page's).
 pub fn code_editor_with(
     language: &str,
     text: &str,
-    extra: Option<Memo<Vec<EditorDecoration>>>,
+    marks: Option<Marks>,
     changed: impl Fn(&str) + 'static,
 ) -> CodeEditor {
+    let (extra, headings) = marks.map(|m| (m.extra, m.headings)).unzip();
     let colouring = Colouring::new(language, text);
     let decorations = colouring.decorations;
+    // The headings of the text last asked about: chunks lit or changed ask
+    // again for the same one.
+    let found = headings.map(|find| RefCell::new((text.to_string(), find(text))));
     let edits = colouring.clone();
     // Today's fold rules for R, Python and Markdown; others fold by indent.
     let fold_language = match language.to_ascii_lowercase().as_str() {
@@ -282,6 +310,20 @@ pub fn code_editor_with(
         .decorations(move || {
             let mut all = italic_as_chosen(decorations.get());
             all.extend(language::blanks::marks(api));
+            // Of the text as it is now: these make lines taller, and the
+            // colours of a long text come a moment after it.
+            if let Some((find, found)) = headings.zip(found.as_ref()) {
+                let mut found = found.borrow_mut();
+                if let Some(editor) = api.api::<nsh_base::EditorApi>() {
+                    let now = editor.value();
+                    if now != found.0 {
+                        let headings = find(&now);
+                        *found = (now, headings);
+                    }
+                }
+                let headings = found.1.iter();
+                all.extend(headings.map(|(line, level)| heading_mark(*line, *level)));
+            }
             if let Some(extra) = extra {
                 all.extend(extra.get());
             }

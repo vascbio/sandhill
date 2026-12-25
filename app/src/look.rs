@@ -354,7 +354,25 @@ pub fn document_text() -> nsh_base::TextViewElement {
 /// 15 and 15. Callers cap the column at [`reading_measure`]: rendered files
 /// through [`reading_page`], notebook text cells with a `max_w`.
 pub fn editor_document_text() -> nsh_base::TextViewElement {
-    reading_text(reading_doc, |b| [b + 7.0, b + 2.0, b, b])
+    reading_text(reading_doc, document_headings)
+}
+
+/// The headings (levels 1, 2, 3 and 4 to 6) of a document in the editor
+/// whose text is `body`.
+fn document_headings(body: f32) -> [f32; 4] {
+    [body + 7.0, body + 2.0, body, body]
+}
+
+/// A heading of `level` (1 for `#`) on a Quarto page, which shows its text
+/// as typed, in the code font: as large as in a rendered document (22, 17,
+/// 15 and 15 at the default sizes), and always a point larger at least than
+/// the code size, the size of the text around it (Q601 B).
+pub fn page_heading(level: usize) -> f32 {
+    page_heading_at(level, reading_doc(), code())
+}
+
+fn page_heading_at(level: usize, reading: f32, code: f32) -> f32 {
+    document_headings(reading.max(code + 1.0))[level.clamp(1, 4) - 1]
 }
 
 /// Documentation beside the completion list and in the hover box: reading
@@ -1207,6 +1225,23 @@ mod bar_tests {
                 None => prop_assert!(done == 0 || total == 0),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod page_heading_tests {
+    use super::page_heading_at;
+
+    #[test]
+    fn a_heading_is_as_in_a_rendered_document_and_larger_than_its_text() {
+        let at =
+            |reading: f32, code: f32| [1, 2, 3, 4, 6].map(|l| page_heading_at(l, reading, code));
+        // The Text design's sizes at the defaults: reading 15, code 14.
+        assert_eq!(at(15.0, 14.0), [22.0, 17.0, 15.0, 15.0, 15.0]);
+        // With a larger Interface size, as large as the reading text says.
+        assert_eq!(at(19.0, 14.0), [26.0, 21.0, 19.0, 19.0, 19.0]);
+        // With a larger Code size, larger than the text around it.
+        assert_eq!(at(15.0, 24.0), [32.0, 27.0, 25.0, 25.0, 25.0]);
     }
 }
 

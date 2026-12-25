@@ -730,7 +730,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   (Juanjose, 2026-11-26): reading text is spaced 1.5; it is the interface
   size in side panes (replies, messages, Help; headings n + 3, n + 1, n
   and n), one point more in the editor (notebook text cells, rendered
-  Markdown; headings n + 8, n + 3, n + 1 and n + 1, levels 4 to 6 muted),
+  Markdown; headings n + 8, n + 3, n + 1 and n + 1, levels 4 to 6 muted;
+  the headings of a Quarto page, shown as typed in the code font, are as
+  large, and always a point larger at least than the code size: Q601 B,
+  built 2026-12-25),
   and the label size in the completion and hover popups. AI replies are
   spaced 1.85, KokonutUI's 28 points on 15 (Juanjose, 2026-12-18,
   Q1477), at the interface size; messages, Help and the editor keep 1.5. In the editor

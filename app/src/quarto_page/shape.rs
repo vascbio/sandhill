@@ -18,23 +18,23 @@ pub struct Heading {
     pub title: String,
 }
 
+/// The lines of `text` that are text, with their numbers: not the YAML
+/// header's, nor a fenced block's.
+pub fn prose(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    let mut blocks = qmd::fenced_blocks(text).into_iter().peekable();
+    let header = qmd::front_matter_end(text).unwrap_or(0);
+    text.split('\n').enumerate().filter(move |(line, _)| {
+        while blocks.next_if(|block| block.close_line <= *line).is_some() {}
+        let fenced = blocks.peek().is_some_and(|b| b.open_line <= *line + 1);
+        !fenced && *line >= header
+    })
+}
+
 /// The headings of `text`: not the YAML header's comments, nor lines of
 /// code that start with `#`.
 pub fn headings(text: &str) -> Vec<Heading> {
-    let blocks = qmd::fenced_blocks(text);
-    let mut blocks = blocks.iter().peekable();
-    let header = qmd::front_matter_end(text).unwrap_or(0);
     let mut found = Vec::new();
-    for (line, source) in text.split('\n').enumerate() {
-        while blocks.peek().is_some_and(|block| block.close_line <= line) {
-            blocks.next();
-        }
-        let fenced = blocks
-            .peek()
-            .is_some_and(|block| block.open_line <= line + 1);
-        if fenced || line < header {
-            continue;
-        }
+    for (line, source) in prose(text) {
         let rest = source.trim_start_matches(' ');
         let level = rest.bytes().take_while(|b| *b == b'#').count();
         // Four spaces in is code.

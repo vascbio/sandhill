@@ -598,6 +598,13 @@ pub fn page_view(wb: &Workbench) -> AnyElement {
         let lit = lit.get();
         marks_page.chunks.with(|c| chunk_marks(c, lit.as_deref()))
     });
+    let marks = crate::editor::Marks {
+        extra: marks,
+        headings: |text| {
+            let headings = shape::headings(text).into_iter();
+            headings.map(|h| (h.line as u32, h.level)).collect()
+        },
+    };
     // Today's Source view colouring: Markdown, with the YAML header and
     // each chunk in its own language.
     let editor = crate::editor::code_editor_with("quarto", &start, Some(marks), move |now| {

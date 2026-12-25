@@ -1645,16 +1645,18 @@ fn carets(ed: Ed) -> impl IntoElement {
         if composing {
             return Vec::new();
         }
-        let em = ed.st.borrow().font.size;
+        let font = ed.st.borrow().font.clone();
         points
             .into_iter()
             .map(|(p, row)| {
                 // Sandhill: one em tall in the middle of its row, on whole
                 // device pixels: a caret between pixels is drawn smeared
-                // over two (as `RichEditor`'s).
+                // over two (as `RichEditor`'s). A row with larger text is
+                // taller by as much as its text (`face_font`).
                 let snap = nsh_core::element::round_to_nearest_pixel;
                 let width = snap(px(TEXT_CARET_WIDTH))
                     .max(px(1.0 / nsh_core::element::pixel_ratio().max(1.0)));
+                let em = font.size * (row.0 / font.line_height.0.max(1.0));
                 let height = em.min(row);
                 let bounds = Bounds::new(
                     Point::new(snap(p.x - width * 0.5), snap(p.y + (row - height) * 0.5)),
