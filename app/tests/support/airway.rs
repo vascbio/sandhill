@@ -10,9 +10,9 @@ use sandhill_proto::{Call, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedSte
 use super::recovery;
 
 /// What that R lacks for Find changed genes' run, as a skipped test says it
-/// (read only).
+/// (read only; looked for, not loaded, which takes seconds).
 pub fn no_deseq2(home: &Path) -> Option<String> {
-    let check = "cat(Filter(function(p) !requireNamespace(p, quietly = TRUE), \
+    let check = "cat(Filter(function(p) !nzchar(system.file(package = p)), \
                  c('DESeq2', 'apeglm')), sep = ', ')";
     lacks(check, home)
 }

@@ -24,7 +24,7 @@ async fn real_counts_match_the_three_packages_and_refuse_invalid_designs() {
         },
         PathBuf::from,
     );
-    let script = "quit(status = if (all(vapply(c('jsonlite', 'DESeq2', 'edgeR', 'limma', 'sva'), requireNamespace, logical(1), quietly=TRUE))) 0L else 44L)";
+    let script = "there <- function(p) nzchar(system.file(package = p)); quit(status = if (all(vapply(c('jsonlite', 'DESeq2', 'edgeR', 'limma', 'sva'), there, logical(1)))) 0L else 44L)";
     match Command::new(&r).args(["-e", script]).status().await {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
             skips::test(skips::r());

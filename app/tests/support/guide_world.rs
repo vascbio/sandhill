@@ -242,7 +242,7 @@ fn peaks_library(r: &Path, root: &Path, home: &Path) -> Option<PathBuf> {
     let check = "p <- c('ggplot2', 'ggsci', 'ggrepel', 'pheatmap', 'txdbmaker', 'rtracklayer', \
          'DESeq2', 'PubOmixR', 'monaLisa', 'TFBSTools', 'RSQLite', 'clusterProfiler', \
          'org.Hs.eg.db', 'tibble', 'patchwork'); \
-         has <- function(x) requireNamespace(x, quietly = TRUE); \
+         has <- function(x) nzchar(system.file(package = x)); \
          missing <- p[!vapply(p, has, TRUE)]; \
          cat(if (length(missing)) paste(c('MISSING', missing), collapse = ' ') \
          else if (has('ChIPseeker')) 'whole' else 'stand-in')";

@@ -3128,7 +3128,7 @@ async fn r_kernel_with_mouse_symbols(home: &Path, check_mouse_symbols: bool) -> 
         .args([
             "--vanilla",
             "-e",
-            r"cat(Filter(function(p) !requireNamespace(p, quietly = TRUE), commandArgs(trailingOnly = TRUE)), sep = '\n')",
+            r"cat(Filter(function(p) !nzchar(system.file(package = p)), commandArgs(trailingOnly = TRUE)), sep = '\n')",
             "IRkernel",
             "jsonlite",
             "DESeq2",
