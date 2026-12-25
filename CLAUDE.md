@@ -153,9 +153,15 @@ its date.
   inputs, not generated SVGs; the app embeds the output, and the mockup uses
   the same art. The crane and app icon sources remain in
   `docs/design/ui/brand/build.py`; then `node app/assets/icon/make.mjs`.
-- Run `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and
-  `tools/test.sh --workspace` before committing, and the `app/` checks above
-  when the app changed.
+- Before committing, run `cargo fmt`, `cargo clippy --workspace
+  --all-targets -- -D warnings` (in `app/` too when it changed) and the
+  tests that the change touches. The full suites run once, on the final
+  code before it is merged: `tools/test.sh --workspace`, and
+  `../tools/test.sh` in `app/` when the app changed (Juanjose, 2026-12-24,
+  Q1833). One full run at a time on this Mac: start it with
+  `lockf -k /private/tmp/sandhill-full-tests.lock <command>`, which waits
+  for its turn. If main moves after it, run again only the tests that the
+  new commits or your changes to meet them touch.
 - The version stays 0.1.0 until Juanjose judges Sandhill stable, with no
   obvious bugs (2026-11-13). It is written in `Cargo.toml`,
   `app/Cargo.toml` and the bundle `Info.plist` in
