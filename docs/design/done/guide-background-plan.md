@@ -1233,14 +1233,14 @@ in `docs/decisions/window.md`, and the page for Juanjose is
 
 **Where Run counts.** The daemon keeps the card (`quick/asked.rs`,
 `server/asked.rs`) and takes Run or Don't Run only over a connection that has the
-project open and never spoke for an agent. It begins a step in an agent's name
-only when all of this holds: the project's approved card has that step next, the
+project open and is no agent's. It begins a step in an agent's name only when all
+of this holds: the project's approved card has that step next, the
 card is that agent's, and the window that took the step sends it
 (`server/approvals.rs`).
 
-Through the tools that Sandhill gives an agent, and on any connection that has
-spoken for one. An agent with a command line of its own can open another, which
-says nothing of it: see "Known and left".
+Through the tools that Sandhill gives an agent, on any connection that has spoken
+for one, and since 2026-12-25 on those that an agent opens itself. How an agent
+with a command line of its own can still get past it: see "Known and left".
 
 | What an agent tries | What comes of it |
 |---|---|
@@ -1248,10 +1248,31 @@ says nothing of it: see "Known and left".
 | Asks the same again, also after the daemon was restarted or updated | The same card, once |
 | Asks for something else while it waits | Refused, until its card is answered or can't run any more |
 | Sends Run itself, with the right number, a made-up or an old one | Refused: only the analyst answers it, in a window |
-| Opens the project first, as a window does, then sends Run | Refused on a connection that spoke for an agent once; on another it passes for a window |
-| Starts the step itself, in its own name or in nobody's, as if by hand | Refused in the same way: nobody pressed Run |
+| Opens the project first, as a window does, then sends Run | Refused: an agent's connection is never a window's |
+| Starts the step itself, in its own name or in nobody's, as if by hand | Refused, and told to ask with a card |
+| Does either with a program of its own (`sandhilld attach`, or straight on the socket) | Refused in the same way |
 | Sends other choices for the steps of an approved card | Not taken |
 | Asks in one analysis and sends Run for another | Refused |
+
+**An agent's own program** (Juanjose, 2026-12-25, after the merge). As a program
+connects, the daemon looks at it and at the programs that started it, up to the
+nearest terminal of its own (`crates/daemon/src/peers.rs`). In an agent's
+conversation everything is the agent's; in a Terminal tab or a job, what runs
+below Claude Code or Codex. So the user's shell in a tab is the user's again once
+the agent there has ended. The app's own program is a window wherever it was
+opened from, and what the daemon can't tell goes on as before. Such a connection
+counts as one that spoke for an agent: it is no window, Run is refused, and so is
+every call that starts a step or goes on with one that stopped, the pipelines, the
+images, the report and the Guide's own code in R or Python included
+(`not_an_agents`). Looking, Explore a Table, and running other code stay as they
+were. So does what a page saves, previews or corrects between two runs: the
+lanes and bands of a blot, the reference genes, the loading control, the blot's
+figure made again, a tissue preview, the images' background correction.
+`SANDHILL_TERMINAL` isn't asked: programs inherit it, so an app that an agent
+opened could carry it, and the user's own window would be refused.
+`step_runs/agents_own.rs` sends the same requests from stand-in agents and from
+the user's shell; without the look at the parents, without the agent in a tab, or
+without the app's exception it fails.
 
 **A card that no longer fits.** As the agent asks, the daemon notes each step's
 state and last run, the samples, the cutoffs, the counts, Pathways' choices, the
@@ -1355,13 +1376,15 @@ steps in real R and Python with no window, and `app/tests/guide_asked.rs` asks i
 every Guide while the project is closed.
 
 **Known and left:**
-- What holds is the way through the tools that Sandhill gives an agent. An agent
-  with a command line of its own, above all in Full Access or Bypass permissions,
-  can run any program as you. It could talk to the daemon itself
-  (`sandhilld attach`), open the project as a window does and send Run. The daemon
-  tells an agent from a window only by what a connection has said, and doesn't
-  stop that. It was so before this phase, and such an agent can also run R itself,
-  without the Guide.
+- An agent with a command line of its own, above all in Full Access or Bypass
+  permissions, can run any program as you. Since 2026-12-25 its own connections
+  are refused Run and the start of a step, which is a hurdle and no wall. The
+  daemon knows them by the programs that started them. It can't tell, for
+  example, a program left running after the one that started it ended, one given
+  the app's name, one that came over ssh, or code sent through R, Python or
+  another terminal; nor does it know an agent other than Claude Code and Codex,
+  or one outside Sandhill's terminals. Nothing stops an agent that uses the app's
+  window as you would, or that runs R itself, without the Guide.
 - What is changed on a page after its connection was lost reaches only a step that
   still waits when it is back. The line about the lost connection says that the
   steps go on with the choices made so far.

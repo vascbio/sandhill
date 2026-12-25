@@ -255,8 +255,9 @@ impl Windows {
         });
     }
 
-    /// An agent's tools speak on `connection`, so no window is there,
-    /// whatever else it has asked for.
+    /// An agent's tools speak on `connection`, or a program that the agent
+    /// started (`crate::peers`), so no window is there, whatever else it has
+    /// asked for.
     pub fn speaks_for_agent(&self, connection: u64) {
         let mut connections = self.connections.lock().unwrap();
         self.agents.lock().unwrap().insert(connection);
@@ -265,14 +266,14 @@ impl Windows {
         }
     }
 
-    /// Whether an agent has spoken on `connection`.
+    /// Whether `connection` is an agent's.
     pub fn is_agents(&self, connection: u64) -> bool {
         self.agents.lock().unwrap().contains(&connection)
     }
 
     /// Whether Run and Don't Run on a card in `project` are taken from
-    /// `connection`: a window has the project open there, and it never spoke
-    /// for an agent.
+    /// `connection`: a window has the project open there, and it is no
+    /// agent's.
     pub fn decides(&self, connection: u64, project: &str) -> bool {
         let connections = self.connections.lock().unwrap();
         let open = connections.get(&connection);

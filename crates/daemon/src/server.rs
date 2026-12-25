@@ -373,8 +373,12 @@ impl Daemon {
                 accepted = listener.accept() => accepted?,
                 _ = self.stop.notified() => return Ok(()),
             };
-            let (reader, writer) = stream.into_split();
-            tokio::spawn(self.clone().serve_connection(reader, writer));
+            let daemon = self.clone();
+            tokio::spawn(async move {
+                let agents = crate::peers::from_agent(&stream, &daemon.terminals);
+                let (reader, writer) = stream.into_split();
+                daemon.serve_client(reader, writer, agents).await;
+            });
         }
     }
 

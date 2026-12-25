@@ -138,20 +138,20 @@ async fn nothing_an_agent_sends_begins_what_it_asked_for() {
         };
         for card in [&card, &made_up] {
             let why = press_run(&tools, &world.project, card).await.unwrap_err();
-            assert!(why.to_string().contains("Only the analyst"), "{why}");
+            assert!(why.to_string().contains(AGENTS_OWN), "{why}");
         }
         let why = decline(&tools, &world.project, &card.id).await;
         assert!(why.is_err());
         for author in [Some(agent.author.clone()), None] {
             let why = starts(&world, &tools, author.clone()).await.unwrap_err();
-            assert!(why.contains("Nobody pressed Run"), "{why}");
+            assert!(why.contains(AGENTS_OWN), "{why}");
             let images = Call::CheckImages {
                 project: world.project.clone(),
                 allow_scheduler_node: true,
                 author,
             };
             let why = tools.call::<Value>(images).await.unwrap_err();
-            assert!(why.to_string().contains("Nobody pressed Run"), "{why}");
+            assert!(why.to_string().contains(AGENTS_OWN), "{why}");
         }
         // Nor does it make a window of itself, whose card it would wait for.
         let again = agent.tool(&tools, Run, wants(&[FIRST, STEP])).await;
@@ -181,12 +181,12 @@ async fn nothing_an_agent_sends_begins_what_it_asked_for() {
     assert!(asked(&two, &world.project).await.is_none());
     // Only the window that has it starts it: neither the agent nor the
     // other window.
-    for client in [&tools, &two] {
+    for (client, said) in [(&tools, AGENTS_OWN), (&two, "Nobody pressed Run")] {
         let why = begins(&world, client, &agent).await.unwrap_err();
-        assert!(why.contains("Nobody pressed Run"), "{why}");
-        if std::ptr::eq(client, &raw const tools) {
+        assert!(why.contains(said), "{why}");
+        if said == AGENTS_OWN {
             let why = starts(&world, client, None).await.unwrap_err();
-            assert!(why.contains("Nobody pressed Run"), "{why}");
+            assert!(why.contains(said), "{why}");
         }
         let take = Call::TakeApprovedStep {
             project: world.project.clone(),

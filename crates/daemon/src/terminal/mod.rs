@@ -738,6 +738,12 @@ impl Terminals {
         u32::try_from(host.get("pid")?.as_u64()?).ok()
     }
 
+    /// What kind of terminal `id` is, also once its program has ended.
+    pub(crate) fn kind(&self, id: &str) -> Option<String> {
+        let meta = self.paths(id).ok()?.meta();
+        read_json::<Meta>(&meta).map(|meta| meta.kind)
+    }
+
     /// The program a terminal runs and its arguments.
     pub fn command(&self, id: &str) -> Result<Vec<String>> {
         let paths = self.paths(id)?;

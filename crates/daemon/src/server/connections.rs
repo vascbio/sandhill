@@ -8,6 +8,15 @@ impl Daemon {
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
     {
+        self.serve_client(reader, writer, false).await;
+    }
+
+    /// The same, for an agent's own program when `agents` (`crate::peers`).
+    pub(super) async fn serve_client<R, W>(self: Arc<Self>, reader: R, writer: W, agents: bool)
+    where
+        R: AsyncRead + Unpin + Send + 'static,
+        W: AsyncWrite + Unpin + Send + 'static,
+    {
         let (out, out_rx) = mpsc::unbounded_channel::<ServerMessage>();
         let stop_reply = Arc::new(Mutex::new(None));
         let writer_task = tokio::spawn(write_loop(
@@ -20,6 +29,9 @@ impl Daemon {
         let tunnels = Tunnels::new(out.clone());
         let map_transfers = Arc::new(cellmap_calls::MapTransfers::open());
         let connection = self.next_connection.fetch_add(1, Ordering::Relaxed);
+        if agents {
+            self.windows.speaks_for_agent(connection);
+        }
         let starts = step_runs::Starts::default();
         let mut lines = BufReader::new(reader).lines();
         while let Ok(Some(line)) = lines.next_line().await {

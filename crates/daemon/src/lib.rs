@@ -48,6 +48,7 @@ pub mod packages;
 pub mod pages;
 pub mod patch;
 pub mod paths;
+mod peers;
 pub mod pixels;
 pub mod preview;
 pub mod projects;

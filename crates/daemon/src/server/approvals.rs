@@ -27,6 +27,14 @@ const LINES: usize = 6;
 const NOT_APPROVED: &str =
     "Nobody pressed Run on this request’s card in the Guide, so the step didn’t start.";
 
+/// The same on an agent's own connection, which may begin nothing whoever it
+/// says it is (Juanjose, 2026-12-25). It may be an agent that has none of
+/// Sandhill's tools, and a step that they don't offer.
+const AGENTS_OWN: &str = "An agent can’t press Run or start a Guide step itself, so nothing \
+                          started. Ask with the guide_run tool: the step starts when the analyst \
+                          presses Run on its card. Without that tool, ask the analyst to run the \
+                          step in the Guide.";
+
 /// Clean Up took the history that the cards are part of.
 const CLEANED: &str = "The analyst cleared Sandhill’s history on this device with Clean Up, and \
                        this request with it. Nothing more of it runs.";
@@ -221,18 +229,57 @@ impl Daemon {
         self.settle_asked(project, now).await;
     }
 
-    /// Refuses a step that an agent's own connection starts, in its name or
-    /// in nobody's, which would pass for the analyst's.
+    /// Refuses Run on a card and the start of a step on an agent's own
+    /// connection, in its name or in nobody's, which would pass for the
+    /// analyst's: every call that a step's Run sends, or what goes on with
+    /// a step that stopped. A Guide's own code is one also when the request
+    /// names no step; in Explore a Table it stays as free as the Console.
     pub(super) fn not_an_agents(&self, call: &Call, connection: u64) -> Result<()> {
-        let starts = matches!(
+        if !self.windows.is_agents(connection) {
+            return Ok(());
+        }
+        let guide = |project: &str| {
+            projects::normalize(project).is_ok_and(|root| {
+                Path::new(&root)
+                    .join(sandhill_proto::GUIDED_RECORD)
+                    .exists()
+            })
+        };
+        let starts = match call {
+            Call::QuickRun {
+                guided_step,
+                project,
+                ..
+            } => guided_step.is_some() || guide(project),
+            _ => Self::begins_or_approves(call),
+        };
+        ensure!(!starts, AGENTS_OWN);
+        Ok(())
+    }
+
+    fn begins_or_approves(call: &Call) -> bool {
+        matches!(
             call,
-            Call::StartStepRun { .. }
+            Call::ApproveGuideRun { .. }
+                | Call::StartStepRun { .. }
                 | Call::CheckImages { .. }
                 | Call::FindImageCells { .. }
+                | Call::TryOtherImageFields { .. }
+                | Call::MeasureImageAreas { .. }
                 | Call::CompareImageGroups { .. }
-        );
-        ensure!(!starts || !self.windows.is_agents(connection), NOT_APPROVED);
-        Ok(())
+                | Call::ReportImageCells { .. }
+                | Call::ReportImagePaper { .. }
+                | Call::GuidedReport { .. }
+                | Call::StartReads { .. }
+                | Call::ContinueReads { .. }
+                | Call::ResolveReadsCheck { .. }
+                | Call::StartReadsCompare { .. }
+                | Call::StartPipeline { .. }
+                | Call::ContinuePipeline { .. }
+                | Call::ContinuePipelineWithoutGroupTracks { .. }
+                | Call::ContinuePipelineWithFragmentLength { .. }
+                | Call::FindPeaksBySampleSize { .. }
+        )
     }
 
     /// Refuses a start with an agent's name that no approved card lets

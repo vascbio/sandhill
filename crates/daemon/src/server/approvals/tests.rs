@@ -626,7 +626,11 @@ impl World {
         };
         // No R is there: whoever comes that far hears so.
         let why = side.client.call::<Value>(start).await.unwrap_err();
-        assert_eq!(!why.to_string().contains(NOT_APPROVED), lets, "{why}");
+        let refused = match who {
+            Who::Agent(_) => AGENTS_OWN,
+            _ => NOT_APPROVED,
+        };
+        assert_eq!(!why.to_string().contains(refused), lets, "{why}");
         // What the start does next, where R is there.
         let by = By::Run(uuid::Uuid::new_v4().simple().to_string());
         let begins = self
@@ -655,7 +659,7 @@ impl World {
         };
         for call in [start, images] {
             let why = side.client.call::<Value>(call).await.unwrap_err();
-            assert!(why.to_string().contains(NOT_APPROVED), "{why}");
+            assert!(why.to_string().contains(AGENTS_OWN), "{why}");
         }
     }
 

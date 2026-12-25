@@ -289,8 +289,19 @@ differs, this wins.
     the agent alone hears why. Stop All, and Stop Kernels and Close, end
     what is still to begin, also a step that waits for the analysis to be
     opened. Clean Up takes the cards away and tells their agents. Sandhill
-    gives an agent no tool that starts a step or answers a card. An agent
-    with a command line of its own could still pass for a window, as before.
+    gives an agent no tool that starts a step or answers a card. Nor may a
+    connection that an agent opens itself, from its conversation or from a
+    Terminal tab that the user started it in, press Run or start a step:
+    it is refused, and told to ask with a card (Juanjose, 2026-12-25). Only
+    agents are refused: the user's own shell in the same tab, a window on
+    another computer and the app, also one that an agent opened, go on as
+    before, and so does whatever Sandhill can't tell. This is a hurdle and
+    no wall. An agent with a command line of its own can still get past it,
+    for example with a program left running after the one that started it
+    ended, or given the app's name, over ssh, through code in R, Python or
+    another terminal, or by using the app's window. An agent other than
+    Claude Code and Codex, or one outside Sandhill's terminals, isn't known
+    at all.
   - *Phase B in the Bulk ATAC-seq Guide* (Juanjose, 2026-12-22: "让 AI
     也能操作 Bulk ATAC-seq 的向导，可以开始"), by the same rules. An agent may
     ask to run Quality check, Nearby genes, Find changed regions, Motifs

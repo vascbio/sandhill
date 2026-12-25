@@ -8,6 +8,8 @@
 //! kernels skip with a message. `step_runs/tables.rs` has the steps of
 //! several requests, which are real here too (phase 3).
 
+#[path = "step_runs/agents_own.rs"]
+mod agents_own;
 #[path = "step_runs/alone.rs"]
 mod alone;
 #[path = "step_runs/asked.rs"]
@@ -46,6 +48,8 @@ const STEP: GuidedStepId = GuidedStepId::Markers;
 /// The step before it, which an agent's card has first.
 const FIRST: GuidedStepId = GuidedStepId::Clusters;
 const TABLE: &str = "results/sc_markers.csv";
+/// What an agent hears that tries to begin a step itself.
+const AGENTS_OWN: &str = "An agent can’t press Run or start a Guide step itself";
 
 struct World {
     language: GuidedLanguage,

@@ -3616,8 +3616,10 @@ agent's call still does, and `changed` what is no longer as it was. The window
 that shows the card says each choice it names beside what its own page has.
 
 - **Only a window answers.** That is a connection that has the project open and
-  never spoke for an agent (`Windows::decides`). Anybody else is refused, also
-  with the right id. An id that isn't waiting any more is refused too.
+  is no agent's (`Windows::decides`): it never spoke for one, and none started
+  the program at its other end, as far as that one's parents tell
+  (`crates/daemon/src/peers.rs`). Anybody else is refused, also with the right
+  id. An id that isn't waiting any more is refused too.
 - The daemon notes what the Guide held as the agent asked (`GuideHolds`: each
   step's state and last run, the samples, cutoffs, counts and the rest), and
   compares it at Run.
@@ -3661,9 +3663,12 @@ answer.
   (`start_step_run`, `check_images`, `find_image_cells`,
   `compare_image_groups`). The daemon knows it by that, and refuses it unless
   the project's approved card has that step next, from that agent, and this
-  connection took it. On a connection that ever spoke for an agent these four
-  calls are refused, with an author or without. How a step ends the daemon sees
-  by itself.
+  connection took it. On an agent's connection these four calls are refused,
+  with an author or without, and so are `approve_guide_run` and the other calls
+  that start a step or go on with one that stopped, with `quick_run` among them
+  for a step of the Guide or in a project that has one
+  (`Daemon::not_an_agents`). The error says to ask with `guide_run`. How a step
+  ends the daemon sees by itself.
 - With no window there the daemon starts the next step itself, when Run settled
   what it asks for (`GuidedKind::goes_on_alone`) and the record's choices are
   still those of that moment, or of the last `approved_choices`. It is the same

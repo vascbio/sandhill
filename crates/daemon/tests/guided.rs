@@ -1316,8 +1316,13 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
         })
         .await
         .unwrap();
+    // On a connection of its own, as the tools have: on an agent's the report
+    // below would be refused.
+    let agent = Client::connect_unix(&dir.path().join("s/sandhilld.sock"))
+        .await
+        .unwrap();
     for step in &saved.steps {
-        let state: Value = client
+        let state: Value = agent
             .call(Call::GuideAgent {
                 project: folder.clone(),
                 tool: sandhill_proto::GuideAgentTool::State,

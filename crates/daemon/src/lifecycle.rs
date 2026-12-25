@@ -69,6 +69,11 @@ impl ProcessIdentity {
         process(pid).map(|p| p.identity)
     }
 
+    /// The program that started `pid`, or took it over when that ended.
+    pub(crate) fn parent(pid: u32) -> Option<u32> {
+        process(pid).map(|p| p.parent)
+    }
+
     pub fn alive(&self) -> bool {
         process(self.pid).is_some_and(|p| p.identity == *self && !p.zombie)
     }
