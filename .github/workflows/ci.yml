@@ -28,6 +28,8 @@ jobs:
           sudo apt-get update
           # Explore's Up/Down test uses ggplot2 with PubOmixR absent.
           sudo apt-get install -y --no-install-recommends python3-ipykernel python3-pandas python3-matplotlib r-base-core r-cran-irkernel r-cran-dt r-cran-shiny r-cran-ggplot2
+          # The statistics' own packages, and those the Guides' figures draw with.
+          sudo apt-get install -y --no-install-recommends r-cran-jsonlite r-cran-nlme r-cran-survival r-cran-mvtnorm r-cran-patchwork r-cran-ggsci r-cran-pheatmap r-cran-ggrepel
           echo "SANDHILL_TEST_PYTHON=/usr/bin/python3" >> "$GITHUB_ENV"
           # r-cran-irkernel ships its kernelspec in /usr/share/jupyter/kernels/ir,
           # so IRkernel::installspec() (which needs the jupyter CLI) isn't needed.
@@ -63,6 +65,12 @@ jobs:
         env:
           # Ark as the app installs it on servers (crates/daemon/tests/ark.rs).
           SANDHILL_TEST_ARK: /tmp/ark/ark
+          # The R that the statistics' tests check their numbers in.
+          SANDHILL_TEST_RSCRIPT: /usr/bin/Rscript
+          # Where apt puts R's packages. The RT-qPCR and Western blot tests
+          # empty R's site library, which holds a person's packages on a
+          # Mac, and read this one.
+          R_LIBS: /usr/lib/R/site-library
       - name: Check that no test left a shell history in the real home folder
         # The login shells that tests start write one as they close. Only
         # what changed since the checkout counts.

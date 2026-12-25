@@ -4,8 +4,8 @@
 //! Guide's `compare.R` on the same tables, and run after run.
 //!
 //! Needs an isolated test Rscript in `SANDHILL_TEST_RSCRIPT` with
-//! jsonlite; the comparison with `compare.R` also needs ggplot2, emmeans
-//! and multcomp. Skips with a message when they are missing.
+//! jsonlite; the comparison with `compare.R` also needs ggplot2. Skips with
+//! a message when they are missing.
 
 use crate::common;
 
@@ -211,7 +211,7 @@ fn the_engine_meets_the_known_answers_and_compare_r() {
     assert_eq!(known["same_every_run"], true);
     assert_eq!(known["untouched"], true);
 
-    let lacks = common::r_lacks(rscript, &["ggplot2", "emmeans", "multcomp"]);
+    let lacks = common::r_lacks(rscript, &["ggplot2"]);
     if !lacks.is_empty() {
         let why = skips::r_packages(lacks.join(", "));
         skips::part("the comparison with compare.R", why);

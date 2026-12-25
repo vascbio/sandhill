@@ -37,6 +37,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-ipykernel python3-pandas python3-matplotlib r-base-core r-cran-irkernel r-cran-dt r-cran-shiny r-cran-ggplot2
+          sudo apt-get install -y --no-install-recommends r-cran-jsonlite r-cran-nlme r-cran-survival r-cran-mvtnorm r-cran-patchwork r-cran-ggsci r-cran-pheatmap r-cran-ggrepel
           echo "SANDHILL_TEST_PYTHON=/usr/bin/python3" >> "$GITHUB_ENV"
       - name: Install Ark (Posit's R kernel)
         env:
@@ -56,6 +57,9 @@ jobs:
         run: tools/test.sh --locked --workspace --no-fail-fast
         env:
           SANDHILL_TEST_ARK: /tmp/ark/ark
+          # As in ci.yml, which says why.
+          SANDHILL_TEST_RSCRIPT: /usr/bin/Rscript
+          R_LIBS: /usr/lib/R/site-library
 
   app:
     name: macOS (Apple silicon, app)

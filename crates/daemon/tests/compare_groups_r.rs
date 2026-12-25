@@ -97,7 +97,8 @@ out <- lapply(requests, function(r) withCallingHandlers(tryCatch({
   if (identical(r$spec$figure$format, "object") && isTRUE(result$facts$can_test)) {
     built <- ggplot2::ggplot_build(sandhill_compare$kept$plot)
     axis <- built$layout$panel_params[[1L]]$y
-    transform <- axis$scale$get_transformation()
+    # ggplot2 before 3.5.0 keeps it as `trans`.
+    transform <- if (is.null(axis$scale$get_transformation)) axis$scale$trans else axis$scale$get_transformation()
     breaks <- axis$get_breaks()
     result$axis <- list(transform = transform$name, ticks = I(transform$inverse(breaks[is.finite(breaks)])))
   }

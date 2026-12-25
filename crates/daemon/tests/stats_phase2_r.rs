@@ -252,7 +252,9 @@ options(warnPartialMatchDollar = TRUE, warn = 2L)
 requests <- jsonlite::fromJSON("requests.json", simplifyVector = FALSE)
 out <- lapply(requests, function(r) tryCatch(sandhill_quick(r), error = function(e) list(error = conditionMessage(e))))
 axis <- ggplot2::ggplot_build(sandhill_compare$kept$plot)$layout$panel_params[[1L]]$y
-stopifnot(identical(axis$scale$get_transformation()$name, "log-2"))
+# ggplot2 before 3.5.0 keeps it as `trans`.
+transform <- if (is.null(axis$scale$get_transformation)) axis$scale$trans else axis$scale$get_transformation()
+stopifnot(identical(transform$name, "log-2"))
 writeLines(as.character(jsonlite::toJSON(out, auto_unbox = TRUE, null = "null", na = "null", digits = NA)), "replies.json")
 "#,
     )

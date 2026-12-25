@@ -52,6 +52,15 @@ async fn daemon(root: &Path, with_python: bool) -> (Client, Child) {
     (client, child)
 }
 
+/// Why the image groups can't be compared here, if they can't.
+fn no_comparison() -> Option<String> {
+    let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT") else {
+        return Some(skips::test_r());
+    };
+    let lacks = common::r_lacks(Path::new(&rscript), &["jsonlite", "ggplot2", "PubOmixR"]);
+    (!lacks.is_empty()).then(|| skips::r_packages(lacks.join(", ")))
+}
+
 async fn finished(client: &Client, job: QuickInstalling) {
     finished_with(client, job, 0).await;
 }
@@ -2577,8 +2586,9 @@ for sample in range(7):
                 && measure["selected"] == false
                 && measure["requires_confirmation"] == true)
     );
-    let rscript = std::env::var_os("SANDHILL_TEST_RSCRIPT");
-    if rscript.is_some() {
+    let why = no_comparison();
+    let has_r = why.is_none();
+    if has_r {
         let run = |revision, comparison| Call::CompareImageGroups {
             project: project.clone(),
             revision,
@@ -2719,8 +2729,9 @@ for sample in range(7):
                 && sentence.contains("p = "),
             "{sentence}"
         );
-    } else {
-        skips::part("the group comparisons", skips::test_r());
+    }
+    if let Some(why) = why {
+        skips::part("the group comparisons", why);
     }
     let report = |rev| Call::ReportImageCells {
         project: project.clone(),
@@ -2738,7 +2749,7 @@ for sample in range(7):
     assert!(text.contains("Pictures for the paper") && text.contains("threshold"));
     assert!(text.contains("PCNA and M2 rose and fell together"));
     assert!(text.contains("removed 1, merged 1, split 1, and drew 1"));
-    if rscript.is_some() {
+    if has_r {
         assert!(text.contains("percentage points above Control"));
         let positive_plot = after.steps[6]
             .figures
@@ -2911,6 +2922,9 @@ fn imaging_anova_pools_fields_and_adjusts_across_measures() {
     let Some(rscript) = common::test_rscript() else {
         return;
     };
+    if !common::r_has(&rscript, &["jsonlite", "ggplot2", "PubOmixR"]) {
+        return;
+    }
     let dir = common::tempdir().unwrap();
     let root = dir.path();
     let code = [
@@ -4318,14 +4332,7 @@ for name in ('A_field01', 'B_field01', 'NoPrimary_field01', 'SingleCD31_field01'
             .any(|row| row["id"] == "vessel_density_1" && row["acquisition_warning"].is_string()),
         "{plan}"
     );
-    let compares = ["jsonlite", "ggplot2", "emmeans", "multcomp", "PubOmixR"];
-    let why = match std::env::var_os("SANDHILL_TEST_RSCRIPT") {
-        None => Some(skips::test_r()),
-        Some(r) => {
-            let lacks = common::r_lacks(Path::new(&r), &compares);
-            (!lacks.is_empty()).then(|| skips::r_packages(lacks.join(", ")))
-        }
-    };
+    let why = no_comparison();
     let has_r = why.is_none();
     if has_r {
         finished(

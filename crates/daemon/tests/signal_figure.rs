@@ -44,7 +44,6 @@ use sandhill_proto::{
     QuickColours, QuickComparison, QuickCutoffs, QuickFigure, QuickPlot, QuickRequest,
     QuickSettings, QuickSignal, QuickSignalTrack, SignalChangeFilter, SignalChangeOrder,
     SignalGene, SignalPlace, decode_signal, signal_detail, signal_region_view, signal_scale_top,
-    skips,
 };
 use serde_json::{Value, json};
 
@@ -900,14 +899,16 @@ fn signal_figures_keep_chipseqs_control_out_of_the_mean_and_grey() {
     let Some(rscript) = common::figure_rscript() else {
         return;
     };
+    if !common::r_has(&rscript, &["rtracklayer"]) {
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let track = fixtures().join("k562-chrX-48-50Mb.bigWig");
     let control = dir.path().join("control.bigWig");
     let made = Command::new(&rscript)
         .args(["--vanilla", "-e"])
         .arg(format!(
-            "if (!requireNamespace('rtracklayer', quietly = TRUE)) quit(status = 0); \
-             x <- rtracklayer::import({:?}); x$score <- x$score / 4; \
+            "x <- rtracklayer::import({:?}); x$score <- x$score / 4; \
              rtracklayer::export.bw(x, {:?})",
             track.to_string_lossy(),
             control.to_string_lossy()
@@ -916,13 +917,11 @@ fn signal_figures_keep_chipseqs_control_out_of_the_mean_and_grey() {
         .env("R_ENVIRON_USER", "/dev/null")
         .output()
         .unwrap();
-    if !control.is_file() {
-        skips::test(format!(
-            "R couldn't make the control: {}",
-            String::from_utf8_lossy(&made.stderr)
-        ));
-        return;
-    }
+    assert!(
+        control.is_file(),
+        "R couldn't make the control: {}",
+        String::from_utf8_lossy(&made.stderr)
+    );
     let track = track.to_string_lossy().into_owned();
     let tracks = vec![
         QuickSignalTrack {

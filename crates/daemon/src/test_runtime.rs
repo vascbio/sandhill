@@ -233,7 +233,7 @@ pub fn figure_rscript() -> Option<PathBuf> {
         .ok()
         .filter(|path| path.is_file());
     if rscript.is_none() {
-        skips::test(skips::r());
+        skips::test(skips::test_r());
     }
     rscript
 }

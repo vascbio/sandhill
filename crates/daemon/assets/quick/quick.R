@@ -1208,6 +1208,10 @@ sandhill_quick <- local({
       return(scale(values = own, ...))
     }
     if (!is.null(groups)) {
+      # ggplot2 before 3.5.0 asks for a name of the scale too.
+      if (utils::packageVersion("ggplot2") < "3.5.0") {
+        return(ggplot2::discrete_scale(aesthetic, "sandhill", default_group_colours, na.value = "grey50", ...))
+      }
       return(ggplot2::discrete_scale(aesthetic, palette = default_group_colours, na.value = "grey50", ...))
     }
     if (pubomixr_style_loaded()) {

@@ -283,7 +283,8 @@ async fn a_read_dropped_by_the_users_error_is_asked_again() {
 }
 
 /// Every order of three among the user's code and Sandhill's reads, each
-/// failing or not, all waiting at once.
+/// failing or not, all waiting at once: the first waits for a file that is
+/// there once the others are sent.
 #[tokio::test]
 async fn every_order_of_reads_and_code_keeps_the_rule() {
     for kernel in common::installed(&KERNELS).await {
@@ -296,12 +297,14 @@ async fn every_order_of_reads_and_code_keeps_the_rule() {
         for order in 0..64usize {
             let kinds =
                 [order / 16, order / 4 % 4, order % 4].map(|kind| (kind < 2, kind % 2 == 1));
+            let sent = dir.path().join(format!("sent-{order}"));
+            let there = serde_json::json!(sent);
             let wait = if python {
-                "import time; time.sleep(0.1)"
+                format!("import os, time\nwhile not os.path.exists({there}): time.sleep(0.01)")
             } else {
-                "Sys.sleep(0.1)"
+                format!("while (!file.exists({there})) Sys.sleep(0.01)")
             };
-            let mut runs = vec![client.execute_quietly(&session, wait).await.unwrap().run];
+            let mut runs = vec![client.execute_quietly(&session, &wait).await.unwrap().run];
             let mut said = Vec::new();
             for (at, (quiet, fails)) in kinds.into_iter().enumerate() {
                 let name = format!("n{order}_{at}");
@@ -313,14 +316,15 @@ async fn every_order_of_reads_and_code_keeps_the_rule() {
                         "; stop('gone')"
                     };
                 }
-                let sent = if quiet {
+                let run = if quiet {
                     client.execute_quietly(&session, &code).await
                 } else {
                     client.execute(&session, &code, None).await
                 };
-                runs.push(sent.unwrap().run);
+                runs.push(run.unwrap().run);
                 said.push(format!("{name} 1"));
             }
+            std::fs::write(&sent, "").unwrap();
             let ended = ends(&mut client, &runs).await;
             let mut dropping = false;
             for (at, (quiet, fails)) in kinds.into_iter().enumerate() {

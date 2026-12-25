@@ -763,6 +763,12 @@ sandhill_compare <- local({
   pword <- function(p) if (is.finite(p) && p < 1e-4) "p < 0.0001" else paste("p =", pval(p))
   stars <- function(p) if (!is.finite(p)) "" else if (p < 1e-4) "****" else if (p < 1e-3) "***" else
     if (p < 0.01) "**" else if (p < 0.05) "*" else "ns"
+  # The value axis in doublings or tens: ggplot2 before 3.5.0 knows only `trans`.
+  stretched_axis <- function(scale) {
+    to <- if (scale == "doubling") "log2" else "log10"
+    if (utils::packageVersion("ggplot2") >= "3.5.0") ggplot2::scale_y_continuous(transform = to)
+    else ggplot2::scale_y_continuous(trans = to)
+  }
 
   # The table as typed: one column for each group, the first column the
   # rows' names when `row_names`. Every cell must be a number or empty:
@@ -1153,7 +1159,7 @@ sandhill_compare <- local({
                      plot.caption = ggplot2::element_text(hjust = 0.5, size = ggplot2::rel(0.75)),
                      strip.background = ggplot2::element_blank(), strip.text = ggplot2::element_text(face = "plain"))
     if (several) p <- p + ggplot2::facet_wrap(ggplot2::vars(measure), scales = "free_y", nrow = 1L)
-    if (scale != "even") p <- p + ggplot2::scale_y_continuous(transform = if (scale == "doubling") "log2" else "log10")
+    if (scale != "even") p <- p + stretched_axis(scale)
     # The axis's ends crop the view and never drop a value from what is
     # drawn (coord_cartesian, not the scale's limits); either may stay
     # automatic. Several measures each keep their own axis.
@@ -1417,7 +1423,7 @@ sandhill_compare <- local({
       ggplot2::theme_classic(base_size = o$text_size %||% 13) +
       ggplot2::theme(text = ggplot2::element_text(face = "plain"), plot.title = ggplot2::element_text(face = "plain"),
                      plot.caption = ggplot2::element_text(hjust = 0.5, size = ggplot2::rel(0.75)), legend.position = "top")
-    if (scale != "even") p <- p + ggplot2::scale_y_continuous(transform = if (scale == "doubling") "log2" else "log10")
+    if (scale != "even") p <- p + stretched_axis(scale)
     ends <- c(o$axis_from %||% NA_real_, o$axis_to %||% NA_real_)
     if (scale != "even") ends[!is.na(ends) & ends <= 0] <- NA_real_
     if (any(!is.na(ends))) p <- p + ggplot2::coord_cartesian(ylim = ends)
