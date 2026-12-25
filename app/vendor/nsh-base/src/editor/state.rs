@@ -244,6 +244,9 @@ pub(crate) struct ShownBlock {
     pub(crate) block: EditorBlock,
     pub(crate) top: Points,
     pub(crate) height: Points,
+    /// Sandhill: not in view, but what was rendered for it stays
+    /// ([`EditorBlock::keep`]).
+    pub(crate) hidden: bool,
 }
 
 /// What an input method is composing and where it shows: in the primary
@@ -1543,19 +1546,44 @@ impl State {
     }
 
     /// The blocks beside display rows `rows` (the rows in view): each one
-    /// as the app gave it, with its place in the rows' box.
+    /// as the app gave it, with its place in the rows' box. Sandhill: with
+    /// those that stay while out of view ([`EditorBlock::keep`]), hidden, at
+    /// the top of the box so that they never make it taller. In the app's
+    /// order, so that a block that comes into view moves no other.
     pub(crate) fn shown_blocks(&self, rows: Range<usize>) -> Vec<ShownBlock> {
-        self.display
-            .blocks_in(rows)
-            .into_iter()
-            .filter_map(|placed| {
-                let block = self.block_items.get(placed.item)?;
+        let mut placed = self.display.blocks_in(rows);
+        placed.sort_unstable_by_key(|p| p.item);
+        let mut placed = placed.into_iter().peekable();
+        self.block_items
+            .iter()
+            .enumerate()
+            .filter_map(|(item, block)| {
+                let place = placed.next_if(|p| p.item == item);
+                if place.is_none() && !block.keep {
+                    return None;
+                }
                 Some(ShownBlock {
                     block: block.clone(),
-                    top: placed.top,
-                    height: placed.height,
+                    top: place.as_ref().map_or(Points::ZERO, |p| p.top),
+                    height: place.as_ref().map_or(block.height, |p| p.height),
+                    hidden: place.is_none(),
                 })
             })
+            .collect()
+    }
+
+    /// Sandhill: the ids of the blocks beside display rows `rows` with any
+    /// part between `top` and `bottom` of the rows' box.
+    pub(crate) fn block_ids_between(
+        &self,
+        rows: Range<usize>,
+        top: Points,
+        bottom: Points,
+    ) -> Vec<nsh_core::element::SharedString> {
+        let placed = self.display.blocks_in(rows).into_iter();
+        placed
+            .filter(|p| p.top < bottom && p.top + p.height > top)
+            .filter_map(|p| Some(self.block_items.get(p.item)?.id.clone()))
             .collect()
     }
 
@@ -3969,6 +3997,49 @@ mod tests {
         assert!(st.shown_blocks(1..2).is_empty());
         // The same blocks again change nothing.
         assert!(!st.set_blocks(vec![block("fig", 0, 50.0), above]));
+    }
+
+    /// Sandhill: a kept block is there out of view, in a fold and without
+    /// room, hidden and at the top; back in view it has its place again.
+    #[test]
+    fn a_kept_block_stays_out_of_view() {
+        let mut st = state("a {\n    b\n    c\n}\nd");
+        let kept = |height| block("page", 1, height).keep(true);
+        st.set_blocks(vec![kept(30.0), block("text", 1, 10.0)]);
+        let ids = |st: &EditorState, rows| {
+            let shown = st.shown_blocks(rows).into_iter();
+            shown
+                .map(|b| (b.block.id.to_string(), b.hidden, b.top))
+                .collect::<Vec<_>>()
+        };
+        let page = |hidden, top| ("page".to_string(), hidden, px(top));
+        let text = ("text".to_string(), false, px(70.0));
+        assert_eq!(ids(&st, 0..2), [page(false, 40.0), text]);
+        // On screen are those with a part between its edges: the page is
+        // from 40 to 70, the text from 70 to 80.
+        let seen = |st: &EditorState, top, bottom| {
+            let ids = st.block_ids_between(0..5, px(top), px(bottom));
+            ids.iter().map(ToString::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(seen(&st, 0.0, 80.0), ["page", "text"]);
+        assert_eq!(seen(&st, 0.0, 70.0), ["page"]);
+        assert_eq!(seen(&st, 69.0, 71.0), ["page", "text"]);
+        assert_eq!(seen(&st, 70.0, 200.0), ["text"]);
+        assert!(seen(&st, 0.0, 40.0).is_empty());
+        // Scrolled out of view: only the kept one is there.
+        assert_eq!(ids(&st, 3..5), [page(true, 0.0)]);
+        assert!(st.block_ids_between(3..5, px(0.0), px(500.0)).is_empty());
+        // In a fold.
+        assert!(st.set_fold(0, Some(true)));
+        let all = 0..st.display.row_count();
+        assert_eq!(ids(&st, all), [page(true, 0.0)]);
+        assert!(st.set_fold(0, Some(false)));
+        // Without room.
+        st.set_blocks(vec![kept(0.0)]);
+        assert_eq!(ids(&st, 0..5), [page(true, 0.0)]);
+        // No longer kept: gone.
+        st.set_blocks(vec![block("page", 1, 0.0)]);
+        assert!(st.shown_blocks(0..5).is_empty());
     }
 
     #[test]

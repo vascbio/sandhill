@@ -580,6 +580,17 @@ impl EditorApi {
         }
     }
 
+    /// The ids of the app's blocks on screen, read reactively: with any part
+    /// between the viewport's edges, where the editor makes blocks a good way
+    /// past them.
+    pub fn blocks_in_view_tracked(&self) -> Vec<SharedString> {
+        self.ed.text_rev.get();
+        let top = self.ed.scroll_y.get() - self.ed.rows_top.get();
+        let bottom = top + self.ed.viewport.get().height;
+        let rows = self.ed.visible_rows();
+        self.ed.st.borrow().block_ids_between(rows, top, bottom)
+    }
+
     /// What this editor, about to go, holds beside its text: its undo
     /// history (moved out of it), selections, folds and scroll.
     pub fn leave(&self) -> EditorKept {

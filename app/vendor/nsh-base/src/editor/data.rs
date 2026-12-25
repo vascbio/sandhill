@@ -445,6 +445,11 @@ pub struct EditorBlock {
     /// How tall it is, in points (0: no room). In a terminal it takes
     /// whole rows.
     pub height: Points,
+    /// Sandhill: what was rendered for it stays while it is out of view, in
+    /// a fold or without room (hidden there), in place of being made again
+    /// when it comes back (default no: `app/vendor/nsh-base/SANDHILL.md`).
+    #[prop(default)]
+    pub keep: bool,
 }
 
 impl EditorBlock {
@@ -455,7 +460,15 @@ impl EditorBlock {
             line,
             placement: EditorBlockPlacement::default(),
             height,
+            keep: false,
         }
+    }
+
+    /// Sandhill: keeps what was rendered for it while it is out of view
+    /// ([`EditorBlock::keep`]).
+    pub fn keep(mut self, keep: bool) -> EditorBlock {
+        self.keep = keep;
+        self
     }
 
     /// Block `id`, `height` tall, above line `line`'s first row.

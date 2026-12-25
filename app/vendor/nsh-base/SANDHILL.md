@@ -184,6 +184,20 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   the lines of several blocks leaves them all where it began; when `blocks`
   gives the same lines as before the edit, the release does not set them
   again, and a Quarto page's results stood above their code.
+- `src/editor/data.rs`, `src/editor/state.rs` and `src/editor/view.rs`:
+  `EditorBlock::keep` (default no): what was rendered for a block stays, and
+  is hidden, while the block is out of view, in a fold or without room
+  (2026-12-24, phase 4 of `docs/design/quarto-page-plan.md`). The release
+  makes a block again each time it comes back into view, which for a web
+  page under a Quarto chunk is a new page: a table's search or a plot's zoom
+  was gone. For the same reason a block of a new height, or one now kept, is
+  no longer rendered again: only the box around it changes. Kept blocks out
+  of view lie hidden at the top of the rows, so they never make the text
+  taller.
+- `src/editor/mod.rs` and `src/editor/state.rs`:
+  `EditorApi::blocks_in_view_tracked`, the blocks with a part on screen, read
+  reactively (2026-12-24). The editor makes blocks a good way past the
+  screen's edges; a web page starts only once it can be seen.
 
 ## What 0.10.0 already provides
 

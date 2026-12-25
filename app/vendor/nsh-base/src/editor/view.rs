@@ -17,7 +17,7 @@
 use std::sync::Arc;
 
 use nsh_core::{
-    element::{ContextMenuEvent, Cursor, EventKind, EventPayload, Style},
+    element::{ContextMenuEvent, Cursor, EventKind, EventPayload, Style, StyleRefinement},
     prelude::*,
 };
 
@@ -1051,9 +1051,14 @@ fn blocks(ed: Ed) -> impl IntoElement {
                 let id = b.with_untracked(|b| b.block.id.clone());
                 // Rendered again only when the app changes the block, not
                 // as it moves: its line left out (text typed above it).
+                // Sandhill: nor as its room changes, which only the box
+                // around it follows, or as it is kept or let go: what was
+                // open in it (a page turned, a caption half typed) stays.
                 let content = computed(move || {
                     b.with(|b| EditorBlock {
                         line: 0,
+                        height: Points::ZERO,
+                        keep: false,
                         ..b.block.clone()
                     })
                 });
@@ -1064,6 +1069,11 @@ fn blocks(ed: Ed) -> impl IntoElement {
                     .top(move || Length::from(b.with(|b| b.top)))
                     .h(move || Length::from(b.with(|b| b.height)))
                     .overflow_hidden()
+                    // Sandhill: a kept block out of view (`EditorBlock::keep`).
+                    .state_inline_style(move || match b.with(|b| b.hidden) {
+                        true => Style::from(StyleRefinement::default().invisible()),
+                        false => Style::default(),
+                    })
                     // Blank room passes the pointer to the rows below it.
                     .pointer_events(move || {
                         if props.render_block.with(|r| r.is_some()) {
