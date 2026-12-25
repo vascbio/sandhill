@@ -44,9 +44,7 @@ async fn a_named_guide_figure_reports_missing_packages_as_a_problem() {
     let Some(r) = TestR::find(dir.path(), "a missing Guide figure package").await else {
         return;
     };
-    let path = dir.path().join("check-figure.R");
-    let mut code = sandhill_daemon::quick::run::SCRIPT.to_owned();
-    code.push_str(r#"
+    let code = r#"
 environment(sandhill_quick)$requireNamespace <- function(package, ...)
   !package %in% c("ggsci", "PubOmixR")
 result <- sandhill_quick(list(action = "plot", plot = "library_sizes",
@@ -54,14 +52,8 @@ result <- sandhill_quick(list(action = "plot", plot = "library_sizes",
 stopifnot(identical(result$problem$missing_packages, I("ggsci")),
           identical(result$problem$message, "Library sizes was not drawn. Missing R packages: ggsci."),
           is.null(result$figures))
-"#);
-    fs::write(&path, code).unwrap();
-    let output = r.script().arg(path).output().await.unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+"#;
+    r.passes(dir.path(), code).await;
 }
 
 /// A figure with nothing past the cutoffs (Q1228, Q1231) comes back as a
@@ -73,9 +65,7 @@ async fn a_figure_with_nothing_changed_is_a_result_not_a_problem() {
     let Some(r) = TestR::find(dir.path(), "a figure with nothing changed").await else {
         return;
     };
-    let path = dir.path().join("check-nothing.R");
-    let mut code = sandhill_daemon::quick::run::SCRIPT.to_owned();
-    code.push_str(r#"
+    let code = r#"
 env <- environment(sandhill_quick)
 env$run_request <- function(request, template) {
   if (identical(request$plot, "results_heatmap")) env$nothing_changed("Heatmap skipped because no genes pass the cutoffs with a direction.")
@@ -89,14 +79,8 @@ stopifnot(identical(other$problem$message,
                     "PCA was not drawn. PCA skipped because it needs at least two genes and some variation across samples."))
 said <- sandhill_quick(list(action = "plot", plot = "results_heatmap", figure_label = "Heatmap", report = TRUE))
 stopifnot(is.null(said$problem), grepl("no genes pass the cutoffs", said$sentence))
-"#);
-    fs::write(&path, code).unwrap();
-    let output = r.script().arg(path).output().await.unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+"#;
+    r.passes(dir.path(), code).await;
 }
 
 /// CUT&RUN's and CUT&Tag's spike-in normalising (Q1218): each sample's E.
@@ -108,7 +92,6 @@ async fn find_changed_regions_normalises_by_the_spike_in_reads() {
     let Some(r) = TestR::find(dir.path(), "the spike-in's library sizes").await else {
         return;
     };
-    let path = dir.path().join("check-spike.R");
     let sizes = dir.path().join("library_sizes.tsv");
     let bare = dir.path().join("bare.tsv");
     fs::write(
@@ -117,8 +100,7 @@ async fn find_changed_regions_normalises_by_the_spike_in_reads() {
     )
     .unwrap();
     fs::write(&bare, "sample\tusable_fragments\nDHT_rep1\t5000000\n").unwrap();
-    let mut code = sandhill_daemon::quick::run::SCRIPT.to_owned();
-    code.push_str(&format!(
+    let code = format!(
         r#"
 spike <- environment(sandhill_quick)$spike_libraries
 said <- function(expr) tryCatch({{ expr; "" }}, error = function(e) conditionMessage(e))
@@ -129,14 +111,8 @@ stopifnot(grepl("counted no E. coli spike-in reads", said(spike(list(library_siz
 "#,
         sizes = sizes.display(),
         bare = bare.display()
-    ));
-    fs::write(&path, code).unwrap();
-    let output = r.script().arg(path).output().await.unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
     );
+    r.passes(dir.path(), &code).await;
 }
 
 impl TestR {
@@ -213,10 +189,29 @@ impl TestR {
         command
     }
 
+    /// Runs `code` after the Guide's own. R reads that with `source`, in one
+    /// go: the script that `Rscript` itself is given it reads line by line,
+    /// which takes a minute for the Guide's.
+    async fn passes(&self, folder: &Path, code: &str) {
+        fs::write(folder.join("quick.R"), sandhill_daemon::quick::run::SCRIPT).unwrap();
+        fs::write(
+            folder.join("check.R"),
+            format!("source(\"quick.R\")\n{code}"),
+        )
+        .unwrap();
+        let mut script = self.script();
+        script.current_dir(folder).arg("check.R");
+        let output = script.output().await.unwrap();
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{said}");
+    }
+
+    /// Which of these R lacks. They are looked for, not loaded, which takes
+    /// seconds: one that is there but broken fails the test that uses it.
     async fn missing(&self, packages: &[&str]) -> Vec<String> {
         let names: Vec<String> = packages.iter().map(|p| format!("'{p}'")).collect();
         let script = format!(
-            "cat(Filter(function(p) !requireNamespace(p, quietly = TRUE) || (p == 'PubOmixR' && packageVersion(p) < '0.2.0'), c({})), sep = '\\n')",
+            "cat(Filter(function(p) !nzchar(system.file(package = p)) || (p == 'PubOmixR' && packageVersion(p) < '0.2.0'), c({})), sep = '\\n')",
             names.join(", ")
         );
         let output = self.script().args(["-e", &script]).output().await.unwrap();

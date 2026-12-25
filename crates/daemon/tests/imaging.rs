@@ -2913,21 +2913,19 @@ fn imaging_anova_pools_fields_and_adjusts_across_measures() {
     };
     let dir = common::tempdir().unwrap();
     let root = dir.path();
-    let r = root.join("statistics.R");
-    fs::write(
-        &r,
-        [
-            sandhill_daemon::quick::run::SCRIPT,
-            include_str!("../assets/quick/images/compare.R"),
-            r#"
+    let code = [
+        sandhill_daemon::quick::run::SCRIPT,
+        include_str!("../assets/quick/images/compare.R"),
+    ];
+    fs::write(root.join("code.R"), code.join("\n")).unwrap();
+    // As the daemon runs them: `source` reads the code in one go.
+    let driver = r#"
+source("code.R", keep.source = FALSE)
 request <- jsonlite::fromJSON(commandArgs(TRUE)[[1L]], simplifyVector = FALSE)
 result <- sandhill_quick(request)
 jsonlite::write_json(result, "answer.json", auto_unbox = TRUE, na = "null", digits = NA)
-"#,
-        ]
-        .join("\n"),
-    )
-    .unwrap();
+"#;
+    fs::write(root.join("statistics.R"), driver).unwrap();
     let mut field_rows = String::from("field,sample,measure,numerator,denominator,value,cells\n");
     let mut design = Vec::new();
     for sample in 1..=9 {
