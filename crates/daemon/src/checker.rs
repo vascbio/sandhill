@@ -32,6 +32,8 @@ use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
+use crate::startup::R_CHARACTERS;
+
 /// How long the checker may take to start (Python imports IPython).
 const START_LIMIT: Duration = Duration::from_secs(15);
 /// How long one answer may take once it has started.
@@ -508,7 +510,7 @@ async fn command(
         command.env("PYTHONDONTWRITEBYTECODE", "1");
     } else {
         command
-            .env(R_CHECK_VAR, R_CHECK)
+            .env(R_CHECK_VAR, format!("{R_CHARACTERS}\n{R_CHECK}"))
             .env("R_DEFAULT_PACKAGES", "NULL")
             .env("LANGUAGE", "en");
     }

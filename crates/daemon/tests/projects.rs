@@ -13,8 +13,8 @@ use std::time::Duration;
 use sandhill_daemon::mcp::Tools;
 use sandhill_proto::client::Client;
 use sandhill_proto::{
-    Call, DocumentsRunIn, EVENT_RUN_FINISHED, KernelspecInfo, ProjectSettings, ProjectSetup,
-    SessionInfo, skips,
+    Call, DocumentsRunIn, EVENT_RUN_FINISHED, IsCompleteReply, KernelspecInfo, ProjectSettings,
+    ProjectSetup, SessionInfo, skips,
 };
 use serde_json::{Value, json};
 
@@ -362,6 +362,19 @@ async fn r_starts_in_the_project_folder_then_moves_to_the_documents() {
         let code = format!("{guides}\ncat(is.function(.sandhill_quick))");
         let out = run(&mut client, &session.id, &code).await;
         assert_eq!(out, "TRUE", "the Guides' code in {kernel}");
+        // A second R reads what is typed while this one is busy.
+        client
+            .execute(&session.id, "Sys.sleep(60)", None)
+            .await
+            .unwrap();
+        let draft = client.call(Call::IsComplete {
+            session: session.id.clone(),
+            code: "名字 <- 1 +".into(),
+            checked: true,
+        });
+        let said: IsCompleteReply = draft.await.unwrap();
+        let unfinished = matches!(said, IsCompleteReply::Incomplete { .. });
+        assert!(unfinished, "a line typed in {kernel}: {said:?}");
         client.shutdown(&session.id).await.unwrap();
     }
 }

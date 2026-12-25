@@ -1,9 +1,10 @@
-//! The code a new session runs, out of sight, before anything else: in R
-//! every character, whatever language the computer sets, Sandhill's `View` and `%view` (see `view`), in R a viewer for web pages
-//! (see `viewer`), keeping the plots IRkernel and Python show so they can be
-//! drawn again at another size (see `redraw`), IRkernel's dropping of what
-//! waits behind an error, Python's debugger and orderly ipykernel shutdown,
-//! and moving R from the project folder to the session's working directory.
+//! The code a new session runs, out of sight, before anything else:
+//! Sandhill's `View` and `%view` (see `view`), in R every character whatever
+//! language the computer sets and a viewer for web pages (see `viewer`),
+//! keeping the plots IRkernel and Python show so they can be drawn again at
+//! another size (see `redraw`), IRkernel's dropping of what waits behind an
+//! error, Python's debugger and orderly ipykernel shutdown, and moving R
+//! from the project folder to the session's working directory.
 
 use std::path::Path;
 
@@ -48,7 +49,7 @@ fn r_ascii(text: &str) -> String {
 /// IRkernel took a curly quote for the end of a string, so none of the
 /// Guides' code ran, and Ark wrote `<U+00F7>` for ÷. Only what a character
 /// is changes: sorting and the rest stay as they were.
-const R_CHARACTERS: &str = r#"tryCatch(local({
+pub(crate) const R_CHARACTERS: &str = r#"tryCatch(local({
   if (isTRUE(l10n_info()[["UTF-8"]])) return(invisible())
   for (utf8 in c("C.UTF-8", "en_US.UTF-8")) {
     if (nzchar(suppressWarnings(Sys.setlocale("LC_CTYPE", utf8)))) break
