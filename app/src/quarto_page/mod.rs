@@ -183,7 +183,10 @@ impl Page {
         let keys: Vec<u64> = place.chunks.iter().map(|chunk| chunk.key).collect();
         *self.inner.graves.borrow_mut() = place.graves;
         self.inner.read.set(self.inner.typed.get());
-        let chunks = chunks::keyed(found, &keys);
+        let mut chunks = chunks::keyed(found, &keys);
+        for (chunk, left) in chunks.iter_mut().zip(place.chunks) {
+            chunk.was = left.was;
+        }
         if anew {
             let unsaved = wb.dirty.get_untracked();
             (wb.stored).update(|stored| stored.read_anew(&chunks, unsaved));
@@ -327,10 +330,11 @@ impl Page {
             || self.fresh_key(),
             aside,
         );
+        let now = again.chunks(found);
         self.inner.graves.replace(again.graves);
         batch(|| {
             wb.rename_cells(&again.renames);
-            self.chunks.set(chunks::keyed(found, &again.keys));
+            self.chunks.set(now);
         });
         // One edit over several chunks (the file's new text, the whole text
         // pasted) left their blocks where it began. When the chunks are on
@@ -746,6 +750,7 @@ mod marks_tests {
             open,
             close,
             code: String::new(),
+            was: None,
         };
         let chunks = [chunk(1, "counts", 4, 8), chunk(2, "markers", 10, 15)];
         let plain = chunk_marks(&chunks, None);

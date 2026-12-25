@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use proptest::prelude::*;
 
-use super::chunks::{Changed, Saved, Tie, code_of, keyed, read, tie, tie_saved};
+use super::chunks::{Changed, Saved, Tie, code_of, keyed, read, read_again, tie, tie_saved};
 
 /// A chunk of the document: its language, label (if any) and code.
 #[derive(Clone, Debug)]
@@ -217,6 +217,95 @@ proptest! {
             prop_assert!(tied.is_none() || tied == was, "chunk {j} got result {tied:?}, made by {was:?}");
         }
     }
+}
+
+/// The chunks' keys after `before` is typed into, one text after another,
+/// with a pause after each: `before`'s chunks have the keys 1, 2, 3...
+fn typed(before: &str, stages: &[String]) -> Vec<u64> {
+    let found = read(before);
+    let mut next = found.len() as u64;
+    let mut known = keyed(&found, &(1..=next).collect::<Vec<_>>());
+    let mut graves = Vec::new();
+    for now in stages {
+        let found = read(now);
+        let fresh = || {
+            next += 1;
+            next
+        };
+        let aside = |key| format!("gone-{key}");
+        let none = HashMap::new();
+        let again = read_again(
+            &known,
+            std::mem::take(&mut graves),
+            &found,
+            &none,
+            Changed::Here,
+            fresh,
+            aside,
+        );
+        known = again.chunks(&found);
+        graves = again.graves;
+    }
+    known.iter().map(|chunk| chunk.key).collect()
+}
+
+proptest! {
+    /// A chunk typed by hand has no closing fence until its last line, and
+    /// takes in the chunk below it until then. However it is written, with
+    /// a pause after any of its lines, it gets no other chunk's results,
+    /// and taking its lines out again leaves every chunk its own.
+    #[test]
+    fn a_chunk_typed_line_by_line_moves_no_results(
+        before in document(),
+        at in any::<prop::sample::Index>(),
+        label in any::<bool>(),
+        lines in prop::collection::vec("(plot|head)\\((ACTB|CD3E)\\)", 0..4),
+        python in any::<bool>(),
+        undone in any::<bool>(),
+        pauses in prop::collection::vec(any::<bool>(), 7),
+    ) {
+        let at = at.index(before.len() + 1);
+        let whole = text(&before);
+        let (above, below) = whole.split_at(text(&before[..at]).len());
+        let mut chunk = vec![if python { "```{python}" } else { "```{r}" }.to_string()];
+        chunk.extend(label.then(|| "#| label: new-plot".into()));
+        chunk.extend(lines);
+        chunk.push("```".into());
+        let stage = |n: usize| format!("{above}{}\n\n{below}", chunk[..n].join("\n"));
+        let mut stages: Vec<String> = (1..=chunk.len())
+            .filter(|n| *n == chunk.len() || pauses[*n - 1])
+            .map(stage)
+            .collect();
+        let mut keys: Vec<u64> = (1..=before.len() as u64).collect();
+        if undone {
+            let back: Vec<_> = stages.iter().rev().skip(1).cloned().collect();
+            stages.extend(back);
+            stages.push(whole.clone());
+            prop_assert_eq!(typed(&whole, &stages), keys);
+        } else {
+            let now = typed(&whole, &stages);
+            keys.insert(at, now[at]);
+            prop_assert!(now[at] > before.len() as u64, "it has the results of chunk {}", now[at]);
+            prop_assert_eq!(now, keys);
+        }
+    }
+}
+
+/// As seen in the app (2026-12-24): the table's result went under the chunk
+/// typed above it, and the table had none.
+#[test]
+fn a_chunk_typed_above_a_table_leaves_it_its_result() {
+    let table = "```{r}\n#| label: table\nDT::datatable(genes)\n```\n";
+    let words = "\n## The most common genes\n\n";
+    let before = format!("{words}{table}");
+    let stages = [
+        "```{r}",
+        "```{r}\nsum(counts)",
+        "```{r}\nsum(counts)\n```\n",
+    ];
+    let stages = stages.map(|new| format!("{new}{words}{table}"));
+    assert_eq!(typed(&before, &stages[..2]), [1], "it is in the open chunk");
+    assert_eq!(typed(&before, &stages), [2, 1]);
 }
 
 /// What the property test found, as a person meets it: `summary(TP53_counts)`

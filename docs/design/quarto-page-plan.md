@@ -219,7 +219,10 @@ analysis.qmd
   unique label, then identical code, then order. The editor's carried
   closing fences distinguish copies with the same code. Until then results
   stay where they are, so typing a new fence (which turns the text below
-  it into a chunk until it is closed) does not make them jump.
+  it into a chunk until it is closed) does not make them jump. A chunk
+  typed above another holds that one's lines until its closing fence is
+  there; the page remembers what the other was, so its results wait and
+  come back to it (fixed on 2026-12-24: the new chunk had kept them).
 
 ### When a chunk is edited (stale)
 

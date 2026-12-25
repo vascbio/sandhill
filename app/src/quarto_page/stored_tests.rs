@@ -159,7 +159,7 @@ impl Page<'_> {
                 None => (id, run),
             })
             .collect();
-        self.chunks = chunks::keyed(&found, &again.keys);
+        self.chunks = again.chunks(&found);
         self.graves = again.graves;
     }
 

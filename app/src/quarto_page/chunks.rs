@@ -7,7 +7,8 @@
 //! - While typing ([`tie`]): a moment after typing stops, the chunks are
 //!   read again and each is the one it was by label, then identical code
 //!   (using closing fences carried by the editor to distinguish copies),
-//!   then its place between the chunks found around it.
+//!   then its place between the chunks found around it. A chunk typed above
+//!   another takes it in until its closing fence is there ([`Was`]).
 //!
 //! Pure functions, so the page's own code only applies what they say.
 
@@ -33,6 +34,33 @@ pub struct Chunk {
     /// Its code as a run sends it, and as today's cells keep it
     /// (`notebook::parse_quarto`): without the line breaks at its end.
     pub code: String,
+    /// What it was before a chunk typed above it, not closed yet, took it
+    /// in.
+    pub was: Option<Was>,
+}
+
+/// A chunk inside another that is being typed above it: the new one's
+/// opening fence is there and its closing one is not, so the chunk below
+/// reads as the end of its code.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Was {
+    label: Option<String>,
+    language: String,
+    code: String,
+}
+
+impl Was {
+    /// What `old` was, when it is now the end of `code`, fence and all.
+    fn inside(old: &Chunk, code: &str) -> Option<Was> {
+        let was = old.was.clone().unwrap_or_else(|| Was {
+            label: old.label.clone(),
+            language: old.language.clone(),
+            code: old.code.clone(),
+        });
+        let above = code.strip_suffix(&*was.code)?.strip_suffix('\n')?;
+        let fence = above.rsplit('\n').next()?.trim_start();
+        (fence.starts_with("```") || fence.starts_with("~~~")).then_some(was)
+    }
 }
 
 /// `found` as the page's chunks, keyed by `keys` (one per chunk).
@@ -48,6 +76,7 @@ pub fn keyed(found: &[qmd::Chunk], keys: &[u64]) -> Vec<Chunk> {
             open: c.open_line.saturating_sub(1) as u32,
             close: c.close_line.saturating_sub(1) as u32,
             code: code_of(c),
+            was: None,
         })
         .collect()
 }
@@ -78,9 +107,22 @@ pub enum Changed {
 pub struct Again {
     /// Each chunk's key, in the text's order.
     pub keys: Vec<u64>,
+    /// What each was, when a chunk typed above has just taken it in.
+    was: Vec<Option<Was>>,
     /// The ids that changed, old then new.
     pub renames: Vec<(String, String)>,
     pub graves: Vec<Grave>,
+}
+
+impl Again {
+    /// `found`, which was read again, as the page's chunks.
+    pub fn chunks(&self, found: &[qmd::Chunk]) -> Vec<Chunk> {
+        let mut chunks = keyed(found, &self.keys);
+        for (chunk, was) in chunks.iter_mut().zip(&self.was) {
+            chunk.was.clone_from(was);
+        }
+        chunks
+    }
 }
 
 /// The text read again: each chunk of `found` keeps the key it had among
@@ -96,6 +138,12 @@ pub fn read_again(
     aside: impl Fn(u64) -> String,
 ) -> Again {
     let tied = tie(known, &graves, found, carried, edit);
+    let was = (found.iter().zip(&tied))
+        .map(|(chunk, tie)| match tie {
+            Some(Tie::Chunk(i)) => Was::inside(&known[*i], &code_of(chunk)),
+            _ => None,
+        })
+        .collect();
     let mut renames = Vec::new();
     let keys = (found.iter().zip(&tied))
         .map(|(chunk, tie)| {
@@ -131,6 +179,7 @@ pub fn read_again(
     }
     Again {
         keys,
+        was,
         renames,
         graves,
     }
@@ -144,7 +193,8 @@ pub enum Tie {
 }
 
 /// For each chunk of `found` (read again from the text), the chunk of
-/// `known` it is, if any: the same label; else identical code, a deleted
+/// `known` it is, if any: what a chunk typed above took in; else the same
+/// label; else identical code, a deleted
 /// chunk's too; else the first one left between the chunks tied around it
 /// (the chunk being typed in, whose code changed; after an edit on disk
 /// only when its code continues the old one's); else a deleted one with its
@@ -181,6 +231,22 @@ fn tie_known(
 ) -> Vec<Option<Tie>> {
     let mut tied: Vec<Option<usize>> = vec![None; found.len()];
     let mut used = HashSet::new();
+    let codes: Vec<_> = found.iter().map(code_of).collect();
+    // One that a chunk typed above took in, now that this is closed: the
+    // chunk typed is new, whatever its label. It is below that one, so the
+    // last of any copies.
+    for (i, old) in known.iter().enumerate() {
+        let Some(was) = &old.was else { continue };
+        if let Some(j) = (0..found.len()).rev().find(|j| {
+            tied[*j].is_none()
+                && was.label == found[*j].label
+                && was.language == found[*j].language
+                && was.code == codes[*j]
+        }) {
+            tied[j] = Some(i);
+            used.insert(i);
+        }
+    }
     // A label can identify a chunk on its own only while unique on both
     // sides of the edit. Copies with the same label use their fences.
     let mut label_counts = HashMap::<&str, (usize, usize)>::new();
@@ -194,7 +260,7 @@ fn tie_known(
         let Some(label) = chunk.label.as_deref() else {
             continue;
         };
-        if label_counts[label] != (1, 1) {
+        if tied[j].is_some() || label_counts[label] != (1, 1) {
             continue;
         }
         if let Some(i) = (0..known.len())
@@ -204,7 +270,6 @@ fn tie_known(
             used.insert(i);
         }
     }
-    let codes: Vec<_> = found.iter().map(code_of).collect();
     // A copy and its original can have the same code and language. Match
     // surviving closing fences before looking for moved chunks by code.
     for (j, (chunk, code)) in found.iter().zip(&codes).enumerate() {
