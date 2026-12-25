@@ -164,7 +164,8 @@ by sentence); where an older plan differs, this wins.
   2026-11-26). Scripts, notebook cells, Quarto documents and the Console
   draw the message box's caret, 1.5 points wide and one em tall in the
   middle of the line, blinking as it does (it was a 2-point bar the
-  line's full height).
+  line's full height). [2026-12-25: on a Quarto page's heading, one em of
+  the heading, which is larger.]
   The line between a code cell and its outputs reads `#3  Output [5]
   0.2s` (no "Cell" word; Juanjose, 2026-11-14); the gutter holds no number.
   [2026-12-04: kept; in a Quarto page it stands under the chunk, after

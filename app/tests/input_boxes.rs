@@ -395,12 +395,13 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
     );
     // One caret wherever code is typed (Juanjose, 2026-11-26): a script with
     // long lines, a notebook cell and a Quarto page (2026-12-04) have the
-    // Console's thin caret, one em (the code size, 18 here) tall in the
-    // middle of its line.
-    for (file, editor) in [
-        ("long.py", "id:document"),
-        ("cells.ipynb", "id:cell-0"),
-        ("notes.qmd", "id:quarto-page"),
+    // Console's thin caret, one em tall in the middle of its line: the code
+    // size, 18 here; on a page's heading, which is larger (Q601 B), its own
+    // (26), and the code size again in the chunk under it.
+    for (file, editor, em) in [
+        ("long.py", "id:document", 18.0),
+        ("cells.ipynb", "id:cell-0", 18.0),
+        ("notes.qmd", "id:quarto-page", 26.0),
     ] {
         app.press(&format!("text:{file}")).unwrap();
         app.wait_for_within(editor, wait).unwrap();
@@ -408,8 +409,20 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
         let at = format!("{editor} >> id:editor-caret");
         app.wait_for_within(&at, wait).unwrap();
         let caret = bounds(&app, &at);
-        assert!(near(caret.size.height.0, 18.0), "{file}: {caret:?}");
+        assert!(near(caret.size.height.0, em), "{file}: {caret:?}");
         assert_eq!(caret.size.width, box_caret.size.width, "{file}: {caret:?}");
+    }
+    let page = "id:quarto-page";
+    app.press(&format!("{page} >> text:y <- 2")).unwrap();
+    let tall = |app: &Headless| {
+        let caret = bounds(app, &format!("{page} >> id:editor-caret"));
+        caret.size.height.0
+    };
+    let end = std::time::Instant::now() + wait;
+    while !near(tall(&app), 18.0) {
+        let now = tall(&app);
+        assert!(std::time::Instant::now() < end, "in the chunk: {now}");
+        app.wait(Duration::from_millis(50)).unwrap();
     }
     app.type_text("id:console-input", "").unwrap();
     // Two lines, minimized: still one line high, the caret's in view, and

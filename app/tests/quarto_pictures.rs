@@ -8,7 +8,7 @@
 //! - one that can't be shown says why, on one line.
 //!
 //! It doesn't use the internet: nsh's headless driver loads no picture.
-//! Restricted Mode is in `quarto_pictures_restricted.rs`.
+//! Restricted Mode is in `quarto_web_restricted.rs`.
 
 #![cfg(target_os = "macos")]
 
