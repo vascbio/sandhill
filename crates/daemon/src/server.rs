@@ -2113,28 +2113,15 @@ fn hostname() -> String {
     String::from_utf8_lossy(&buf[..end]).into_owned()
 }
 
-/// The user the daemon runs as, from the environment or the password
-/// database.
+/// The user the daemon runs as, from the environment or the system.
 fn user_name() -> String {
-    if let Some(user) = ["USER", "LOGNAME"]
+    let named = ["USER", "LOGNAME"]
         .into_iter()
         .filter_map(|name| std::env::var(name).ok())
-        .find(|user| !user.is_empty())
-    {
-        return user;
-    }
-    // SAFETY: getpwuid returns null or a pointer to a record that stays
-    // valid until the next call; the name is copied out at once. This runs
-    // once, as the daemon opens.
-    unsafe {
-        let record = libc::getpwuid(libc::getuid());
-        if record.is_null() || (*record).pw_name.is_null() {
-            return String::new();
-        }
-        std::ffi::CStr::from_ptr((*record).pw_name)
-            .to_string_lossy()
-            .into_owned()
-    }
+        .find(|user| !user.is_empty());
+    named
+        .or_else(|| Some(crate::login::login()?.name))
+        .unwrap_or_default()
 }
 
 pub(crate) fn response(id: u64, result: Result<Value>) -> ServerMessage {

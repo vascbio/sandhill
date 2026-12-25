@@ -37,6 +37,7 @@ pub mod kernelspecs;
 pub mod lifecycle;
 pub mod line_ends;
 pub mod logfile;
+mod login;
 pub mod lsp;
 pub mod mcp;
 pub mod memory;

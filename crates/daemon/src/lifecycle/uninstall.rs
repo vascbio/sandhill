@@ -987,26 +987,8 @@ impl Device {
 fn is_account_home(home: &Path) -> bool {
     // HOME may be an isolated test home. Defaults and service managers
     // use the login account regardless of that environment setting.
-    let mut buffer = vec![0u8; 64 * 1024];
-    let mut pwd = std::mem::MaybeUninit::<libc::passwd>::uninit();
-    let mut found = std::ptr::null_mut();
-    // SAFETY: all output parameters point to writable buffers of the given size.
-    unsafe {
-        libc::getpwuid_r(
-            libc::getuid(),
-            pwd.as_mut_ptr(),
-            buffer.as_mut_ptr().cast(),
-            buffer.len(),
-            &mut found,
-        ) == 0
-            && !found.is_null()
-            && !(*found).pw_dir.is_null()
-            && Path::new(std::ffi::OsStr::from_bytes(
-                CStr::from_ptr((*found).pw_dir).to_bytes(),
-            ))
-            .canonicalize()
-            .is_ok_and(|login| login == home)
-    }
+    let login = crate::login::login().and_then(|login| login.home);
+    login.is_some_and(|login| login.canonicalize().is_ok_and(|login| login == home))
 }
 
 fn owned_socket_dir(path: &Path) -> bool {

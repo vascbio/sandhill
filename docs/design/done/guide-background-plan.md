@@ -962,7 +962,31 @@ What came out differently:
 - On Linux, `tests/lifecycle.rs` built with musl, as the servers' daemon is,
   crashed with a memory fault in 3 of 6 rounds when its tests ran side by side.
   It did so before this phase as well (also 3 of 6), and each test passes
-  alone. The cause wasn't looked for.
+  alone. Found and fixed on 2026-12-24: "The memory fault on Linux", below.
+
+**The memory fault on Linux** (2026-12-24). It was Sandhill's own fault, and
+no server's daemon could have it.
+- **Cause:** a daemon without `USER` and `LOGNAME` asks the system for its
+  user's name as it opens. It did so with `getpwuid`, whose answer has one
+  place for the whole program, and musl also frees that place at the next
+  call. The tests open up to six daemons at once in one program, so one read
+  what another had just freed. The harm showed later and elsewhere: in SQLite
+  as the journal closed, in a lock, in the name itself. A C program of twenty
+  lines with six threads fails the same way with musl alone, 10 times of 10.
+- **A real server:** its daemon opens once in its program, before anything else
+  asks, and nothing else there uses `getpwuid`. It never crashed this way.
+- **Fix:** both places that ask now use `getpwuid_r`, with memory of their own
+  (`crates/daemon/src/login.rs`), and a unit test asks from 16 threads.
+- **Proof,** side by side on a Linux server, crashes of rounds:
+
+  | | as it is | with 4,000 users in the list |
+  |---|---|---|
+  | before | 1 of 100 | 27 of 60 |
+  | before, `USER` set, so it never asks | 0 of 100 | 0 of 60 |
+  | now | 0 of 100 | 0 of 60 |
+
+  A longer list makes each answer take longer, so that two meet more often. It
+  was given only to the test programs, in a box of their own.
 
 ### Phase 5: telling you (small to medium)
 
