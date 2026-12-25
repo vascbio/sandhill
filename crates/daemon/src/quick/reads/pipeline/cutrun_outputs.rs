@@ -842,7 +842,8 @@ mod tests {
             let starts: Vec<String> = peaks.iter().map(|(a, _, _)| (start + a).to_string()).collect();
             let ends: Vec<String> = peaks.iter().map(|(a, w, _)| (start + a + w).to_string()).collect();
             let scores: Vec<String> = peaks.iter().map(|(_, _, s)| s.to_string()).collect();
-            let folder = crate::quick::test_common::tempdir().unwrap();
+            // Nothing runs here whose processes would have to be ended.
+            let folder = tempfile::tempdir().unwrap();
             let path = folder.path().join("consensus.bed");
             fs::write(
                 &path,

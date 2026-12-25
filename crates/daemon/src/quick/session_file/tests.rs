@@ -491,7 +491,8 @@ proptest! {
         files in prop::collection::btree_map(file_name(), prop::collection::vec(any::<u8>(), 0..512), 1..16),
         organism in prop::option::of("[A-Z][a-z]{2,8} [a-z]{3,9}"),
     ) {
-        let dir = common::tempdir().unwrap();
+        // Nothing runs here whose processes would have to be ended.
+        let dir = tempfile::tempdir().unwrap();
         let folder = dir.path().join("session");
         for (name, bytes) in &files {
             write(&folder.join(name), bytes);
