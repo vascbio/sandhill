@@ -4,18 +4,13 @@
 //! so. On nsh's headless driver, against a test-owned sandhilld, a
 //! temporary home and a stand-in Claude Code; it never contacts a provider.
 //!
-//! Skips when sandhilld is missing. A file of its own, so its `HOME` is its
-//! own process's.
-
-#![cfg(target_os = "macos")]
+//! Skips when sandhilld is missing.
 
 use std::{os::unix::fs::PermissionsExt as _, process::Stdio, time::Duration};
 
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// A stand-in for Claude Code: `auth status` says whether it is signed in;
 /// run with nothing, its first run ends with 1 before signing in, its

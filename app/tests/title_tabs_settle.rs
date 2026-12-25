@@ -12,10 +12,7 @@
 //! other project's name and opened again, every frame: about 150% of the
 //! processor and 30 MB more memory a second in the app.
 //!
-//! Skips (with a message) when sandhilld isn't built. A file of its own,
-//! so its `HOME` is its own process's.
-
-#![cfg(target_os = "macos")]
+//! Skips (with a message) when sandhilld isn't built.
 
 use std::path::Path;
 use std::process::Stdio;
@@ -24,9 +21,7 @@ use std::time::Duration;
 use nsh_core::geometry::{px, size};
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// Sends the check aid a command and returns its answer: the `n`th line
 /// containing `answer`, `n` being how often the command was sent.

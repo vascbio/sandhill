@@ -7,17 +7,13 @@
 //! one model has a longer name than any real one; nothing is sent, and it
 //! never contacts a provider.
 
-#![cfg(target_os = "macos")]
-
 use std::{os::unix::fs::PermissionsExt as _, path::Path, process::Stdio, time::Duration};
 
 use nsh_core::geometry::{Bounds, Points, point, px};
 use nsh_testing::Headless;
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// The AI pane's width where the row of pills is `NARROW_ROW` (363)
 /// wide: the box 20 points in on each side (Juanjose, 2026-12-16, A and

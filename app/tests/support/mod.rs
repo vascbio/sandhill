@@ -1,6 +1,4 @@
-//! What the screen tests share beyond `crates/daemon/tests/common`. Each
-//! test uses what it needs.
-#![allow(dead_code)]
+//! What the screen tests share beyond `crates/daemon/tests/common`.
 
 pub mod airway;
 pub mod bench_errors;
@@ -26,9 +24,16 @@ use std::time::{Duration, Instant};
 use sandhill_proto::skips;
 
 /// Finds the test daemon. Cargo normally supplies its path through `app/.cargo/config.toml`.
-/// If it wasn't built, says that the test was skipped.
+/// If it wasn't built, says that the test was skipped. None as well once the
+/// test has run in a process of its own (`common::ran_apart`), so it comes
+/// before anything that the test puts in the environment. A test with two
+/// daemons starts both before the app opens, which leaves the environment
+/// pointing at one of them.
 #[track_caller]
 pub fn sandhilld() -> Option<PathBuf> {
+    if crate::common::ran_apart() {
+        return None;
+    }
     let path = std::env::var_os("SANDHILL_DAEMON")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
@@ -175,7 +180,7 @@ pub fn python_kernel(home: &Path) -> Option<PathBuf> {
 /// The same for a test that goes on without it. The daemon gets
 /// `home/jupyter` as JUPYTER_PATH, ahead of other registrations.
 pub fn find_python_kernel(home: &Path) -> Option<PathBuf> {
-    let python = crate::common::find_python()?;
+    let python = sandhill_daemon::test_runtime::find_python()?;
     let output = interpreter_probe(&python, &["-IB", "-c", "import ipykernel"], home);
     if !output.is_some_and(|output| output.status.success()) {
         return None;

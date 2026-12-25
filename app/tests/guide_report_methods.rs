@@ -11,8 +11,6 @@
 //! and `guide_ai_images.rs` need, Python's single-cell Guide the local copy
 //! of PBMC3k too, and skips with a message as they do.
 
-#![cfg(target_os = "macos")]
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -23,12 +21,10 @@ use sandhill_proto::{
 };
 use serde_json::{Value, json};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 use support::bench_errors::{close, open, open_with, press_once_on};
-use support::guide_bench::{alone, areas_world, blots_world, qpcr_world};
+use support::guide_bench::{areas_world, blots_world, qpcr_world};
 use support::guide_peaks::{open_step, report, step, texts, wait_for, wait_record};
 use support::guide_world::{World, atac_world, cells_world, chip_world, record, world};
 
@@ -166,7 +162,6 @@ fn says_what_the_report_says(mut w: World, card: &str) -> String {
 /// step run again by hand.
 #[test]
 fn atac_seqs_report_step() {
-    let _alone = alone();
     let Some(mut w) = atac_world("codex") else {
         return;
     };
@@ -189,7 +184,6 @@ fn atac_seqs_report_step() {
 }
 
 fn chip(method: ChipMethod) {
-    let _alone = alone();
     let choice = ChipChoice {
         method,
         antibody: "H3K27ac".into(),
@@ -221,7 +215,6 @@ fn cut_and_tags_report_step() {
 /// ran.
 #[test]
 fn python_single_cells_report_step() {
-    let _alone = alone();
     let Some(w) = cells_world("codex", GuidedLanguage::Python) else {
         return;
     };
@@ -318,7 +311,6 @@ fn bulk_says(methods: &str, first: &str, cited: &[&str]) {
 /// step's.
 #[test]
 fn bulk_rna_seqs_report_step_after_a_quick_count() {
-    let _alone = alone();
     let Some(w) = bulk(Some(READS_COUNTS)) else {
         return;
     };
@@ -341,7 +333,6 @@ fn bulk_rna_seqs_report_step_after_a_quick_count() {
 /// with the full pipeline's).
 #[test]
 fn bulk_rna_seqs_report_step_from_a_count_table() {
-    let _alone = alone();
     let Some(w) = bulk(None) else {
         return;
     };
@@ -357,7 +348,6 @@ fn bulk_rna_seqs_report_step_from_a_count_table() {
 /// After the full pipeline: its own paragraph, with nf-core's version.
 #[test]
 fn bulk_rna_seqs_report_step_after_the_full_pipeline() {
-    let _alone = alone();
     let Some(w) = bulk(Some(PIPELINE_COUNTS)) else {
         return;
     };
@@ -397,7 +387,6 @@ fn keeps_what_the_report_says(w: World) {
 
 #[test]
 fn rt_qpcrs_report_step() {
-    let _alone = alone();
     let Some(w) = qpcr_world("codex") else {
         return;
     };
@@ -406,7 +395,6 @@ fn rt_qpcrs_report_step() {
 
 #[test]
 fn western_blots_report_step() {
-    let _alone = alone();
     let Some(w) = blots_world("codex") else {
         return;
     };
@@ -420,7 +408,6 @@ fn western_blots_report_step() {
 /// report, before any AI, has to be there too.
 #[test]
 fn immunofluorescences_report_step() {
-    let _alone = alone();
     let Some(w) = areas_world("codex") else {
         return;
     };

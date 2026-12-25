@@ -4,8 +4,6 @@
 //! `docs/design/ai-branches-plan.md`), against a fresh home, an isolated
 //! daemon and the Codex stand-in. It never contacts a provider.
 
-#![cfg(target_os = "macos")]
-
 use std::{os::unix::fs::PermissionsExt as _, process::Stdio, time::Duration};
 
 use nsh_core::{
@@ -17,9 +15,7 @@ use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 use serde_json::Value;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 const ANALYSIS: &str = "# Dexamethasone vs untreated\nres <- results(dds)\nplot(res)\n";
 const TIDY: &str = "Tidy the first cell";

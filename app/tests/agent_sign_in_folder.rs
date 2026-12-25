@@ -5,18 +5,13 @@
 //! home and a stand-in Claude Code that signs itself in and then asks about
 //! the folder; it never contacts a provider.
 //!
-//! Skips when sandhilld is missing. A file of its own, so its `HOME` is its
-//! own process's.
-
-#![cfg(target_os = "macos")]
+//! Skips when sandhilld is missing.
 
 use std::{os::unix::fs::PermissionsExt as _, process::Stdio, time::Duration};
 
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// A stand-in for Claude Code 2.1.351's first run, with its own words: it
 /// signs in, then asks about the folder and waits for an answer, noting one

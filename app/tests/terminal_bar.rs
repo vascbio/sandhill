@@ -18,16 +18,12 @@
 //! The shell is a plain `/bin/sh` that reads nobody's startup files. Skips
 //! (with a message) without sandhilld.
 
-#![cfg(target_os = "macos")]
-
 use std::{os::unix::fs::PermissionsExt, process::Stdio, time::Duration};
 
 use nsh_core::geometry::{px, size};
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// Top and bottom, in points.
 fn rows(s: &nsh_testing::Screen, selector: &str) -> (f32, f32) {

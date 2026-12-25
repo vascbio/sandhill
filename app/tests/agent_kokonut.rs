@@ -12,15 +12,11 @@
 //! whose turn fits DESeq2 on GEO's GSE52778 and fails to shrink for want
 //! of apeglm; it never contacts a provider.
 
-#![cfg(target_os = "macos")]
-
 use std::{path::Path, process::Stdio, time::Duration};
 
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// Sends the check aid a command and waits for its answer.
 fn check(checks: &Path, sent: &mut String, command: &str, answer: &str) {

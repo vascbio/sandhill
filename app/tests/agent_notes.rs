@@ -11,15 +11,11 @@
 //! it never contacts a provider. The section is GEO's GSE52778 (airway
 //! smooth muscle cells from four human donors, treated with dexamethasone).
 
-#![cfg(target_os = "macos")]
-
 use std::{os::unix::fs::PermissionsExt as _, path::Path, process::Stdio, time::Duration};
 
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// Sends the check aid a command and returns its answer: the `n`th line
 /// holding `answer`, `n` being how often the command was sent.

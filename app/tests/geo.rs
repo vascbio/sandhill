@@ -7,10 +7,7 @@
 //! the groups named from BioSample, the folder placed in Documents and the
 //! analysis created and opened.
 //!
-//! Skips (with a message) when sandhilld isn't built. A file of its own,
-//! so its `HOME` is its own process's.
-
-#![cfg(target_os = "macos")]
+//! Skips (with a message) when sandhilld isn't built.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
@@ -21,9 +18,7 @@ use std::time::Duration;
 use nsh_testing::Headless;
 use sandhill_proto::skips;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 macro_rules! fixture {
     ($name:literal) => {

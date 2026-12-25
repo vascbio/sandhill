@@ -9,8 +9,6 @@
 //! Needs what `guide_ai.rs` and `guide_ai_bench.rs` need, and skips with a
 //! message as they do.
 
-#![cfg(target_os = "macos")]
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -18,11 +16,9 @@ use nsh_testing::Headless;
 use sandhill_proto::GuidedStepId;
 use serde_json::{Value, json};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
-use support::guide_bench::{alone, cells_world, qpcr_world};
+use support::guide_bench::{cells_world, qpcr_world};
 use support::guide_held::told;
 use support::guide_peaks::{
     come_back, go_elsewhere, open_elsewhere, open_step, pick_claude, step, texts, wait_for,
@@ -182,7 +178,6 @@ fn both_arrive_once(
 /// message starts it again. The run approved is stopped by the analyst.
 #[test]
 fn claude_hears_what_came_of_its_runs_with_the_next_message() {
-    let _alone = alone();
     let Some(mut w) = claude_world() else {
         return;
     };
@@ -228,7 +223,6 @@ fn claude_hears_what_came_of_its_runs_with_the_next_message() {
 /// analysis closes: it is there again when that opens, and can be declined.
 #[test]
 fn codex_hears_what_came_of_its_runs_with_the_next_message() {
-    let _alone = alone();
     let Some(mut w) = qpcr_world("codex") else {
         return;
     };
@@ -297,7 +291,6 @@ fn codex_hears_what_came_of_its_runs_with_the_next_message() {
 /// analyst stops is told the same way.
 #[test]
 fn a_stopped_image_job_is_told_with_the_next_message() {
-    let _alone = alone();
     let Some(mut w) = cells_world("codex") else {
         return;
     };

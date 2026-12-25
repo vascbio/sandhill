@@ -9,20 +9,16 @@
 //! so it runs only when asked, one after the other:
 //!
 //! ```sh
-//! cargo test --release --test quarto_typing -- --ignored --nocapture --test-threads=1
+//! cargo test --release --test all quarto_typing:: -- --ignored --nocapture --test-threads=1
 //! ```
 //!
 //! What a web page itself costs is not in it: tests draw none.
-
-#![cfg(target_os = "macos")]
 
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::left::{GENES, Screen, start};
 

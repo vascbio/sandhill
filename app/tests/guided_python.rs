@@ -7,11 +7,8 @@
 //! Against a test-owned sandhilld whose environment is cleared (this Mac's
 //! shell may point at a person's own OmicVerse), a temporary home, made-up
 //! 10x data and a Python found without OmicVerse. Nothing here installs or
-//! starts OmicVerse. A file of its own, so its `HOME` is its own process's.
-//! Skips (with a message) when sandhilld isn't built or no such Python is
-//! found.
-
-#![cfg(target_os = "macos")]
+//! starts OmicVerse. Skips (with a message) when sandhilld isn't built or no
+//! such Python is found.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -23,9 +20,7 @@ use sandhill_proto::{
     KernelspecInfo, SessionInfo, client, skips,
 };
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// A Python without OmicVerse, standing for a person's own Python.
 #[track_caller]

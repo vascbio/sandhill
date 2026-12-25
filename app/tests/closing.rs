@@ -12,10 +12,7 @@
 //!
 //! Against a test-owned sandhilld and a home of the test's own; the
 //! analysis's `data/TP53.tsv` links to `lab/` outside it, as an analysis's
-//! data links do. Skips (with a message) when sandhilld isn't built. A file
-//! of its own, so its `HOME` is its own process's.
-
-#![cfg(target_os = "macos")]
+//! data links do. Skips (with a message) when sandhilld isn't built.
 
 use std::fs;
 use std::os::unix::fs::symlink;
@@ -27,9 +24,7 @@ use std::time::Duration;
 
 use nsh_testing::{DialogAnswer, Headless};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::menu_bar::{choose_from, watch_menu_bar};
 

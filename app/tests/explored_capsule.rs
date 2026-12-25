@@ -4,19 +4,14 @@
 //! folder in Sandhill's storage is named with (Juanjose, 2026-12-06,
 //! question 772). Against a test-owned sandhilld and a temporary home.
 //!
-//! Skips (with a message) when sandhilld isn't built. A file of its own,
-//! so its `HOME` is its own process's.
-
-#![cfg(target_os = "macos")]
+//! Skips (with a message) when sandhilld isn't built.
 
 use std::process::Stdio;
 use std::time::Duration;
 
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// The test ids of the title bar's project capsules.
 fn capsules(app: &Headless) -> Vec<String> {

@@ -6,10 +6,7 @@
 //! with Your reads and Count the reads. It opens and cancels the review on
 //! a device that can count, and checks the refusal on a smaller one.
 //!
-//! Skips when sandhilld or the test Python kernel is missing. A file of
-//! its own, so its `HOME` is its own process's.
-
-#![cfg(target_os = "macos")]
+//! Skips when sandhilld or the test Python kernel is missing.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -18,9 +15,7 @@ use std::time::Duration;
 use nsh_testing::Headless;
 use sandhill_proto::{Call, ReadsOptions, ReadsPlan, client::Client};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::literal;
 

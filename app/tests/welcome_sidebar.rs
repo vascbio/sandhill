@@ -18,10 +18,7 @@
 //!   window calls what the project windows' buttons call, with the device
 //!   they would bring (a real server window can't be stood up here).
 //!
-//! Skips (with a message) when sandhilld isn't built. A file of its own,
-//! so its `HOME` is its own process's.
-
-#![cfg(target_os = "macos")]
+//! Skips (with a message) when sandhilld isn't built.
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::process::Stdio;
@@ -34,9 +31,7 @@ use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 use sandhill::welcome::{self, Page};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// The saved server. It is never connected: its automatic connection is
 /// off, and `ssh` is a stand-in that fails.

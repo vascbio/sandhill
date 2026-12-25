@@ -6,8 +6,6 @@
 //! fresh home, an isolated daemon and a stand-in Claude Code that, like
 //! 2.1.351, runs no hook when it is stopped. It never contacts a provider.
 
-#![cfg(target_os = "macos")]
-
 use std::{os::unix::fs::PermissionsExt as _, path::Path, process::Stdio, time::Duration};
 
 use nsh_core::{
@@ -18,9 +16,7 @@ use nsh_core::{
 use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 const FIRST: &str = "Add BRCA1 after EGFR in notes.txt, then wait 60 seconds in the shell.";
 const NEXT: &str = "List every message I have sent you.";

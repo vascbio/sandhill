@@ -18,8 +18,6 @@
 //! message as it does. Where a real OmicVerse is at hand, the daemon's
 //! `guided_python/agent_runs.rs` compares an agent's runs with runs by hand.
 
-#![cfg(target_os = "macos")]
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -27,9 +25,7 @@ use nsh_testing::Headless;
 use sandhill_proto::{Call, GuidedLanguage, GuidedStepId};
 use serde_json::{Value, json};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 use support::guide_peaks::{
     PNG, call, open_step, pick_claude, report, texts, wait_for, write_caption,

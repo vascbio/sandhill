@@ -7,10 +7,7 @@
 //! Settings says what it works without and why. A later Connect that
 //! downloads ty cleanly installs it, and the line goes.
 //!
-//! Skips (with a message) when sandhilld isn't built. A file of its own,
-//! so its `HOME` is its own process's.
-
-#![cfg(target_os = "macos")]
+//! Skips (with a message) when sandhilld isn't built.
 
 use std::io::{BufRead as _, Write as _};
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
@@ -21,9 +18,7 @@ use std::time::Duration;
 use nsh_testing::Headless;
 use sandhill_proto::{DAEMON_PATH, TY_PATH};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// The saved server.
 const SERVER: &str = "lab";

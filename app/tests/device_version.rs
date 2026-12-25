@@ -4,21 +4,15 @@
 //! so reports Linux: "Ubuntu 24.04" in muted small text beside the name in
 //! the title bar's device switch, the device menu's list of devices and
 //! the ☰ menu's device row; the header's grey line already starts with it.
-//! Its own file, so its own process (the test sets HOME and the daemon's
-//! variables).
 //!
 //! Skips (with a message) when sandhilld isn't built.
-
-#![cfg(target_os = "macos")]
 
 use std::process::Stdio;
 use std::time::Duration;
 
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 #[test]
 fn a_linux_device_shows_its_version_beside_its_name() {

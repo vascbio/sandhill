@@ -7,8 +7,6 @@
 //! Needs what `guide_ai_images.rs` needs, and skips with a message as it
 //! does.
 
-#![cfg(target_os = "macos")]
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -17,9 +15,7 @@ use nsh_testing::Headless;
 use sandhill_proto::{GUIDED_RECORD, GuidedStepId};
 use serde_json::{Value, json};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 use support::guide_bench::areas_world;
 use support::guide_peaks::{open_step, step, texts, wait_for, wait_record};

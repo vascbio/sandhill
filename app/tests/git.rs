@@ -7,8 +7,6 @@
 //! Skips (with a message) when sandhilld isn't built or git isn't
 //! installed. Nothing here reaches a remote.
 
-#![cfg(target_os = "macos")]
-
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
@@ -16,9 +14,7 @@ use std::time::Duration;
 use nsh_testing::Headless;
 use sandhill_proto::skips;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// What git says about the throwaway repository, run by the test itself.
 fn git(repo: &Path, args: &[&str]) -> String {

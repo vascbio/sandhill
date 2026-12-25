@@ -22,26 +22,21 @@
 //! Needs what `guide_stop.rs` needs, and skips with a message as it does.
 //! R's installed libraries are only read.
 
-#![cfg(target_os = "macos")]
-
 use std::path::Path;
 use std::time::Duration;
 
 use nsh_testing::Headless;
 use sandhill_proto::{GuidedStatus, GuidedStepId, QuickColourScheme, QuickPlot, QuickRequest};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
-use support::guide_bench::alone;
 use support::guide_held::{
     LONG, answers, close, hold, name, open, open_again, press_close, r_holds, running, slow_figure,
     stands, start_step,
 };
 use support::guide_peaks::{open_step, saved, step, texts, wait_for};
 use support::guide_world::{VOLCANO, World, atac_world, changed_world, record};
-use support::outside::{begin, recent, told};
+use support::outside::{recent, told};
 use support::{recovery, wait_outside, welcome_back};
 
 const RUN: &str = "id:guided-run";
@@ -133,7 +128,6 @@ fn close_project(app: &mut Headless, w: &World) -> String {
 /// nobody looked.
 #[test]
 fn closed_while_its_figures_are_drawn_it_goes_on() {
-    let _alone = alone();
     let Some((w, mut app, guide, before)) = held_at("-ma-") else {
         return;
     };
@@ -168,7 +162,6 @@ fn closed_while_its_figures_are_drawn_it_goes_on() {
 /// also once the project was closed.
 #[test]
 fn stopped_while_its_figures_are_drawn_it_keeps_the_tables() {
-    let _alone = alone();
     let Some((w, mut app, _, before)) = held_at("-ma-") else {
         return;
     };
@@ -222,7 +215,6 @@ fn has(w: &World) -> (Vec<QuickPlot>, Vec<Vec<u8>>) {
 /// figures that are missing are drawn, from the tables that are there.
 #[test]
 fn missing_figures_are_drawn_from_the_tables() {
-    let _alone = begin();
     let Some((w, mut app, _, before)) = held_at("-ma-") else {
         return;
     };
@@ -304,7 +296,6 @@ fn missing_figures_are_drawn_from_the_tables() {
 /// were, they are offered again.
 #[test]
 fn missing_figures_arent_offered_for_what_has_changed() {
-    let _alone = begin();
     let Some((w, mut app, _, before)) = held_at("-volcano-") else {
         return;
     };
@@ -366,7 +357,6 @@ fn missing_figures_arent_offered_for_what_has_changed() {
 /// its results are from the settings before it.
 #[test]
 fn a_finished_step_stopped_before_its_tables_stays_done() {
-    let _alone = alone();
     let Some(w) = changed_world() else { return };
     r_holds(
         &w,
@@ -435,7 +425,6 @@ fn a_finished_step_stopped_before_its_tables_stays_done() {
 /// R killed between the tables and the first figure.
 #[test]
 fn an_r_lost_while_figures_are_drawn_leaves_the_tables() {
-    let _alone = alone();
     let Some((w, mut app, _, before)) = held_at("-volcano-") else {
         return;
     };
@@ -462,7 +451,6 @@ fn an_r_lost_while_figures_are_drawn_leaves_the_tables() {
 /// project open: the next one takes the run up again.
 #[test]
 fn a_daemon_killed_between_tables_and_figures_loses_nothing() {
-    let _alone = alone();
     let Some((mut w, mut app, guide, before)) = held_at("-volcano-") else {
         return;
     };
@@ -518,7 +506,6 @@ fn figures_not_drawn_again_are_named() {
 }
 
 fn drawn_again(stops: bool) {
-    let _alone = alone();
     let Some(w) = changed_world() else { return };
     slow_figure(&w, "-heatmap-");
     let mut app = open(&w);
@@ -595,7 +582,6 @@ fn drawn_again(stops: bool) {
 /// takes a moment, and no tab with the file comes up in its place.
 #[test]
 fn a_figure_saved_from_the_signal_opens_in_the_plot_window() {
-    let _alone = alone();
     let Some(w) = atac_world("codex") else {
         return;
     };

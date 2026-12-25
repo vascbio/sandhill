@@ -12,10 +12,7 @@
 //! each linked file is answered with Save Original, the quit goes on: the
 //! ordinary file is saved as before, and Sandhill quits.
 //!
-//! Skips (with a message) when sandhilld isn't built. A file of its own,
-//! so its `HOME` is its own process's.
-
-#![cfg(target_os = "macos")]
+//! Skips (with a message) when sandhilld isn't built.
 
 use std::fs;
 use std::os::unix::fs::symlink;
@@ -25,9 +22,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// Sends the check aid a command and returns its answer: the `n`th line
 /// containing `answer` for the `n`th time `command` is sent.

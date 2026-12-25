@@ -8,8 +8,6 @@
 //! Compare groups runs in real R. Needs what `guide_ai_images.rs` needs, and
 //! skips with a message as it does.
 
-#![cfg(target_os = "macos")]
-
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 use std::process::Command;
@@ -18,12 +16,10 @@ use std::time::Duration;
 use nsh_testing::Headless;
 use sandhill_proto::{GuidedAnalysis, GuidedStatus, GuidedStepId};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 use support::bench_errors::{COMPARE, close, on_page, open_with, press_once_on};
-use support::guide_bench::{alone, areas_world};
+use support::guide_bench::areas_world;
 use support::guide_peaks::{open_step, step, texts, wait_for, wait_record};
 use support::guide_world::{World, record};
 
@@ -106,7 +102,6 @@ fn compared(app: &mut Headless, w: &World, runs: usize) -> Vec<String> {
 }
 
 fn ends(end: End) {
-    let _alone = alone();
     let Some(w) = areas_world("codex") else {
         return;
     };

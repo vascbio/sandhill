@@ -9,17 +9,13 @@
 //!
 //! Skips (with a message) when sandhilld isn't built.
 
-#![cfg(target_os = "macos")]
-
 use std::process::Stdio;
 use std::time::Duration;
 
 use nsh_core::geometry::{Bounds, Points, point, px};
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 const LEFT: [&str; 4] = ["tab-files", "tab-variables", "tab-git", "tab-packages"];
 const RIGHT: [&str; 3] = ["tab-ai", "tab-viewer", "tab-help"];

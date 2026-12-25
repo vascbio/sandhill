@@ -17,15 +17,11 @@
 //! Skips (with a message) without `sandhilld` or a Python with ipykernel
 //! (`SANDHILL_TEST_PYTHON`, else `tests/.venv`).
 
-#![cfg(target_os = "macos")]
-
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::left::{self, LONG, Screen};
 

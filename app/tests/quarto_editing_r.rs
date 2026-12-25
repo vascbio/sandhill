@@ -13,14 +13,10 @@
 //! The counts are made up and name human genes. Skips (with a message)
 //! without `sandhilld`, or R with Ark.
 
-#![cfg(target_os = "macos")]
-
 use std::fs;
 use std::time::{Duration, Instant};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::left::{self, LONG, Screen};
 

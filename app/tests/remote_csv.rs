@@ -1,7 +1,5 @@
 //! Save as CSV in a server project, with a test-owned daemon behind SSH.
 
-#![cfg(target_os = "macos")]
-
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
@@ -11,9 +9,7 @@ use std::time::{Duration, Instant};
 use nsh_testing::Headless;
 use sandhill_proto::{Call, RunStarted, SessionInfo, SessionRuns};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 #[test]
 fn a_server_table_saves_in_its_project_and_asks_before_replacing() {

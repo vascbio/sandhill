@@ -8,15 +8,11 @@
 //! without `sandhilld` or a Python with ipykernel (`SANDHILL_TEST_PYTHON`,
 //! else `tests/.venv`).
 
-#![cfg(target_os = "macos")]
-
 use std::time::{Duration, SystemTime};
 
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::document::write_later;
 use support::left::SOON;

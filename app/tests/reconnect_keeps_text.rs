@@ -12,14 +12,10 @@
 //! Skips (with a message) when sandhilld isn't built; the kernel's part
 //! when the test Python has no ipykernel.
 
-#![cfg(target_os = "macos")]
-
 use std::fs;
 use std::time::Duration;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use sandhill_proto::skips;
 use support::document::{check, unsaved};

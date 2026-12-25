@@ -5,19 +5,14 @@
 //! question 821). On nsh's headless driver, against a
 //! test-owned sandhilld and a temporary home.
 //!
-//! Skips when sandhilld is missing. A file of its own, so its `HOME` is its
-//! own process's.
-
-#![cfg(target_os = "macos")]
+//! Skips when sandhilld is missing.
 
 use std::process::Stdio;
 use std::time::Duration;
 
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 #[test]
 fn a_guided_analysis_opens_on_the_ai_when_an_agent_is_signed_in() {

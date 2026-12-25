@@ -10,10 +10,7 @@
 //! On nsh's headless driver, against a test-owned sandhilld and a
 //! temporary home.
 //!
-//! Skips when sandhilld is missing. A file of its own, so its `HOME` is its
-//! own process's.
-
-#![cfg(target_os = "macos")]
+//! Skips when sandhilld is missing.
 
 use std::{process::Stdio, time::Duration};
 
@@ -21,9 +18,7 @@ use nsh_core::prelude::AdaptiveColor;
 use nsh_testing::Headless;
 use sandhill::look;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// The view's background, `0xRRGGBBAA`.
 fn background(app: &Headless, selector: &str) -> Option<u32> {

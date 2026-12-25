@@ -11,11 +11,8 @@
 //! Against a test-owned sandhilld whose environment is cleared (this Mac's
 //! shell may point at a person's own OmicVerse), a temporary home with a
 //! stand-in mamba that refuses to run, and made-up 10x data. Nothing here
-//! installs or starts Python. A file of its own, so its `HOME` is its own
-//! process's. Skips (with a message) when sandhilld isn't built or this
-//! computer has no pin list.
-
-#![cfg(target_os = "macos")]
+//! installs or starts Python. Skips (with a message) when sandhilld isn't
+//! built or this computer has no pin list.
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
@@ -28,9 +25,7 @@ use sandhill_proto::{
     GuidedStepId, client, skips,
 };
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// One call to the test's daemon, on a connection of its own.
 fn call<T: serde::de::DeserializeOwned>(socket: &Path, request: Call) -> T {

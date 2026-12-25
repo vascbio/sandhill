@@ -2,8 +2,6 @@
 //! stand-in runs the real daemon here, where its port would also be reachable
 //! directly, so check the port as well as the returned files.
 
-#![cfg(target_os = "macos")]
-
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::time::Duration;
@@ -14,9 +12,7 @@ use sandhill_proto::{Call, DAEMON_PATH, PageUrl};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 #[test]
 fn remote_file_previews_follow_the_ssh_connection() {

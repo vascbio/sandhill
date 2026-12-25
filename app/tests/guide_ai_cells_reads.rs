@@ -10,16 +10,12 @@
 //! The reads are two small libraries of `tests/fixtures`; nothing is counted.
 //! Needs what `guide_ai.rs` needs, and skips with a message as it does.
 
-#![cfg(target_os = "macos")]
-
 use std::time::Duration;
 
 use sandhill_proto::{Call, GuideSuggestion, GuideSuggestionState, GuidedStepId};
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 use support::guide_peaks::{call, open_step, texts, wait_for};
 use support::guide_world::{cell_reads_world, record};

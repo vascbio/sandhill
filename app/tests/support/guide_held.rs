@@ -208,20 +208,6 @@ pub fn open_again(app: &mut Headless, w: &World) {
     wait_for(app, &format!("id:project-capsule-{}", name(w)));
 }
 
-/// Whether a file of the background program's says `words`.
-pub fn kept_in(folder: &Path, words: &str) -> bool {
-    std::fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .any(|entry| match entry.file_type() {
-            Ok(kind) if kind.is_dir() => kept_in(&entry.path(), words),
-            Ok(kind) if kind.is_file() => std::fs::read(entry.path())
-                .is_ok_and(|all| String::from_utf8_lossy(&all).contains(words)),
-            _ => false,
-        })
-}
-
 /// The test's Python passes for one with OmicVerse, whose steps don't run
 /// in it. Made before the app opens.
 pub fn omicverse_in_name(w: &World) {

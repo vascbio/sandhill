@@ -12,8 +12,6 @@
 //! what `guide_ai_cells_python.rs` needs, and skips with a message as it
 //! does.
 
-#![cfg(target_os = "macos")]
-
 use std::time::Duration;
 
 use nsh_core::geometry::Points;
@@ -22,11 +20,8 @@ use nsh_testing::Headless;
 use sandhill_proto::{Call, GuidedLanguage, GuidedStatus, GuidedStepId, QuickRequest};
 use serde_json::{Value, json};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
-use support::guide_bench::alone;
 use support::guide_peaks::{open_step, report, texts, wait_for};
 use support::guide_world::{World, cells_world, record};
 use support::recovery;
@@ -87,7 +82,6 @@ fn bounds(app: &Headless, selector: &str) -> Bounds<Points> {
 
 /// The analysis open, with its Guide and the message box ready.
 fn opened(unnamed: bool, test: impl FnOnce(&mut Headless, &World, &str)) {
-    let _alone = alone();
     let Some(mut w) = cells_world("codex", GuidedLanguage::Python) else {
         return;
     };

@@ -6,8 +6,6 @@
 //! run lost a press on Send that way). Against a fresh home, an isolated
 //! daemon and a Codex stand-in; it never contacts a provider.
 
-#![cfg(target_os = "macos")]
-
 use std::{process::Stdio, time::Duration};
 
 use nsh_core::{
@@ -18,9 +16,7 @@ use nsh_core::{
 use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 fn config<C: nsh_core::element::Component>() -> EngineConfig
 where

@@ -6,8 +6,6 @@
 //! Skips (with a message) when sandhilld isn't built or no Python kernel is
 //! installed, as the workspace's kernel tests do.
 
-#![cfg(target_os = "macos")]
-
 use base64::Engine as _;
 use std::process::Stdio;
 use std::time::Duration;
@@ -17,9 +15,7 @@ use nsh_core::geometry::{point, px, size};
 use nsh_testing::Headless;
 use sandhill_proto::skips;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 fn at_display_size(selector: &str, screen: &nsh_testing::Screen) -> bool {
     screen

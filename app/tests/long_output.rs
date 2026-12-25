@@ -17,8 +17,6 @@
 //! Skips (with a message) without sandhilld, or without a Python with
 //! ipykernel (`SANDHILL_TEST_PYTHON` or `tests/.venv`).
 
-#![cfg(target_os = "macos")]
-
 use std::{process::Stdio, time::Duration};
 
 use nsh_core::geometry::{point, px};
@@ -26,9 +24,7 @@ use nsh_platform_macos::long_text;
 use nsh_testing::Headless;
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// The pieces on screen: the texts that are whole lines of `row N`.
 fn pieces(screen: &nsh_testing::Screen) -> Vec<String> {

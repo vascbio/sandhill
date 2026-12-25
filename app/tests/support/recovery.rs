@@ -3,8 +3,7 @@
 //! `guided_recovery_python.rs`: a single-cell analysis of the local PBMC3k
 //! matrix reads its samples, its kernel is killed while the Quality check
 //! runs, the step says so plainly, and its Run starts a new kernel in the
-//! project and finishes the step. Each test is a file of its own, so its
-//! `HOME` is its own process's.
+//! project and finishes the step.
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};

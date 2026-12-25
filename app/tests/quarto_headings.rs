@@ -6,14 +6,10 @@
 //! (`editor::SYNC_BYTES`), so its colours come a moment after its text, and
 //! the sizes must not.
 
-#![cfg(target_os = "macos")]
-
 use std::fs;
 use std::time::Duration;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::left::{GENES, Kind, Screen, start};
 

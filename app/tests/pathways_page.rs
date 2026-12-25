@@ -15,16 +15,12 @@
 //! installed libraries are only read. Skips (with a message) unless
 //! sandhilld is built and R has IRkernel and DESeq2.
 
-#![cfg(target_os = "macos")]
-
 use std::time::Duration;
 
 use sandhill_proto::GuidedStepId;
 use sandhill_proto::skips;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::airway::{
     Airway, airway, changed_rail, no_deseq2, no_pinned_pubomixr, record, step_index,

@@ -11,10 +11,7 @@
 //!
 //! Against a test-owned sandhilld whose environment is cleared, a
 //! temporary home without any Python kernel, and made-up 10x data. Nothing
-//! installs or starts. A file of its own, so its `HOME` is its own
-//! process's. Skips (with a message) when sandhilld isn't built.
-
-#![cfg(target_os = "macos")]
+//! installs or starts. Skips (with a message) when sandhilld isn't built.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -26,9 +23,7 @@ use sandhill_proto::{
 };
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// One call to the test's daemon, on a connection of its own.
 fn call<T: serde::de::DeserializeOwned>(socket: &Path, request: Call) -> T {

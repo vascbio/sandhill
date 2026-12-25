@@ -11,8 +11,6 @@
 //!
 //! Needs what `guide_stop.rs` needs, and skips with a message as it does.
 
-#![cfg(target_os = "macos")]
-
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -21,9 +19,7 @@ use sandhill::notifications::asked;
 use sandhill_proto::{Call, GuidedLanguage, GuidedStatus, GuidedStepId, SessionInfo, TerminalInfo};
 use serde_json::Value;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 use support::guide_held::{
     LONG, close, ends_soon, hold, name, open, open_again, running, slow_steps, stands, start_step,
@@ -32,7 +28,7 @@ use support::guide_held::{
 use support::guide_peaks::{open_step, texts, wait_for};
 use support::guide_world::{World, cells_world};
 use support::outside::{
-    begin, close_project, is_told, nothing_to_say, open_on_welcome, press_notice, recent, told,
+    close_project, is_told, nothing_to_say, open_on_welcome, press_notice, recent, told,
 };
 use support::{recovery, wait_outside};
 
@@ -133,7 +129,6 @@ fn reconnect(app: &mut Headless) {
 
 #[test]
 fn a_closed_projects_step_is_told_once_and_opened_from_there() {
-    let _alone = begin();
     let Some((mut w, mut app, guide)) = held() else {
         return;
     };
@@ -188,7 +183,6 @@ fn a_closed_projects_step_is_told_once_and_opened_from_there() {
 
 #[test]
 fn a_step_that_ended_before_sandhill_was_opened_is_only_in_recent() {
-    let _alone = begin();
     let Some((mut w, mut app, guide)) = held() else {
         return;
     };
@@ -229,7 +223,6 @@ fn run_file_end(w: &World) -> Value {
 /// Its device's own link is gone since the background program ended.
 #[test]
 fn an_open_projects_step_is_told_only_while_it_is_out_of_sight() {
-    let _alone = begin();
     let Some((mut w, mut app, _)) = held() else {
         return;
     };
@@ -267,7 +260,6 @@ fn an_open_projects_step_is_told_only_while_it_is_out_of_sight() {
 /// Under a minute, and stopped by the analyst: Recent alone has it.
 #[test]
 fn a_short_run_shows_no_notification() {
-    let _alone = begin();
     let Some((w, mut app, _)) = held() else {
         return;
     };
@@ -287,7 +279,6 @@ fn a_short_run_shows_no_notification() {
 /// knows of. The stand-in reader of `guide_ai_images.rs` checks the images.
 #[test]
 fn an_image_step_is_told_as_the_others_are() {
-    let _alone = begin();
     let Some(mut w) = support::guide_bench::cells_world("codex") else {
         return;
     };
@@ -335,7 +326,6 @@ fn an_image_step_is_told_as_the_others_are() {
 /// has its result.
 #[test]
 fn a_newer_sandhills_step_is_said_on_its_page() {
-    let _alone = begin();
     let Some((mut w, mut app, _)) = held() else {
         return;
     };

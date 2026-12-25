@@ -14,16 +14,12 @@
 //! writes a long reply piece by piece; it never contacts a provider. The
 //! reply is about human marker genes.
 
-#![cfg(target_os = "macos")]
-
 use std::{path::PathBuf, process::Stdio, time::Duration};
 
 use nsh_core::geometry::{Bounds, Points, point, px};
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// The conversation's scroll view and the column it scrolls.
 const VIEW: &str = "id:agent-transcript";

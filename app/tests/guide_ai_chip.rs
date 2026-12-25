@@ -6,13 +6,9 @@
 //!
 //! Needs what `guide_ai.rs` needs, and skips with a message as it does.
 
-#![cfg(target_os = "macos")]
-
 use sandhill_proto::{ChipChoice, ChipMethod, ChipSpikeIn, ChipTarget};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 use support::guide_peaks::works;
 use support::guide_world::chip_world;

@@ -17,17 +17,13 @@
 //! What was lost is gathered and told together at the end. Skips (with a
 //! message) when sandhilld isn't built.
 
-#![cfg(target_os = "macos")]
-
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use nsh_core::geometry::px;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::document::{document_until, unsaved, write_later};
 use support::left::{self, KINDS, Kind, LONG, SOON, Screen, contents, goes_on, work_in};

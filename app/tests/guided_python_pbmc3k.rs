@@ -19,10 +19,7 @@
 //! daemon's own kernel, which carries Sandhill's privacy block; before the
 //! Guide uses it, an audit hook makes that kernel refuse any socket or
 //! program, and the test fails if anything tried. The daemon's environment
-//! is cleared, so this Mac's own environments aren't seen. A file of its
-//! own, so its `HOME` is its own process's.
-
-#![cfg(target_os = "macos")]
+//! is cleared, so this Mac's own environments aren't seen.
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -36,9 +33,7 @@ use sandhill_proto::{
     client, skips,
 };
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 const PIN: &str = "sandhill-omicverse";
 

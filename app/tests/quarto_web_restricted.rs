@@ -6,16 +6,12 @@
 //! is there and the picture is asked for. nsh's headless driver loads
 //! neither, so the internet isn't used.
 
-#![cfg(target_os = "macos")]
-
 use std::fs;
 use std::time::Duration;
 
 use resvg::tiny_skia::Pixmap;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::left::start_restricted;
 use support::web::kept;

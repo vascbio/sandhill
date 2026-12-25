@@ -9,19 +9,14 @@
 //!
 //! Skips (with a message) unless `SANDHILL_TEST_OMICVERSE_ENV` names an
 //! environment called sandhill-omicverse, which is only read, and as
-//! `guide_ai_cells_python.rs` does. A file of its own, so its `HOME` is its
-//! own process's.
-
-#![cfg(target_os = "macos")]
+//! `guide_ai_cells_python.rs` does.
 
 use std::time::Duration;
 
 use sandhill_proto::{GuidedStatus, GuidedStepId};
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 use support::guide_peaks::{call, open_step, step, texts, wait_for, wait_record};
 use support::guide_world::{omicverse_world, record};

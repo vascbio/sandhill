@@ -14,8 +14,6 @@
 //!
 //! Needs what `guide_ai.rs` needs, and skips with a message as it does.
 
-#![cfg(target_os = "macos")]
-
 use std::fs::Permissions;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -25,9 +23,7 @@ use nsh_core::geometry::px;
 use nsh_testing::Headless;
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 use support::guide_peaks::{call, texts, wait_for, write_caption};
 use support::guide_world::world;

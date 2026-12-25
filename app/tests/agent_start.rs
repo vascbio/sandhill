@@ -9,17 +9,13 @@
 //! Against a fresh home, an isolated daemon, stand-ins for both agents and
 //! the tests' own Python kernel; it never contacts a provider.
 
-#![cfg(target_os = "macos")]
-
 use std::{os::unix::fs::PermissionsExt as _, process::Stdio, time::Duration};
 
 use nsh_testing::Headless;
 use sandhill_proto::skips;
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// Types `code` into the Console, runs it and waits for `printed`.
 fn run(app: &mut Headless, code: &str, printed: &str, wait: Duration) {

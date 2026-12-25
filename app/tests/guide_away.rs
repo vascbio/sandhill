@@ -15,17 +15,13 @@
 //! Needs what `guide_ai_cells.rs` needs, and skips with a message as it
 //! does. R's installed libraries are only read.
 
-#![cfg(target_os = "macos")]
-
 use std::path::Path;
 use std::time::Duration;
 
 use nsh_testing::Headless;
 use sandhill_proto::{GuidedLanguage, GuidedStatus, GuidedStepId};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 use support::guide_peaks::{
     come_back, go_elsewhere, open_elsewhere, step, texts, wait_for, wait_record,

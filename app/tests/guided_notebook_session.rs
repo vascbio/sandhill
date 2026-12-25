@@ -8,10 +8,7 @@
 //! daemon refused as busy, leaving a tab that said "no variable named".
 //!
 //! Skips (with a message) unless sandhilld is built and R has IRkernel
-//! and jsonlite. R's installed libraries are only read. A file of its
-//! own, so its `HOME` is its own process's.
-
-#![cfg(target_os = "macos")]
+//! and jsonlite. R's installed libraries are only read.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -19,9 +16,7 @@ use std::time::{Duration, Instant};
 use nsh_testing::Headless;
 use sandhill_proto::{Call, GuidedKind, GuidedLanguage, SessionInfo, SessionStatus, Variables};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::recovery;
 

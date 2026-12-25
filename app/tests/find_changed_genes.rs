@@ -12,19 +12,14 @@
 //!
 //! Against a test-owned sandhilld and a temporary home with IRkernel. R's
 //! installed libraries are only read. Skips (with a message) unless
-//! sandhilld is built and R has IRkernel; the run also needs DESeq2. A
-//! file of its own, so its `HOME` is its own process's (the reason said
-//! once is `find_changed_genes_reasons.rs`).
-
-#![cfg(target_os = "macos")]
+//! sandhilld is built and R has IRkernel; the run also needs DESeq2. The
+//! reason said once is `find_changed_genes_reasons.rs`.
 
 use std::{path::Path, time::Duration};
 
 use sandhill_proto::{GuidedStepId, QuickLowExpression, QuickRequest, skips};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::airway::{Airway, airway, changed_rail, no_deseq2, no_pinned_pubomixr, record};
 use support::recovery;

@@ -8,18 +8,13 @@
 //! driver, against a test-owned sandhilld, a temporary home and a stand-in
 //! Claude Code that signs itself in; it never contacts a provider.
 //!
-//! Skips when sandhilld is missing. A file of its own, so its `HOME` is its
-//! own process's.
-
-#![cfg(target_os = "macos")]
+//! Skips when sandhilld is missing.
 
 use std::{os::unix::fs::PermissionsExt as _, process::Stdio, time::Duration};
 
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// A stand-in for Claude Code: `auth status` says whether it is signed in;
 /// run with nothing, it shows its sign-in, signs in, shows the note after

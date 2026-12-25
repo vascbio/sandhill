@@ -16,10 +16,7 @@
 //! - Switched to Light, nothing is under either page: the column shows
 //!   through, as before; switched back to Dark, white again.
 //!
-//! Skips (with a message) when sandhilld isn't built. A file of its own,
-//! so its `HOME` and appearance are its own process's.
-
-#![cfg(target_os = "macos")]
+//! Skips (with a message) when sandhilld isn't built.
 
 use std::process::Stdio;
 use std::time::Duration;
@@ -27,9 +24,7 @@ use std::time::Duration;
 use nsh_core::platform::ColorScheme;
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// The page under the cell whose notebook id is `cell`.
 fn page(cell: &str) -> String {

@@ -12,16 +12,12 @@
 //! Skips (with a message) without sandhilld, or without a Python with
 //! ipykernel (`SANDHILL_TEST_PYTHON` or `tests/.venv`).
 
-#![cfg(target_os = "macos")]
-
 use std::{process::Stdio, time::Duration};
 
 use nsh_testing::Headless;
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// How many texts on screen start with `words` ("running ", "took ").
 fn starting(screen: &nsh_testing::Screen, words: &str) -> usize {

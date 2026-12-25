@@ -9,8 +9,6 @@
 //! Needs what each Guide's own tests need (`guide_ai*.rs`), and skips with
 //! a message as they do.
 
-#![cfg(target_os = "macos")]
-
 use std::cell::RefCell;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -25,9 +23,7 @@ use sandhill_proto::{
 };
 use serde_json::{Value, json};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use common::steps::{Agent, opens};
 use support::guide_bench::{self, blots_world, qpcr_world};
@@ -39,7 +35,7 @@ use support::guide_world::{
     World, atac_world, cells_world, changed_world, chip_world, record, try_call,
 };
 use support::outside::{
-    begin, close_project, is_told, nothing_to_say, open_on_welcome, press_notice, told,
+    close_project, is_told, nothing_to_say, open_on_welcome, press_notice, told,
 };
 use support::{recovery, wait_outside};
 
@@ -139,19 +135,16 @@ fn wait_outside_on(app: &mut Headless, what: &str, done: impl Fn(&Headless) -> b
 
 #[test]
 fn bulk_rnaseqs_quality_check_runs_from_its_card() {
-    let _alone = begin();
     runs_from_its_card(changed_world(), QUALITY);
 }
 
 #[test]
 fn atacseqs_quality_check_runs_from_its_card() {
-    let _alone = begin();
     runs_from_its_card(atac_world("codex"), QUALITY);
 }
 
 #[test]
 fn chipseqs_quality_check_runs_from_its_card() {
-    let _alone = begin();
     let choice = ChipChoice {
         method: ChipMethod::ChipSeq,
         antibody: "CTCF".into(),
@@ -163,7 +156,6 @@ fn chipseqs_quality_check_runs_from_its_card() {
 
 #[test]
 fn single_cells_quality_check_runs_from_its_card() {
-    let _alone = begin();
     let Some(w) = cells_world("codex", GuidedLanguage::R) else {
         return;
     };
@@ -180,19 +172,16 @@ fn single_cells_quality_check_runs_from_its_card() {
 
 #[test]
 fn rtqpcrs_compare_groups_runs_from_its_card() {
-    let _alone = begin();
     runs_from_its_card(qpcr_world("codex"), COMPARE);
 }
 
 #[test]
 fn western_blots_compare_groups_runs_from_its_card() {
-    let _alone = begin();
     runs_from_its_card(blots_world("codex"), COMPARE);
 }
 
 #[test]
 fn immunofluorescences_image_check_runs_from_its_card() {
-    let _alone = begin();
     let w = guide_bench::cells_world("codex");
     runs_from_its_card(w, GuidedStepId::ImageQuality);
 }
@@ -201,7 +190,6 @@ fn immunofluorescences_image_check_runs_from_its_card() {
 /// project's Python has no omicverse, so Run stays off.
 #[test]
 fn a_card_says_why_it_cant_run_here() {
-    let _alone = begin();
     let Some(w) = cells_world("codex", GuidedLanguage::Python) else {
         return;
     };
@@ -223,7 +211,6 @@ fn a_card_says_why_it_cant_run_here() {
 /// answered neither Recent nor macOS has it any more.
 #[test]
 fn a_card_that_waits_is_told_outside_its_project() {
-    let _alone = begin();
     let Some(w) = qpcr_world("codex") else {
         return;
     };
@@ -372,7 +359,6 @@ fn picks(app: &mut Headless, w: &World, method: &str) {
 /// and with no window there.
 #[test]
 fn a_later_step_keeps_its_choices_as_the_project_closes() {
-    let _alone = begin();
     let Some(w) = unchanged_world() else {
         return;
     };
@@ -400,7 +386,6 @@ fn a_later_step_keeps_its_choices_as_the_project_closes() {
 /// have used that, and it does with the project closed.
 #[test]
 fn a_later_step_takes_the_choices_that_the_window_closed_with() {
-    let _alone = begin();
     let Some(w) = unchanged_world() else {
         return;
     };
@@ -435,7 +420,6 @@ fn a_lost_connection_undoes_no_choice() {
 }
 
 fn chosen_after_run(lost: bool) {
-    let _alone = begin();
     let Some(mut w) = unchanged_world() else {
         return;
     };
@@ -469,7 +453,6 @@ fn chosen_after_run(lost: bool) {
 /// ran with.
 #[test]
 fn a_choice_counts_when_the_connection_drops() {
-    let _alone = begin();
     let Some(w) = unchanged_world() else {
         return;
     };
@@ -529,7 +512,6 @@ fn connects_again(app: &mut Headless) {
 /// the page of the other, so the step begins with it whichever starts it.
 #[test]
 fn a_choice_in_another_window_is_on_this_page_too() {
-    let _alone = begin();
     let Some(w) = unchanged_world() else {
         return;
     };
@@ -578,7 +560,6 @@ fn a_choice_in_another_window_is_on_this_page_too() {
 /// step doesn't start with others in their place, and the agent hears why.
 #[test]
 fn a_later_step_whose_choices_cant_be_read_doesnt_start() {
-    let _alone = begin();
     let Some(w) = unchanged_world() else {
         return;
     };
@@ -628,7 +609,6 @@ fn a_later_step_whose_choices_cant_be_read_doesnt_start() {
 /// changed under a waiting card, they are a change as any other.
 #[test]
 fn a_card_whose_later_steps_choices_changed_cant_run() {
-    let _alone = begin();
     let Some(w) = unchanged_world() else {
         return;
     };
@@ -656,7 +636,6 @@ fn a_card_whose_later_steps_choices_changed_cant_run() {
 /// half made by then can't, and its page says whose step it is.
 #[test]
 fn a_later_step_says_that_it_begins_by_itself() {
-    let _alone = begin();
     let Some(w) = unchanged_world() else {
         return;
     };
@@ -698,7 +677,6 @@ fn a_later_step_says_that_it_begins_by_itself() {
 /// doesn't take it for a run.
 #[test]
 fn an_applied_suggestion_is_there_when_the_project_opens_again() {
-    let _alone = begin();
     let Some(w) = changed_world() else {
         return;
     };
@@ -785,7 +763,6 @@ fn changes(w: &World) -> Vec<(String, Option<String>, String)> {
 /// another.
 #[test]
 fn a_card_says_a_choice_that_the_page_has_already() {
-    let _alone = begin();
     let Some(w) = unchanged_world() else {
         return;
     };
@@ -811,7 +788,6 @@ fn a_card_says_a_choice_that_the_page_has_already() {
 /// Asked for with the project closed, the page has it as it opens.
 #[test]
 fn a_card_says_sandhills_own_choice_when_the_agent_names_it() {
-    let _alone = begin();
     let Some(w) = unchanged_world() else {
         return;
     };
@@ -836,7 +812,6 @@ fn a_card_says_sandhills_own_choice_when_the_agent_names_it() {
 /// starts on Sandhill's own choice: the card says that it changes this one.
 #[test]
 fn a_card_says_what_it_changes_on_the_page_there_is_now() {
-    let _alone = begin();
     let Some(w) = unchanged_world() else {
         return;
     };
@@ -859,7 +834,6 @@ fn a_card_says_what_it_changes_on_the_page_there_is_now() {
 /// The batches are said and guarded as the method is.
 #[test]
 fn a_card_says_the_batches_that_the_page_has_already() {
-    let _alone = begin();
     let Some(w) = unchanged_world() else {
         return;
     };
@@ -894,7 +868,6 @@ fn a_card_says_the_batches_that_the_page_has_already() {
 /// was typed is the one they are found with.
 #[test]
 fn clusters_keep_the_resolution_that_was_typed() {
-    let _alone = begin();
     let Some(w) = cells_world("codex", GuidedLanguage::R) else {
         return;
     };

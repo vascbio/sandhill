@@ -5,7 +5,7 @@
 //! the pointer with their hover wash. On nsh's headless driver, in a home
 //! of its own.
 
-#![cfg(target_os = "macos")]
+use crate::common;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -69,6 +69,9 @@ fn Controls() -> impl IntoElement {
 
 #[test]
 fn controls_keep_the_arrow() {
+    if common::ran_apart() {
+        return;
+    }
     let home = tempfile::tempdir().unwrap();
     // SAFETY: this is the only test in the process and the app has not started.
     unsafe {

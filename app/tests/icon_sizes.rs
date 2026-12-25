@@ -4,7 +4,7 @@
 //! the title bar's are 2 larger, ticks 4 smaller. In a window already
 //! open, on nsh's headless driver, with a home of its own.
 
-#![cfg(target_os = "macos")]
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -55,6 +55,9 @@ fn width(app: &Headless, selector: &str) -> f64 {
 
 #[test]
 fn icons_grow_with_the_text_and_keep_one_line() {
+    if common::ran_apart() {
+        return;
+    }
     let home = tempfile::tempdir().unwrap();
     // SAFETY: this is the only test in the process and the app has not started.
     unsafe {

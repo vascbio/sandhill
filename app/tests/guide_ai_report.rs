@@ -1,15 +1,11 @@
 //! A completed Bulk RNA-seq Report writes methods.txt beside the analysis.
 //! A new AI conversation starts with the Guide chip alone.
 
-#![cfg(target_os = "macos")]
-
 use std::{fs, path::Path, time::Duration};
 
 use sandhill_proto::{Call, GuidedReportWritten, QuickCard, REPORT_METHODS};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 use support::{guide_world::world, recovery};
 

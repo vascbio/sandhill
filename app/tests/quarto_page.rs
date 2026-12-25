@@ -22,8 +22,6 @@
 //! `sandhilld` or a Python with ipykernel (`SANDHILL_TEST_PYTHON`, else
 //! `tests/.venv`).
 
-#![cfg(target_os = "macos")]
-
 use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
@@ -32,9 +30,7 @@ use nsh_core::PasteEvent;
 use nsh_core::geometry::{px, size};
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 const REPORT: &str = r##"---
 title: "Gene results"

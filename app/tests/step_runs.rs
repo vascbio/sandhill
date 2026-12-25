@@ -17,8 +17,6 @@
 //! Needs what `guide_stop.rs` needs, and skips with a message as it does.
 //! R's installed libraries are only read.
 
-#![cfg(target_os = "macos")]
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -30,11 +28,8 @@ use sandhill_proto::{
 };
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
-use support::guide_bench::alone;
 use support::guide_held::{
     LONG, answers, close, ends_soon, hold, name, omicverse_in_name, open, open_again, press_close,
     python_stand_in, running, samples, sessions, slow_steps, stands, start_step, steps_r, told,
@@ -104,7 +99,6 @@ fn close_project(app: &mut Headless, w: &World, button: &str) -> (String, Vec<St
 
 #[test]
 fn a_closed_projects_step_goes_on_and_is_joined() {
-    let _alone = alone();
     let Some((w, mut app, guide)) = held() else {
         return;
     };
@@ -151,7 +145,6 @@ fn a_closed_projects_step_goes_on_and_is_joined() {
 /// `~/data` is: the same analysis, with its one step and its one R.
 #[test]
 fn opened_by_a_link_the_step_is_joined_too() {
-    let _alone = alone();
     let Some((w, mut app, guide)) = held() else {
         return;
     };
@@ -180,7 +173,6 @@ fn opened_by_a_link_the_step_is_joined_too() {
 /// one's isn't there.
 #[test]
 fn a_result_that_gave_way_is_told() {
-    let _alone = alone();
     let Some((w, mut app, _)) = held() else {
         return;
     };
@@ -211,7 +203,6 @@ fn a_result_that_gave_way_is_told() {
 
 #[test]
 fn a_step_that_finished_meanwhile_says_when() {
-    let _alone = alone();
     let Some((w, mut app, guide)) = held() else {
         return;
     };
@@ -250,7 +241,6 @@ fn a_step_that_finished_meanwhile_says_when() {
 /// Opened again as the step's R is still ending: Run waits for the next one.
 #[test]
 fn opened_again_at_once_the_step_runs_again() {
-    let _alone = alone();
     let Some((w, mut app, _)) = held() else {
         return;
     };
@@ -267,7 +257,6 @@ fn opened_again_at_once_the_step_runs_again() {
 
 #[test]
 fn a_step_whose_r_stopped_meanwhile_says_so_until_it_runs_again() {
-    let _alone = alone();
     let Some((w, mut app, guide)) = held() else {
         return;
     };
@@ -295,7 +284,6 @@ fn a_step_whose_r_stopped_meanwhile_says_so_until_it_runs_again() {
 
 #[test]
 fn quitting_leaves_the_step_to_the_background_program() {
-    let _alone = alone();
     let Some((w, mut app, guide)) = held() else {
         return;
     };
@@ -337,7 +325,6 @@ fn stopped(w: &World) {
 
 #[test]
 fn stop_all_stops_the_step() {
-    let _alone = alone();
     let Some((mut w, mut app, _)) = held() else {
         return;
     };
@@ -357,7 +344,6 @@ fn stop_all_stops_the_step() {
 /// The step's R lives on, and the next daemon takes both up again.
 #[test]
 fn a_daemon_killed_under_the_window_loses_nothing() {
-    let _alone = alone();
     let Some((mut w, mut app, guide)) = held() else {
         return;
     };
@@ -389,7 +375,6 @@ fn a_daemon_killed_under_the_window_loses_nothing() {
 /// saying it once the tables are read.
 #[test]
 fn a_step_that_failed_meanwhile_says_why() {
-    let _alone = alone();
     let Some((w, mut app, _)) = held() else {
         return;
     };
@@ -421,7 +406,6 @@ fn lose_what_it_makes(w: &World) {
 /// waited for the step are read after it, and leave what it said.
 #[test]
 fn a_joined_step_that_fails_says_why_too() {
-    let _alone = alone();
     let Some((w, mut app, _)) = held() else {
         return;
     };
@@ -472,7 +456,6 @@ fn start_elsewhere(app: &mut Headless, w: &World, session: &str) -> StepRun {
 /// and can stop it; and it goes on when both are closed.
 #[test]
 fn another_windows_step_in_python_is_followed_stopped_and_joined() {
-    let _alone = alone();
     let Some(w) = cells_world("claude", GuidedLanguage::Python) else {
         return;
     };
@@ -635,7 +618,6 @@ fn waits_for_a_window(w: &World, opened: impl FnOnce() -> Headless) {
 
 #[test]
 fn an_agents_card_goes_on_after_closing() {
-    let _alone = alone();
     let Some((w, mut app, guide)) = approved() else {
         return;
     };
@@ -651,7 +633,6 @@ fn an_agents_card_goes_on_after_closing() {
 
 #[test]
 fn an_agents_card_waits_for_the_window_once_a_choice_changed() {
-    let _alone = alone();
     let Some((w, mut app, guide)) = approved() else {
         return;
     };
@@ -672,7 +653,6 @@ fn an_agents_card_waits_for_the_window_once_a_choice_changed() {
 /// and nothing of the card runs.
 #[test]
 fn stop_kernels_and_close_ends_an_agents_card() {
-    let _alone = alone();
     let Some((w, mut app, guide)) = approved() else {
         return;
     };

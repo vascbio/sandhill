@@ -18,8 +18,6 @@
 //! `guide_ai_cells.rs` need, and skips with a message as they do. R's
 //! installed libraries are only read.
 
-#![cfg(target_os = "macos")]
-
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
@@ -33,11 +31,9 @@ use sandhill_proto::{
 };
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
-use support::guide_bench::{alone, blots_world, qpcr_world};
+use support::guide_bench::{blots_world, qpcr_world};
 use support::guide_held::{hold, omicverse_packages, python_stand_in, samples, sessions};
 use support::guide_peaks::{call, open_step, step, texts, wait_for, wait_record};
 use support::guide_world::{
@@ -125,7 +121,6 @@ fn runs(app: &mut Headless, w: &World, id: GuidedStepId, lines: usize) {
 
 #[test]
 fn stop_right_after_run_stops_a_single_cell_step() {
-    let _alone = alone();
     let Some(w) = cells_world("codex", GuidedLanguage::R) else {
         return;
     };
@@ -195,7 +190,6 @@ fn says_whose_results(app: &mut Headless, unused: &str) {
 fn stop_after_a_changed_choice_shows_the_older_cells_again() {
     use GuidedStatus::{Done, OutOfDate};
     let clusters = GuidedStepId::Clusters;
-    let _alone = alone();
     let Some(w) = cells_world("codex", GuidedLanguage::R) else {
         return;
     };
@@ -265,7 +259,6 @@ fn stop_after_a_changed_choice_shows_the_older_cells_again() {
 fn stop_after_an_applied_suggestion_shows_the_older_genes_again() {
     use GuidedStatus::{Done, OutOfDate, Warning};
     let changed = GuidedStepId::Changed;
-    let _alone = alone();
     let Some(w) = world(true) else {
         return;
     };
@@ -333,7 +326,6 @@ fn stop_after_a_changed_choice_shows_the_older_cells_again_in_python() {
         GuidedStepId::Clusters,
         GuidedStepId::Markers,
     ];
-    let _alone = alone();
     let Some(w) = cells_world("claude", GuidedLanguage::Python) else {
         return;
     };
@@ -451,7 +443,6 @@ fn stop_after_a_changed_choice_shows_the_older_cells_again_in_python() {
 
 #[test]
 fn stop_right_after_run_stops_a_step_on_counts_and_peaks() {
-    let _alone = alone();
     let chip = ChipChoice {
         method: ChipMethod::CutRun,
         target: ChipTarget::Factor,
@@ -481,7 +472,6 @@ fn stop_right_after_run_stops_a_step_on_counts_and_peaks() {
 
 #[test]
 fn stop_right_after_run_stops_an_agents_step_on_bench_data() {
-    let _alone = alone();
     let compare = GuidedStepId::CompareGroups;
     for w in [qpcr_world("codex"), blots_world("codex")]
         .into_iter()

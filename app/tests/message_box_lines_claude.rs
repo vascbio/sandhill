@@ -5,8 +5,6 @@
 //! home, an isolated daemon and a stand-in Claude Code; it never contacts
 //! a provider.
 
-#![cfg(target_os = "macos")]
-
 use std::{path::Path, process::Stdio, time::Duration};
 
 use nsh_core::{
@@ -18,9 +16,7 @@ use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 use serde_json::Value;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 fn config<C: nsh_core::element::Component>() -> EngineConfig
 where

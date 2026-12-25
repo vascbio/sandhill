@@ -8,10 +8,7 @@
 //! are saved with the project and come back when it is opened.
 //!
 //! Against a test-owned sandhilld and a temporary home. Skips (with a
-//! message) when sandhilld isn't built. A file of its own, so its `HOME` is
-//! its own process's.
-
-#![cfg(target_os = "macos")]
+//! message) when sandhilld isn't built.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -20,9 +17,7 @@ use std::time::Duration;
 use nsh_testing::Headless;
 use sandhill_proto::{Call, GuidedKind, GuidedLanguage, client};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// One call to the test's daemon, on a connection of its own.
 fn call<T: serde::de::DeserializeOwned>(socket: &Path, request: Call) -> T {

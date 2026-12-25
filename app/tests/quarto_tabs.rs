@@ -13,8 +13,6 @@
 //! The results were saved by an earlier run, so no kernel is needed. Skips
 //! (with a message) without `sandhilld`.
 
-#![cfg(target_os = "macos")]
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -22,9 +20,7 @@ use nsh_core::geometry::{px, size};
 use nsh_testing::Headless;
 use sandhill_proto::{Call, GuidedKind, GuidedLanguage};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::recovery;
 

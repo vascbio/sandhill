@@ -8,8 +8,6 @@
 //! Needs what `guide_ai_bench.rs` needs, with ggplot2 in R, and skips with a
 //! message as it does.
 
-#![cfg(target_os = "macos")]
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -17,11 +15,9 @@ use base64::Engine as _;
 use nsh_testing::Headless;
 use sandhill_proto::{GUIDED_RECORD, GuidedFigure, GuidedStepId, QuickPlot};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
-use support::guide_bench::{alone, qpcr_two_references_world, qpcr_world};
+use support::guide_bench::{qpcr_two_references_world, qpcr_world};
 use support::guide_peaks::{open_step, step, texts, wait_for, wait_record};
 use support::guide_world::{World, record};
 use support::recovery;
@@ -34,7 +30,6 @@ const PNG: &str =
 
 #[test]
 fn rtqpcr_shows_the_figures_its_steps_saved() {
-    let _alone = alone();
     let Some(mut w) = qpcr_world("codex") else {
         return;
     };
@@ -98,7 +93,6 @@ fn rtqpcr_shows_the_figures_its_steps_saved() {
 
 #[test]
 fn one_reference_gene_shows_its_figure_and_why_there_is_no_other() {
-    let _alone = alone();
     let Some(w) = qpcr_world("codex") else {
         return;
     };
@@ -107,7 +101,6 @@ fn one_reference_gene_shows_its_figure_and_why_there_is_no_other() {
 
 #[test]
 fn two_reference_genes_show_their_figure_and_why_there_is_no_other() {
-    let _alone = alone();
     let Some(w) = qpcr_two_references_world("codex") else {
         return;
     };

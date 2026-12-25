@@ -18,8 +18,6 @@
 //! without `sandhilld` or a Python with ipykernel (`SANDHILL_TEST_PYTHON`,
 //! else `tests/.venv`).
 
-#![cfg(target_os = "macos")]
-
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
@@ -27,9 +25,7 @@ use std::time::{Duration, Instant, SystemTime};
 use nsh_core::PasteEvent;
 use serde_json::{Value, json};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::document::{document_until, unsaved, write_later};
 use support::left::{self, LONG, SOON, Screen};

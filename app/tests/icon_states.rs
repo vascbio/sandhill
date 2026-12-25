@@ -4,7 +4,7 @@
 //! button answers in a 20-point area. On nsh's headless driver, in a home
 //! of its own (the light appearance, as the headless driver draws).
 
-#![cfg(target_os = "macos")]
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -65,6 +65,9 @@ fn side(app: &Headless, selector: &str) -> (f32, f32) {
 
 #[test]
 fn icon_buttons_follow_one_rule_for_states() {
+    if common::ran_apart() {
+        return;
+    }
     let home = tempfile::tempdir().unwrap();
     // SAFETY: this is the only test in the process and the app has not started.
     unsafe {

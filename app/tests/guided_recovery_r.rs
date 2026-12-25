@@ -4,16 +4,11 @@
 //!
 //! Skips (with a message) unless sandhilld is built, R has IRkernel and the
 //! single-cell packages the Quality check uses, and the PBMC3k matrix is
-//! local. R's installed libraries are only read. A file of its own, so its
-//! `HOME` is its own process's.
-
-#![cfg(target_os = "macos")]
+//! local. R's installed libraries are only read.
 
 use sandhill_proto::{Call, GuidedKind, GuidedLanguage};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::recovery;
 

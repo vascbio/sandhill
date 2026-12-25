@@ -3,10 +3,8 @@
 //! confirmed as far as the first step an agent may ask for. The numbers
 //! are made up, of human genes and proteins; no picture is opened.
 
-use std::ffi::OsString;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use sandhill_proto::{
     BLOTS_LOADING, BLOTS_NORMALISED, BLOTS_SAMPLES, Call, GUIDED_RECORD, GuidedAnalysis,
@@ -17,38 +15,6 @@ use serde_json::{Value, json};
 
 use super::guide_world::{SAMPLES, Study, World, record, world_with};
 use super::recovery;
-
-/// One test at a time, held from its first line to its last: each test puts
-/// its own home folder, daemon and agents in this process's environment.
-/// Two tests of one file otherwise run side by side in it, and the one after
-/// would find the first one's deleted folders there and skip itself.
-pub struct Alone {
-    before: Vec<(OsString, OsString)>,
-    _turn: MutexGuard<'static, ()>,
-}
-
-pub fn alone() -> Alone {
-    static ONE: Mutex<()> = Mutex::new(());
-    let turn = ONE.lock().unwrap_or_else(PoisonError::into_inner);
-    Alone {
-        before: std::env::vars_os().collect(),
-        _turn: turn,
-    }
-}
-
-impl Drop for Alone {
-    fn drop(&mut self) {
-        // SAFETY: the file's other test is still waiting for its turn.
-        unsafe {
-            for (name, _) in std::env::vars_os() {
-                std::env::remove_var(name);
-            }
-            for (name, value) in &self.before {
-                std::env::set_var(name, value);
-            }
-        }
-    }
-}
 
 /// RT-qPCR: two plates, three samples a group, confirmed through Reference
 /// genes, so its groups can be compared.

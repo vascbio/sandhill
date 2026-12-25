@@ -8,7 +8,7 @@
 //! A checkbox's ring sits on its box, not around its words. On nsh's headless driver, in a home
 //! of its own (the light appearance, as the headless driver draws).
 
-#![cfg(target_os = "macos")]
+use crate::common;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -59,6 +59,9 @@ fn ring(rings: &Rings, id: NodeId) -> Option<(f32, f32, u32)> {
 
 #[test]
 fn the_keyboard_shows_one_ring() {
+    if common::ran_apart() {
+        return;
+    }
     let home = tempfile::tempdir().unwrap();
     // SAFETY: this is the only test in the process and the app has not started.
     unsafe {

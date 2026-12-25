@@ -12,17 +12,13 @@
 //!
 //! Skips (with a message) when sandhilld isn't built.
 
-#![cfg(target_os = "macos")]
-
 use std::process::Stdio;
 use std::time::Duration;
 
 use nsh_core::geometry::{Bounds, Points, point, px, size};
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 fn bounds(app: &Headless, selector: &str) -> Bounds<Points> {
     app.screen()

@@ -12,15 +12,11 @@
 //! The counts are made up and name human genes. Skips (with a message)
 //! without `sandhilld` or a Python for the stand-in.
 
-#![cfg(target_os = "macos")]
-
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::left::LONG;
 use support::quarto_agent::{self, COUNTS, Page, REPORT, TOP};

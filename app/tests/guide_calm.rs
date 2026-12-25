@@ -10,10 +10,7 @@
 //!
 //! Against a test-owned sandhilld and a temporary home with IRkernel. R's
 //! installed libraries are only read. Skips (with a message) unless
-//! sandhilld is built and R has IRkernel. A file of its own, so its `HOME`
-//! is its own process's.
-
-#![cfg(target_os = "macos")]
+//! sandhilld is built and R has IRkernel.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -24,9 +21,7 @@ use sandhill_proto::{
     QuickDifferentialInfo, QuickPlot, QuickRequest, QuickSettings, QuickTableKind,
 };
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::recovery;
 

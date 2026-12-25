@@ -9,10 +9,7 @@
 //!
 //! On nsh's headless driver, against a test-owned sandhilld, a guided Bulk
 //! RNA-seq analysis of made-up human (LNCaP) counts and a Codex stand-in;
-//! it never contacts a provider and sends nothing. A file of its own, so
-//! its `HOME` is its own process's.
-
-#![cfg(target_os = "macos")]
+//! it never contacts a provider and sends nothing.
 
 use std::time::Duration;
 
@@ -20,9 +17,7 @@ use nsh_core::geometry::{Bounds, Points, point, px, size};
 use nsh_testing::{DragOptions, Headless};
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 use support::guide_world::world;
 use support::recovery;

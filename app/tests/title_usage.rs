@@ -10,15 +10,11 @@
 //! which reports "5-hour: 31% used" by itself; it never contacts a
 //! provider.
 
-#![cfg(target_os = "macos")]
-
 use std::{process::Stdio, time::Duration};
 
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// Left and right, in points.
 fn edges(s: &nsh_testing::Screen, selector: &str) -> (f32, f32) {

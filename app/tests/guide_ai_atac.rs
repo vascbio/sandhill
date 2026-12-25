@@ -8,25 +8,19 @@
 //!
 //! Needs what `guide_ai.rs` needs, and skips with a message as it does.
 
-#![cfg(target_os = "macos")]
-
 use std::time::Duration;
 
 use sandhill_proto::{Call, GuideSuggestionState, GuidedStatus, GuidedStepId};
 use serde_json::Value;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
-use support::guide_bench::alone;
 use support::guide_peaks::{call, more_cores, open_step, step, texts, wait_for, works};
 use support::guide_world::{atac_world, record};
 use support::recovery;
 
 #[test]
 fn the_ai_works_the_atac_guide() {
-    let _alone = alone();
     let Some(w) = atac_world("codex") else {
         return;
     };
@@ -37,7 +31,6 @@ fn the_ai_works_the_atac_guide() {
 /// peaks, and Apply starts nothing.
 #[test]
 fn suggested_cores_wait_for_the_analysts_start() {
-    let _alone = alone();
     let Some(mut w) = atac_world("codex") else {
         return;
     };

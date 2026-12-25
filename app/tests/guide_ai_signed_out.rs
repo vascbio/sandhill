@@ -6,18 +6,13 @@
 //! counts as signed out. It signs in to nothing.
 //!
 //! Skips (with a message) unless sandhilld is built, R has IRkernel and
-//! jsonlite and the test Python is there. A file of its own, so its `HOME`
-//! is its own process's.
-
-#![cfg(target_os = "macos")]
+//! jsonlite and the test Python is there.
 
 use std::time::Duration;
 
 use sandhill_proto::GuidedStepId;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 use support::guide_world::{PCA, WARNING, record, step_index, world};
 use support::recovery;

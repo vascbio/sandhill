@@ -6,16 +6,12 @@
 //! Skips (with a message) when sandhilld isn't built or no Python kernel is
 //! installed. It never reaches PyPI or CRAN for updates.
 
-#![cfg(target_os = "macos")]
-
 use std::process::Stdio;
 use std::time::Duration;
 
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 #[test]
 fn packages_list_filter_and_the_install_review() {

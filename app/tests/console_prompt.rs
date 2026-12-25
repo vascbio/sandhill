@@ -10,8 +10,6 @@
 //! Skips (with a message) without sandhilld, or without `ark` and `R` on
 //! PATH.
 
-#![cfg(target_os = "macos")]
-
 use std::{
     process::Stdio,
     time::{Duration, Instant},
@@ -20,9 +18,7 @@ use std::{
 use nsh_testing::Headless;
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// How many lines the draft shows: the editor's height in code lines (20
 /// points at the default code size).

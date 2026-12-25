@@ -5,17 +5,13 @@
 //!
 //! Needs what `guide_ai.rs` needs, and skips with a message as it does.
 
-#![cfg(target_os = "macos")]
-
 use std::path::Path;
 use std::time::Duration;
 
 use sandhill_proto::{GUIDE_SUGGESTIONS, GuidedStepId};
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 use support::guide_peaks::{call, open_step, pick_claude, step, texts, wait_for, wait_record};
 use support::guide_world::{claude_world, record};

@@ -15,8 +15,6 @@
 //! Skips (with a message) when sandhilld isn't built or the test's Python
 //! lacks ipykernel or pandas.
 
-#![cfg(target_os = "macos")]
-
 use std::{
     process::Stdio,
     sync::{Arc, Mutex},
@@ -32,9 +30,7 @@ use nsh_core::{
 use nsh_testing::{DragOptions, Headless};
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use sandhill_proto::skips;
 use support::data_grid::{click_cell, hit_layer};

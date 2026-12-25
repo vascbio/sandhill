@@ -10,8 +10,6 @@
 //! It doesn't use the internet: nsh's headless driver loads no picture.
 //! Restricted Mode is in `quarto_web_restricted.rs`.
 
-#![cfg(target_os = "macos")]
-
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
@@ -19,9 +17,7 @@ use std::time::Duration;
 use nsh_core::geometry::{px, size};
 use resvg::tiny_skia::Pixmap;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::left::{Screen, start};
 

@@ -1,13 +1,11 @@
 //! What Sandhill says of a project outside it: Recent's rows, and the
 //! notifications, which a test's app records and never posts.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use nsh_testing::Headless;
 use sandhill::notifications::{Act, recorded};
 
-use super::guide_bench::alone;
 use super::guide_held::{LONG, answers, name, press_close};
 use super::guide_peaks::wait_for;
 use super::guide_world::World;
@@ -16,26 +14,14 @@ use super::{recovery, wait_outside, welcome_back};
 /// Welcome's page of that name.
 const RECENT: &str = "id:page-projects";
 
-/// How many notifications the tests before this one left: the list is the
-/// whole program's, and their projects have the same name.
-static BEFORE: AtomicUsize = AtomicUsize::new(0);
-
-/// One test at a time, each with only its own notifications.
-pub fn begin() -> impl Drop {
-    let alone = alone();
-    BEFORE.store(recorded().len(), Ordering::SeqCst);
-    alone
-}
-
 /// What was shown for `w`'s steps: each notification's id, title and words.
 pub fn told(w: &World) -> Vec<[String; 3]> {
     let ours = format!("{}: ", name(w));
-    let all = recorded().into_iter().skip(BEFORE.load(Ordering::SeqCst));
-    all.filter_map(|act| match act {
+    let shown = recorded().into_iter().filter_map(|act| match act {
         Act::Show { id, title, body } if title.starts_with(&ours) => Some([id, title, body]),
         _ => None,
-    })
-    .collect()
+    });
+    shown.collect()
 }
 
 pub fn is_told(app: &mut Headless, w: &World, times: usize) {

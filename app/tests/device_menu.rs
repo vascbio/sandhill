@@ -10,14 +10,11 @@
 //! the check aid, as this Mac's menu offers it only while connecting),
 //! Connect, and Restart
 //! sandhilld, all on the test's own daemon: the project and its document
-//! come back each time. Its own file, so its own process (the test sets
-//! HOME and the daemon's variables). A daemon Restart starts is in the
-//! test's state folder, so the folder's clean-up stops it.
+//! come back each time. A daemon Restart starts is in the test's state folder,
+//! so the folder's clean-up stops it.
 //!
 //! Skips (with a message) when sandhilld isn't built; the KERNELS part
 //! only when no Python kernel is installed.
-
-#![cfg(target_os = "macos")]
 
 use std::path::Path;
 use std::process::Stdio;
@@ -26,9 +23,7 @@ use std::time::Duration;
 use nsh_testing::Headless;
 use sandhill_proto::{FileOutputs, SessionInfo, client, skips};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 fn daemon_probe<T>(
     socket: &Path,

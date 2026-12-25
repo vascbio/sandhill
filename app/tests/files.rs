@@ -13,17 +13,13 @@
 //!
 //! Skips (with a message) when sandhilld isn't built.
 
-#![cfg(target_os = "macos")]
-
 use std::process::Stdio;
 use std::time::Duration;
 
 use nsh_testing::Headless;
 use sandhill_proto::skips;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 #[test]
 fn files_actions_the_viewer_and_the_csv_question() {

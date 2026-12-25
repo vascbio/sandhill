@@ -1,4 +1,4 @@
-#![cfg(target_os = "macos")]
+use crate::common;
 
 use std::time::Duration;
 
@@ -44,6 +44,9 @@ fn Documents() -> impl IntoElement {
 
 #[test]
 fn document_code_uses_the_surrounding_text_size() {
+    if common::ran_apart() {
+        return;
+    }
     let home = tempfile::tempdir().unwrap();
     let settings = home.path().join(sandhill_proto::APP_PATH);
     std::fs::create_dir_all(&settings).unwrap();

@@ -6,8 +6,6 @@
 //! Compare groups runs in real R. Needs what `qpcr_figures.rs` needs, and
 //! skips with a message as it does.
 
-#![cfg(target_os = "macos")]
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -18,15 +16,13 @@ use sandhill_proto::{
 };
 use serde_json::{Value, json};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 use support::bench_errors::{
     BLOTS_SETTLED, COMPARE, End, choose, close, drawn, on_page, open, open_with, press_once_on,
     signal_r,
 };
-use support::guide_bench::{alone, blots_measured_world};
+use support::guide_bench::blots_measured_world;
 use support::guide_held::{LONG, answers, ends_soon, open_again, press_close, sessions};
 use support::guide_peaks::{open_step, report, step, texts, wait_for, wait_record};
 use support::guide_world::{World, record};
@@ -151,9 +147,7 @@ fn numbers(w: &World) -> Value {
 }
 
 /// The numbers of an analysis whose control is Enza from the start.
-fn fresh(test: Option<&str>) -> Option<Value> {
-    let _alone = alone();
-    let w = blots_measured_world("codex")?;
+fn fresh(w: World, test: Option<&str>) -> Value {
     let mut app = open(&w);
     normalise_with(&mut app, &w, "Enza");
     drawn(&mut app, &w, NORMALISE);
@@ -168,14 +162,12 @@ fn fresh(test: Option<&str>) -> Option<Value> {
     }
     let numbers = numbers(&w);
     close(app, w);
-    Some(numbers)
+    numbers
 }
 
 /// The numbers after the groups were compared with Vehicle, with `test`, and
 /// the control was changed to Enza in Normalise.
-fn changed(test: Option<&str>) -> Option<Value> {
-    let _alone = alone();
-    let w = blots_measured_world("codex")?;
+fn changed(w: World, test: Option<&str>) -> Value {
     let mut app = open(&w);
     compare_first(&mut app, &w);
     if test.is_some() {
@@ -191,13 +183,16 @@ fn changed(test: Option<&str>) -> Option<Value> {
     runs_with(&mut app, &w, "Enza");
     let numbers = numbers(&w);
     close(app, w);
-    Some(numbers)
+    numbers
 }
 
 fn the_same_as_from_the_start(test: Option<&str>) {
-    let (Some(changed), Some(fresh)) = (changed(test), fresh(test)) else {
+    // Both are made before the app opens either.
+    let worlds = [(); 2].map(|()| blots_measured_world("codex"));
+    let [Some(first), Some(second)] = worlds else {
         return;
     };
+    let (changed, fresh) = (changed(first, test), fresh(second, test));
     let rows = fresh["facts"]["rows"].as_array().unwrap();
     assert_eq!(rows.len(), 2, "{rows:?}");
     assert!(
@@ -227,7 +222,6 @@ fn so_it_does_with_welchs_anova() {
 /// comparison with the one before is put away, with the report after it.
 #[test]
 fn the_control_picked_last_is_on_both_pages() {
-    let _alone = alone();
     let Some(w) = blots_measured_world("codex") else {
         return;
     };
@@ -284,7 +278,6 @@ fn the_control_picked_last_is_on_both_pages() {
 /// the test chosen with it stays for the next run, whatever control that has.
 #[test]
 fn a_control_whose_run_failed_is_kept() {
-    let _alone = alone();
     let Some(w) = blots_measured_world("codex") else {
         return;
     };
@@ -310,7 +303,6 @@ fn a_control_whose_run_failed_is_kept() {
 /// control and the test chosen for the run that failed.
 #[test]
 fn a_control_whose_run_failed_with_the_project_closed_is_kept() {
-    let _alone = alone();
     let Some(w) = blots_measured_world("codex") else {
         return;
     };
@@ -341,7 +333,6 @@ fn a_control_whose_run_failed_with_the_project_closed_is_kept() {
 /// new one as the project opens, without a press.
 #[test]
 fn a_control_compared_with_the_project_closed_is_in_normalises_figure() {
-    let _alone = alone();
     let Some(w) = blots_measured_world("codex") else {
         return;
     };
@@ -387,7 +378,6 @@ fn a_control_compared_with_the_project_closed_is_in_normalises_figure() {
 /// its place.
 #[test]
 fn the_blot_for_a_figure_stays_until_the_new_one_is_whole() {
-    let _alone = alone();
     let Some(w) = blots_measured_world("codex") else {
         return;
     };
@@ -446,7 +436,6 @@ fn the_blot_for_a_figure_stays_until_the_new_one_is_whole() {
 /// changes nothing in the file.
 #[test]
 fn an_older_analysis_with_two_controls_opens_out_of_date() {
-    let _alone = alone();
     let Some(w) = blots_measured_world("codex") else {
         return;
     };

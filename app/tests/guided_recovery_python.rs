@@ -8,16 +8,11 @@
 //! sandhill-omicverse (read only: listed in the test home's
 //! `~/.conda/environments.txt`, as `guided_python_pbmc3k.rs` does) and the
 //! PBMC3k matrix is local. OmicVerse starts only in Sandhill's kernels,
-//! with Sandhill's block. A file of its own, so its `HOME` is its own
-//! process's.
-
-#![cfg(target_os = "macos")]
+//! with Sandhill's block.
 
 use sandhill_proto::{Call, GuidedKind, GuidedLanguage, GuidedPythonReadiness, skips};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::recovery;
 

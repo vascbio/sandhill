@@ -6,6 +6,8 @@ edition = "2024"
 rust-version = "1.97"
 license = "GPL-3.0-or-later"
 publish = false
+# Its screen tests are one program, tests/all.rs.
+autotests = false
 
 # Its own workspace keeps the app's dependencies out of server builds.
 [workspace]
@@ -22,6 +24,10 @@ path = "src/lib.rs"
 [[bin]]
 name = "sandhill"
 path = "src/main.rs"
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [dependencies]
 sandhill-proto = { path = "../crates/proto" }

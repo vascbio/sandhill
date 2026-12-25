@@ -7,8 +7,6 @@
 //!
 //! Needs what `guide_ai.rs` needs, and skips with a message as it does.
 
-#![cfg(target_os = "macos")]
-
 use std::fmt::Write as _;
 use std::path::Path;
 use std::time::Duration;
@@ -19,9 +17,7 @@ use sandhill_proto::{
 };
 use serde_json::Value;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 use support::guide_peaks::{open_step, runs_the_same, step, texts, wait_for};
 use support::guide_world::{World, chip_world, record};

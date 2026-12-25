@@ -21,10 +21,7 @@
 //! Guide opens its steps once the count table is read into the project's
 //! R. R's installed libraries are only read, and no step runs. Skips (with
 //! a message) unless sandhilld is built, R has IRkernel and jsonlite, and
-//! the test Python is there for the stand-in. A file of its own, so its
-//! `HOME` is its own process's.
-
-#![cfg(target_os = "macos")]
+//! the test Python is there for the stand-in.
 
 use std::time::Duration;
 
@@ -35,9 +32,7 @@ use sandhill_proto::{
 };
 use serde_json::{Value, json};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 use support::guide_peaks::{come_back, go_elsewhere, open_elsewhere, write_caption};
 use support::guide_world::{

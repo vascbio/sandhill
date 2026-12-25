@@ -7,19 +7,15 @@
 //!
 //! Needs what `qpcr_figures.rs` needs, and skips with a message as it does.
 
-#![cfg(target_os = "macos")]
-
 use sandhill_proto::{BLOTS_COMPARE, GuidedStatus, GuidedStepId, ImageGroupTest};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 use support::bench_errors::{
     BLOTS_SETTLED, Bench, COMPARE, End, NO_R, R_STOPPED, close, compare_groups_ends,
     compare_groups_ends_while_closed, drawn, on_page, open,
 };
-use support::guide_bench::{alone, blots_measured_world, blots_to_normalise_world};
+use support::guide_bench::{blots_measured_world, blots_to_normalise_world};
 use support::guide_peaks::{open_step, step, texts, wait_for, wait_record};
 use support::guide_world::record;
 
@@ -64,7 +60,6 @@ fn a_table_not_saved_while_the_project_is_closed_is_told() {
 /// Continue goes on without the figures.
 #[test]
 fn normalise_says_when_r_stopped() {
-    let _alone = alone();
     let Some(w) = blots_measured_world("codex") else {
         return;
     };
@@ -101,7 +96,6 @@ fn normalise_says_when_r_stopped() {
 /// stopped, and so does what follows from it.
 #[test]
 fn normalise_stays_done_when_its_figures_are_stopped() {
-    let _alone = alone();
     let Some(w) = blots_measured_world("codex") else {
         return;
     };
@@ -129,7 +123,6 @@ fn normalise_stays_done_when_its_figures_are_stopped() {
 /// figure on its page.
 #[test]
 fn the_steps_say_when_there_is_no_r() {
-    let _alone = alone();
     let Some(w) = blots_to_normalise_world("codex") else {
         return;
     };

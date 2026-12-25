@@ -12,18 +12,14 @@
 //! Against a test-owned sandhilld and a temporary home with IRkernel. R's
 //! installed libraries are only read. Skips (with a message) unless
 //! sandhilld is built, R has IRkernel, DESeq2 and PubOmixR at its pinned
-//! version. A file of its own, so its `HOME` is its own process's.
-
-#![cfg(target_os = "macos")]
+//! version.
 
 use std::time::Duration;
 
 use nsh_core::geometry::px;
 use sandhill_proto::{GuidedStepId, QuickPlot, QuickRequest, skips};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::airway::{Airway, airway, changed_rail, no_deseq2, no_pinned_pubomixr, record};
 use support::recovery;

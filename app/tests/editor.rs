@@ -6,8 +6,6 @@
 //! checked here (the driver reads texts): `src/editor/colour.rs`'s tests
 //! check them, and the check aid's pictures show them.
 
-#![cfg(target_os = "macos")]
-
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -15,9 +13,7 @@ use nsh_core::geometry::{point, px};
 use nsh_testing::Headless;
 use sandhill_proto::skips;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 #[test]
 fn find_the_outline_and_completion_in_scripts_and_cells() {

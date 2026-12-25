@@ -4,8 +4,6 @@
 //! and a Codex stand-in that lists models with five, six, four, three and
 //! no levels, and an older Sol. It never contacts a provider.
 
-#![cfg(target_os = "macos")]
-
 use std::{os::unix::fs::PermissionsExt as _, path::Path, process::Stdio, time::Duration};
 
 use nsh_core::{
@@ -17,9 +15,7 @@ use nsh_engine::EngineConfig;
 use nsh_testing::{Headless, TouchAction, TouchPointer};
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// Codex's model list (`model/list`'s `data`): GPT-6.2-Sol is its default
 /// and stops at Max, GPT-6.1 Terra comes with a space, GPT-6.1-Sol is an

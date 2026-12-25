@@ -20,8 +20,6 @@
 //! without `sandhilld` or a Python with ipykernel (`SANDHILL_TEST_PYTHON`,
 //! else `tests/.venv`).
 
-#![cfg(target_os = "macos")]
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -29,9 +27,7 @@ use std::time::{Duration, Instant};
 
 use nsh_core::PasteEvent;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::left::{self, LONG, Screen};
 
@@ -336,7 +332,7 @@ fn results_stay_with_their_own_chunks() {
     // The version, not the one it showed first.
     page.s.app.wait(Duration::from_millis(500)).unwrap();
     page.s.app.press("id:history-restore").unwrap();
-    let before = crate::page(&["TP53", "EGFR"]);
+    let before = self::page(&["TP53", "EGFR"]);
     page.until("the restore", |page| page.s.shows("id:quarto-page"));
     page.until_text("the older version", &before);
     page.s.app.wait_for_gone("text:ran MYC", LONG).unwrap();
@@ -371,7 +367,7 @@ fn results_stay_with_their_own_chunks() {
     page.close("id:save-save");
     // Closed, back again; a new file with the name it had is empty.
     page.rename("again.qmd");
-    fs::write(project.join("after.Rmd"), crate::page(&["EGFR"])).unwrap();
+    fs::write(project.join("after.Rmd"), self::page(&["EGFR"])).unwrap();
     page.open();
     page.shows(&ran, &[3]);
     page.close("id:save-save");
@@ -417,12 +413,12 @@ fn results_stay_with_their_own_chunks() {
     // its own, and says so; under quite other code none does.
     let inside = project.join("two/inside.qmd");
     fs::rename(&inside, project.join("two/moved.qmd")).unwrap();
-    fs::write(&inside, crate::page(&["BRCA1", "EGFR"])).unwrap();
+    fs::write(&inside, self::page(&["BRCA1", "EGFR"])).unwrap();
     let mut page = Page::of(&mut screen, &project, "two/inside.qmd");
     page.open();
     page.shows(&[], &[1, 2]);
     page.close("id:save-save");
-    let edited = crate::page(&["TP53", "EGFR"]).replace("'TP53')", "'TP53', 'BRCA1')");
+    let edited = self::page(&["TP53", "EGFR"]).replace("'TP53')", "'TP53', 'BRCA1')");
     fs::write(&inside, edited).unwrap();
     page.open();
     page.shows(&[(1, "TP53")], &[2]);

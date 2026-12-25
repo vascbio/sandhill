@@ -5,22 +5,17 @@
 //! shows in the bar and is cancelled: nothing is ever set up. Held while the
 //! plan is worked out (the daemon paused), Set Up is already there, greyed,
 //! and Cancel keeps its place when the plan comes. A test-owned sandhilld in
-//! its own state folder. Its own file, so its own process (the test sets
-//! HOME and the daemon's variables).
+//! its own state folder.
 //!
 //! Skips (with a message) when sandhilld isn't built or no Python kernel is
 //! installed.
-
-#![cfg(target_os = "macos")]
 
 use std::process::Stdio;
 use std::time::Duration;
 
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 #[test]
 fn a_project_package_file_is_offered_in_the_bar() {

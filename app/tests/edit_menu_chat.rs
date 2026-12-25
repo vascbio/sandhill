@@ -15,16 +15,12 @@
 //! is sent, and it never contacts a provider. The words are about human
 //! marker genes.
 
-#![cfg(target_os = "macos")]
-
 use std::{process::Stdio, time::Duration};
 
 use nsh_core::platform::Idiom;
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::menu_bar::{
     ALL_MACOS, MenuBar, NONE_SELECTED, SELECTED, choose, choose_and_copy, choose_from, menu_item,

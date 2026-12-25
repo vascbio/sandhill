@@ -8,10 +8,7 @@
 //!
 //! Against a test-owned sandhilld and a temporary home with IRkernel. R's
 //! installed libraries are only read. Skips (with a message) unless
-//! sandhilld is built and R has the packages the volcano uses. A file of
-//! its own, so its `HOME` is its own process's.
-
-#![cfg(target_os = "macos")]
+//! sandhilld is built and R has the packages the volcano uses.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -25,9 +22,7 @@ use sandhill_proto::{
     SessionStatus,
 };
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::recovery;
 

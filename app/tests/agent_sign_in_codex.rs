@@ -9,18 +9,13 @@
 //! sandhilld, a temporary home and a stand-in Codex; it never contacts a
 //! provider.
 //!
-//! Skips when sandhilld is missing. A file of its own, so its `HOME` is its
-//! own process's.
-
-#![cfg(target_os = "macos")]
+//! Skips when sandhilld is missing.
 
 use std::{os::unix::fs::PermissionsExt as _, process::Stdio, time::Duration};
 
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// The page Codex's stand-in signs in on.
 const PAGE: &str = "https://auth.example.test/oauth/authorize?state=1";

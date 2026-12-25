@@ -7,8 +7,6 @@
 //! Skips (with a message) the kernels that aren't installed: Python needs
 //! `ipykernel`, R needs `ark` and `R` on PATH.
 
-#![cfg(target_os = "macos")]
-
 use std::{
     path::PathBuf,
     process::{Command, Stdio},
@@ -20,9 +18,7 @@ use nsh_testing::Headless;
 use sandhill_proto::skips;
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// R's path, when IRkernel is installed for it.
 fn irkernel() -> Option<PathBuf> {
@@ -119,7 +115,7 @@ fn console_completes_with_python_and_ark() {
     let Some(exe) = support::sandhilld() else {
         return;
     };
-    let python = common::find_python_with_ipykernel();
+    let python = sandhill_daemon::test_runtime::find_python_with_ipykernel();
     let (ark, irkernel) = (support::find_ark(), irkernel());
     if python.is_none() && ark.is_none() && irkernel.is_none() {
         skips::test(skips::kernel("Python, ark or ir"));

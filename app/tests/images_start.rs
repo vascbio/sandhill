@@ -6,19 +6,14 @@
 //! removed and chosen again, Name and place, Back and on again, then the
 //! Guide on Your images. The reads side has `fastq_start.rs`.
 //!
-//! Skips when sandhilld or the test Python kernel is missing. A file of
-//! its own, so its `HOME` is its own process's.
-
-#![cfg(target_os = "macos")]
+//! Skips when sandhilld or the test Python kernel is missing.
 
 use std::process::Stdio;
 use std::time::Duration;
 
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::literal;
 

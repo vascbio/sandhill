@@ -5,8 +5,6 @@
 //! state paints nothing behind its words. Against a fresh home, an isolated
 //! daemon and a Codex stand-in; it never contacts a provider.
 
-#![cfg(target_os = "macos")]
-
 use std::{process::Stdio, time::Duration};
 
 use nsh_core::{
@@ -15,9 +13,7 @@ use nsh_core::{
 };
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 fn bounds(app: &Headless, selector: &str) -> Bounds<Points> {
     app.screen()

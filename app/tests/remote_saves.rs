@@ -1,8 +1,6 @@
 //! Blot figures and Explore sessions saved in a server project, through
 //! the real daemon and a stand-in SSH process with a home of its own.
 
-#![cfg(target_os = "macos")]
-
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt as _;
@@ -17,9 +15,7 @@ use sandhill_proto::{
 };
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 struct TestDaemon(Child);
 

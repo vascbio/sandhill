@@ -3,7 +3,7 @@
 //! page title change size as soon as the setting changes, in a window
 //! already open.
 
-#![cfg(target_os = "macos")]
+use crate::common;
 
 use std::time::Duration;
 
@@ -48,6 +48,9 @@ fn size(app: &Headless, selector: &str) -> f32 {
 
 #[test]
 fn tabs_tooltips_and_welcome_titles_follow_the_interface_size_at_once() {
+    if common::ran_apart() {
+        return;
+    }
     let home = tempfile::tempdir().unwrap();
     // SAFETY: this is the only test in the process and the app has not started.
     unsafe { std::env::set_var("HOME", home.path()) };

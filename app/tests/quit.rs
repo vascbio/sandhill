@@ -1,16 +1,12 @@
 //! The quit card, including saving the shown and parked tabs before quitting.
 //! Each run uses a test-owned daemon and home.
 
-#![cfg(target_os = "macos")]
-
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 #[test]
 fn quit_from_the_card_with_clean_and_edited_tabs() {

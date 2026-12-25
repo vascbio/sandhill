@@ -5,7 +5,7 @@
 //! to the screen, so the hover colour is a colour change, not only a wash.
 //! On nsh's headless driver, with no window and no daemon.
 
-#![cfg(target_os = "macos")]
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 
@@ -59,6 +59,9 @@ fn strokes(seen: &Mutex<Vec<u32>>) -> Vec<u32> {
 
 #[test]
 fn a_vector_icon_takes_its_buttons_colour_under_the_pointer() {
+    if common::ran_apart() {
+        return;
+    }
     // A home of its own: the look reads the app's settings from it.
     let home = tempfile::tempdir().unwrap();
     // SAFETY: this test is the only one in its process.

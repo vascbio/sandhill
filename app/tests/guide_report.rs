@@ -17,8 +17,6 @@
 //!
 //! Needs what `guide_ai.rs` needs, and skips with a message as it does.
 
-#![cfg(target_os = "macos")]
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -26,9 +24,7 @@ use nsh_testing::Headless;
 use sandhill_proto::{Call, GuidedStatus, GuidedStepId};
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 use support::guide_held::{hold, r_waits_to_start};
 use support::guide_peaks::{

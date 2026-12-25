@@ -19,8 +19,6 @@
 //! PBMC3k matrix, and skips with a message as it does. R's installed
 //! libraries are only read.
 
-#![cfg(target_os = "macos")]
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -28,9 +26,7 @@ use nsh_testing::Headless;
 use sandhill_proto::{Call, GuidedLanguage, GuidedStatus, GuidedStepId};
 use serde_json::{Value, json};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 use support::guide_peaks::{
     PNG, call, open_step, report, runs_the_same, step, texts, wait_for, wait_record,

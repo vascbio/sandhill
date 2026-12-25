@@ -23,8 +23,6 @@
 //! Needs what `guide_stop.rs` needs, and skips with a message as it does.
 //! R's installed libraries are only read.
 
-#![cfg(target_os = "macos")]
-
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -35,11 +33,9 @@ use sandhill_proto::{
 };
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
-use support::guide_bench::{alone, blots_world, qpcr_world};
+use support::guide_bench::{blots_world, qpcr_world};
 use support::guide_held::{
     LONG, answers, close, ends_soon, hold, name, omicverse_in_name, open, open_again, press_close,
     r_holds, running, runs, sessions, slow_steps, stands, start_step, steps_r, told, wait_quit,
@@ -162,7 +158,6 @@ fn says_stopped(w: &World, id: GuidedStepId, before: (GuidedStatus, usize)) {
 
 #[test]
 fn closing_leaves_a_notebooks_run_and_opens_each_in_its_own_r() {
-    let _alone = alone();
     let Some(w) = claude_world() else { return };
     write_notebook(&w, 12);
     let mut app = open(&w);
@@ -193,7 +188,6 @@ fn closing_leaves_a_notebooks_run_and_opens_each_in_its_own_r() {
 
 #[test]
 fn quitting_leaves_a_notebooks_run_and_waits_for_the_guides_r() {
-    let _alone = alone();
     let Some(w) = claude_world() else { return };
     write_notebook(&w, 12);
     let mut app = open(&w);
@@ -226,7 +220,6 @@ fn goes_on(w: &World) -> String {
 /// in the daemon's `close_project.rs`.
 #[test]
 fn an_r_that_you_used_stays() {
-    let _alone = alone();
     let Some(w) = claude_world() else { return };
     let mut app = open(&w);
     let guide = guides_r(&mut app, &w, &[]);
@@ -267,7 +260,6 @@ fn an_r_that_you_used_stays() {
 /// version started has no mark, so it stays, and the Guide never takes it.
 #[test]
 fn an_r_from_an_older_version_stays_and_the_guides_own_ends_unasked() {
-    let _alone = alone();
     let Some(w) = claude_world() else { return };
     let older: SessionInfo = recovery::call(
         &w.socket,
@@ -303,7 +295,6 @@ fn an_r_from_an_older_version_stays_and_the_guides_own_ends_unasked() {
 /// opened again at once, it doesn't take the one that is ending.
 #[test]
 fn closing_and_opening_quickly_leaves_one_r() {
-    let _alone = alone();
     let Some(w) = claude_world() else { return };
     let mut app = open(&w);
     let asked = answers(&mut app, "Close");
@@ -347,7 +338,6 @@ fn readings(w: &World) -> Vec<String> {
 /// copy without results writes the same tables again.
 #[test]
 fn steps_r_reads_a_table_once_however_often_the_project_opens() {
-    let _alone = alone();
     let Some(w) = claude_world() else { return };
     let project = Path::new(&w.project);
     let mut app = open(&w);
@@ -423,7 +413,6 @@ fn steps_r_reads_a_table_once_however_often_the_project_opens() {
 
 #[test]
 fn quitting_right_after_closing_waits_too() {
-    let _alone = alone();
     let Some(w) = claude_world() else { return };
     let mut app = open(&w);
     let guide = guides_r(&mut app, &w, &[]);
@@ -442,7 +431,6 @@ fn quitting_right_after_closing_waits_too() {
 /// Opened meanwhile, the project shows it running. The single-cell Guide's
 /// is `step_runs.rs`'s `a_closed_projects_step_goes_on_and_is_joined`.
 fn closing_leaves_the_step(world: impl FnOnce() -> Option<World>, id: GuidedStepId, button: &str) {
-    let _alone = alone();
     let Some(w) = world() else { return };
     slow_steps(&w);
     let mut app = open(&w);
@@ -533,7 +521,6 @@ fn closing_leaves_western_blots_step() {
 /// says that closing stops it, and nothing of it runs later.
 #[test]
 fn closing_says_that_a_step_waiting_for_r_stops() {
-    let _alone = alone();
     let Some(w) = qpcr_world("codex") else { return };
     r_holds(&w, "eval(held)");
     std::fs::write(hold(&w), "").unwrap();
@@ -561,7 +548,6 @@ fn closing_says_that_a_step_waiting_for_r_stops() {
 /// The same for an agent, whose card has Run on it: the background program
 /// has the step, so it goes on, or doesn't when closing is to stop it.
 fn an_agents_step_waits_for_r(button: &str) {
-    let _alone = alone();
     let Some(w) = qpcr_world("codex") else { return };
     r_holds(&w, "eval(held)");
     std::fs::write(hold(&w), "").unwrap();
@@ -628,7 +614,6 @@ fn an_agents_step_waiting_for_r_stops_with_the_kernels() {
 /// the tables are read into it, and it ends with the project, unasked.
 #[test]
 fn a_guides_r_started_again_in_the_console_is_still_its_own() {
-    let _alone = alone();
     let Some(w) = claude_world() else { return };
     let mut app = open(&w);
     let first = guides_r(&mut app, &w, &[]);
@@ -722,7 +707,6 @@ fn drawing(plots: &[&str]) -> Option<(World, Headless, String)> {
 /// and Sandhill leaves once its R and its copy have gone.
 #[test]
 fn quitting_names_what_an_explored_table_runs() {
-    let _alone = alone();
     let Some((w, mut app, own)) = drawing(&["Volcano plot"]) else {
         return;
     };
@@ -742,7 +726,6 @@ fn quitting_names_what_an_explored_table_runs() {
 /// named first, then its keep question comes as today.
 #[test]
 fn quitting_with_a_plot_made_names_the_next_before_asking_to_keep() {
-    let _alone = alone();
     let Some((w, mut app, own)) = drawing(&["Volcano plot", "Genes up and down"]) else {
         return;
     };
@@ -764,7 +747,6 @@ fn quitting_with_a_plot_made_names_the_next_before_asking_to_keep() {
 /// Sandhill's storage go.
 #[test]
 fn closing_names_what_an_explored_table_runs() {
-    let _alone = alone();
     let Some((w, mut app, own)) = drawing(&["Volcano plot"]) else {
         return;
     };
@@ -788,7 +770,6 @@ fn closing_names_what_an_explored_table_runs() {
 /// folder stays.
 #[test]
 fn a_kept_tables_idle_r_ends_unasked() {
-    let _alone = alone();
     let Some(mut w) = claude_world() else { return };
     explore(&mut w);
     w.project = recovery::call(
@@ -815,7 +796,6 @@ fn a_kept_tables_idle_r_ends_unasked() {
 /// its steps don't run here: a notebook's Python stays, its own ends.
 #[test]
 fn a_python_guides_own_python_ends_and_a_notebooks_stays() {
-    let _alone = alone();
     let Some(w) = cells_world("claude", GuidedLanguage::Python) else {
         return;
     };
@@ -854,7 +834,6 @@ fn a_python_guides_own_python_ends_and_a_notebooks_stays() {
 /// notebook's cell with it.
 #[test]
 fn stop_kernels_and_close_ends_a_notebooks_too() {
-    let _alone = alone();
     let Some(w) = claude_world() else { return };
     slow_steps(&w);
     write_notebook(&w, 60);

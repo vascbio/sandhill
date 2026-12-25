@@ -8,16 +8,12 @@
 //! Skips (with a message) without sandhilld, or without a Python with
 //! ipykernel.
 
-#![cfg(target_os = "macos")]
-
 use std::{path::Path, process::Stdio, time::Duration};
 
 use nsh_testing::Headless;
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// The draft: the prompt editor's text, as its input reports it.
 fn draft(screen: &nsh_testing::Screen) -> String {

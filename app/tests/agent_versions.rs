@@ -6,8 +6,6 @@
 //! and the Codex stand-in, on GEO's GSE52778 (airway smooth muscle cells
 //! from four human donors). It never contacts a provider.
 
-#![cfg(target_os = "macos")]
-
 use std::{os::unix::fs::PermissionsExt as _, process::Stdio, time::Duration};
 
 use nsh_core::{
@@ -19,9 +17,7 @@ use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 use serde_json::Value;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 const HELLO: &str = "Say hello";
 const ASK: &str = "How many samples and donors are in samples.csv?";

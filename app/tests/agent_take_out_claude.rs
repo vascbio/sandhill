@@ -8,8 +8,6 @@
 //! draws 2.1.351's menu and, like it, forgets a rewind when it starts again
 //! unless a message was sent after it. It never contacts a provider.
 
-#![cfg(target_os = "macos")]
-
 use std::{path::Path, process::Stdio, time::Duration};
 
 use nsh_core::{
@@ -21,9 +19,7 @@ use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 use serde_json::Value;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 const HELLO: &str = "Say hello";
 const TIDY: &str = "Tidy the notes, then wait";

@@ -17,16 +17,12 @@
 //!
 //! Skips (with a message) when sandhilld isn't built.
 
-#![cfg(target_os = "macos")]
-
 use std::process::Stdio;
 use std::time::Duration;
 
 use nsh_testing::{Headless, Screen};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 fn height(s: &Screen, id: &str) -> Option<f32> {
     s.layout(&format!("id:{id}"))

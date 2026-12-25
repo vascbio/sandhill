@@ -11,7 +11,6 @@ use std::time::Duration;
 use nsh_testing::Headless;
 use sandhill_proto::{Call, GuidedStatus, GuidedStepId, ImageComparison, QuickRequest, StepRun};
 
-use super::guide_bench::alone;
 use super::guide_held::{LONG, answers, ends_soon, open_again, press_close, running, sessions};
 use super::guide_peaks::{open_step, step, texts, wait_for, wait_record};
 use super::guide_world::{World, record};
@@ -269,7 +268,6 @@ pub fn compare_groups_ends_while_closed(bench: &Bench, end: End) {
 }
 
 fn compare_ends(bench: &Bench, end: End, closed: bool) {
-    let _alone = alone();
     let Some(w) = (bench.world)("codex") else {
         return;
     };

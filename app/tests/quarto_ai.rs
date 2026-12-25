@@ -16,15 +16,11 @@
 //! without `sandhilld` or a Python with ipykernel (`SANDHILL_TEST_PYTHON`,
 //! else `tests/.venv`).
 
-#![cfg(target_os = "macos")]
-
 use std::time::Duration;
 
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::quarto_agent::{self, COUNTS, Page, REPORT, TOP};
 

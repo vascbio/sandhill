@@ -21,8 +21,6 @@
 //! `quarto_web_restricted.rs`. Skips without `sandhilld` or a Python with
 //! ipykernel (`SANDHILL_TEST_PYTHON`, else `tests/.venv`).
 
-#![cfg(target_os = "macos")]
-
 use std::collections::HashMap;
 use std::fs;
 use std::time::{Duration, Instant};
@@ -31,9 +29,7 @@ use nsh_core::NodeId;
 use nsh_core::geometry::px;
 use nsh_testing::{LayoutNode, TouchAction, TouchPointer};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::document::check;
 use support::left::{GENES, LONG, Screen, start};

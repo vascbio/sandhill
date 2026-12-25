@@ -14,16 +14,12 @@
 //! shown as cells. Skips (with a message) without `sandhilld` or a Python
 //! for the agent's stand-in.
 
-#![cfg(target_os = "macos")]
-
 use std::fs;
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::document::{document_until, write_later};
 use support::left::SOON;

@@ -12,10 +12,7 @@
 //! The two servers are never connected: their names end in `.invalid`,
 //! which no network resolves, and Connect automatically is off for both.
 //!
-//! Skips (with a message) when sandhilld isn't built. A file of its own,
-//! so its `HOME` is its own process's.
-
-#![cfg(target_os = "macos")]
+//! Skips (with a message) when sandhilld isn't built.
 
 use std::path::Path;
 use std::process::Stdio;
@@ -25,9 +22,7 @@ use nsh_testing::Headless;
 use sandhill_proto::{Call, ProjectInfo, client};
 use serde_json::{Value, json};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// Sends the check aid `command` and returns its answer, the line holding
 /// `answer` for this sending. The log is read from its file: writing it

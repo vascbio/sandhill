@@ -10,19 +10,14 @@
 //! Out's line when its number is above the plan (question 860).
 //! Everything runs against a test-owned sandhilld and a temporary home.
 //!
-//! Skips when sandhilld or the test Python kernel is missing. A file of
-//! its own, so its `HOME` is its own process's.
-
-#![cfg(target_os = "macos")]
+//! Skips when sandhilld or the test Python kernel is missing.
 
 use std::process::Stdio;
 use std::time::Duration;
 
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 fn settings(home: &std::path::Path) -> serde_json::Value {
     std::fs::read_to_string(home.join(".sandhill/app/gpui.json"))

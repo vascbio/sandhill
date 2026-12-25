@@ -1,5 +1,3 @@
-#![cfg(target_os = "macos")]
-
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -12,9 +10,7 @@ use sandhill::{cells::editor_pane, workbench::Workbench};
 use sandhill_proto::{Call, ProjectInfo, SessionInfo};
 use serde_json::{Value, json};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::recovery;
 

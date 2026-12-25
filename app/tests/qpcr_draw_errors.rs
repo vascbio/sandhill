@@ -6,19 +6,15 @@
 //!
 //! Needs what `qpcr_figures.rs` needs, and skips with a message as it does.
 
-#![cfg(target_os = "macos")]
-
 use sandhill_proto::{GuidedStatus, GuidedStepId, QPCR_FOLD_CHANGES};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::support;
 
 use support::bench_errors::{
     Bench, End, FIGURES, NO_R, SAID, close, compare_groups_ends, compare_groups_ends_while_closed,
     drawn, on_page, open,
 };
-use support::guide_bench::{alone, qpcr_world};
+use support::guide_bench::qpcr_world;
 use support::guide_peaks::{open_step, step, texts, wait_for};
 use support::guide_world::record;
 
@@ -84,7 +80,6 @@ fn stopped_with_the_project_compare_groups_is_put_away() {
 /// reason, and Draw the Figure draws. The numbers are the step's own and
 /// stand.
 fn reference_genes_ends(end: End) {
-    let _alone = alone();
     let Some(w) = qpcr_world("codex") else {
         return;
     };
@@ -143,7 +138,6 @@ fn reference_genes_can_be_stopped_while_it_draws() {
 /// to R and Python.
 #[test]
 fn reference_genes_says_when_there_is_no_r() {
-    let _alone = alone();
     let Some(w) = qpcr_world("codex") else {
         return;
     };

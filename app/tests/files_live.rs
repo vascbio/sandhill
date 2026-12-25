@@ -1,15 +1,11 @@
 //! Changes made on disk reach the open Files tree through a test daemon.
-#![cfg(target_os = "macos")]
-
 use std::fs;
 use std::process::Stdio;
 use std::time::Duration;
 
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 #[test]
 fn external_changes_reach_the_files_pane_without_refresh() {

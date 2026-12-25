@@ -9,7 +9,7 @@
 //! while the work goes on and things move. On nsh's headless driver, in a
 //! home of its own.
 
-#![cfg(target_os = "macos")]
+use crate::common;
 
 use std::time::Duration;
 
@@ -150,7 +150,7 @@ fn Stuck() -> impl IntoElement {
 /// shown at full size about 0.3 s after it opened, by the timer.
 #[test]
 fn a_view_whose_animation_never_runs_is_shown_by_the_deadline() {
-    let _home = home();
+    let Some(_home) = home() else { return };
     let mut config = EngineConfig::new(windowed_root::<Stuck>());
     config.environment.os = Os::MacOs;
     config.environment.reduce_motion = false;
@@ -238,7 +238,7 @@ fn start_working(reduce_motion: bool) -> Headless {
 /// column's glass).
 #[test]
 fn the_shimmer_shows_only_while_working_and_moving() {
-    let _home = home();
+    let Some(_home) = home() else { return };
     let wait = Duration::from_secs(3);
     let mut app = start_working(false);
     app.wait_for_within("id:line >> id:shimmer", wait).unwrap();
@@ -340,7 +340,7 @@ fn words_width(screen: &nsh_testing::Screen) -> f32 {
 /// width; with Reduce Motion it takes it at once.
 #[test]
 fn shorter_words_keep_the_width_while_the_old_go() {
-    let _home = home();
+    let Some(_home) = home() else { return };
     let wait = Duration::from_secs(3);
     let mut app = start_words(false);
     let wide = words_width(app.screen());
@@ -389,7 +389,7 @@ fn shown(screen: &nsh_testing::Screen) -> f32 {
 /// menu is never left hidden, not how it moves).
 #[test]
 fn a_menu_ends_fully_shown() {
-    let _home = home();
+    let Some(_home) = home() else { return };
     let wait = Duration::from_secs(3);
     let mut app = start_menu(true);
     app.press("id:open").unwrap();
@@ -442,20 +442,23 @@ fn on(app: &Headless, i: usize) -> bool {
     (px_ - tx).abs() < 0.5 && (pw - tw).abs() < 0.5
 }
 
-fn home() -> tempfile::TempDir {
+/// `None` once the test has run in a process of its own.
+fn home() -> Option<tempfile::TempDir> {
+    if common::ran_apart() {
+        return None;
+    }
     let home = tempfile::tempdir().unwrap();
-    // SAFETY: each test file is its own process, and these run one at a
-    // time on the same home layout.
+    // SAFETY: this is the only test in the process and the app has not started.
     unsafe {
         std::env::set_var("HOME", home.path());
         std::env::remove_var("SANDHILL_APPEARANCE");
     }
-    home
+    Some(home)
 }
 
 #[test]
 fn the_pill_follows_the_picked_tab() {
-    let _home = home();
+    let Some(_home) = home() else { return };
     let wait = Duration::from_secs(5);
 
     // Motion on: the pill starts on the first tab and ends on the one

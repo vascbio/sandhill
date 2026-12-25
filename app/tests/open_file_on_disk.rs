@@ -16,10 +16,7 @@
 //! - A CSV saved with Windows line ends takes up changes by itself and is
 //!   not left unsaved.
 //!
-//! Skips (with a message) when sandhilld isn't built. A file of its own,
-//! so its `HOME` is its own process's.
-
-#![cfg(target_os = "macos")]
+//! Skips (with a message) when sandhilld isn't built.
 
 use std::fs;
 use std::process::Stdio;
@@ -27,9 +24,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use support::document::{check, document, document_until, unsaved, write_later};
 

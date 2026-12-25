@@ -8,15 +8,11 @@
 //! Against a fresh home, an isolated daemon and the tests' Codex stand-in,
 //! whose reply ends with two suggestions; it never contacts a provider.
 
-#![cfg(target_os = "macos")]
-
 use std::{path::Path, process::Stdio, time::Duration};
 
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// Sends the check aid a command and returns its answer: the `n`th line
 /// holding `answer`, `n` being how often the command was sent.

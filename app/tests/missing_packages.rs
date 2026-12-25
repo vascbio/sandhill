@@ -8,16 +8,12 @@
 //! Skips (with a message) when sandhilld isn't built or no Python kernel is
 //! installed.
 
-#![cfg(target_os = "macos")]
-
 use std::process::Stdio;
 use std::time::Duration;
 
 use nsh_testing::Headless;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 fn assert_full_offer(app: &Headless, prompt: &str) {
     let layout = |selector: &str| app.screen().layout(selector).unwrap().unwrap();

@@ -14,10 +14,7 @@
 //!
 //! On nsh's headless driver against a test-owned sandhilld and a temporary
 //! home; `ssh` is a stand-in that fails at once. Skips (with a message) when
-//! sandhilld isn't built. A file of its own, so its `HOME` is its own
-//! process's.
-
-#![cfg(target_os = "macos")]
+//! sandhilld isn't built.
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
@@ -31,9 +28,7 @@ use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 use sandhill_proto::{Call, ProjectInfo, client};
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 /// A saved server that isn't connected: its automatic connection is off.
 const SERVER: &str = "lab-gpu";

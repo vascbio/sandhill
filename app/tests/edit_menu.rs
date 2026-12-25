@@ -17,17 +17,13 @@
 //! isn't built or the test's Python lacks ipykernel; the data explorer's
 //! part needs pandas too, and is skipped (with a message) without it.
 
-#![cfg(target_os = "macos")]
-
 use std::{process::Stdio, time::Duration};
 
 use nsh_core::platform::Idiom;
 use nsh_testing::Headless;
 use serde_json::json;
 
-#[path = "../../crates/daemon/tests/common/mod.rs"]
-mod common;
-mod support;
+use crate::{common, support};
 
 use sandhill_proto::skips;
 use support::data_grid::click_cell;
