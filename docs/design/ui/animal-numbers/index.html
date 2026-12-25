@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>动物手术要用多少只老鼠：计划</title>
+<style>
+.shot img {display:block;width:100%;height:auto;border-radius:10px}
+.shot .day,[data-gx-theme=light] .shot .night {display:none}
+[data-gx-theme=light] .shot .day {display:block}
+.math {font-variant-numeric:tabular-nums}
+.math strong {font-size:1.16em}
+.math svg {display:block;width:100%;height:auto;color:var(--gx-muted);margin:10px 0}
+.math input {display:block;width:100%;margin:12px 0;accent-color:var(--gx-accent)}
+.math output {display:block;min-height:3em}
+.math text {fill:currentColor;font:15px system-ui}
+.math .plot {stroke:var(--gx-accent);fill:none;stroke-width:3}
+.math .point {fill:var(--gx-accent);stroke:var(--gx-fg);stroke-width:2}
+.math line {stroke:currentColor;opacity:.35}
+.math .goal {stroke-dasharray:5 5;opacity:.85}
+.math .axis {font-size:14px}
+</style>
+</head>
+<body>
+<gx-questions>
+<header>
+<span class="gx-eyebrow">Sandhill · 设计草案 · 只需选一个入口</span>
+<h1>动物手术要用多少只老鼠：计划</h1>
+<p class="gx-lede">假设术后第 14 天测面积。两组各用不同的老鼠，每只测一次。差 10 平方毫米才值得关注。你想有八成把握看出这个差别。</p>
+</header>
+<h2>填完以后，手术前准备多少只？</h2>
+<p>下面的数都是编的。旧表里，同组老鼠的面积有多分散，用标准差来表示。这里假设标准差是 10 平方毫米。再填每组预计损失 10%，用双侧检验，误报门槛为 5%。</p>
+<div class="gx-grid">
+<section class="gx-card"><h3>最后要测到</h3><p><strong>每组 17 只，共 34 只。</strong>真有这么大的差别时，看得出来的机会约为 80.6%。</p></section>
+<section class="gx-card"><h3>手术前准备</h3><p><strong>每组 19 只，共 38 只。</strong>这是按平均损失算的。每只独立损失时，两组最后都够 17 只的机会约为 49.8%。</p></section>
+</div>
+<p>如果死亡就是要观察的结果，死亡要记作一次事件。不能又把它算进损失。若你希望两组最后都留够的机会更高，可以另算需要准备的只数。</p>
+<h2>反过来，每组只能测到 12 只呢？</h2>
+<div class="gx-card math">
+<label for="count">拖动试试　每组可分析 <strong id="n">12</strong> 只</label>
+<input type="range" id="count" min="6" max="24" value="12" step="1">
+<output for="count" id="answer" aria-live="polite">差 10 平方毫米时，把握约 64.5%。要有八成把握，差别得有约 12.01 平方毫米。</output>
+<svg viewBox="0 0 540 240" role="img" aria-label="每组从 6 只增加到 24 只，检出差 10 平方毫米的把握从 33% 升到 92%。17 只首次达到八成。">
+<line x1="55" x2="505" y1="20" y2="20"/><line class="goal" x1="55" x2="505" y1="56" y2="56"/><line x1="55" x2="505" y1="110" y2="110"/><line x1="55" x2="505" y1="200" y2="200"/>
+<g text-anchor="end"><text x="48" y="25">100%</text><text x="48" y="61">80%</text><text x="48" y="115">50%</text><text x="48" y="205">0%</text></g>
+<path id="line" class="plot" d="M55 140.33 L105 118.64 L155 99.87 L205 83.9 L255 70.56 L305 59.64 L330 54.96 L355 50.78 L405 43.72 L455 38.14 L505 33.77"/>
+<g text-anchor="middle"><text x="55" y="224">6</text><text x="205" y="224">12</text><text x="330" y="224">17</text><text x="505" y="224">24 只</text></g>
+<text class="axis" x="337" y="79">17 只开始够八成</text>
+<line id="stem" x1="205" x2="205" y1="83.9" y2="200"/><circle class="point" id="dot" cx="205" cy="83.9" r="6"/>
+</svg>
+<small>横轴是每组最后能测到的只数。竖轴是看出差别的机会。此处只演示上面的例子，数值由 R 按 Welch 检验算出。</small>
+</div>
+<p>实验做完后，结果页会给实际差值和可信的范围。把这次碰巧测到的差填回去算把握，无法告诉你原计划是否足够。点“规划下一次”可以借用这次的波动，想看出的差别要重新定。</p>
+<h2>从哪里开始？</h2>
+<p>三种入口用同一套算法。下图是临时测试版的局部截图，切换页面的深浅外观可看另一套。按钮只作展示。</p>
+<gx-wide><div class="gx-options">
+<section data-question="Q1831" data-choice="A">
+<h3>A. 在测量表旁边</h3>
+<div class="shot"><img class="night" src="a-dark.png" alt="深色测量表里，比较组别下方可规划下一次"><img class="day" src="a-light.png" alt="浅色测量表里，比较组别下方可规划下一次"></div>
+<p>打开旧表，点 Plan a new study。预实验已经在手边时很方便。还没做过实验，就得先开一张空表。</p>
+</section>
+<section data-question="Q1831" data-choice="B">
+<span class="gx-ribbon">推荐</span>
+<h3>B. 开始分析时单独一行</h3>
+<div class="shot"><img class="night" src="b-dark.png" alt="深色开始分析页新增 Plan sample size"><img class="day" src="b-light.png" alt="浅色开始分析页新增 Plan sample size"></div>
+<p>打开 Start an Analysis 就能点 Plan sample size。手术前没有表也能填，以后再加检测。首页多一行。</p>
+</section>
+<section data-question="Q1831" data-choice="C">
+<h3>C. 放进实验设计</h3>
+<div class="shot"><img class="night" src="c-dark.png" alt="深色实验设计里选 Animal surgery"><img class="day" src="c-light.png" alt="浅色实验设计里选 Animal surgery"></div>
+<p>先选 An experiment I’m planning，再选 Animal surgery。所有实验设计放一起，多走一步。测序原来的算法照旧。</p>
+</section>
+</div></gx-wide>
+<gx-question tag="Q1831" title="手术前估只数，你习惯从哪里点进去？">
+<p>推荐 B。还没有数据时就能开始，和测序分开。有旧表时也能选来用。</p>
+<gx-choice value="A">A. 测量表旁边<small>从已有的预实验开始。</small></gx-choice>
+<gx-choice value="B" recommended>B. 开始分析时单独一行<small>没表也能直接规划手术。</small></gx-choice>
+<gx-choice value="C">C. 实验设计里<small>和其他实验设计放在一起。</small></gx-choice>
+</gx-question>
+<h2>进去以后，按你要看的结果来问</h2>
+<div class="gx-grid">
+<div class="shot"><img class="night" src="form-dark.png" alt="深色的四种结果和输入示意"><img class="day" src="form-light.png" alt="浅色的四种结果和输入示意"></div>
+<div class="shot"><img class="night" src="result-dark.png" alt="深色结果区分可分析和手术前准备"><img class="day" src="result-light.png" alt="浅色结果区分可分析和手术前准备"></div>
+</div>
+<ul>
+<li><strong>一个数值</strong>　想看出多大差别？同组差异多大？不知道就选旧表、按文献换算，或试几个值。论文写 SEM 时还要填独立样品数，不能直接当 SD。</li>
+<li><strong>有或没有</strong>　看到第几天？对照里多少只发生，希望变到多少？</li>
+<li><strong>生存或事件时间</strong>　跟多久？两组各有多少到那时仍没发生？提前跟丢的另记。</li>
+<li><strong>同一只测很多次</strong>　测哪几天？原来偏高的后来还偏高吗？最想看某一天，还是两组恢复得快慢不同？</li>
+</ul>
+<p>确认跟谁比、是否配对，再按需要问假手术组、雌雄、窝笼、每天能做几只。最后给可粘贴的英文申请说明、计算代码和出处。</p>
+<h2>同一批动物还要取组织怎么办？</h2>
+<div class="shot"><img class="night" src="shared-dark.png" alt="深色同批测量表，每组按最大需求准备 19 只"><img class="day" src="shared-light.png" alt="浅色同批测量表，每组按最大需求准备 19 只"></div>
+<p>先做手术规划，随后加 RT-qPCR 和 Western blot。假设同一天取材，组织够分，各项分别要准备 19、14、17 只。每组取最大的 19 只。若要在不同日子分别取终末组织，就要分批算。每项各有八成把握，也不等于三项同时都有发现的机会是八成。</p>
+<p><strong>一只做三个复孔，仍算一只。同一份样品跑两条带，也只算一份。</strong> 独立单位也可以是一名病人或独立做的一轮实验。选做完的分析或旧表，先核对独立编号。每组才三份，波动很难估准，会给范围。</p>
+<p>你填“变成几倍”，程序按 Compare groups 实际使用的尺度计算。也能反过来填已有几份，看看多大倍数才容易看出来。</p>
+</gx-questions>
+<script>
+(()=>{
+const values=[33.15,39.38,45.20,50.62,55.63,60.26,64.50,68.38,71.91,75.10,77.98,80.58,82.90,84.97,86.82,88.47,89.92,91.21,92.35]
+const detectable=[18.28,16.52,15.20,14.17,13.32,12.61,12.01,11.49,11.03,10.62,10.26,9.93,9.63,9.35,9.10,8.87,8.65,8.45,8.27]
+const get=id=>document.getElementById(id)
+const x=i=>55+i*25, y=i=>200-1.8*values[i]
+get('line').setAttribute('d',values.map((_,i)=>(i?'L':'M')+x(i)+' '+y(i)).join(' '))
+function update(){
+ const i=Number(get('count').value)-6
+ get('n').textContent=i+6
+ get('answer').textContent='差 10 平方毫米时，把握约 '+values[i].toFixed(1)+'%。要有八成把握，差别得有约 '+detectable[i].toFixed(2)+' 平方毫米。'
+ get('dot').setAttribute('cx',x(i))
+ get('dot').setAttribute('cy',y(i))
+ for(const a of ['x1','x2'])get('stem').setAttribute(a,x(i))
+ get('stem').setAttribute('y1',y(i))
+}
+get('count').addEventListener('input',update)
+update()
+})()
+</script>
+</body>
+</html>
