@@ -127,7 +127,8 @@ All of these are today's drawings (`render_output`, `output_table` in
 As today for a notebook: Run All, the kernel picker, Save, the file's
 length ("32 ln"), file history, the outline and Wrap, and ⋯. Under ⋯: Clear
 All Results, Insert Chunk, Explain this document and Improve this
-document. Until phase 4 also **Show as Cells**, to go back to today's view.
+document. Also **Show as Cells**, to go back to today's view, until
+Juanjose has used the page and says it can go (2026-12-24).
 
 ## What happens to everything tied to Quarto cells today
 
@@ -355,7 +356,7 @@ For whoever builds it; Juanjose can skip this section.
 
 1. **Editor blocks are new.** nsh merged them on 2026-11-30 and released
    them in 0.8 this week; they may change in 0.9. To soften it: the old
-   cell view stays behind ⋯ "Show as Cells" until phase 4; all block code
+   cell view stays behind ⋯ "Show as Cells" (see phase 4); all block code
    is in one module; Sandhill's own tests pin what the page needs; problems
    go to nsh as reports. The plan avoids patching nsh's editor further.
 2. **Heights are Sandhill's job.** A wrong height cuts off a result or
@@ -367,6 +368,8 @@ For whoever builds it; Juanjose can skip this section.
    or a plotly zoom starts over, and a heavy page loads again. Today's
    view keeps every page alive (and pays for it in memory). This is a
    known loss; nsh would need a way to keep a block alive to avoid it.
+   [Solved in phase 4 (2026-12-24): Sandhill's copy of nsh keeps such a
+   block, for the six pages used last. See "Phase 4 as built".]
 5. **Scrolling inside a result.** Sandhill's copy of nsh's Mac layer hands
    the wheel from an output's box (and from a web page) to the document at
    the box's edge. It was made for today's notebook scroll; inside the
@@ -418,8 +421,9 @@ Each ends with Juanjose trying it on human data before the next starts.
    Built on 2026-12-24: see "Phase 3 as built".
 4. **Pages, long documents, and the end of Quarto cells.** Web pages and
    HTML widgets under their chunks; picture sizes from the daemon; the
-   long-report check; then today's Quarto cell view, its Source switch and
-   Show as Cells are removed, and the decisions are written as built.
+   long-report check. Today's Quarto cell view, its Source switch and Show
+   as Cells were to be removed here; they stay until Juanjose has used the
+   page and says they can go (2026-12-24). See "Phase 4 as built".
 5. **Text that reads like a document**, if Q601 asks for it: headings drawn
    larger, pictures under their Markdown line.
 
@@ -634,6 +638,108 @@ For phase 4: when the cell view goes, so do `edits::same_chunk` and
 `notebook/quarto_cells.rs`; `cells/chunks.rs` and `cell_ai` stay (notebooks
 use the second). New kinds of results need nothing for the AI: `get_outputs`
 reads what the daemon keeps, by its run.
+
+## Phase 4 as built (2026-12-25)
+
+- **What is a page here.** What notebooks show as one: an R widget (seen
+  with DT, plotly, reactable and ggiraph), a plotly or Altair figure, HTML
+  with scripts or longer than 64 KB. New for both: a table styled with
+  pandas, however small (`notebook/shown.rs`), as its colours are in the
+  page's own style.
+- **One height.** 420 points (`look::PAGE_HEIGHT`), and what is longer
+  scrolls inside, as a ggiraph figure as wide as the page does. A block
+  whose height changes is drawn anew, and what is open in it is lost, so the
+  height never depends on the page. Under it is a line with its name and
+  Open in the Viewer, which now also shows the Viewer's column when that is
+  hidden.
+- **What keeps its state, and how.** The editor lets go of a block that is
+  scrolled away or folded. Sandhill's copy of nsh got `EditorBlock::keep`:
+  such a block stays made and hidden (`app/vendor/nsh-base/SANDHILL.md`). So
+  a page stays as the reader left it (searched, sorted, turned, zoomed)
+  while they type, also above it, run other chunks, scroll away, fold the
+  result or its heading, save, change the window's width or switch between
+  light and dark. Seen in a real window with R on the PBMC 3k cells, and
+  checked by `app/tests/quarto_web_results.rs`.
+- **When it starts anew**: its own chunk runs again; the chunk is deleted
+  and brought back; the document's tab is left or closed; Show as Cells; or
+  it was let go (next point).
+- **How many run** (`quarto_page/live.rs`, with a property test): a page
+  starts once its block has been in view for 0.15 seconds, so scrolling past
+  starts few or none. It is kept out of view once it has been in view for a
+  second after it loaded; one left sooner starts again on the way back. At
+  most six run, or as many as are in view. The one unseen longest goes
+  first, and one the reader pressed in only when no other is left. A page
+  only turned with the wheel counts as not pressed in. One not running says
+  "Loading the page…" for a moment when it comes into view.
+- **Why a second**: in one trial (a debug build, the Mac busy) three pages
+  that were left within 0.4 seconds of loading stayed blank, also after
+  coming back. It did not happen again in about 200 tries, also with the
+  same build, so the cause is not known. The rule covers all three.
+- **What a page may do** is what one under a notebook's cell may: both are
+  made by `cells::web_page`. It runs its own code and loads what it names
+  from the internet (a plotly figure from Python loads plotly itself from
+  there). A link opens in the page's own box. It can't read the Mac's files,
+  open a window, download, or use the camera or microphone. A link to a
+  place further down in the same page does nothing. In Restricted Mode no
+  page starts; its name and Open in the Viewer stand there, as before
+  (`app/tests/quarto_web_restricted.rs`).
+- **Pictures' sizes.** The daemon reads a picture's width and height from
+  its first bytes (`crates/daemon/src/pixels.rs`) and gives them with the
+  reference (`"pixels"`, `docs/protocol.md`), so a block has the right
+  height before the picture is fetched, and the page doesn't move. Results
+  kept before this have none and are estimated as before.
+- **A fault from the phases before, fixed**: a chunk typed by hand above
+  another one held its lines until the closing fence was there, and then
+  kept its results. See "While typing"; a property test holds the rule.
+- **The long report**: 320 R chunks on the PBMC 3k cells, with 25 plotly
+  pages and a DT table. All ran in 1 minute 15; the results folder holds
+  108 MB. A plotly page takes about 75 MB, the table 25; with six running,
+  WebKit's processes together 440 to 560 MB. Nothing beyond six ran.
+
+Typing and scrolling are as quick as before in the long report
+(`quarto_typing.rs`, `typing_in_a_long_report`; release builds,
+milliseconds of work, the middle of 43 keys at 8 a second or of 150 turns of
+the wheel; one run of each side, one after the other, 2026-12-25):
+
+| The long report | Before phase 4 | After | With an agent's change waiting |
+|---|---|---|---|
+| Scrolling, each turn | 9.9 | 10.9 | |
+| Text near the top | 68 | 66 | |
+| A chunk near the top | 78 | 76 | 81 (before: 84) |
+| A chunk near the end | 81 | 80 | 83 (before: 85) |
+| Text near the end | 70 | 68 | |
+| Opening it | 253 | 277 | |
+
+Opening it was about 23 ms slower in both of the two rounds taken.
+
+That test draws no real web pages. So the same report was also opened in a
+real window (release builds, taken in turn, the Mac busy with other work),
+with six plotly pages alive after the change and none before: 40 letters at
+8 a second took the app 47, 48 and 52 ms of work each (before: 62, 64 and
+65), a turn of 300 points past the pages 37 and 37 (before: 35 and 36), and
+in neither was the window held for over 50 ms more than once. The pages'
+own work is in WebKit's processes and is not counted.
+
+The document of 300 chunks with text results, a little earlier in the
+phase, before and after: scrolling 10.7 and 11.0; typing 53 and 55, 58 and
+59, 71 and 70, 68 and 67; opening 245 and 232.
+
+- **What goes with the cell view**, once Juanjose says so: `edits::same_chunk`,
+  `notebook/quarto_cells.rs`, the Source switch, Show as Cells and Show as
+  Page. `cells/chunks.rs` and `cell_ai` stay: notebooks use the second.
+  Nothing in the page needs the cell view any more.
+- **For phase 5**: `shape::headings`, `qmd::fenced_blocks` and
+  `qmd::front_matter_end` find what is a heading and what is not. A picture
+  under its Markdown line is a block like a result: give it its height
+  before it is read (`pixels.rs` reads it for PNG, JPEG and GIF), or the
+  page moves. A larger heading changes the lines' heights, which the folds
+  and the blocks' places count with.
+
+Not tried: what is shown when macOS ends a page's process ("The page
+stopped.", with Show Again). Leaflet is not installed here, and the tests'
+Python has no pandas, plotly or Altair: their results were made by hand in
+the form those packages send.
+Pictures: `docs/design/ui/quarto-page/phase-4/`.
 
 ## Questions for Juanjose
 

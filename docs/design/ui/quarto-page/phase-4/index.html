@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Quarto 单页里能直接用交互的表和图了</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .pair { --gx-grid-min: 420px; }
+  .pair.small { --gx-grid-min: 260px; }
+  .p .gx-grid + p, .p .gx-grid + ul, .p .gx-grid + .wide, .p .gx-grid + .gx-grid, .wide + p, p + .wide { margin-top: 16px; }
+  .pair figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  .wide { overflow-x: auto; }
+  td, th { vertical-align: top; text-align: left; }
+  td { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Quarto 单页 · 第 4 阶段 · 2026-12-25</span>
+    <h1>交互的表和图，直接显示在代码块下面</h1>
+    <p class="gx-lede">以前 DT 的表、plotly 的图在单页里只有一行名字，要到 Viewer 里看。现在就在代码块下面，可以搜索、排序、放大。你接着写别的，它们不会变回去。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">R 的 DT、plotly、reactable、ggiraph 在真的窗口里试过</span>
+      <span class="gx-chip">图里是人的数据：PBMC 3k</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <section class="p">
+    <h3>1. 表可以搜索和排序</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="table-light.jpg" alt="浅色，DT 的表显示在代码块下面，搜索框里写着 CD"><figcaption>浅色。搜索框里打了 CD，再按 percent 排序。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="table-dark.jpg" alt="深色，同一个表，下面垫白色"><figcaption>深色，同一个表。网页下面垫白色，和笔记本里一样。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>每个网页结果都是一样高，长的在里面滚动。短的表下面会空一块。</li>
+      <li>下面一行是它的名字和 Open in the Viewer。右边那一栏关着的时候，按它会把那一栏打开。</li>
+      <li>用 pandas 上了颜色的表，现在也带着颜色显示，笔记本里也是。</li>
+    </ul>
+  </section>
+
+  <section class="p">
+    <h3>2. 图可以放大，放大以后会留着</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="plot-light.jpg" alt="浅色，plotly 的图，放大到左下角的细胞"><figcaption>浅色。在图上拖一下，放大到这一片细胞。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="plot-dark.jpg" alt="深色，同一张图，还是放大的样子"><figcaption>深色。滚到别处、换成深色再回来，还是放大的样子。</figcaption></figure></div>
+    </div>
+    <div class="wide">
+    <table>
+      <thead><tr><th>你做的事</th><th>搜索、排序、放大还在不在</th></tr></thead>
+      <tbody>
+        <tr><td>写字，跑别的代码块，保存</td><td>在</td></tr>
+        <tr><td>滚到别处再回来，收起再打开</td><td>在</td></tr>
+        <tr><td>改窗口大小，换浅色或深色</td><td>在</td></tr>
+        <tr><td>再跑一次它自己的代码块</td><td>不在，是新的结果</td></tr>
+        <tr><td>换到别的文档标签再回来，关掉再打开</td><td>不在，回到刚跑完的样子</td></tr>
+        <tr><td>又看了很多别的网页结果</td><td>可能不在，见下面第 3 点</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>3. 一个文档里同时最多开 6 个</h3>
+    <p>一张 plotly 图要占大约 75 MB 内存，一个 DT 表大约 25 MB。所以看不见的只留最近的几个，一共不超过 6 个。先关掉最久没看的，你点过的最后才关。关掉的滚回去会重新打开，回到刚跑完的样子。</p>
+    <p>我用一份长报告试过：320 个 R 代码块，25 张 plotly 图，一个 DT 表。6 个都开着的时候，这些网页一共占 440 到 560 MB。</p>
+  </section>
+
+  <section class="p">
+    <h3>4. 网页结果能做什么</h3>
+    <p>和笔记本里的网页结果完全一样，没有放宽。</p>
+    <div class="wide">
+    <table>
+      <thead><tr><th>能</th><th>不能</th></tr></thead>
+      <tbody>
+        <tr><td>运行它自己的代码</td><td>读 Mac 上的文件</td></tr>
+        <tr><td>从网上读它要的东西，比如 Python 的 plotly 图要从网上读 plotly</td><td>打开新窗口，下载文件</td></tr>
+        <tr><td>按里面的链接，网页就在这个框里打开</td><td>用摄像头和麦克风</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p>没有信任的文件夹里，网页结果不会运行，和以前一样只有一行名字。</p>
+  </section>
+
+  <section class="p">
+    <h3>5. 上次你同意的两件小事</h3>
+    <div class="gx-grid pair small">
+      <div class="gx-card"><figure class="gx-figure"><img src="number-light.jpg" alt="浅色，打 #4 以后，列表里是第 4 个代码块 reactable"><figcaption>打 #4，第一个就是第 4 个代码块。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="number-dark.jpg" alt="深色，同一个列表"><figcaption>深色，同一个列表。</figcaption></figure></div>
+    </div>
+    <div class="gx-grid pair small">
+      <div class="gx-card"><figure class="gx-figure"><img src="deleted-light.jpg" alt="浅色，对话里写着改了一个文件，加 0 行，删 2 行"><figcaption>AI 只删了一个代码块，对话里也写出改了哪个文件、删了几行。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="deleted-dark.jpg" alt="深色，同一段对话"><figcaption>深色，同一段对话。</figcaption></figure></div>
+    </div>
+    <p>图里回答的是替身程序，不是真的 Claude Code。</p>
+  </section>
+
+  <h2>写字和滚动快不快</h2>
+  <p>就用上面那份长报告。数字是 Sandhill 每次要算多少毫秒，越小越快。</p>
+  <div class="wide">
+  <table>
+    <thead><tr><th></th><th>以前</th><th>现在</th></tr></thead>
+    <tbody>
+      <tr><td>滚动，每次</td><td>10</td><td>11</td></tr>
+      <tr><td>在靠近开头的文字里写字，每个键</td><td>68</td><td>66</td></tr>
+      <tr><td>在靠近开头的代码块里写字</td><td>78</td><td>76</td></tr>
+      <tr><td>在靠近结尾的代码块里写字</td><td>81</td><td>80</td></tr>
+      <tr><td>在靠近结尾的文字里写字</td><td>70</td><td>68</td></tr>
+      <tr><td>打开文档</td><td>253</td><td>277</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>写字和滚动跟以前差不多，差几毫秒不算快慢。打开这份文档，两次量下来都慢了大约 0.02 秒。写字时每秒打 8 个键，两个键之间有 125 毫秒。</p>
+  <p>这张表是没有真的网页时量的。所以我又在真的窗口里比了一次，开着 6 张 plotly 图：写字和滚动都没有变慢，也没有多出卡顿。</p>
+
+  <h2>你可能会碰到的</h2>
+  <ul>
+    <li>ggiraph 的图会按宽度放大，比框高，要在框里滚动，或者到 Viewer 里看。</li>
+    <li>在网页结果里按了链接，框里就换成了那个网页，没有返回的按钮。再跑一次代码块就回来了。</li>
+    <li>有一次试的时候，三个网页结果刚打开就滚走，回来是空白的。后来试了大约两百次都没再出现，原因没找到。现在刚打开不到一秒就滚走的，回来会重新打开。要是你还看到空白的，告诉我。</li>
+    <li>以前有个毛病：在一个代码块上面手打一个新的代码块，下面那个的结果会跑到新的下面。这次修好了。</li>
+  </ul>
+
+  <h2>没试到的</h2>
+  <ul>
+    <li>leaflet 地图：这台 Mac 上没有装。</li>
+    <li>Python 真的 plotly、Altair 和 pandas：测试用的 Python 里没有装，用的是照它们的格式手写的结果。</li>
+    <li>Mac 内存不够、关掉了某个网页结果的时候：应该会写 The page stopped.，旁边有 Show Again。</li>
+  </ul>
+
+  <h2>还没做的</h2>
+  <p>第 5 阶段是更大的标题，和写在正文里的图片。旧的单元格视图 Show as Cells 还留着，等你用过单页再决定。</p>
+</gx-page>
+</body>
+</html>
