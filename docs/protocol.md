@@ -3814,7 +3814,9 @@ Document selections persist separately in project state
 Binary MIME values (images other than SVG, PDF) and any value over 64 KiB are
 stored once, by SHA-256, and replaced in the event with
 `{"sandhill_blob": "<hash>", "size": <bytes>}`. Fetch them with `get_blob`.
-The data is the original JSON string (base64 for images).
+The data is the original JSON string (base64 for images). A PNG, JPEG or GIF
+also has `"pixels": [<width>, <height>]`, so that its place is known before it
+is fetched; older daemons, and results they saved, leave it out.
 
 ## Files and notebook outputs
 
@@ -4022,7 +4024,8 @@ the app edits files the same way locally and on a server.
     index.json      {"sandhill_outputs": 1, "document", "cells": {cell_id: {code, quarto_source,
                      quarto_id, part, language, kernel, run, started_ms, finished_ms, status,
                      execution_count, outputs}}}
-    blobs/<sha256>  values the outputs refer to as {"sandhill_blob": hash, "size": n}
+    blobs/<sha256>  values the outputs refer to as {"sandhill_blob": hash, "size": n,
+                     "pixels": [w, h]}
   ```
 
   `get_blob` with `near` set to the document also looks in its `blobs/`.

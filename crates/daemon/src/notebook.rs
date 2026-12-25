@@ -20,7 +20,7 @@ use serde::de::{self, DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visit
 use serde::ser::{self, SerializeMap, Serializer};
 use serde::{Deserialize, Serialize};
 use serde_json::ser::PrettyFormatter;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::blobs::{BlobStore, INLINE_LIMIT, is_binary_mime};
 use crate::files;
@@ -238,7 +238,7 @@ fn externalize_value(store: &BlobStore, binary: bool, value: Value) -> std::io::
         }
     };
     let hash = store.put(text.as_bytes())?;
-    Ok(json!({ BLOB_KEY: hash, "size": text.len() }))
+    Ok(crate::blobs::reference(&hash, &text))
 }
 
 /// A notebook value written with its blob references replaced by what they
@@ -328,6 +328,8 @@ pub(crate) fn split_lines(text: &str) -> Vec<&str> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
@@ -396,6 +398,31 @@ mod tests {
         let original = include_str!("../../../tests/fixtures/jupyter-written.ipynb");
         let path = dir.path().join("a.ipynb");
         std::fs::write(&path, original).unwrap();
+        open_and_save(&path, &store);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+    }
+
+    #[test]
+    fn a_pictures_size_is_said_when_read_and_not_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = BlobStore::new(dir.path().join("blobs"));
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+        let original = nbformat_layout(&json!({
+            "cells": [{
+                "cell_type": "code", "execution_count": 1, "id": "c1", "metadata": {},
+                "outputs": [{
+                    "data": {"image/png": png}, "metadata": {}, "output_type": "display_data"
+                }],
+                "source": ["plot()"]
+            }],
+            "metadata": {}, "nbformat": 4, "nbformat_minor": 5
+        }));
+        let path = dir.path().join("a.ipynb");
+        std::fs::write(&path, &original).unwrap();
+        let read = read_notebook(&path.to_string_lossy(), &store).unwrap();
+        let out: Value = serde_json::from_str(&read.text).unwrap();
+        let shown = &out["cells"][0]["outputs"][0]["data"]["image/png"];
+        assert_eq!(shown[sandhill_proto::PIXELS_KEY], json!([1, 1]));
         open_and_save(&path, &store);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
     }

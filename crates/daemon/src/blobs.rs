@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use sandhill_proto::BLOB_KEY;
+use sandhill_proto::{BLOB_KEY, PIXELS_KEY};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -26,7 +26,7 @@ impl BlobStore {
     }
 
     /// Moves binary and oversized values in a MIME bundle into the store,
-    /// replacing each with `{"sandhill_blob": hash, "size": bytes}`.
+    /// replacing each with a [`reference`] to it.
     pub fn externalize(&self, msg_type: &str, content: &mut Value) -> std::io::Result<()> {
         if !MIME_BUNDLE_TYPES.contains(&msg_type) {
             return Ok(());
@@ -38,7 +38,7 @@ impl BlobStore {
             let Some(text) = value.as_str() else { continue };
             if is_binary_mime(mime) || text.len() > INLINE_LIMIT {
                 let hash = self.put(text.as_bytes())?;
-                *value = json!({ BLOB_KEY: hash, "size": text.len() });
+                *value = reference(&hash, text);
             }
         }
         Ok(())
@@ -87,6 +87,16 @@ impl BlobStore {
     pub fn dir(&self) -> &Path {
         &self.dir
     }
+}
+
+/// What stands in an output for `text`, kept in the store as `hash`: its
+/// length, and for a picture its width and height in pixels.
+pub fn reference(hash: &str, text: &str) -> Value {
+    let mut reference = json!({ BLOB_KEY: hash, "size": text.len() });
+    if let Some(pixels) = crate::pixels::of(text) {
+        reference[PIXELS_KEY] = json!(pixels);
+    }
+    reference
 }
 
 pub fn is_binary_mime(mime: &str) -> bool {

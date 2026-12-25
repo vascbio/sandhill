@@ -1,7 +1,8 @@
 //! A Quarto page's results and its chunks, with a real kernel
 //! (`docs/design/quarto-page-plan.md`, phase 2): moved with their chunks,
 //! let go with deleted ones, cleared for good, kept with the lines that ran,
-//! and gone along with a file or folder that is renamed.
+//! gone along with a file or folder that is renamed, and pictures with their
+//! size.
 
 mod common;
 
@@ -444,4 +445,37 @@ async fn results_go_with_a_renamed_file_and_folder() {
         now.push(new);
     }
     folder_has(now[0].to_str().unwrap(), &both).await;
+}
+
+#[tokio::test]
+async fn a_picture_says_its_size_before_it_is_fetched() {
+    if !have_kernel("python3").await {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let daemon = TestDaemon::start(&state).await;
+    // A PNG of 70 by 50 grey pixels, written by hand.
+    let text = "```{python}\nimport base64, struct, zlib\n\
+        from IPython.display import display\n\
+        def part(name, held):\n    \
+            return struct.pack('>I', len(held)) + name + held + struct.pack('>I', zlib.crc32(name + held))\n\
+        png = (b'\\x89PNG\\r\\n\\x1a\\n' + part(b'IHDR', struct.pack('>IIBBBBB', 70, 50, 8, 0, 0, 0, 0))\n    \
+            + part(b'IDAT', zlib.compress((b'\\0' + b'\\x80' * 70) * 50)) + part(b'IEND', b''))\n\
+        display({'image/png': base64.b64encode(png).decode()}, raw=True)\n```\n";
+    let file = dir.path().join("umap.qmd");
+    let mut page = Page::open(&daemon, &file, text).await;
+    page.run(text, "chunk-1", None).await;
+
+    let size = |outputs: &[serde_json::Value]| outputs[0]["data"]["image/png"]["pixels"].clone();
+    let now = page.outputs().await;
+    assert_eq!(size(&now.cells[0].outputs), serde_json::json!([70, 50]));
+    // And in the folder, which the next session reads.
+    folder_has(&page.file, &[("chunk-1", "")]).await;
+    page.client.shutdown(&page.session).await.unwrap();
+    let name = page.file.clone();
+    drop((page, daemon));
+    let again = TestDaemon::start(&dir.path().join("another")).await;
+    let kept = again.client().await.file_outputs(&name).await.unwrap();
+    assert_eq!(size(&kept.cells[0].outputs), serde_json::json!([70, 50]));
 }

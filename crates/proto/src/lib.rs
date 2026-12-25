@@ -144,8 +144,14 @@ pub const OLD_DAEMON_LAYOUT: &[(&str, &str)] = &[
 pub const OLD_DAEMON_PATH: &str = ".local/bin/sandhilld";
 
 /// Key used in place of a large or binary output value that was moved to the
-/// blob store. The value becomes `{"sandhill_blob": "<sha256>", "size": n}`.
+/// blob store. The value becomes `{"sandhill_blob": "<sha256>", "size": n}`,
+/// with [`PIXELS_KEY`] for a picture.
 pub const BLOB_KEY: &str = "sandhill_blob";
+
+/// Beside [`BLOB_KEY`], a picture's `[width, height]` in pixels, so that its
+/// place is known before it is fetched. Older daemons, and results saved by
+/// them, leave it out.
+pub const PIXELS_KEY: &str = "pixels";
 
 /// Holds fields escaped from an inline MIME object, including an original
 /// field of this very name if it was present.

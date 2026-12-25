@@ -47,6 +47,7 @@ pub mod packages;
 pub mod pages;
 pub mod patch;
 pub mod paths;
+pub mod pixels;
 pub mod preview;
 pub mod projects;
 mod python_privacy;
