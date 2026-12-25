@@ -266,9 +266,8 @@ pub fn images_page(w: &Welcome, page: View) -> View {
 pub fn choose_folder(w: &Welcome) {
     let host = setup().images.with_untracked(|r| r.host.clone());
     if host == LOCAL {
-        let picked = crate::checks::pick_paths(
-            nsh_core::file_dialog::OpenDialog::folders().button_label("Choose"),
-        );
+        let picked =
+            crate::checks::pick_paths(crate::checks::OpenDialog::folders().button_label("Choose"));
         let w2 = w.clone();
         w.task(async move {
             if let Ok(Some(paths)) = picked.await
@@ -335,9 +334,8 @@ pub fn take_folder(w: &Welcome, folder: String) {
 pub fn choose_sheet(w: &Welcome) {
     let host = setup().images.with_untracked(|r| r.host.clone());
     if host == LOCAL {
-        let picked = crate::checks::pick_paths(
-            nsh_core::file_dialog::OpenDialog::files().button_label("Choose"),
-        );
+        let picked =
+            crate::checks::pick_paths(crate::checks::OpenDialog::files().button_label("Choose"));
         w.task(async move {
             if let Ok(Some(paths)) = picked.await
                 && let Some(path) = paths.into_iter().next()

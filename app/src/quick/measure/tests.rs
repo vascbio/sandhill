@@ -2613,9 +2613,10 @@ fn a_press_on_a_cell_in_view_never_scrolls() {
         ] {
             press_cell(app, pos);
             assert_eq!(place(app), first_place, "{pos:?}");
-            // It has its box, and what is typed there is kept as another
-            // cell is pressed.
-            app.type_text("id:measure-cell-box", "7").unwrap();
+            // Its box has the keyboard, and what is typed is kept as
+            // another cell is pressed.
+            app.press_key("7").unwrap();
+            assert_eq!(now().1, "7", "typed after a press on {pos:?}");
             assert_eq!(place(app), first_place, "typing in {pos:?}");
         }
         assert_eq!(now().0.text(first), "7");

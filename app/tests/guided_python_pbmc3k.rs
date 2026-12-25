@@ -249,7 +249,7 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
     let mut app = Headless::start(config).unwrap();
     let wait = Duration::from_secs(120);
     app.wait_for_within("id:welcome-sidebar", wait).unwrap();
-    app.on_pick_paths(vec![PathBuf::from(&project)]).unwrap();
+    app.on_open_dialog(vec![PathBuf::from(&project)]).unwrap();
     app.press_key("mod+o").unwrap();
 
     // Your samples, read in the pin's kernel: the header names Python and

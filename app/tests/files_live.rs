@@ -40,7 +40,7 @@ fn external_changes_reach_the_files_pane_without_refresh() {
     let start = Duration::from_secs(60);
     let updates = Duration::from_secs(8);
     app.wait_for_within("id:welcome-sidebar", start).unwrap();
-    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.on_open_dialog(vec![project.clone()]).unwrap();
     app.press_key("mod+o").unwrap();
     support::trust_project(&mut app, start);
     app.wait_for_within("id:file-notes", start).unwrap();

@@ -389,9 +389,8 @@ impl Workbench {
         };
         let wb = self.clone();
         if self.host == sandhill_link::LOCAL {
-            let picked = crate::checks::pick_paths(
-                nsh_core::file_dialog::OpenDialog::folders().button_label("Add"),
-            );
+            let picked =
+                crate::checks::pick_paths(crate::checks::OpenDialog::folders().button_label("Add"));
             self.task(async move {
                 if let Ok(Some(paths)) = picked.await
                     && let Some(path) = paths.into_iter().next()

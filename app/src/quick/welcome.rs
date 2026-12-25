@@ -263,7 +263,7 @@ pub fn choose_tables(w: &Welcome) {
     let e = w.explore;
     let w = w.clone();
     e.task(async move {
-        let dialog = nsh_core::file_dialog::OpenDialog::files()
+        let dialog = crate::checks::OpenDialog::files()
             .multiple(true)
             .button_label("Open");
         let Ok(Some(paths)) = crate::checks::pick_paths(dialog).await else {

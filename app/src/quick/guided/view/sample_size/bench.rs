@@ -218,7 +218,7 @@ pub(super) fn choose(s: &Shown, key: &'static str) -> View {
     };
     small_button(label, Kind::Plain, !s.busy(), move || {
         let picked = crate::checks::pick_paths(
-            nsh_core::file_dialog::OpenDialog::folders().button_label("Use Pilot"),
+            crate::checks::OpenDialog::folders().button_label("Use Pilot"),
         );
         let Some(before) = wb.guided_analysis() else {
             return;

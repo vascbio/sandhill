@@ -294,18 +294,97 @@ thread_local! {
 /// The app's file and folder choosers: the Mac's open panel, or, with
 /// checks on, the paths a `pick` command queued for the next one.
 pub fn pick_paths(
-    dialog: nsh_core::file_dialog::OpenDialog,
+    dialog: OpenDialog,
 ) -> impl std::future::Future<Output = Result<Option<Vec<PathBuf>>, String>> + 'static {
     let queued = folder().and_then(|_| PICK.with(|p| p.borrow_mut().take()));
-    let shown = queued
-        .is_none()
-        .then(|| nsh_core::prelude::pick_paths(dialog));
+    let shown = queued.is_none().then(|| dialog.show());
     async move {
         match (queued, shown) {
             (Some(paths), _) => Ok(Some(paths)),
             (None, Some(answer)) => answer.await,
             (None, None) => Ok(None),
         }
+    }
+}
+
+/// The open panel's answer, once it is closed.
+type Picked =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<Vec<PathBuf>>, String>>>>;
+
+/// What the Mac's open panel asks for: files, folders or both, one or
+/// several.
+pub struct OpenDialog {
+    dialog: nsh_core::file_dialog::FileDialog,
+    folders: bool,
+    multiple: bool,
+}
+
+impl OpenDialog {
+    pub fn files() -> Self {
+        Self {
+            dialog: nsh_core::prelude::file_dialog(),
+            folders: false,
+            multiple: false,
+        }
+    }
+
+    pub fn folders() -> Self {
+        Self {
+            folders: true,
+            ..Self::files()
+        }
+    }
+
+    /// A file or a folder, in one panel.
+    pub fn files_and_folders() -> Self {
+        Self::files().filter(nsh_platform_macos::folders_too())
+    }
+
+    pub fn multiple(mut self, multiple: bool) -> Self {
+        self.multiple = multiple;
+        self
+    }
+
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.dialog = self.dialog.title(title);
+        self
+    }
+
+    pub fn button_label(mut self, label: impl Into<String>) -> Self {
+        self.dialog = self.dialog.button_label(label);
+        self
+    }
+
+    /// The folder it starts in.
+    pub fn directory(mut self, folder: impl Into<PathBuf>) -> Self {
+        self.dialog = self.dialog.directory(folder);
+        self
+    }
+
+    pub fn filter(mut self, filter: nsh_core::file_dialog::FileFilter) -> Self {
+        self.dialog = self.dialog.filter(filter);
+        self
+    }
+
+    /// The paths picked; none when cancelled.
+    fn show(self) -> Picked {
+        let dialog = self.dialog;
+        if self.multiple {
+            let picked = if self.folders {
+                dialog.open_folders()
+            } else {
+                dialog.open_files()
+            };
+            return Box::pin(
+                async move { Ok(Some(picked.await?).filter(|paths| !paths.is_empty())) },
+            );
+        }
+        let picked = if self.folders {
+            dialog.open_folder()
+        } else {
+            dialog.open_file()
+        };
+        Box::pin(async move { Ok(picked.await?.map(|path| vec![path])) })
     }
 }
 

@@ -290,7 +290,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     let long = Duration::from_secs(60);
 
     app.wait_for_within("id:welcome-sidebar", long).unwrap();
-    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.on_open_dialog(vec![project.clone()]).unwrap();
     app.press_key("mod+o").unwrap();
     app.wait_for_within("id:trust-folder", long).unwrap();
     app.press("id:trust-folder").unwrap();

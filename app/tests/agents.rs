@@ -149,7 +149,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     let mut app = Headless::start(config::<sandhill::App>()).unwrap();
     let wait = Duration::from_secs(45);
     app.wait_for_within("id:welcome-sidebar", wait).unwrap();
-    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.on_open_dialog(vec![project.clone()]).unwrap();
     app.press_key("mod+o").unwrap();
     app.wait_for_within("id:trust-folder", wait).unwrap();
     app.press("id:trust-folder").unwrap();
@@ -604,12 +604,11 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     app.press("id:agent-ask >> text:Allow once").unwrap();
     app.wait_for_within("text:Installed apeglm.", wait).unwrap();
     // Answered: its notification is taken off.
-    app.wait_until("the notification taken off", wait, |_| {
+    support::wait_outside(&mut app, "the notification taken off", wait, || {
         sandhill::notifications::recorded()
             .iter()
             .any(|act| matches!(act, sandhill::notifications::Act::Close(closed) if closed == id))
-    })
-    .unwrap();
+    });
 
     app.type_text("id:agent-composer", "Ask me a question")
         .unwrap();
@@ -711,7 +710,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         "---\nname: local-skill\ndescription: A local test skill\n---\nRead the sample text.\n",
     )
     .unwrap();
-    app.on_pick_paths(vec![skill]).unwrap();
+    app.on_open_dialog(vec![skill]).unwrap();
     app.press("text:Add from Folder or Zip…").unwrap();
     app.wait_for_within("text:Install Skills", wait).unwrap();
     app.wait_for_within("text:SKILL.md", wait).unwrap();

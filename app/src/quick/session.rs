@@ -1809,7 +1809,7 @@ impl Workbench {
     fn quick_choose_files(&self, sample_sheet: bool) {
         let wb = self.clone();
         self.task(async move {
-            let dialog = nsh_core::file_dialog::OpenDialog::files()
+            let dialog = crate::checks::OpenDialog::files()
                 .multiple(!sample_sheet)
                 .button_label(if sample_sheet { "Import" } else { "Open" });
             let Ok(Some(paths)) = crate::checks::pick_paths(dialog).await else {
@@ -2039,7 +2039,7 @@ impl Workbench {
         }
         let wb = self.clone();
         self.task(async move {
-            let dialog = nsh_core::file_dialog::OpenDialog::folders().button_label("Keep It Here");
+            let dialog = crate::checks::OpenDialog::folders().button_label("Keep It Here");
             let Ok(Some(paths)) = crate::checks::pick_paths(dialog).await else {
                 return;
             };

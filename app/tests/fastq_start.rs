@@ -185,7 +185,7 @@ fn start_from_fastq_files_and_review_the_count() {
     // An empty folder: nothing found, said with the endings looked for.
     let empty = lab.join("empty");
     std::fs::create_dir_all(&empty).unwrap();
-    app.on_pick_paths(vec![empty.clone()]).unwrap();
+    app.on_open_dialog(vec![empty.clone()]).unwrap();
     app.press("id:analysis-choose-reads").unwrap();
     app.wait_for_within(
         "text:/Sandhill looks for .fastq.gz, .fq.gz, .fastq and .fq.$/",
@@ -194,7 +194,7 @@ fn start_from_fastq_files_and_review_the_count() {
     .unwrap();
 
     // The fixture: six samples, one of them single-end, two lanes in one.
-    app.on_pick_paths(vec![fixture.clone()]).unwrap();
+    app.on_open_dialog(vec![fixture.clone()]).unwrap();
     app.press("id:analysis-choose-reads").unwrap();
     app.wait_for_within("text:/^6 samples, single-end and paired-end, /", long)
         .unwrap();
@@ -204,7 +204,7 @@ fn start_from_fastq_files_and_review_the_count() {
     // repository's fixture.
     app.press("id:analysis-reads-continue").unwrap();
     app.wait_for_within("text:Name and place", long).unwrap();
-    app.on_pick_paths(vec![lab.clone()]).unwrap();
+    app.on_open_dialog(vec![lab.clone()]).unwrap();
     app.press("id:analysis-change-parent").unwrap();
     app.wait_for_within(&format!("text:{}", literal(&lab.to_string_lossy())), long)
         .unwrap();

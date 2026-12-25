@@ -526,9 +526,8 @@ pub fn choose_folder(w: &Welcome) {
         return;
     };
     if host == LOCAL {
-        let picked = crate::checks::pick_paths(
-            nsh_core::file_dialog::OpenDialog::folders().button_label("Choose"),
-        );
+        let picked =
+            crate::checks::pick_paths(crate::checks::OpenDialog::folders().button_label("Choose"));
         let w2 = w.clone();
         w.task(async move {
             if let Ok(Some(paths)) = picked.await
@@ -680,9 +679,8 @@ pub fn choose_sheet(w: &Welcome) {
         return;
     };
     if host == LOCAL {
-        let picked = crate::checks::pick_paths(
-            nsh_core::file_dialog::OpenDialog::files().button_label("Choose"),
-        );
+        let picked =
+            crate::checks::pick_paths(crate::checks::OpenDialog::files().button_label("Choose"));
         let w2 = w.clone();
         w.task(async move {
             if let Ok(Some(paths)) = picked.await

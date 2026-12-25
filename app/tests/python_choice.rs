@@ -238,7 +238,7 @@ fn python_is_chosen_and_sandhill_omicverse_reviewed_without_installing() {
         )
         .unwrap();
     }
-    app.on_pick_paths(vec![fastqs]).unwrap();
+    app.on_open_dialog(vec![fastqs]).unwrap();
     app.press("id:analysis-choose-reads").unwrap();
     app.wait_for_within("text:/^1 library, paired reads/", wait)
         .unwrap();
@@ -314,7 +314,7 @@ fn python_is_chosen_and_sandhill_omicverse_reviewed_without_installing() {
         .unwrap();
     app.press("id:analysis-language-python").unwrap();
     app.wait_for_within("text:Your files", wait).unwrap();
-    app.on_pick_paths(vec![ctrl1.clone()]).unwrap();
+    app.on_open_dialog(vec![ctrl1.clone()]).unwrap();
     app.press("id:analysis-choose-input").unwrap();
     app.wait_for_within("id:analysis-remove-sample-0", wait)
         .unwrap();

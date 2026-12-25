@@ -387,7 +387,7 @@ fn a_document_stays_as_it_is_when_its_editors_are_made_again() {
     }));
     support::settings_already_asked(&root.join("home"), &elsewhere);
     let (mut s, mut serve) = left::start(&dir, &root, &exe, &project);
-    s.app.on_pick_paths(vec![elsewhere]).unwrap();
+    s.app.on_open_dialog(vec![elsewhere]).unwrap();
     s.app.press_key("mod+o").unwrap();
     support::trust_project(&mut s.app, LONG);
     s.app.press("id:project-capsule-airway").unwrap();

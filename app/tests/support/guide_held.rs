@@ -203,7 +203,7 @@ pub fn close(app: Headless, mut w: World) {
 
 /// The project opened again from Welcome, or beside another.
 pub fn open_again(app: &mut Headless, w: &World) {
-    app.on_pick_paths(vec![PathBuf::from(&w.project)]).unwrap();
+    app.on_open_dialog(vec![PathBuf::from(&w.project)]).unwrap();
     app.press_key("mod+o").unwrap();
     wait_for(app, &format!("id:project-capsule-{}", name(w)));
 }

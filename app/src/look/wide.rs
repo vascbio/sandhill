@@ -7,7 +7,7 @@ use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use nsh_base::{DataTable, DataTableApi};
+use nsh_base::{DataTable, DataTableApi, DataTableElement, DataTableEvent};
 use nsh_core::FadingEdge;
 use nsh_core::prelude::*;
 
@@ -21,6 +21,15 @@ pub fn sideways() -> Scroll {
     scroll()
         .horizontal()
         .fading_edge_length(|| FadingEdge::both(px(TABLE_FADE)))
+}
+
+/// Where a table's scrolling cells are, as its `on_scroll` tells it once it
+/// is laid out and at each change.
+#[derive(Clone, Copy, PartialEq)]
+struct Seen {
+    place: Point<Points>,
+    total: Size<Points>,
+    viewport: Size<Points>,
 }
 
 /// How long a table that grew may take to have its new size after a cell of
@@ -86,7 +95,7 @@ impl Kept {
 /// `table` is the one `at` was given to, and fills this; `picked` is its
 /// picked cell.
 pub fn fading(
-    table: impl IntoElement,
+    table: DataTableElement,
     at: ComponentRef<DataTable>,
     kept: Kept,
     picked: Memo<CellAt>,
@@ -94,6 +103,16 @@ pub fn fading(
     // The table answers once it is there.
     let table_is = Rc::new(OnceCell::<Rc<DataTableApi>>::new());
     let (there, placed) = (signal(false), signal(false));
+    let seen = signal(None::<Seen>);
+    let table = table.on_scroll(move |event: &DataTableEvent| {
+        if let &DataTableEvent::Scroll(place, total, viewport) = event {
+            seen.set(Some(Seen {
+                place,
+                total,
+                viewport,
+            }));
+        }
+    });
     let api = {
         let table_is = table_is.clone();
         move || there.get().then(|| table_is.get().cloned()).flatten()
@@ -106,16 +125,19 @@ pub fn fading(
         let api = api.clone();
         move || {
             api()
-                .map(|api| stops(&api, kept, &picked.get().1))
+                .zip(seen.get())
+                .map(|(api, seen)| stops(&api, seen, kept, &picked.get().1))
                 .unwrap_or_default()
         }
     });
     // Where it is scrolled is kept, but for the start it is still at as it
     // is sent to where the one before it was.
     let sent = Rc::new(Cell::new(false));
-    let moved = computed({
-        let api = once_placed.clone();
-        move || api().map(|api| api.place_tracked())
+    let moved = computed(move || {
+        placed
+            .get()
+            .then(|| seen.get().map(|seen| seen.place))
+            .flatten()
     });
     effect({
         let sent = sent.clone();
@@ -132,10 +154,7 @@ pub fn fading(
             }
         }
     });
-    let extent = computed({
-        let api = once_placed.clone();
-        move || api().map(|api| api.extent_tracked())
-    });
+    let extent = computed(move || seen.get().map(|seen| (seen.total, seen.viewport)));
     effect({
         let api = once_placed.clone();
         move || {
@@ -152,7 +171,7 @@ pub fn fading(
             let to = api.place_showing(from, *row, column, asked.clear);
             if to != from {
                 kept.place.set(to);
-                api.scroll_to_place(to);
+                api.scroll_to_offset(to, None);
             }
             kept.rests.set(Some(to.x));
         }
@@ -183,7 +202,7 @@ pub fn fading(
                 let place = kept.place.get_untracked();
                 if place != Point::default() {
                     sent.set(true);
-                    api.scroll_to_place(place);
+                    api.scroll_to_offset(place, None);
                 }
                 placed.set(true);
             });
@@ -197,17 +216,16 @@ fn near(a: Points, b: Points) -> bool {
     (a - b).abs() < px(1.0)
 }
 
-/// The mask over a table whose columns are where `api` has them, by the
+/// The mask over a table whose columns are where it was `seen`, by the
 /// rule every scroller of nsh fades by: none when they all show. An edge
 /// the picked cell was picked at doesn't fade until the table is scrolled,
 /// so that the cell is read and typed in where it is.
-fn stops(api: &DataTableApi, kept: Kept, picked: &str) -> Vec<ColorStop> {
-    let (viewport, total) = api.extent_tracked();
-    let (viewport, offset) = (viewport.width, api.place_tracked().x);
+fn stops(api: &DataTableApi, seen: Seen, kept: Kept, picked: &str) -> Vec<ColorStop> {
+    let (viewport, offset) = (seen.viewport.width, seen.place.x);
     let (mut left, mut right) = nsh_core::scroll::fading_edges(
         FadingEdge::both(px(TABLE_FADE)),
         viewport,
-        total.width,
+        seen.total.width,
         offset,
     );
     let rests = kept.rests.get();

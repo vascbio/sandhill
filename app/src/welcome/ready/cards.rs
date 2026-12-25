@@ -1419,11 +1419,10 @@ impl Welcome {
             return;
         }
         let folder = self.quick_home().unwrap_or_else(|| card.folder.clone());
-        let choose = pick_save_path(
-            nsh_core::file_dialog::SaveDialog::new()
-                .file_name(filename)
-                .directory(folder),
-        );
+        let choose = file_dialog()
+            .file_name(filename)
+            .directory(folder)
+            .save_file();
         lasting(async move {
             if let Ok(Some(path)) = choose.await {
                 ask(path.to_string_lossy().into_owned());

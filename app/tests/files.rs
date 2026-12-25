@@ -68,7 +68,7 @@ fn files_actions_the_viewer_and_the_csv_question() {
     let long = Duration::from_secs(60);
 
     app.wait_for_within("id:welcome-sidebar", long).unwrap();
-    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.on_open_dialog(vec![project.clone()]).unwrap();
     app.press_key("mod+o").unwrap();
     app.wait_for_within("text:a.txt", long).unwrap();
     app.wait_for_within("id:trust-folder", long).unwrap();
@@ -294,7 +294,7 @@ fn files_actions_the_viewer_and_the_csv_question() {
         app.wait_for_within("id:variables-import", Duration::from_secs(120))
             .unwrap();
         let import_csv = |app: &mut Headless| {
-            app.on_pick_paths(vec![project.join("data/counts.csv")])
+            app.on_open_dialog(vec![project.join("data/counts.csv")])
                 .unwrap();
             app.press("id:variables-import").unwrap();
             app.choose_menu_item("From text (pandas)… · pd.read_csv()")

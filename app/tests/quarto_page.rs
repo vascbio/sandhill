@@ -304,7 +304,7 @@ fn a_quarto_document_reads_and_runs_as_one_page() {
     let run = Duration::from_secs(120);
 
     app.wait_for_within("id:welcome-sidebar", long).unwrap();
-    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.on_open_dialog(vec![project.clone()]).unwrap();
     app.press_key("mod+o").unwrap();
     app.wait_for_within("text:report.qmd", long).unwrap();
     app.wait_for_within("id:trust-folder", long).unwrap();

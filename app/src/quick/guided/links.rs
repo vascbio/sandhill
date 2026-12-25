@@ -95,9 +95,9 @@ impl Workbench {
         };
         if self.host == sandhill_link::LOCAL {
             let dialog = if input.directory {
-                nsh_core::file_dialog::OpenDialog::folders()
+                crate::checks::OpenDialog::folders()
             } else {
-                nsh_core::file_dialog::OpenDialog::files()
+                crate::checks::OpenDialog::files()
             };
             let picked = crate::checks::pick_paths(dialog.button_label("Locate"));
             self.task(async move {

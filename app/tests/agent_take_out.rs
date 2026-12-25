@@ -169,7 +169,7 @@ fn a_stopped_turn_is_taken_out_and_an_earlier_message_edited_as_a_version() {
     let mut app = Headless::start(config::<sandhill::App>()).unwrap();
     let wait = Duration::from_secs(45);
     app.wait_for_within("id:welcome-sidebar", wait).unwrap();
-    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.on_open_dialog(vec![project.clone()]).unwrap();
     app.press_key("mod+o").unwrap();
     app.wait_for_within("id:trust-folder", wait).unwrap();
     app.press("id:trust-folder").unwrap();

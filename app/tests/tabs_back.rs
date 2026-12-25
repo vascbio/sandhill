@@ -150,7 +150,7 @@ fn a_project_comes_back_with_its_tabs() {
     app.wait_for_within("id:welcome-sidebar", long).unwrap();
 
     // gbm with three files open, notes/plan.md shown.
-    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.on_open_dialog(vec![project.clone()]).unwrap();
     app.press_key("mod+o").unwrap();
     restricted_if_asked(&mut app, "gbm");
     for rel in ["analysis.R", "README.md", "notes/plan.md"] {
@@ -195,7 +195,7 @@ fn a_project_comes_back_with_its_tabs() {
     // The guided analysis, with a file open beside its Guide: closed and
     // reopened from Recent, the file comes back in front, with the Guide
     // still available in the guided layout.
-    app.on_pick_paths(vec![PathBuf::from(&guided)]).unwrap();
+    app.on_open_dialog(vec![PathBuf::from(&guided)]).unwrap();
     app.press_key("mod+o").unwrap();
     app.wait_for_within("id:guide-header", long)
         .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));

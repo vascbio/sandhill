@@ -99,7 +99,7 @@ pub fn open(exe: &Path, home: &Path, state: &Path, project: &str) -> Headless {
     let mut app = Headless::start(config).unwrap();
     app.wait_for_within("id:welcome-sidebar", Duration::from_secs(120))
         .unwrap();
-    app.on_pick_paths(vec![PathBuf::from(project)]).unwrap();
+    app.on_open_dialog(vec![PathBuf::from(project)]).unwrap();
     app.press_key("mod+o").unwrap();
     app
 }

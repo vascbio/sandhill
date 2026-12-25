@@ -159,7 +159,7 @@ impl Workbench {
     pub fn one_file_change_folder(&self) {
         let wb = self.clone();
         self.task(async move {
-            let dialog = nsh_core::file_dialog::OpenDialog::folders().button_label("Save Here");
+            let dialog = crate::checks::OpenDialog::folders().button_label("Save Here");
             let Ok(Some(paths)) = crate::checks::pick_paths(dialog).await else {
                 return;
             };

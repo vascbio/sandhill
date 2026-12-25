@@ -1614,11 +1614,10 @@ pub(super) fn export_csv(wb: &Workbench, table: &Table, chooser: Signal<Option<F
         });
         return;
     }
-    let answer = pick_save_path(
-        nsh_core::file_dialog::SaveDialog::new()
-            .file_name(name)
-            .directory(project.clone().unwrap_or_default()),
-    );
+    let answer = file_dialog()
+        .file_name(name)
+        .directory(project.clone().unwrap_or_default())
+        .save_file();
     let wb = wb.clone();
     let done = wb.clone();
     wb.task(async move {

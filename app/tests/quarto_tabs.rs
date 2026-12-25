@@ -125,7 +125,7 @@ fn as_left(app: &mut Headless, left: &[Option<[f32; 3]>], how: &str) {
 }
 
 fn open_folder(app: &mut Headless, folder: &str) {
-    app.on_pick_paths(vec![folder.into()]).unwrap();
+    app.on_open_dialog(vec![folder.into()]).unwrap();
     app.press_key("mod+o").unwrap();
 }
 

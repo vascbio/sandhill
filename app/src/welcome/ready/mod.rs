@@ -607,7 +607,7 @@ impl Welcome {
     /// The system's chooser for this Mac; the server's own chooser, backed
     /// by its daemon, for a server (a file in its file mode, as today's).
     fn quick_choose_path(&self, title: &str, files: bool, folders: bool) -> Chosen {
-        use nsh_core::file_dialog::OpenDialog;
+        use crate::checks::OpenDialog;
         if self.quick_local() {
             let dialog = match (files, folders) {
                 (true, true) => OpenDialog::files_and_folders(),

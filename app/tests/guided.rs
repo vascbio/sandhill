@@ -177,14 +177,14 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
     // A file that isn't a table is refused; the count table is taken.
     let notes = lab.join("notes.pdf");
     std::fs::write(&notes, b"%PDF").unwrap();
-    app.on_pick_paths(vec![notes]).unwrap();
+    app.on_open_dialog(vec![notes]).unwrap();
     app.press("id:analysis-choose-input").unwrap();
     app.wait_for_within(
         "text:Choose a table: CSV, TSV, text or Excel, gzipped or not.",
         long,
     )
     .unwrap();
-    app.on_pick_paths(vec![counts.clone()]).unwrap();
+    app.on_open_dialog(vec![counts.clone()]).unwrap();
     app.press("id:analysis-choose-input").unwrap();
     app.wait_for_gone(
         "text:Choose a table: CSV, TSV, text or Excel, gzipped or not.",

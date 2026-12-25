@@ -512,7 +512,7 @@ impl Welcome {
         // The folder dialog can stay open while the page draws again.
         self.task(async move {
             let picked = crate::checks::pick_paths(
-                nsh_core::file_dialog::OpenDialog::folders().button_label("Open"),
+                crate::checks::OpenDialog::folders().button_label("Open"),
             )
             .await;
             match picked {

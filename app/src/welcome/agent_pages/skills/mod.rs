@@ -145,9 +145,8 @@ impl Skills {
     }
 
     fn upload(&self) {
-        let prompt = pick_paths(
-            nsh_core::file_dialog::OpenDialog::files_and_folders()
-                .title("Choose a skill folder or zip"),
+        let prompt = crate::checks::pick_paths(
+            crate::checks::OpenDialog::files_and_folders().title("Choose a skill folder or zip"),
         );
         self.fetch(None, async move {
             let Some(path) = prompt

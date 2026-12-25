@@ -861,9 +861,8 @@ impl Workbench {
             self.blots_add_pictures();
             return;
         }
-        let picked = crate::checks::pick_paths(
-            nsh_core::file_dialog::OpenDialog::folders().button_label("Add"),
-        );
+        let picked =
+            crate::checks::pick_paths(crate::checks::OpenDialog::folders().button_label("Add"));
         let wb = self.clone();
         self.task(async move {
             if let Ok(Some(paths)) = picked.await

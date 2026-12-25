@@ -37,7 +37,7 @@ use crate::surface::Surface;
 pub(crate) fn request(surface: &Rc<Surface>, id: u32, request: &FileRequest) {
     let answer = match request {
         FileRequest::OpenDialog(dialog) => return pick_paths(surface, id, dialog),
-        FileRequest::SaveDialog(dialog) => return pick_save_path(surface, id, dialog),
+        FileRequest::SaveDialog(dialog) => return save_file(surface, id, dialog),
         FileRequest::OpenPath(path) => {
             if NSWorkspace::sharedWorkspace().openURL(&file_url(path)) {
                 EventPayload::file_answer(id, Vec::new())
@@ -204,9 +204,9 @@ fn pick_paths(surface: &Rc<Surface>, id: u32, request: &OpenDialog) {
     }
 }
 
-/// `Picker.pickFiles` and `Picker.pickFolder`: the open panel for
-/// `request` ([`FilePickRequest::dialog`]); the files picked, or those in
-/// the folder picked, are read on a thread of their own and answer pick
+/// `Picker.pickFiles`: the open panel for `request`
+/// ([`FilePickRequest::dialog`]); the files picked are read on a thread of
+/// their own and answer pick
 /// `id` as a root `Pick` event.
 pub(crate) fn pick_files(surface: &Rc<Surface>, id: u32, request: &FilePickRequest) {
     let Some(control) = control(surface) else {
@@ -232,6 +232,13 @@ pub(crate) fn pick_files(surface: &Rc<Surface>, id: u32, request: &FilePickReque
     }
 }
 
+/// Sandhill: the filter that lets an open dialog for files take a folder
+/// too, as 0.10.0's `OpenDialog::files_and_folders` did and 0.11.0's
+/// `FileDialog` cannot say. No file's extension holds a `/`.
+pub fn folders_too() -> FileFilter {
+    FileFilter::new("Folders", ["/"])
+}
+
 /// Shows the open panel `request` says; `picked` gets the paths chosen (none
 /// when cancelled). `false` when AppKit has no panel to show.
 fn open_panel(
@@ -242,24 +249,27 @@ fn open_panel(
     let Some(class) = AnyClass::get(c"NSOpenPanel") else {
         return false;
     };
-    let filters: &[FileFilter] = if request.picks_files() {
-        &request.filters
-    } else {
-        &[]
-    };
+    let folders = request.kind == nsh_core::file_dialog::OpenDialogKind::Folders;
+    // Sandhill: files, and folders too when the dialog says so.
+    let too = folders_too();
+    let both = !folders && request.filters.contains(&too);
+    let filters: Vec<FileFilter> = (request.filters.iter())
+        .filter(|filter| !folders && **filter != too)
+        .cloned()
+        .collect();
     // SAFETY: AppKit's documented NSOpenPanel API, on the main thread.
     unsafe {
         let panel: Retained<AnyObject> = msg_send![class, openPanel];
-        let _: () = msg_send![&panel, setCanChooseFiles: request.picks_files()];
-        let _: () = msg_send![&panel, setCanChooseDirectories: request.picks_folders()];
-        let _: () = msg_send![&panel, setCanCreateDirectories: request.picks_folders()];
+        let _: () = msg_send![&panel, setCanChooseFiles: !folders];
+        let _: () = msg_send![&panel, setCanChooseDirectories: folders || both];
+        let _: () = msg_send![&panel, setCanCreateDirectories: folders || both];
         let _: () = msg_send![&panel, setAllowsMultipleSelection: request.multiple];
         configure(
             &panel,
             request.title.as_deref(),
             request.button_label.as_deref(),
             request.directory.as_ref(),
-            filters,
+            &filters,
         );
         let chosen = panel.clone();
         begin(surface, &panel, move |response| {
@@ -276,7 +286,7 @@ fn open_panel(
     true
 }
 
-fn pick_save_path(surface: &Rc<Surface>, id: u32, request: &SaveDialog) {
+fn save_file(surface: &Rc<Surface>, id: u32, request: &SaveDialog) {
     let Some(control) = control(surface) else {
         return;
     };

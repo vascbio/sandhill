@@ -455,7 +455,7 @@ impl Workbench {
         self.quick_set_enrichment(|choices| choices.sets = QuickGeneSets::Gmt);
         let wb = self.clone();
         self.task(async move {
-            let dialog = nsh_core::file_dialog::OpenDialog::files().button_label("Choose");
+            let dialog = crate::checks::OpenDialog::files().button_label("Choose");
             let Ok(Some(paths)) = crate::checks::pick_paths(dialog).await else {
                 return;
             };

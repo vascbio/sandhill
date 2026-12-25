@@ -268,7 +268,7 @@ impl Workbench {
         };
         if self.host == sandhill_link::LOCAL {
             let picked = crate::checks::pick_paths(
-                nsh_core::file_dialog::OpenDialog::files().button_label("Choose"),
+                crate::checks::OpenDialog::files().button_label("Choose"),
             );
             self.task(async move {
                 if let Ok(Some(paths)) = picked.await

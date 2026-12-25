@@ -212,7 +212,7 @@ fn closing_brings_welcome_back_as_before() {
     // gbm opens from Welcome (File → Open Folder… on This Mac), and
     // Welcome steps aside on This Mac's page.
     app.wait_for_within("id:welcome-sidebar", long).unwrap();
-    app.on_pick_paths(vec![gbm.clone()]).unwrap();
+    app.on_open_dialog(vec![gbm.clone()]).unwrap();
     app.press_key("mod+o").unwrap();
     support::trust_project(&mut app, long);
     not_now_if_asked(&mut app, long);
@@ -234,7 +234,7 @@ fn closing_brings_welcome_back_as_before() {
 
     // The analysis beside gbm (the check aid's window 2 until gbm closes),
     // its notes edited and not saved.
-    app.on_pick_paths(vec![analysis.clone()]).unwrap();
+    app.on_open_dialog(vec![analysis.clone()]).unwrap();
     app.press_key("mod+o").unwrap();
     support::trust_project(&mut app, long);
     not_now_if_asked(&mut app, long);
@@ -346,7 +346,7 @@ fn closing_brings_welcome_back_as_before() {
 
     // gbm again, then its × with nothing unsaved: the last project closes,
     // asking nothing, the main window with it, and Welcome comes back.
-    app.on_pick_paths(vec![gbm.clone()]).unwrap();
+    app.on_open_dialog(vec![gbm.clone()]).unwrap();
     app.press_key("mod+o").unwrap();
     app.wait_for_within("id:project-capsule-gbm", long).unwrap();
     wait_window(&mut app, "main", true);

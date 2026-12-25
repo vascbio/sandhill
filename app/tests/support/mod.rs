@@ -243,7 +243,7 @@ fn wait_for_daemon(socket: &Path, serve: &mut Child) {
 /// picker and File → Open Folder… (⌘O).
 pub fn open_project(app: &mut nsh_testing::Headless, project: &Path, wait: Duration) {
     app.wait_for_within("id:welcome-sidebar", wait).unwrap();
-    app.on_pick_paths(vec![project.to_path_buf()]).unwrap();
+    app.on_open_dialog(vec![project.to_path_buf()]).unwrap();
     app.press_key("mod+o").unwrap();
 }
 

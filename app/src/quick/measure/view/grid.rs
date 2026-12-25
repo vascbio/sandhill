@@ -148,14 +148,10 @@ impl Moves {
         if clicks >= 2 && pos != Pos::new(0, 0) {
             self.part();
         }
-        // The press takes the keyboard to the table, told before this or
-        // just after. Another cell's box is made with it; the box of the one
-        // pressed again takes it back.
-        let pressed = self.ui.pressed;
-        pressed.set(true);
-        set_timeout(Duration::from_millis(FOCUS_GRACE_MS), move || {
-            pressed.set(false);
-        });
+        // The table takes the keyboard to itself as it is pressed: the
+        // cell's box has it back, once it is made.
+        let cell_box = self.ui.cell_box;
+        request_animation_frame(move |_| cell_box.focus());
     }
 
     /// Brings the picked cell into view, `clear` of an edge its column was
@@ -625,8 +621,6 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
         }
         if !ui.kept.made() {
             stand_in.focus();
-        } else if ui.pressed.get() {
-            ui.cell_box.focus();
         }
     });
     let table = data_table()
@@ -844,7 +838,9 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
         .max_w(relative(1.0))
         .w(move || {
             let spare = if editable { 0.0 } else { SPARE_W };
-            px(width - spare + GROUP_W * cols.get() as f32 + 1.0)
+            // The frame's lines take whole screen pixels.
+            let line = round_to_nearest_pixel(px(look::HAIRLINE));
+            px(width - spare + GROUP_W * cols.get() as f32) + line * 2.0
         })
         .child(
             view()

@@ -741,9 +741,7 @@ pub(super) fn table_actions(wb: &Workbench, table: &Table) -> View {
                     );
                     return;
                 }
-                let result = pick_save_path(
-                    nsh_core::file_dialog::SaveDialog::new().file_name("ai-table.csv"),
-                );
+                let result = file_dialog().file_name("ai-table.csv").save_file();
                 let csv = save.clone();
                 // The save dialog can stay open while the reply grows.
                 crate::tasks::lasting(async move {

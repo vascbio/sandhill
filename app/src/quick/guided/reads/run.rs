@@ -1340,7 +1340,7 @@ impl Workbench {
         let wb = self.clone();
         if local {
             let picked = crate::checks::pick_paths(
-                nsh_core::file_dialog::OpenDialog::files()
+                crate::checks::OpenDialog::files()
                     .multiple(true)
                     .button_label("Use These Files"),
             );
@@ -1445,7 +1445,7 @@ impl Workbench {
         let wb = self.clone();
         if self.host == sandhill_link::LOCAL {
             let picked = crate::checks::pick_paths(
-                nsh_core::file_dialog::OpenDialog::files().button_label("Choose"),
+                crate::checks::OpenDialog::files().button_label("Choose"),
             );
             self.task(async move {
                 if let Ok(Some(paths)) = picked.await
@@ -1642,9 +1642,8 @@ impl Workbench {
         chosen: impl Fn(String) + 'static,
     ) {
         if self.host == sandhill_link::LOCAL {
-            let picked = crate::checks::pick_paths(
-                nsh_core::file_dialog::OpenDialog::folders().button_label(mac),
-            );
+            let picked =
+                crate::checks::pick_paths(crate::checks::OpenDialog::folders().button_label(mac));
             self.task(async move {
                 if let Ok(Some(paths)) = picked.await
                     && let Some(path) = paths.into_iter().next()

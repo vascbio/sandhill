@@ -408,7 +408,7 @@ impl SignalTab {
             .with_untracked(|r| r.as_ref().map(|r| r.parent.clone()))
             .unwrap_or_else(downloads);
         let picked = crate::checks::pick_paths(
-            nsh_core::file_dialog::OpenDialog::folders()
+            crate::checks::OpenDialog::folders()
                 .directory(start)
                 .button_label("Choose"),
         );

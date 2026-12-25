@@ -136,7 +136,7 @@ fn the_picked_side_tab_names_its_pane_and_gives_way_when_narrow() {
     let long = Duration::from_secs(60);
 
     app.wait_for_within("id:welcome-sidebar", long).unwrap();
-    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.on_open_dialog(vec![project.clone()]).unwrap();
     app.press_key("mod+o").unwrap();
     app.wait_for_within("id:trust-folder", long).unwrap();
     app.press("id:trust-folder").unwrap();

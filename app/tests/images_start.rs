@@ -120,7 +120,7 @@ fn start_from_microscope_images_and_name_the_analysis() {
     );
 
     // An empty folder: nothing found, said with the endings looked for.
-    app.on_pick_paths(vec![empty.clone()]).unwrap();
+    app.on_open_dialog(vec![empty.clone()]).unwrap();
     app.press(&w("id:analysis-choose-images")).unwrap();
     app.wait_for_within(
         &w(&format!(
@@ -140,7 +140,7 @@ fn start_from_microscope_images_and_name_the_analysis() {
     );
 
     // The images: eight Zeiss files, by their names.
-    app.on_pick_paths(vec![images.clone()]).unwrap();
+    app.on_open_dialog(vec![images.clone()]).unwrap();
     app.press(&w("id:analysis-choose-images")).unwrap();
     app.wait_for_within(
         &w(&format!(
@@ -163,7 +163,7 @@ fn start_from_microscope_images_and_name_the_analysis() {
 
     // A sample sheet: chosen, removed, chosen again; a file that isn't a
     // table is refused.
-    app.on_pick_paths(vec![images.join("control_1_field01.czi")])
+    app.on_open_dialog(vec![images.join("control_1_field01.czi")])
         .unwrap();
     app.press(&w("id:analysis-choose-images-sheet")).unwrap();
     app.wait_for_within(
@@ -171,7 +171,7 @@ fn start_from_microscope_images_and_name_the_analysis() {
         long,
     )
     .unwrap();
-    app.on_pick_paths(vec![sheet.clone()]).unwrap();
+    app.on_open_dialog(vec![sheet.clone()]).unwrap();
     app.press(&w("id:analysis-choose-images-sheet")).unwrap();
     app.wait_for_within(&w("text:Remove the Sample Sheet"), long)
         .unwrap();
@@ -183,7 +183,7 @@ fn start_from_microscope_images_and_name_the_analysis() {
     app.press(&w("id:analysis-choose-images-sheet")).unwrap();
     app.wait_for_within(&w("text:Choose a Sample Sheet…"), long)
         .unwrap();
-    app.on_pick_paths(vec![sheet.clone()]).unwrap();
+    app.on_open_dialog(vec![sheet.clone()]).unwrap();
     app.press(&w("id:analysis-choose-images-sheet")).unwrap();
     app.wait_for_within(&w("text:Remove the Sample Sheet"), long)
         .unwrap();
@@ -218,7 +218,7 @@ fn start_from_microscope_images_and_name_the_analysis() {
     app.press(&w("id:analysis-images-continue")).unwrap();
     app.wait_for_within(&w("text:Name and place"), long)
         .unwrap();
-    app.on_pick_paths(vec![analyses.clone()]).unwrap();
+    app.on_open_dialog(vec![analyses.clone()]).unwrap();
     app.press(&w("id:analysis-change-parent")).unwrap();
     app.wait_for_within(
         &w(&format!("text:{}", literal(&analyses.to_string_lossy()))),

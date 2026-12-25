@@ -556,9 +556,8 @@ impl Save {
             chooser.set(Some(dialog));
             return;
         }
-        let pick = crate::checks::pick_paths(
-            nsh_core::file_dialog::OpenDialog::folders().directory(opt.folder),
-        );
+        let pick =
+            crate::checks::pick_paths(crate::checks::OpenDialog::folders().directory(opt.folder));
         wb.clone().task(async move {
             if let Ok(Some(paths)) = pick.await
                 && let Some(path) = paths.first()

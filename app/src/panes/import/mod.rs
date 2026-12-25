@@ -453,9 +453,9 @@ fn choose_path(wb: &Workbench, card: Card) {
         return;
     }
     let dialog = if reads.folder {
-        nsh_core::file_dialog::OpenDialog::files_and_folders()
+        crate::checks::OpenDialog::files_and_folders()
     } else {
-        nsh_core::file_dialog::OpenDialog::files()
+        crate::checks::OpenDialog::files()
     };
     let dialog = dialog
         .directory(

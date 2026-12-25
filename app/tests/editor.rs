@@ -88,7 +88,7 @@ fn find_the_outline_and_completion_in_scripts_and_cells() {
     let long = Duration::from_secs(60);
 
     app.wait_for_within("id:welcome-sidebar", long).unwrap();
-    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.on_open_dialog(vec![project.clone()]).unwrap();
     app.press_key("mod+o").unwrap();
     app.wait_for_within("text:cells.ipynb", long).unwrap();
     // Trusted, so the language servers may start.

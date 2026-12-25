@@ -159,7 +159,7 @@ fn welcome_holds_recent_and_start_an_analysis_again() {
 
     // ---- A project folder: the folder window, then the project in the
     // main window, Welcome stepping aside ----
-    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.on_open_dialog(vec![project.clone()]).unwrap();
     app.press(&page("id:analysis-a-folder")).unwrap();
     app.wait_for_within("text:Trust gbm?", long).unwrap();
     app.press("text:Open in Restricted Mode").unwrap();

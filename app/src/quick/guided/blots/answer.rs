@@ -644,8 +644,7 @@ impl Workbench {
             );
             return;
         }
-        let answer =
-            pick_save_path(nsh_core::file_dialog::SaveDialog::new().file_name("blot-figure.tif"));
+        let answer = file_dialog().file_name("blot-figure.tif").save_file();
         let notice = self.notice;
         self.task(async move {
             let Ok(Some(to)) = answer.await else {

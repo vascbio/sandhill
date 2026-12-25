@@ -152,7 +152,7 @@ fn opened_by_a_link_the_step_is_joined_too() {
     let folder = Path::new(&w.project);
     let link = w.home.join("Link");
     std::os::unix::fs::symlink(folder.parent().unwrap(), &link).unwrap();
-    app.on_pick_paths(vec![link.join(folder.file_name().unwrap())])
+    app.on_open_dialog(vec![link.join(folder.file_name().unwrap())])
         .unwrap();
     app.press_key("mod+o").unwrap();
     wait_for(&mut app, &format!("id:project-capsule-{}", name(&w)));

@@ -198,9 +198,8 @@ pub fn blots_page(w: &Welcome, page: View) -> View {
 pub fn choose_folder(w: &Welcome) {
     let host = setup().blots.with_untracked(|r| r.host.clone());
     if host == LOCAL {
-        let picked = crate::checks::pick_paths(
-            nsh_core::file_dialog::OpenDialog::folders().button_label("Choose"),
-        );
+        let picked =
+            crate::checks::pick_paths(crate::checks::OpenDialog::folders().button_label("Choose"));
         let w2 = w.clone();
         w.task(async move {
             if let Ok(Some(paths)) = picked.await

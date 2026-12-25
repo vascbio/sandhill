@@ -282,7 +282,7 @@ fn select_and_copy_a_block_of_cells() {
     let bar = watch_menu_bar(&mut app);
     let wait = Duration::from_secs(60);
     app.wait_for_within("id:welcome-sidebar", wait).unwrap();
-    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.on_open_dialog(vec![project.clone()]).unwrap();
     app.press_key("mod+o").unwrap();
     app.wait_for_within("id:trust-folder", wait).unwrap();
     app.press("id:trust-folder").unwrap();

@@ -652,7 +652,7 @@ impl Workbench {
         let wb = self.clone();
         if self.host == sandhill_link::LOCAL {
             let picked = crate::checks::pick_paths(
-                nsh_core::file_dialog::OpenDialog::files()
+                crate::checks::OpenDialog::files()
                     .multiple(multiple)
                     .button_label("Choose"),
             );

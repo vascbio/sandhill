@@ -168,7 +168,7 @@ fn settings_opens_projects_and_keeps_its_settings() {
         long,
     )
     .unwrap();
-    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.on_open_dialog(vec![project.clone()]).unwrap();
     app.press("id:open-folder").unwrap();
     // It opens in the main window, and Welcome steps aside.
     app.wait_for_within("text:Trust gbm?", long).unwrap();
@@ -197,7 +197,7 @@ fn settings_opens_projects_and_keeps_its_settings() {
     // A second project opens in the same main window, as a second capsule
     // on This Mac; each capsule brings its project to the front.
     app.press("id:device-local").unwrap();
-    app.on_pick_paths(vec![second.clone()]).unwrap();
+    app.on_open_dialog(vec![second.clone()]).unwrap();
     app.press("id:open-folder").unwrap();
     app.wait_for_within("text:Trust atac?", long).unwrap();
     app.press("text:Open in Restricted Mode").unwrap();
@@ -340,7 +340,7 @@ fn settings_opens_projects_and_keeps_its_settings() {
     // (stage 3 of `docs/design/done/welcome-back-plan.md`). gbm opens again,
     // and Welcome comes back from the ☰ menu.
     support::welcome_back(&mut app, long);
-    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.on_open_dialog(vec![project.clone()]).unwrap();
     app.press_key("mod+o").unwrap();
     app.wait_until("gbm opens again", long, |s| {
         s.matches("text:analysis.R").unwrap_or(false)

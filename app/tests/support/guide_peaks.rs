@@ -96,7 +96,7 @@ pub fn wait_record(
 pub fn open_elsewhere(app: &mut Headless, w: &World) {
     let elsewhere = w.dir.path().canonicalize().unwrap().join("elsewhere");
     std::fs::create_dir_all(&elsewhere).unwrap();
-    app.on_pick_paths(vec![elsewhere]).unwrap();
+    app.on_open_dialog(vec![elsewhere]).unwrap();
     app.press("id:main-menu").unwrap();
     app.press("id:mm-open").unwrap();
     super::trust_project(app, Duration::from_secs(60));

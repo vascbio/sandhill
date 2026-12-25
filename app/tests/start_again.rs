@@ -149,7 +149,7 @@ fn an_r_analysis_starts_again_in_python_beside_itself() {
     app.wait_for_within("id:welcome-sidebar", wait).unwrap();
 
     // A bulk analysis's menu has no Start Again.
-    app.on_pick_paths(vec![PathBuf::from(&bulk)]).unwrap();
+    app.on_open_dialog(vec![PathBuf::from(&bulk)]).unwrap();
     app.press_key("mod+o").unwrap();
     app.wait_for_within("id:guide-header >> text:/^Bulk RNA-seq/", wait)
         .unwrap();
@@ -160,7 +160,7 @@ fn an_r_analysis_starts_again_in_python_beside_itself() {
     app.wait_for_gone("id:main-menu-list", wait).unwrap();
 
     // The R single-cell analysis: its menu offers Python.
-    app.on_pick_paths(vec![PathBuf::from(&project)]).unwrap();
+    app.on_open_dialog(vec![PathBuf::from(&project)]).unwrap();
     app.press_key("mod+o").unwrap();
     app.wait_for_within(
         "id:guide-header >> text:/^Single-cell RNA-seq · 1 sample/",

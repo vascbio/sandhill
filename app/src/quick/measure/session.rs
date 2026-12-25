@@ -600,7 +600,7 @@ impl Workbench {
     pub fn measure_import(&self) {
         let wb = self.clone();
         self.task(async move {
-            let dialog = nsh_core::file_dialog::OpenDialog::files()
+            let dialog = crate::checks::OpenDialog::files()
                 .multiple(false)
                 .button_label("Import");
             let Ok(Some(paths)) = crate::checks::pick_paths(dialog).await else {

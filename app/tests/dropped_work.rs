@@ -154,7 +154,7 @@ fn pressed_work_runs_to_its_end() {
     app.press("id:page-projects").unwrap();
     app.wait_for_within("id:recent-empty >> id:recent-open-folder", long)
         .unwrap();
-    app.on_pick_paths(vec![first.clone()]).unwrap();
+    app.on_open_dialog(vec![first.clone()]).unwrap();
     app.press("id:recent-open-folder").unwrap();
     app.wait_for_within("text:Trust atac?", long)
         .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));

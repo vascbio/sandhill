@@ -151,6 +151,11 @@ pub struct DataTableColumn {
     /// A row or a rectangle spanning the column still includes it.
     #[prop(skip_none)]
     pub selectable: Option<bool>,
+    /// The cells of the column drawn by the app, in place of the table's
+    /// `renderCell` (a badge, a button). Without either, its cells show
+    /// their text natively.
+    #[prop(skip_none)]
+    pub render_cell: Option<Renderer<DataTableCell>>,
     /// It is not shown (default false): no title, cells or width, and no
     /// part in selection. Its `key`, width and place stay, so showing it
     /// again restores them. Group `span`s count the columns shown, so hide
@@ -368,9 +373,9 @@ pub struct DataTableColumnMove {
     pub key: SharedString,
     /// Where it was among the columns shown, from 0.
     pub from: u32,
-    /// Where it is now.
+    /// Where it is now among the columns shown, from 0.
     pub to: u32,
-    /// The `key`s of all the columns, in the order shown now.
+    /// The `key`s of all columns in their current order, including hidden ones.
     pub order: Vec<SharedString>,
 }
 
@@ -437,7 +442,8 @@ pub struct DataTableDump {
 #[derive(Clone, Copy, PartialEq, Props)]
 #[props(generic)]
 pub struct DataTableProps {
-    /// The columns, left to right. Fixed ones lead.
+    /// The columns, left to right within each fixed zone. Changing the key
+    /// sequence reorders them; other edits preserve the user's moves.
     #[prop(default)]
     pub columns: Prop<Vec<DataTableColumn>>,
     /// The rows: objects whose fields the columns' `key`s name, or arrays
@@ -559,7 +565,7 @@ pub struct DataTableProps {
     /// The cells of the app's own, drawn by `renderCell` where a column's
     /// cells are not just text (a badge, a button). It is called for the
     /// cells in view only, with the cell's text; the app looks up its own
-    /// data by `row`.
+    /// data by `row`. A column's own `renderCell` draws its cells instead.
     pub render_cell: Prop<Option<Renderer<DataTableCell>>>,
     /// A title drawn by the app, across its cell.
     pub render_header_cell: Prop<Option<Renderer<DataTableHeaderCell>>>,
@@ -637,6 +643,11 @@ pub enum DataTableEvent {
     /// table's for as long. Sandhill's change, to be offered to nsh.
     #[args(focused)]
     FocusChange(bool),
+    /// The scrolling body after layout and whenever its offset, content
+    /// size or viewport changes. All three are in logical points, excluding
+    /// headers and fixed columns, even when the scroll bars are scaled.
+    #[args(offset, content_size, size)]
+    Scroll(Point<Points>, Size<Points>, Size<Points>),
 }
 
 /// The methods of a [`DataTable`]'s ref.
@@ -646,6 +657,16 @@ pub struct DataTableApi {
 
 #[methods]
 impl DataTableApi {
+    /// The scrolling body's current offset in logical points.
+    pub fn scroll_offset(&self) -> Point<Points> {
+        untracked(|| self.dt.geo().scroll_offset())
+    }
+
+    /// Scrolls to a logical offset in points, clamped to the body's range.
+    pub fn scroll_to_offset(&self, offset: Point<Points>, animated: Option<bool>) {
+        self.dt.scroll_to_offset(offset, animated.unwrap_or(false));
+    }
+
     /// Scrolls row `row` into view.
     pub fn scroll_to_row(&self, row: u32, animated: Option<bool>) {
         self.dt
@@ -714,7 +735,7 @@ impl DataTableApi {
     /// Page Down, Tab, Escape and the copy shortcut act on it until another
     /// press or `blur`.
     pub fn focus(&self) {
-        self.dt.set_focus(true);
+        self.dt.take_focus();
     }
 
     /// What the last context menu was asked for at (`onContextMenu`), marked
@@ -731,37 +752,14 @@ impl DataTableApi {
 
     /// Takes the keyboard from the table.
     pub fn blur(&self) {
-        self.dt.set_focus(false);
+        self.dt.give_up_focus();
     }
 }
 
 /// Sandhill's own, for Rust alone.
 impl DataTableApi {
-    /// The size the scrolling cells are seen in and their whole size, read
-    /// so a reactive closure runs again as either changes.
-    pub fn extent_tracked(&self) -> (Size<Points>, Size<Points>) {
-        let g = self.dt.geo();
-        let size = |width: f64, height: f64| Size {
-            width: Points(width as f32),
-            height: Points(height as f32),
-        };
-        (
-            size(g.x.viewport, g.y.viewport),
-            size(g.x.total, g.y.total),
-        )
-    }
-
-    /// How far the columns and the rows are scrolled, read the same way.
-    pub fn place_tracked(&self) -> Point<Points> {
-        let g = self.dt.geo();
-        Point {
-            x: Points(g.cx as f32),
-            y: Points(g.cy as f32),
-        }
-    }
-
     /// Where the scrolling column `key` starts and ends, from the first
-    /// one's start, read the same way.
+    /// one's start, read so a reactive closure runs again as it changes.
     pub fn column_tracked(&self, key: &str) -> Option<(Points, Points)> {
         let (start, end) = self.dt.span_of_key(key)?;
         Some((Points(start as f32), Points(end as f32)))
@@ -785,11 +783,6 @@ impl DataTableApi {
     ) -> Point<Points> {
         let row = row.map(|row| row as usize);
         self.dt.place_showing(from, row, column, clear)
-    }
-
-    /// Scrolls to `place`, as [`Self::place_tracked`] gives it.
-    pub fn scroll_to_place(&self, place: Point<Points>) {
-        self.dt.scroll_to_place(place);
     }
 
     /// Scrolls row `row` into view by no more than that takes, as the

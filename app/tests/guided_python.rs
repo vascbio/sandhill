@@ -185,7 +185,7 @@ fn a_python_analysis_without_omicverse_says_what_is_missing() {
     let mut app = Headless::start(config).unwrap();
     let wait = Duration::from_secs(60);
     app.wait_for_within("id:welcome-sidebar", wait).unwrap();
-    app.on_pick_paths(vec![PathBuf::from(&project)]).unwrap();
+    app.on_open_dialog(vec![PathBuf::from(&project)]).unwrap();
     app.press_key("mod+o").unwrap();
 
     // Made by Start an Analysis, so trusted: the Guide opens with Python's

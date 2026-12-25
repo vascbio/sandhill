@@ -933,8 +933,7 @@ fn choose_parent(w: &Welcome) {
     if local {
         let (w, geo) = (w.clone(), w.geo);
         geo.spawn(async move {
-            let mut dialog =
-                nsh_core::file_dialog::OpenDialog::folders().button_label("Put It Here");
+            let mut dialog = crate::checks::OpenDialog::folders().button_label("Put It Here");
             if let Some(parent) = parent {
                 dialog = dialog.directory(parent);
             }

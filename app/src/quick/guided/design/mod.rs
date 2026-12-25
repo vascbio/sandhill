@@ -551,9 +551,8 @@ impl Workbench {
         chosen: impl Fn(String) + 'static,
     ) {
         if host == sandhill_link::LOCAL {
-            let picked = crate::checks::pick_paths(
-                nsh_core::file_dialog::OpenDialog::folders().button_label(mac),
-            );
+            let picked =
+                crate::checks::pick_paths(crate::checks::OpenDialog::folders().button_label(mac));
             self.task(async move {
                 if let Ok(Some(paths)) = picked.await
                     && let Some(path) = paths.into_iter().next()
@@ -856,7 +855,7 @@ impl Workbench {
     /// count-table steps, keeping the plan.
     pub fn design_use_counts(&self) {
         let picked = crate::checks::pick_paths(
-            nsh_core::file_dialog::OpenDialog::files().button_label("Use This Table"),
+            crate::checks::OpenDialog::files().button_label("Use This Table"),
         );
         let wb = self.clone();
         self.task(async move {

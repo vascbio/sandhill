@@ -76,7 +76,7 @@ fn a_guided_analysis_opens_on_the_ai_when_an_agent_is_signed_in() {
     let long = Duration::from_secs(60);
 
     app.wait_for_within("id:welcome-sidebar", long).unwrap();
-    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.on_open_dialog(vec![project.clone()]).unwrap();
     app.press_key("mod+o").unwrap();
     // Restricted: nothing of the analysis runs, the layout is the same.
     app.wait_for_within("id:trust-restricted", long).unwrap();
