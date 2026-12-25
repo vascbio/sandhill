@@ -421,7 +421,7 @@ time inside the tests.
 So about 100 to 250 of them can go, with 2,000 to 4,000 lines. That makes less
 to read and to keep up. It saves hardly any time. **This was too high**: read
 one by one, most of the groups turned out to check different rules with similar
-words. Step 4 took out 46 tests and 1,010 lines (section 12).
+words. Step 4 took out 46 tests and 1,024 lines (section 12).
 
 **What to join.** Each group becomes one test with a table of cases, whose
 failure names the case. Every case checked today stays a row, and a test is
@@ -674,7 +674,7 @@ Python 3.13, as on Ubuntu; the folder in memory on Linux (`/dev/shm`) was not.
 
 67 small tests went into 21 new ones and a few that were there, so 46 fewer: 28
 in the app (1,625 to 1,597) and 18 in the daemon (1,257 to 1,239). The files
-are 1,010 lines shorter (1,323 written, 2,333 taken out). Only tests changed:
+are 1,024 lines shorter (1,363 written, 2,387 taken out). Only tests changed:
 the lines outside them name the new test file in `map.rs`.
 
 **Where each went.** Every case is a row that a failure names, or is a check in
@@ -696,13 +696,13 @@ the test named here:
 | `one_format_for_durations` in `story.rs`, `the_scale_rounds_up_to_a_plain_number` in `place.rs` | The tests of the same names in `units.rs` and in `proto`'s `signal.rs`, which had every one of their checks (the app's `scale_top` only hands its number on to `proto`'s) |
 
 The five tests of `report_bulk.rs` that run R stay five, and start it through one
-function.
+function. Take Out's two tests on a notebook's cell share one notebook.
 
 **How it was tried.** Each table's rows were made wrong, and each was reported
 by its name. For the daemon's maps, 39 lists and 3 pieces of code were broken
 one at a time: all 42 were noticed. The maps' property tests keep their names,
 their files and what they are given, and no `proptest-regressions` file changed;
-what they check is now written once, in `map_every_tests.rs`.
+what the four check alike is now written once, in `map_every_tests.rs`.
 
 **Found by the shared check:** Nextflow's graph of the ATAC-seq pipeline has a
 step, `MERGED_LIBRARY_FILTER_BAM:SAMTOOLS_INDEX`, that is missing from the list
@@ -717,7 +717,23 @@ tables; designs; the qPCR plate's selection; and the study's plots on
 ATAC-seq's and ChIP-seq's maps, whose steps have other names and need other
 tasks before them, so that only about ten lines are the same.
 
-**Still to do once ai-3 is merged:** the small tests beside the Quarto page and
-Take Out (`quarto_page/*`, `agents/take_out/tests.rs`), which weren't read.
+The small tests beside the Quarto page and Take Out were read last, once ai-3
+was merged: each checks something of its own.
 
-**The full run on the final code** is written here once it has ended.
+**The full run** (25 December, `tools/test.sh --both`, on main at e14ba9b8): 3,854
+tests in 10.5 minutes, 150.1 added up; 3,848 passed, 6 failed, 147 were skipped.
+- **As before (4):** `own_lock` and `own_environment`, which can't lock R and
+  Python in inside the lock that this run was itself in;
+  `figure_options::no_figure_has_bold_text`; and PubOmixR's version.
+- **Mended (1):** `guide_stop::stop_right_after_run_stops_a_single_cell_step`
+  waited to see "Stopping…". A Stop that comes before the step has reached R ends
+  it at once, and the word can be gone before the test looks. 16 of 16 passed
+  since, eight at a time.
+- **Not mended (1):** `idle_agents`, once: a stand-in agent that is kept busy
+  was ended as idle. The test calls an agent idle after 1.2 seconds, which a busy
+  Mac can take between two signs of life; that this was the cause is likely, not
+  shown. 32 of 32 passed since, eight at a time.
+
+Then main moved to c4ad6adb (Quarto phase 5). On that, every small test passed
+again (1,606 in the app, 1,235 in the daemon), and clippy is clean in both
+workspaces.
