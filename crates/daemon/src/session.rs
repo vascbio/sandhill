@@ -64,6 +64,11 @@ const IS_COMPLETE_TIMEOUT: Duration = Duration::from_secs(1);
 const CHECKED_TIMEOUT: Duration = Duration::from_secs(20);
 const ARK_LSP_TIMEOUT: Duration = Duration::from_secs(5);
 const LANGUAGE_SEND_TIMEOUT: Duration = Duration::from_millis(100);
+/// Why a session ended whose kernel was found gone.
+const EXITED: &str = "kernel process exited";
+/// How long a kernel that can't be reached is given to be gone: its
+/// connection closes a moment before its process has ended.
+const ENDING: Duration = Duration::from_secs(1);
 /// How long after a kernel dropped a quiet run it is asked again, and after
 /// each further time as much longer: the kernel may still be dropping.
 const ASK_AGAIN: Duration = Duration::from_millis(20);
@@ -502,6 +507,7 @@ impl SessionHandle {
             next_order: 1,
             last_count: 0,
             published: Cell::new(0),
+            over: false,
         };
         let task = tokio::spawn(actor.run());
         SessionHandle {
@@ -985,6 +991,8 @@ struct Actor {
     next_order: u64,
     last_count: u64,
     published: Cell<i64>,
+    /// The session has ended, and the actor with it.
+    over: bool,
 }
 
 impl Actor {
@@ -1044,10 +1052,12 @@ impl Actor {
                 } => self.ask_again().await,
                 _ = liveness.tick() => {
                     if !self.kernel_alive() {
-                        self.finish("kernel process exited");
-                        return;
+                        self.finish(EXITED);
                     }
                 }
+            }
+            if self.over {
+                return;
             }
         }
     }
@@ -1394,12 +1404,30 @@ impl Actor {
             }
             self.maybe_finish_run(&msg_id);
         } else {
-            self.conn.shell.send(msg).await?;
+            self.send_run(msg).await?;
         }
         Ok(RunStarted {
             run: run_id,
             msg_id,
         })
+    }
+
+    /// Sends a run to the kernel. A kernel that has just ended is found here
+    /// first, as its process is only looked at now and then: the session is
+    /// over then, before anyone hears that the run wasn't sent.
+    async fn send_run(&mut self, msg: JupyterMessage) -> Result<()> {
+        let Err(err) = self.conn.shell.send(msg).await else {
+            return Ok(());
+        };
+        let given_up = tokio::time::Instant::now() + ENDING;
+        while self.kernel_alive() {
+            if tokio::time::Instant::now() > given_up {
+                return Err(err.into());
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        self.finish(EXITED);
+        bail!("the session ended");
     }
 
     /// When a run being stopped is next to be seen to, if one is.
@@ -1473,9 +1501,12 @@ impl Actor {
             let msg = run_request(run.code.clone(), true);
             let msg_id = msg.header.msg_id.clone();
             let sent = match self.journal.set_run_request(&run.run_id, &msg_id) {
-                Ok(()) => self.conn.shell.send(msg).await.map_err(anyhow::Error::from),
+                Ok(()) => self.send_run(msg).await,
                 Err(err) => Err(err.into()),
             };
+            if self.over {
+                return;
+            }
             if let Err(err) = sent {
                 tracing::warn!("cannot ask a dropped run again: {err:#}");
                 self.end_dropped(&id);
@@ -2063,6 +2094,7 @@ impl Actor {
             let _ = self.events.send(event);
         }
         let _ = std::fs::remove_file(&self.record.connection_file);
+        self.over = true;
     }
 }
 

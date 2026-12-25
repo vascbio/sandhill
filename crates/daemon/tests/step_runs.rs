@@ -1117,6 +1117,28 @@ async fn a_step_whose_kernel_ends_says_so() {
     }
 }
 
+/// R or Python that ended a moment before the step's first line, which the
+/// daemon looks for only now and then: the same, in the same words, and the
+/// session is over at once.
+#[tokio::test]
+async fn a_step_that_finds_its_kernel_gone_says_so() {
+    for world in worlds().await {
+        let before = world.record();
+        let mut window = world.first().await;
+        signal("-KILL", world.pid().await);
+        // Its connection closes as it goes.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        world.run(&window).await;
+        let run = window.ended().await;
+        let end = run.end.as_ref().unwrap();
+        assert_eq!(end.how, StepRunHow::KernelEnded, "{:?}", end.error);
+        let sessions: Vec<SessionInfo> = window.client.call(Call::ListSessions).await.unwrap();
+        let own = sessions.iter().find(|s| s.id == window.session).unwrap();
+        assert_eq!((own.status, own.pending_runs), (SessionStatus::Ended, 0));
+        assert_eq!(world.record(), before);
+    }
+}
+
 /// R or Python killed right after it saved: the project keeps the whole
 /// result of the run before, and nothing of this one is left beside it.
 #[tokio::test]
