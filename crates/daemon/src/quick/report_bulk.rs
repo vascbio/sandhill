@@ -3046,6 +3046,27 @@ mod tests {
         }
     }
 
+    /// Runs `test`, R code, in the folder `at`: it ends well and prints
+    /// `says`, or prints the packages it lacks. A failure shows what R said,
+    /// and `script` where the code runs one.
+    #[track_caller]
+    fn r_says(rscript: &Path, at: &Path, test: &str, says: &str, script: &str) {
+        std::fs::write(at.join("test.R"), test).unwrap();
+        let out = std::process::Command::new(rscript)
+            .args(["--vanilla", "test.R"])
+            .current_dir(at)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        if !r_said_missing(&stdout) {
+            assert!(
+                out.status.success() && stdout.contains(says),
+                "{stdout}\n{}\n{script}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+    }
+
     #[test]
     fn ma_labels_rank_both_sides_and_keep_named_genes() {
         let Some(rscript) = figure_rscript() else {
@@ -3091,22 +3112,7 @@ environment(sandhill_quick)$de_plots(
 stopifnot(nrow(cutoff_test_genes) == 0L)
 cat("LABELS PASSED\n")
 "#;
-        std::fs::write(dir.path().join("test.R"), test).unwrap();
-        let out = std::process::Command::new(rscript)
-            .args(["--vanilla", "test.R"])
-            .current_dir(dir.path())
-            .output()
-            .unwrap();
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        if r_said_missing(&stdout) {
-            return;
-        }
-        assert!(stdout.contains("LABELS PASSED"), "{stdout}");
+        r_says(&rscript, dir.path(), test, "LABELS PASSED", "");
     }
 
     #[test]
@@ -3149,22 +3155,7 @@ stopifnot(identical(compared, unshrunk),
           !grepl("were shrunk with apeglm", fallback$facts$methods, fixed = TRUE))
 cat("FALLBACK PASSED\n")
 "#;
-        std::fs::write(dir.path().join("test.R"), test).unwrap();
-        let out = std::process::Command::new(rscript)
-            .args(["--vanilla", "test.R"])
-            .current_dir(dir.path())
-            .output()
-            .unwrap();
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        if r_said_missing(&stdout) {
-            return;
-        }
-        assert!(stdout.contains("FALLBACK PASSED"), "{stdout}");
+        r_says(&rscript, dir.path(), test, "FALLBACK PASSED", "");
     }
 
     #[test]
@@ -3250,21 +3241,7 @@ file <- do.call(changed_heatmap, list(table = "human.csv", ids = "gene_id", labe
 stopifnot(file.exists(file), identical(sandhill_settings(list(only_named_genes = FALSE))$figure$only_named_genes, FALSE))
 cat("PASSED\n")
 "#;
-        std::fs::write(dir.path().join("test.R"), test).unwrap();
-        let out = std::process::Command::new(rscript)
-            .args(["--vanilla", "test.R"])
-            .current_dir(dir.path())
-            .output()
-            .unwrap();
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        if r_said_missing(&stdout) {
-            return;
-        }
-        assert!(
-            out.status.success() && stdout.contains("PASSED"),
-            "{stdout}\n{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
+        r_says(&rscript, dir.path(), test, "PASSED", "");
     }
 
     #[test]
@@ -3350,23 +3327,7 @@ same <- identical(unname(tools::md5sum("results/redrawn/05-volcano-r1881-vs-vehi
 stopifnot(same)
 cat("SAME\n")
 "#;
-        std::fs::write(at.join("test.R"), test).unwrap();
-        let out = std::process::Command::new(rscript)
-            .args(["--vanilla", "test.R"])
-            .current_dir(at)
-            .env("R_PROFILE_USER", "/dev/null")
-            .env("R_ENVIRON_USER", "/dev/null")
-            .output()
-            .unwrap();
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        if r_said_missing(&stdout) {
-            return;
-        }
-        assert!(
-            out.status.success() && stdout.contains("SAME"),
-            "{stdout}\n{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
+        r_says(&rscript, at, test, "SAME", "");
     }
 
     #[test]
@@ -3525,21 +3486,7 @@ stopifnot(identical(seen$labels, "dex"), seen$cluster_rows, seen$cluster_cols,
           identical(unname(seen$colours$dex), c("#0072B2", "#D55E00")))
 cat("PASSED\n")
 "##;
-        std::fs::write(at.join("test.R"), test).unwrap();
-        let out = std::process::Command::new(rscript)
-            .args(["--vanilla", "test.R"])
-            .current_dir(at)
-            .output()
-            .unwrap();
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        if r_said_missing(&stdout) {
-            return;
-        }
-        assert!(
-            out.status.success() && stdout.contains("PASSED"),
-            "{stdout}\n{}\n{script}",
-            String::from_utf8_lossy(&out.stderr)
-        );
+        r_says(&rscript, at, test, "PASSED", &script);
     }
 
     /// The made-up study as Bulk RNA-seq from reads, with the counting's
