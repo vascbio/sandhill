@@ -699,6 +699,17 @@ by sentence); where an older plan differs, this wins.
 - A table that can be typed into exists only in Explore a Table's New
   Table… (Juanjose, 2026-12-08, Q1065, `docs/design/stats-graphs-plan.md`);
   the data explorer stays read-only.
+- A subset of an AnnData opens as the whole object does (2026-12-25, asked
+  for by Juanjose; how is as built that day): its X, layers, obs, var, obsm,
+  varm, obsp and varp, with old and new anndata.
+  - A matrix is read from the object the subset was made from, only the rows
+    and columns shown, sorted or searched. anndata itself copies all of the
+    subset's matrix each time it is asked for it, which could fill the
+    memory; so could listing the variables, which did ask for it.
+  - The subset stays a subset.
+  - Its size in Variables is left empty: it holds no matrix of its own, and
+    anndata copies them all to count them.
+  - A sparse matrix opens as a table in neither.
 - The data explorer's column edges drag to resize (Juanjose, 2026-11-14): no
   type line under names; each header's ⋮ menu (Copy, Select, Pin/Unpin,
   Sort Ascending/Descending with ⇧ adding a key, Clear Sorting, Add Filter)

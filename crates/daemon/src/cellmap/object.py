@@ -6,4 +6,4 @@
         return getattr(getattr(matrix, "dtype", None), "kind", "") in ("b", "i", "u", "f")
 
     def map_embeddings(obj):
-        return [(name, matrix) for name, matrix in obj.obsm.items() if map_matrix(matrix)]
+        return [(name, held) for name in keys(obj.obsm) if map_matrix(held := stored(obj.obsm, name))]

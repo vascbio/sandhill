@@ -1294,6 +1294,221 @@ if importlib.util.find_spec("anndata") is not None:
     client.shutdown(&session).await.unwrap();
 }
 
+/// What anndata makes of a subset, for a Python that has pandas alone: its
+/// classes by their names and the module they say they are from, and an X,
+/// layers and obsm that are copied whole each time they are asked for.
+const ANNDATA_STAND_IN: &str = r#"
+def _anndata():
+    from collections.abc import Mapping
+    def of_anndata(cls):
+        cls.__module__ = "anndata._core.views"
+        return cls
+    @of_anndata
+    class ArrayView(np.ndarray):
+        pass
+    @of_anndata
+    class DataFrameView(pd.DataFrame):
+        pass
+    def view(value, *index):
+        if isinstance(value, pd.DataFrame):
+            return DataFrameView(value.iloc[index[0]])
+        return np.array(value[np.ix_(*index, *map(np.arange, value.shape[len(index):]))]).view(ArrayView)
+    @of_anndata
+    class LayersView(Mapping):
+        def __init__(self, parent_mapping, subset_idx):
+            self.parent_mapping, self.subset_idx = parent_mapping, subset_idx
+        def __getitem__(self, key):
+            return view(self.parent_mapping[key], *self.subset_idx)
+        def __iter__(self):
+            return iter(self.parent_mapping)
+        def __len__(self):
+            return len(self.parent_mapping)
+    @of_anndata
+    class AnnData:
+        is_view, uns, raw = False, {}, None
+        def __init__(self, X, obs, var, layers, obsm):
+            self.X, self.obs, self.var, self.layers, self.obsm = X, obs, var, layers, obsm
+            self.n_obs, self.n_vars = len(obs), len(var)
+        def __getitem__(self, index):
+            return Subset(self, *index)
+    class Subset(AnnData):
+        is_view = True
+        def __init__(self, whole, oidx, vidx):
+            self._adata_ref, self._oidx, self._vidx = whole, oidx, vidx
+            self.obs, self.var = view(whole.obs, oidx), view(whole.var, vidx)
+            self.layers, self.obsm = LayersView(whole.layers, (oidx, vidx)), LayersView(whole.obsm, (oidx,))
+            self.n_obs, self.n_vars = len(oidx), len(vidx)
+        X = property(lambda self: view(self._adata_ref.X, self._oidx, self._vidx))
+        def __sizeof__(self):
+            return self.X.nbytes
+    Subset.__name__ = "AnnData"
+    return of_anndata(AnnData)
+"#;
+
+/// The matrix, layers, obs and obsm of a subset of an AnnData open as those
+/// of the object it was made from do, though anndata has classes of its own
+/// for them. Listing and reading them copies only what is shown, and the
+/// subset stays one.
+#[tokio::test]
+async fn an_anndata_subset_opens_without_copying_its_matrices() {
+    if !have_kernel("python3").await {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let daemon = TestDaemon::start(dir.path()).await;
+    let mut client = daemon.client().await;
+    let session = client.start_session("python3", None).await.unwrap().id;
+    run(
+        &mut client,
+        &session,
+        "import importlib.util\nhave = ' '.join(m for m in ('pandas', 'anndata') if importlib.util.find_spec(m))",
+        None,
+        None,
+    )
+    .await;
+    let variables = async |path: &[&str]| {
+        let path: Vec<String> = path.iter().map(|s| s.to_string()).collect();
+        let listed = client.list_variables(&session, &path).await.unwrap();
+        listed.variables
+    };
+    let have = variables(&[]).await;
+    let have = &have.iter().find(|v| v.name == "have").unwrap().summary;
+    if !have.contains("pandas") {
+        skips::test(skips::python_packages("pandas"));
+        return;
+    }
+    let mut kinds = vec!["stand_in"];
+    if have.contains("anndata") {
+        kinds.push("real");
+    } else {
+        skips::part("a real AnnData", skips::python_packages("anndata"));
+    }
+    // Fifty rows: the text of a page is made in the kernel too.
+    let read = async |path: &[&str], sort: &[TableSort], filters: &[TableFilter]| {
+        let path: Vec<String> = path.iter().map(|s| s.to_string()).collect();
+        let read = client.table_rows(&session, &path, 0, Some(50), sort, filters, "");
+        read.await.unwrap()
+    };
+    let mut runner = daemon.client().await;
+    let code = r#"
+import tracemalloc
+import numpy as np, pandas as pd
+cells, genes = 20_000, 800
+counts = np.arange(cells * genes, dtype="float32").reshape(cells, genes)
+minus, twice = -counts, counts[:, :400] * 2
+def fill(AnnData):
+    names = [f"cell{i}" for i in range(cells)]
+    return AnnData(X=counts, obs=pd.DataFrame({"n": np.arange(cells), "group": ["T", "B"] * (cells // 2)}, index=names),
+        var=pd.DataFrame({"id": np.arange(genes)}, index=[f"gene{i}" for i in range(genes)]),
+        layers={"minus": minus}, obsm={"X_pca": twice, "frame": pd.DataFrame({"twice": np.arange(cells) * 2}, index=names)})
+rows, columns = np.arange(cells - 1, -1, -2), np.arange(1, genes, 2)
+stand_in = fill(_anndata())[rows, columns]
+if importlib.util.find_spec("anndata"):
+    import anndata
+    real = fill(anndata.AnnData)[rows, columns]
+tracemalloc.start()"#;
+    let code = format!("{ANNDATA_STAND_IN}{code}");
+    run(&mut runner, &session, &code, None, None).await;
+
+    for kind in kinds {
+        let reset = "tracemalloc.reset_peak()\nused = tracemalloc.get_traced_memory()[0]";
+        run(&mut runner, &session, reset, None, None).await;
+        let all = variables(&[]).await;
+        assert!(all.iter().any(|v| v.name == kind && v.children), "{kind}");
+        let parts = variables(&[kind]).await;
+        for (name, class, summary) in [
+            ("X", "ndarray", "10,000 × 400 float32"),
+            ("obs", "DataFrame", "10,000 × 2; columns: n, group"),
+            ("var", "DataFrame", "400 × 1; columns: id"),
+        ] {
+            let part = parts.iter().find(|v| v.name == name).unwrap();
+            assert!(part.table && part.children, "{kind}: {part:?}");
+            assert_eq!((&*part.class, &*part.summary), (class, summary), "{kind}");
+        }
+        for (of, name) in [("layers", "minus"), ("obsm", "X_pca"), ("obsm", "frame")] {
+            let held = variables(&[kind, of]).await;
+            let part = held.iter().find(|v| v.name == name).unwrap();
+            assert!(part.table && part.children, "{kind}: {part:?}");
+        }
+        let columns = variables(&[kind, "X"]).await;
+        assert_eq!(columns[3].summary, "10,000 float32");
+        assert_eq!(
+            columns[3].accessor.as_deref(),
+            Some(&*format!("{kind}.X[:, 3]"))
+        );
+
+        // The subset's first cell is the last of the whole object, and its
+        // first gene the second.
+        let first = 19_999.0 * 800.0 + 1.0;
+        for (path, value) in [
+            (vec![kind, "X"], json!(first)),
+            (vec![kind, "layers", "minus"], json!(-first)),
+            (vec![kind, "obsm", "X_pca"], json!((first - 1.0) * 2.0)),
+            (vec![kind, "obsm", "frame"], json!(39_998)),
+            (vec![kind, "obs"], json!(19_999)),
+            (vec![kind, "var"], json!(1)),
+        ] {
+            let page = read(&path, &[], &[]).await;
+            assert_eq!(page.values[0][0].as_f64(), value.as_f64(), "{path:?}");
+            assert_eq!(
+                page.named_rows,
+                ["obs", "var", "frame"].contains(path.last().unwrap())
+            );
+        }
+        // Sorted, filtered, counted, copied and saved like any table.
+        let sort = [TableSort {
+            column: 1,
+            descending: false,
+        }];
+        let some = [filter(0, "<", &["8000"])];
+        let page = read(&[kind, "X"], &sort, &some).await;
+        assert_eq!((page.total, page.rows), (10_000, 5), "{kind}");
+        assert_eq!(column(&page, 1), [803.0, 2403.0, 4003.0, 5603.0, 7203.0]);
+        assert_eq!(page.labels[0], "9999");
+        let path = [kind, "X"].map(String::from);
+        let summary = client
+            .table_summary(&session, &path, &some, "")
+            .await
+            .unwrap();
+        assert_eq!(summary.columns[0].max, Some(7201.0));
+        let copied = copy_table(
+            &client,
+            &session,
+            &[kind, "X"],
+            0,
+            2,
+            &[2, 0],
+            true,
+            TableCopyLabels::Named,
+        )
+        .await;
+        assert_eq!(copied.text, "2\t0\n15999205\t15999201\n15997605\t15997601");
+        let file = dir.path().join(format!("{kind}.csv"));
+        client
+            .table_export(&session, &path, &sort, &some, file.to_str().unwrap(), "")
+            .await
+            .unwrap();
+        let saved = std::fs::read_to_string(&file).unwrap();
+        let lines: Vec<&str> = saved.lines().collect();
+        assert_eq!(lines.len(), 6);
+        assert!(lines[0].starts_with("0,1,2,") && lines[0].ends_with(",399"));
+        assert!(lines[1].starts_with("801.0,803.0,805.0,"), "{}", lines[1]);
+        // Nor is a matrix copied that is not a subset's.
+        assert_eq!(read(&["counts"], &[], &[]).await.values[1][0], 800);
+        let after = format!(
+            "peak = (tracemalloc.get_traced_memory()[1] - used) // 1_000_000\nstill = {kind}.is_view"
+        );
+        run(&mut runner, &session, &after, None, None).await;
+        let after = variables(&[]).await;
+        let value = |name: &str| &after.iter().find(|v| v.name == name).unwrap().summary;
+        assert_eq!(value("still"), "True", "{kind}");
+        // A matrix of the subset is 16 MB: 10,000 cells and 400 genes. The
+        // kernel keeps the code it ran, some 5 MB for all of the above.
+        let peak: u32 = value("peak").parse().unwrap();
+        assert!(peak < 12, "{kind}: {peak} MB were taken to show a few rows");
+    }
+}
+
 /// Runs code and returns the events of its run.
 async fn run_events(client: &mut Client, session: &str, code: &str) -> Vec<sandhill_proto::Event> {
     client.subscribe(session, None).await.unwrap();

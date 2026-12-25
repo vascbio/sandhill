@@ -549,27 +549,24 @@ plain = {None: 5, "a": 6}"#;
             named_none.accessor.as_deref(),
             Some(format!("{object}.layers['None']").as_str())
         );
-        // The Data Explorer opens the layer, not X. It shows no table of
-        // a subset's matrix, which is a class of anndata's own.
-        if named_none.table {
-            let path = [object, "layers", "None"].map(String::from);
-            let call = Call::TableRows {
-                session: session.clone(),
-                path: path.to_vec(),
-                offset: 0,
-                limit: Some(1),
-                sort: Vec::new(),
-                filters: Vec::new(),
-                search: String::new(),
-                columns: None,
-                column_offset: 0,
-                column_limit: None,
-                cells_only: false,
-            };
-            let page: TableRows = client.call(call).await.unwrap();
-            assert_eq!(page.values, [[value, value]], "{object}");
-        }
-        assert_eq!(named_none.table, object != "part");
+        // The Data Explorer opens the layer, not X.
+        assert!(named_none.table, "{object}");
+        let path = [object, "layers", "None"].map(String::from);
+        let call = Call::TableRows {
+            session: session.clone(),
+            path: path.to_vec(),
+            offset: 0,
+            limit: Some(1),
+            sort: Vec::new(),
+            filters: Vec::new(),
+            search: String::new(),
+            columns: None,
+            column_offset: 0,
+            column_limit: None,
+            cells_only: false,
+        };
+        let page: TableRows = client.call(call).await.unwrap();
+        assert_eq!(page.values, [[value, value]], "{object}");
         // The search is what the @ menu and agents use.
         let found = client
             .find_variables(&session, "none", &[object.into(), "layers".into()])
@@ -609,6 +606,9 @@ adata.obsm["frame"] = pd.DataFrame({"named column": [1,2,3]}, index=adata.obs_na
 adata.varm["loadings"] = np.arange(8).reshape(4,2)
 adata.layers["counts"] = adata.X.copy()
 adata.uns["nested"] = {"deeper": {"needle": "AlphaValue"}}
+whole = adata.copy()
+whole.obsp["near"] = np.arange(9.0).reshape(3,3)
+subset = whole[[2, 0], 1:]
 deep = 1
 for _ in range(8):
     deep = {"child": deep}
@@ -627,7 +627,13 @@ wide_search = list(range(20005))
         tree.iter()
             .any(|(_, a)| a.contains("['frame']['named column']"))
     );
-    let checks = serde_json::to_string(&tree).unwrap();
+    // A subset's parts are read from the whole object's.
+    let subset = accessor_tree(&client, &session, "subset").await;
+    for part in ["X[:, 2]", "varm['loadings'][:, 1]", "obsp['near'][:, 1]"] {
+        let accessor = format!("subset.{part}");
+        assert!(subset.iter().any(|(_, a)| *a == accessor), "{subset:?}");
+    }
+    let checks = serde_json::to_string(&[tree, subset].concat()).unwrap();
     let check = format!(
         r#"def _sandhill_check_accessors():
     ns = get_ipython().user_ns
@@ -635,12 +641,13 @@ wide_search = list(range(20005))
     def equal(a, b):
         if a is b:
             return True
+        if is_subset(b):
+            b = read(b, slice(None), slice(None))
         if isinstance(a, Mapping) and isinstance(b, Mapping):
             return a.keys() == b.keys() and all(equal(a[k], b[k]) for k in a)
         if hasattr(a, "equals"):
             return a.equals(b)
-        if hasattr(a, "toarray"):
-            return np.array_equal(a.toarray(), b.toarray())
+        a, b = [v.toarray() if hasattr(v, "toarray") else v for v in (a, b)]
         return np.array_equal(a, b)
     return all(equal(eval(accessor, ns), walk(path)[0]) for path, accessor in {checks})
 accessor_ok = _sandhill_check_accessors()

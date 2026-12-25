@@ -8,7 +8,10 @@
             return matrix.iloc[rows, columns].to_numpy(dtype=dtype, na_value=np.nan, copy=True)
         if hasattr(matrix, "tocsr") and matrix.format not in ("csr", "csc"):
             matrix = matrix.tocsr()
-        selected = matrix[rows, :][:, columns] if not isinstance(rows, slice) else matrix[:, columns]
+        if is_subset(matrix):
+            selected = read(matrix, rows, columns)
+        else:
+            selected = matrix[rows, :][:, columns] if not isinstance(rows, slice) else matrix[:, columns]
         if hasattr(selected, "toarray"):
             selected = selected.toarray()
         return np.array(selected, dtype=dtype, order="C", copy=True)

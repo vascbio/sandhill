@@ -208,9 +208,13 @@ __MAP_OBJECT__
 /// `ns` to the user's namespace: `walk(path)` returns the object and Python
 /// code for it. `part(v, key)` gives one of an object's parts, `keys(v)` a
 /// mapping's own keys, `is_table(v)` says whether the Data Explorer shows
-/// it.
+/// it. For a matrix of an AnnData's subset, `v` says where to read it
+/// (`is_subset(v)`, `read(v, rows, columns)`): anndata makes a copy of all of
+/// it whenever it is asked for one. No classes here: each would stay in the
+/// session with this code until Python next looks for what to clear away.
 pub const PYTHON_WALK: &str = r#"    maps = ("obsm", "varm", "obsp", "varp", "layers")
     from collections.abc import Mapping
+    from types import SimpleNamespace
 
     def from_anndata(v):
         # The class says it is from "anndata" since 0.14, before that from
@@ -220,6 +224,53 @@ pub const PYTHON_WALK: &str = r#"    maps = ("obsm", "varm", "obsp", "varp", "la
     def is_anndata(v):
         return any(cls.__name__ == "AnnData" for cls in from_anndata(v))
 
+    def is_subset(v):
+        return type(v) is SimpleNamespace and hasattr(v, "subset_of")
+
+    def is_a(v, name):
+        # anndata has classes of its own for a subset's tables, over those
+        # of pandas and NumPy.
+        if is_subset(v):
+            v = v.subset_of
+        kinds = type(v).__mro__ if from_anndata(v) else (type(v),)
+        return any(cls.__name__ == name for cls in kinds)
+
+    def subset(whole, index):
+        """Where to read a matrix of an AnnData's subset: from that of the
+        object it is a subset of, at these rows and columns."""
+        import numpy as np
+        def places(n, at):
+            return np.arange(n)[at if isinstance(at, slice) else np.asarray(at)]
+        index = tuple(index) + (slice(None),) * (2 - len(index))
+        rows, columns = map(places, whole.shape, index)
+        v = SimpleNamespace(subset_of=whole, rows=rows, columns=columns, dtype=whole.dtype,
+                            shape=(len(rows), len(columns)), ndim=2)
+        if is_a(v, "ndarray"):
+            v.nbytes = len(rows) * len(columns) * v.dtype.itemsize
+        return v
+
+    def read(v, rows, columns):
+        """Rows and columns of a subset's matrix, the only ones copied."""
+        import numpy as np
+        rows, columns = v.rows[rows], v.columns[columns]
+        if not is_a(v, "ndarray"):
+            return v.subset_of[rows][:, columns]
+        block = np.ndim(rows) and np.ndim(columns)
+        return v.subset_of[np.ix_(rows, columns) if block else (rows, columns)]
+
+    def stored(v, key):
+        """X of an AnnData, or what one of its mappings holds as `key`."""
+        try:
+            if is_anndata(v):
+                whole, index = v._adata_ref.X if v.is_view else None, (v._oidx, v._vidx)
+            else:
+                whole, index = v.parent_mapping[key], v.subset_idx
+            if len(whole.shape) == 2 and not hasattr(whole, "columns"):
+                return subset(whole, index if isinstance(index, tuple) else (index,))
+        except AttributeError:
+            pass
+        return v.X if is_anndata(v) else v[key]
+
     def keys(mapping):
         # Since 0.13 anndata has X among an object's layers, as None. A
         # layer named "None" is another, and a dictionary's None its own.
@@ -228,27 +279,29 @@ pub const PYTHON_WALK: &str = r#"    maps = ("obsm", "varm", "obsp", "varp", "la
         return mapping.keys()
 
     def part(v, key):
-        name = type(v).__name__
-        if name == "Raw" or is_anndata(v):
+        if is_anndata(v) and key == "X":
+            return stored(v, key)
+        if type(v).__name__ == "Raw" or is_anndata(v):
             return getattr(v, key)
-        if name == "DataFrame" and hasattr(v, "columns"):
+        if is_a(v, "DataFrame") and hasattr(v, "columns"):
             return v.iloc[:, [str(c) for c in v.columns].index(key)]
         if isinstance(v, Mapping):
-            return next(v[k] for k in keys(v) if str(k) == key)
+            found = next(k for k in keys(v) if str(k) == key)
+            return stored(v, found) if from_anndata(v) else v[found]
         if isinstance(v, (list, tuple)) and key.startswith("[") and key.endswith("]"):
             return v[int(key[1:-1])]
-        if name == "ndarray" and getattr(v, "ndim", 0) == 2:
-            return v[:, int(key[3:-1])]
+        if is_a(v, "ndarray") and getattr(v, "ndim", 0) == 2:
+            column = int(key[3:-1])
+            return read(v, slice(None), column) if is_subset(v) else v[:, column]
         raise KeyError(f"no part named {key}")
 
     def code_part(v, code, key):
-        name = type(v).__name__
-        if name == "Raw" or is_anndata(v):
+        if type(v).__name__ == "Raw" or is_anndata(v):
             return f"{code}.{key}"
-        if name == "DataFrame" and hasattr(v, "columns"):
+        if is_a(v, "DataFrame") and hasattr(v, "columns"):
             column = next(c for c in v.columns if str(c) == key)
             return f"{code}[{column!r}]"
-        if name == "ndarray" and getattr(v, "ndim", 0) == 2:
+        if is_a(v, "ndarray") and getattr(v, "ndim", 0) == 2:
             return f"{code}[:, {int(key[3:-1])}]"
         if isinstance(v, Mapping):
             return f"{code}[{next(k for k in keys(v) if str(k) == key)!r}]"
@@ -263,10 +316,9 @@ pub const PYTHON_WALK: &str = r#"    maps = ("obsm", "varm", "obsp", "varp", "la
         return v, code
 
     def is_table(v):
-        name = type(v).__name__
-        if name == "DataFrame" and hasattr(v, "iloc"):
+        if is_a(v, "DataFrame") and hasattr(v, "iloc"):
             return True
-        return name == "ndarray" and getattr(v, "ndim", 0) == 2
+        return is_a(v, "ndarray") and getattr(v, "ndim", 0) == 2
 
 "#;
 
@@ -296,7 +348,7 @@ const PYTHON: &str = r#"def _sandhill_variables(path):
         if name == "AnnData":
             return (f"{v.n_obs:,} obs {by} {v.n_vars:,} vars" + names("obs", v.obs.columns)
                     + names("layers", keys(v.layers)) + names("obsm", keys(v.obsm)))
-        if name == "DataFrame" and isinstance(shape, tuple):
+        if is_a(v, "DataFrame") and isinstance(shape, tuple):
             return f"{shape[0]:,} {by} {shape[1]:,}" + names("columns", v.columns)
         if name == "Series" and isinstance(shape, tuple):
             return f"{shape[0]:,} values, {v.dtype}: " + first(list(v.head(5)), shape[0])
@@ -325,14 +377,23 @@ const PYTHON: &str = r#"def _sandhill_variables(path):
             return "value"
         return "data"
 
+    def class_name(v):
+        # A subset's tables as what they are: a DataFrame, an ndarray.
+        if is_subset(v):
+            return type(v.subset_of).__name__
+        return "DataFrame" if is_a(v, "DataFrame") else type(v).__name__
+
     def size(v):
         name = type(v).__name__
-        if name in ("DataFrame", "Series") and hasattr(v, "memory_usage"):
+        if is_anndata(v) and v.is_view:
+            # anndata would copy each of its matrices to count them.
+            return -1
+        if (is_a(v, "DataFrame") or name == "Series") and hasattr(v, "memory_usage"):
             used = v.memory_usage(index=True, deep=False)
             return int(used.sum() if hasattr(used, "sum") else used)
         if all(hasattr(v, a) for a in ("data", "indices", "indptr")):
             return int(v.data.nbytes + v.indices.nbytes + v.indptr.nbytes)
-        if hasattr(v, "nbytes"):
+        if is_subset(v) or hasattr(v, "nbytes"):
             return int(v.nbytes)
         return sys.getsizeof(v)
 
@@ -340,9 +401,9 @@ const PYTHON: &str = r#"def _sandhill_variables(path):
         name = type(v).__name__
         if name in ("AnnData", "Raw"):
             return True
-        if name == "DataFrame" and hasattr(v, "columns"):
+        if is_a(v, "DataFrame") and hasattr(v, "columns"):
             return len(v.columns) > 0
-        if name == "ndarray" and getattr(v, "ndim", 0) == 2:
+        if is_a(v, "ndarray") and getattr(v, "ndim", 0) == 2:
             return v.shape[1] > 0
         if isinstance(v, Mapping):
             return len(keys(v)) > 0
@@ -357,20 +418,27 @@ __MAP_OBJECT__
             shown = ["X", "obs", "var"] + [k for k in maps if getattr(v, k, None) is not None and keys(getattr(v, k))]
             shown += ["uns"] if len(v.uns) else []
             shown += ["raw"] if v.raw is not None else []
-            if v.X is None:
-                shown.remove("X")
-            return [(k, part(v, k)) for k in shown], len(shown)
+            found = [(k, part(v, k)) for k in shown]
+            found = [(k, value) for k, value in found if k != "X" or value is not None]
+            return found, len(found)
         if name == "Raw":
             return [("X", v.X), ("var", v.var)], 2
-        if name == "DataFrame" and hasattr(v, "columns"):
+        if is_a(v, "DataFrame") and hasattr(v, "columns"):
             n = len(v.columns)
             return [(str(c), v.iloc[:, i]) for i, c in enumerate(v.columns[:limit])], n
-        if name == "ndarray" and getattr(v, "ndim", 0) == 2:
-            return [(f"[:,{i}]", v[:, i]) for i in range(min(v.shape[1], limit))], v.shape[1]
+        if is_a(v, "ndarray") and getattr(v, "ndim", 0) == 2:
+            shown = range(min(v.shape[1], limit))
+            if is_subset(v):
+                import numpy as np
+                # Listed by its length and type alone.
+                column = np.broadcast_to(np.zeros((), v.dtype), v.shape[:1])
+                return [(f"[:,{i}]", column) for i in shown], v.shape[1]
+            return [(f"[:,{i}]", v[:, i]) for i in shown], v.shape[1]
         if isinstance(v, Mapping):
             import itertools
             own = keys(v)
-            return [(str(k), v[k]) for k in itertools.islice(own, limit)], len(own)
+            shown = itertools.islice(own, limit)
+            return [(str(k), stored(v, k) if from_anndata(v) else v[k]) for k in shown], len(own)
         if isinstance(v, (list, tuple)):
             return [(f"[{i}]", x) for i, x in enumerate(v[:limit])], len(v)
         return [], 0
@@ -399,7 +467,7 @@ __MAP_OBJECT__
         if target:
             fields.extend(("@cellmap", "-" if embedding is None else hex_text(embedding)))
             fields.extend(map(hex_text, target))
-        print("SANDHILL_VAR", clean, kind(value), type(value).__name__, nbytes, more, table, text, code, *fields, sep="\t")
+        print("SANDHILL_VAR", clean, kind(value), class_name(value), nbytes, more, table, text, code, *fields, sep="\t")
 
     def map_target(value, path):
         try:

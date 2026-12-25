@@ -307,12 +307,21 @@ const PYTHON: &str = r#"def _sandhill_table(path, mode, sort, filters, offset, l
 __WALK__
     v, code = walk(path)
     if not is_table(v):
-        name = type(v).__name__
+        name = type(v.subset_of if is_subset(v) else v).__name__
         article = "an" if name[0] in "AEIOUaeiou" else "a"
         raise TypeError(f"{article} {name} can't be shown as a table")
     import numpy as np
     import pandas as pd
-    t = v if type(v).__name__ == "DataFrame" else pd.DataFrame(v)
+    if is_subset(v):
+        # What is asked of its data frame below, without a copy of it all.
+        t = SimpleNamespace(shape=v.shape, index=pd.RangeIndex(v.shape[0]), columns=pd.RangeIndex(v.shape[1]),
+                            dtypes=pd.Series([v.dtype] * v.shape[1], dtype=object))
+        column = lambda c, rows=slice(None): pd.Series(read(v, rows, c))
+    else:
+        # A plain data frame over the same values: since pandas 3 one of an
+        # array is a copy unless told otherwise.
+        t = v if type(v).__name__ == "DataFrame" else pd.DataFrame(v, copy=False)
+        column = lambda c, rows=slice(None): t.iloc[rows, c]
     n, width = t.shape
     named_rows = not t.index.equals(pd.RangeIndex(n))
     cols = range(min(col_offset, width), min(width, col_offset + col_limit)) if projection is None else projection
@@ -356,7 +365,7 @@ __WALK__
 
     mask = np.ones(n, dtype=bool)
     for col, op, values in filters:
-        s = t.iloc[:, col]
+        s = column(col)
         k = kind(s)
 
         def val(i):
@@ -409,13 +418,13 @@ __WALK__
         keyword = search.lower()
         matches = np.zeros(n, dtype=bool)
         for c in range(width):
-            s = t.iloc[:, c]
+            s = column(c)
             m = s.notna() & s.astype(str).str.lower().str.contains(keyword, regex=False)
             matches |= m.fillna(False).to_numpy(dtype=bool)
         mask &= matches
     idx = np.flatnonzero(mask)
     if sort:
-        keys = pd.DataFrame({i: t.iloc[idx, c].reset_index(drop=True) for i, (c, _) in enumerate(sort)})
+        keys = pd.DataFrame({i: column(c, idx).reset_index(drop=True) for i, (c, _) in enumerate(sort)})
         ascending = [not d for _, d in sort]
         try:
             order = keys.sort_values(list(keys.columns), ascending=ascending, na_position="last", kind="stable")
@@ -425,15 +434,15 @@ __WALK__
 
     if mode == "rows":
         dtypes = t.dtypes.tolist() if headers else None
-        line("SANDHILL_TABLE", n, len(idx), width, esc(code), int(t is not v), int(named_rows))
+        line("SANDHILL_TABLE", n, len(idx), width, esc(code), int(not is_a(v, "DataFrame")), int(named_rows))
         if headers:
             for c in (range(width) if projection is None else cols):
                 line("SANDHILL_COL", esc(str(t.columns[c])), kind_of(dtypes[c]), str(dtypes[c]))
-        line("SANDHILL_KINDS", *[kind_of(dtypes[c] if dtypes is not None else t.iloc[:, c].dtype) for c in cols])
+        line("SANDHILL_KINDS", *[kind_of(dtypes[c] if dtypes is not None else column(c).dtype) for c in cols])
         page = idx[offset:offset + limit]
         if len(page):
             labels = [esc(str(x)) for x in t.index[page]]
-            columns = [cells(t.iloc[page, c]) for c in cols]
+            columns = [cells(column(c, page)) for c in cols]
             print("\n".join("\t".join(["SANDHILL_ROW", label] + [col[r] for col in columns]) for r, label in enumerate(labels)))
     if mode == "copy":
         include_labels = label_mode == "shown" or (label_mode == "named" and named_rows)
@@ -452,7 +461,7 @@ __WALK__
 
         if wide:
             with open(file, "w", encoding="utf-8", newline="\n") as output:
-                kinds = (["text"] if include_labels else []) + [kind(t.iloc[:, c]) for c in cols]
+                kinds = (["text"] if include_labels else []) + [kind(column(c)) for c in cols]
                 output.write("\t".join(kinds) + "\n")
                 if headers:
                     titles = ([""] if include_labels else []) + [esc(check_size(str(t.columns[c]))) for c in cols]
@@ -461,13 +470,13 @@ __WALK__
                 for start in range(0, len(page), batch):
                     chunk = page[start:start + batch]
                     columns = [[esc(check_size(str(x))) for x in t.index[chunk]]] if include_labels else []
-                    columns.extend(cells(t.iloc[chunk, c], check_size) for c in cols)
+                    columns.extend(cells(column(c, chunk), check_size) for c in cols)
                     output.write("\n".join("\t".join(row) for row in zip(*columns)) + "\n")
         line("SANDHILL_COPY", len(page), wide)
     if mode == "summary":
         line("SANDHILL_TABLE", n, len(idx), width)
         for c in cols:
-            s = t.iloc[idx, c]
+            s = column(c, idx)
             k = kind(s)
             present = s.dropna()
             try:
@@ -498,7 +507,7 @@ __WALK__
             # recolours them): a category's own order of those in use, text
             # sorted, False before True; at most 20, and not one per row.
             if k in ("category", "text", "logical"):
-                whole = t.iloc[:, c].dropna()
+                whole = column(c).dropna()
                 try:
                     if k == "category":
                         levels = list(whole.cat.remove_unused_categories().cat.categories)
@@ -513,7 +522,13 @@ __WALK__
     if mode == "export":
         import os
         os.makedirs(os.path.dirname(file) or ".", exist_ok=True)
-        t.iloc[idx].to_csv(file, index=named_rows)
+        if is_subset(v):
+            batch = max(1, 1_000_000 // max(width, 1))
+            for start in range(0, max(len(idx), 1), batch):
+                chunk = pd.DataFrame(read(v, idx[start:start + batch], slice(None)))
+                chunk.to_csv(file, index=False, header=start == 0, mode="a" if start else "w")
+        else:
+            t.iloc[idx].to_csv(file, index=named_rows)
         line("SANDHILL_WROTE", len(idx))
 
 _sandhill_table(__PATH__, __MODE__, __SORT__, __FILTERS__, __OFFSET__, __LIMIT__, __COL_OFFSET__, __COL_LIMIT__, __HEADERS__, __FILE__, __COLUMNS__, __SEARCH__, __LABEL_MODE__)
