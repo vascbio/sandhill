@@ -263,29 +263,30 @@ differs, this wins.
     built the same day. From
     its phase 6 (2026-12-24) an agent can also ask while the analysis is
     closed: the card waits for the user's Run, for days if need be, and
-    nothing starts without it. Run or Don't Run counts only in a window with
-    the analysis open. The card names every choice the agent named, also one
-    that the page has already, and Run starts what the card says at that
-    moment (2026-12-25). A card that no longer fits what it showed can't run
-    and says what changed. One analysis has one card: the same request asked
-    again is the same card. The card's later steps go on with the analysis
-    closed where the user's Run settled what they ask for, in the same R or
-    Python: every step an agent may ask for but Motifs, Pathways and
-    single-cell's Compare conditions. Those wait until the analysis is
-    opened, with every step after them, and the page and the agent say so.
-    The later steps use the choices that their pages had at Run, or the
-    last ones the user made since in any window that has the analysis open.
-    Each reaches the background program as it is made (2026-12-25), so
-    neither a closed window, a crash nor a lost connection undoes it. The
-    card says that they begin by themselves with the last choices on their
-    pages, and so does each one's page until its turn; when one can't
-    begin, its page says that the agent's request was waiting for it
-    (2026-12-25). Stop All, and Stop Kernels and Close, end what is still
-    to begin, also a step that waits for the analysis to be opened. Clean
-    Up takes the cards away and tells their agents.
-    Sandhill gives an agent no tool that starts a step or answers a
-    card. An agent with a command line of its own could still pass for a
-    window, as before.
+    the tools that Sandhill gives an agent start nothing without it. Run or
+    Don't Run counts only in a window with the analysis open. The card names
+    every choice the agent named, also one that the page has already, and
+    Run starts what the card says at that moment (2026-12-25). A card that
+    no longer fits what it showed can't run and says what changed. One
+    analysis has one card: the same request asked again is the same card.
+    The card's later steps go on with the analysis closed where the user's
+    Run settled what they ask for, in the same R or Python: every step an
+    agent may ask for but Motifs, Pathways and single-cell's Compare
+    conditions. Those wait until the analysis is opened, with every step
+    after them, and the page and the agent say so. The later steps use the
+    choices that their pages had at Run, or the last ones the user made
+    since in any window that has the analysis open. Each reaches the
+    background program as it is made (2026-12-25), so neither a closed
+    window, a crash nor a lost connection undoes it. The card says that they
+    begin by themselves with the last choices on their pages, and so does
+    each one's page until its turn; when one can't begin, its page says that
+    the agent's request was waiting for it (2026-12-25). Only of one that
+    couldn't begin while the analysis was closed, as when R didn't start,
+    the agent alone hears why. Stop All, and Stop Kernels and Close, end
+    what is still to begin, also a step that waits for the analysis to be
+    opened. Clean Up takes the cards away and tells their agents. Sandhill
+    gives an agent no tool that starts a step or answers a card. An agent
+    with a command line of its own could still pass for a window, as before.
   - *Phase B in the Bulk ATAC-seq Guide* (Juanjose, 2026-12-22: "让 AI
     也能操作 Bulk ATAC-seq 的向导，可以开始"), by the same rules. An agent may
     ask to run Quality check, Nearby genes, Find changed regions, Motifs

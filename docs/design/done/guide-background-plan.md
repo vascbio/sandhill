@@ -1324,11 +1324,15 @@ the agent hears which steps are left.
 **The R it starts** is the one that the window would have started, and goes
 through the same code: the folder's trust, the project's folders, the kernel's
 settings, a session the Guide owns. It stays between steps that go on, and ends
-when the next one waits or after the last (Q1802 B). An R that can't start ends
-the card, and the agent hears why. Stop All, and Stop Kernels and Close, also end
-what was still to begin: since the second reading (2026-12-25) also a step that
-waits for a window, which began at the next opening after Stop All, and one whose
-turn came between two steps as the project closed.
+when the next one waits or after the last (Q1802 B). A step that can't begin with
+the project closed, as when R doesn't start or the folder isn't trusted any more,
+ends the card, and the agent hears why; the page says nothing of it at the next
+opening (left as it is). A step whose choices aren't finished, as a formula half
+written, has no plan: it waits until the project is open, and its page says so
+then. Stop All, and Stop Kernels and Close, also end what was still to begin:
+since the second reading (2026-12-25) also a step that waits for a window, which
+began at the next opening after Stop All, and one whose turn came between two
+steps as the project closed.
 
 **Outside the project.** Recent says "Codex asks to run Quality check" with the
 waiting mark, and "Motifs waits until you open it" of an approved step that needs
