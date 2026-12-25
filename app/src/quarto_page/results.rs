@@ -163,6 +163,7 @@ pub(super) fn blocks(wb: &Workbench, page: &Page) -> Vec<EditorBlock> {
             }
         }
     });
+    out.extend(page.pictures.blocks(wb, page));
     out
 }
 
@@ -209,7 +210,8 @@ fn estimate(output: &Value, trusted: bool) -> f32 {
 /// The content of `block`: what its id names, measured once drawn.
 pub(super) fn block(wb: &Workbench, block: &EditorBlock) -> AnyElement {
     let Some((key, part)) = parse_id(&block.id) else {
-        return view().into_element();
+        let picture = wb.page.pictures.block(wb, &block.id);
+        return picture.unwrap_or_else(|| view().into_element());
     };
     let page = wb.page.clone();
     let content = match part {
@@ -219,7 +221,7 @@ pub(super) fn block(wb: &Workbench, block: &EditorBlock) -> AnyElement {
         Part::End => end(wb, &page, key).into_element(),
         Part::Gone(n) => gone(wb, n),
     };
-    measured(page.heights, block.id.clone(), content)
+    measured(wb, block.id.clone(), content)
 }
 
 /// `content` at its own height in its block, which it reports once drawn
@@ -228,11 +230,8 @@ pub(super) fn block(wb: &Workbench, block: &EditorBlock) -> AnyElement {
 /// project the page is laid out with no size: that is no height of the
 /// block's, and one kept at none would never be drawn again (Juanjose,
 /// 2026-12-22).
-fn measured(
-    heights: Signal<HashMap<SharedString, f32>>,
-    id: SharedString,
-    content: AnyElement,
-) -> AnyElement {
+fn measured(wb: &Workbench, id: SharedString, content: AnyElement) -> AnyElement {
+    let (wb, heights) = (wb.clone(), wb.page.heights);
     view()
         .size_full()
         .relative()
@@ -246,6 +245,7 @@ fn measured(
                     if b.size.width.0 <= 0.0 {
                         return;
                     }
+                    wb.page.pictures.wide(&wb, b.size.width.0);
                     let h = b.size.height.0;
                     let differs = heights
                         .with_untracked(|m| m.get(&id).is_none_or(|old| (old - h).abs() > 0.5));

@@ -72,7 +72,8 @@ wins.
   archive and show “Completed” (Juanjose, 2026-12-05).
   Rendered Markdown (files, notebook and Quarto
   text cells [Quarto text cells replaced on 2026-12-04: the Quarto page
-  shows the text as typed; `docs/design/quarto-page-plan.md`]) shows tables and images: project images through the daemon
+  shows the text as typed, with its pictures under their lines
+  (`editor-and-kernels.md`); `docs/design/quarto-page-plan.md`]) shows tables and images: project images through the daemon
   (none outside the project), `https://` images, notebook attachments.
 - File history (Juanjose, 2026-11-18): Files and the command palette open a
   tab with saved and opened versions on the left and a diff against the

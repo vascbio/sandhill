@@ -3,6 +3,7 @@
 //! its result under the chunk), and Insert Chunk
 //! (`docs/design/quarto-page-plan.md`, phase 2).
 
+use std::cell::OnceCell;
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 
@@ -12,6 +13,7 @@ use nsh_core::prelude::*;
 use sandhill_daemon::qmd;
 use sandhill_proto::ChunkPart;
 
+use super::pictures::{self, Picture};
 use super::{Page, chunks, endings, shape};
 use crate::editor::language::{self, code_language, doc::position_byte};
 use crate::editor::run::statement_lines;
@@ -21,9 +23,16 @@ use crate::workbench::{ChunkLines, Workbench};
 pub struct Parsed {
     pub text: String,
     pub chunks: Vec<qmd::Chunk>,
+    pictures: OnceCell<Rc<Vec<Picture>>>,
 }
 
 impl Parsed {
+    /// The pictures written in its text, found when first asked for.
+    pub(super) fn pictures(&self) -> &Rc<Vec<Picture>> {
+        let find = || Rc::new(pictures::find(&self.text));
+        self.pictures.get_or_init(find)
+    }
+
     /// The chunk whose code `line` (from 0) is a line of; none on its
     /// fences, in the text around it or in the YAML header.
     pub fn code_at(&self, line: u32) -> Option<&qmd::Chunk> {
@@ -58,6 +67,7 @@ impl Page {
         let parsed = Rc::new(Parsed {
             text: text.to_string(),
             chunks: qmd::parse_chunks(text),
+            pictures: OnceCell::new(),
         });
         *last = Some(parsed.clone());
         parsed
@@ -312,6 +322,7 @@ mod tests {
         Parsed {
             text: text.into(),
             chunks: qmd::parse_chunks(text),
+            pictures: OnceCell::new(),
         }
     }
 

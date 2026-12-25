@@ -1,7 +1,8 @@
 //! How long a key and a turn of the wheel take in a long Quarto page
 //! (`docs/design/quarto-page-plan.md`, phases 2 and 4): 300 chunks with
 //! their saved results (all text; or a report's, with a plot under every
-//! fifth and a web page under every tenth), text between them, a Python
+//! fifth, a web page under every tenth and a picture in every fifth's text),
+//! text between them, a Python
 //! kernel running and stand-ins for Python's language servers
 //! (`fixtures/language-server.py`). In a chunk it types on an empty line,
 //! where names are completed. It measures and prints, and judges nothing,
@@ -27,13 +28,18 @@ use support::left::{GENES, Screen, start};
 
 const CHUNKS: usize = 300;
 
-/// Chunk `n`: its heading, a paragraph, and eleven lines.
-fn section(n: usize) -> String {
+/// Chunk `n`: its heading, a paragraph, in a report a picture for every
+/// fifth, and eleven lines.
+fn section(n: usize, results: Results) -> String {
     let gene = GENES[n % GENES.len()];
+    let picture = match (results, n % 5) {
+        (Results::Report, 2) => format!("![Counts of {gene}](figures/{gene}.png)\n\n"),
+        _ => String::new(),
+    };
     format!(
         "## {gene} in sample {n}\n\n\
          Counts of {gene} in sample {n}, read twice and compared with the \
-         other samples of the same patient.\n\n\
+         other samples of the same patient.\n\n{picture}\
          ```{{python}}\n#| label: {gene}-{n}\n\
          counts_{n} = [{n}, 8, 13]\n\
          def scaled_{n}(values, factor=2):\n    \
@@ -46,9 +52,9 @@ fn section(n: usize) -> String {
     )
 }
 
-fn page() -> String {
+fn page(results: Results) -> String {
     let mut text = String::from("---\ntitle: \"Many genes\"\njupyter: python3\n---\n\n");
-    text.extend((0..CHUNKS).map(section));
+    text.extend((0..CHUNKS).map(|n| section(n, results)));
     text
 }
 
@@ -192,7 +198,17 @@ fn measured(results: Results) {
     };
     let project = root.join("project");
     fs::create_dir_all(&project).unwrap();
-    let text = page();
+    let text = page(results);
+    let figures = project.join("figures");
+    fs::create_dir_all(&figures).unwrap();
+    for gene in GENES {
+        let plot = resvg::tiny_skia::Pixmap::new(2100, 1500).unwrap();
+        fs::write(
+            figures.join(format!("{gene}.png")),
+            plot.encode_png().unwrap(),
+        )
+        .unwrap();
+    }
     fs::write(project.join("long.qmd"), &text).unwrap();
     fs::write(project.join("other.txt"), "GAPDH\n").unwrap();
     let bin = project.join(".venv/bin");

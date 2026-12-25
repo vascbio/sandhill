@@ -1993,8 +1993,9 @@ pub fn clear() -> AdaptiveColor {
     palette().glass.map(|c| c.alpha(0.0))
 }
 
-/// Under a web page in the Viewer and under a notebook cell: in Dark,
-/// white, the canvas a browser puts under a page, so one that sets no
+/// Under a web page in the Viewer and under a notebook cell, and under a
+/// picture in a Quarto page's text (a figure's empty parts are paper): in
+/// Dark, white, the canvas a browser puts under a page, so one that sets no
 /// background reads (its text is black, which disappeared on the dark
 /// column); a page that sets its own background paints over it, and one
 /// that declares a dark colour scheme gets WebKit's dark canvas, as in a

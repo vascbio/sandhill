@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::code::Parsed;
-use super::{Chunk, Page, stored};
+use super::{Chunk, Held, Page, stored};
 use crate::agents::{
     cell_ai,
     changes::{Added, Change, Taken, new_uid},
@@ -139,22 +139,17 @@ fn splice(
     if changes.is_empty() {
         return then();
     }
-    let first = api.visible_range().start;
-    let top = |at: EditorPosition| {
-        let bounds = api.range_bounds(EditorRange::new(at, at));
-        bounds.first().map(|bounds| bounds.bounds.origin.y)
-    };
-    let (scroll, was) = (api.scroll_offset(), top(first));
-    let mut line = first.line;
+    let mut held = Held::of(api);
+    let first = held.line;
     let edits = changes.iter().map(|change| {
         let (from, to) = (
             position(&page.text, change.at.start),
             position(&page.text, change.at.end),
         );
         // The first line in view, where it will be.
-        if first.line > to.line {
-            line += change.text.matches('\n').count() as u32;
-            line -= to.line - from.line;
+        if first > to.line {
+            held.line += change.text.matches('\n').count() as u32;
+            held.line -= to.line - from.line;
         }
         EditorEdit::new(EditorRange::new(from, to), change.text.clone())
     });
@@ -163,12 +158,7 @@ fn splice(
     wb.page.edited(wb, &api.value());
     wb.page.reread(wb);
     then();
-    let now = top(EditorPosition::new(line, 0));
-    let mut place = scroll;
-    if let (Some(was), Some(now)) = (was, now) {
-        place.y = api.scroll_offset().y + (now - was);
-    }
-    api.set_scroll_offset(place);
+    held.back(api);
 }
 
 impl Page {

@@ -69,7 +69,12 @@ by sentence); where an older plan differs, this wins.
     the lines as text is written above them).
   - The text between chunks (Q601 B): shown as typed, in the Markdown
     colours, with headings drawn larger and pictures (`![](…)`) shown
-    under their Markdown line (phase 5).
+    under their Markdown line (built 2026-12-25). A picture is at its own
+    size, at most as wide as a plot and as the page, and drawn anew when
+    its file changes. One that can't be shown says why on one line: no such
+    file, outside the project, over 50 MB or 100 million pixels, no
+    picture. `https://` pictures load as in rendered Markdown, but none in
+    Restricted Mode, where the project's own still show.
   - After the AI adds, changes or deletes a chunk on a Quarto page
     (`add_cell`, `edit_cell`, `delete_cell`), the file stays unsaved, as
     in today's Source view, so he can look and undo before saving

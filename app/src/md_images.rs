@@ -69,7 +69,7 @@ impl MdImages {
             if let Some(name) = url.strip_prefix("attachment:") {
                 return attachment(attachments.unwrap_or(&Value::Null), name);
             }
-            let path = project_path(url, folder, &project)?;
+            let path = project_path(url, folder, &project).map_err(Refused::words)?;
             Ok(self.file(wb, path))
         })
     }
@@ -218,10 +218,30 @@ fn attachment(attachments: &Value, name: &str) -> Result<String, &'static str> {
     Err("Not an image")
 }
 
+/// Why a picture's address leads to no file of the project.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Refused {
+    /// It has a scheme of its own, or starts at the home folder.
+    Address,
+    /// It is written wrong, or is no path.
+    Path,
+    Outside,
+}
+
+impl Refused {
+    fn words(self) -> &'static str {
+        match self {
+            Refused::Address => "Only HTTPS or project images are allowed",
+            Refused::Path => "Invalid image path",
+            Refused::Outside => "Outside the project",
+        }
+    }
+}
+
 /// A picture's address as a path inside `project`, from a document in
 /// `folder` (today's `project_path`): relative or project-absolute, never
 /// outside the project, never another scheme.
-fn project_path(url: &str, folder: &str, project: &str) -> Result<String, &'static str> {
+pub fn project_path(url: &str, folder: &str, project: &str) -> Result<String, Refused> {
     fn absolute(path: &str) -> Option<Vec<&str>> {
         if !path.starts_with('/') {
             return None;
@@ -239,28 +259,28 @@ fn project_path(url: &str, folder: &str, project: &str) -> Result<String, &'stat
         Some(parts)
     }
     if url.starts_with("//") || url.starts_with('~') || url.contains(':') {
-        return Err("Only HTTPS or project images are allowed");
+        return Err(Refused::Address);
     }
     let url = url.split(['?', '#']).next().unwrap_or_default();
-    let path = percent_decode(url).map_err(|_| "Invalid image path")?;
+    let path = percent_decode(url).map_err(|_| Refused::Path)?;
     if path.is_empty() || path.contains(['\0', '\\']) {
-        return Err("Invalid image path");
+        return Err(Refused::Path);
     }
-    let root = absolute(project).ok_or("Outside the project")?;
+    let root = absolute(project).ok_or(Refused::Outside)?;
     let mut parts = if path.starts_with('/') {
         Vec::new()
     } else {
-        absolute(folder).ok_or("Outside the project")?
+        absolute(folder).ok_or(Refused::Outside)?
     };
     if !path.starts_with('/') && !parts.starts_with(&root) {
-        return Err("Outside the project");
+        return Err(Refused::Outside);
     }
     for part in path.split('/') {
         match part {
             "" | "." => {}
             ".." => {
                 if parts.len() <= root.len() {
-                    return Err("Outside the project");
+                    return Err(Refused::Outside);
                 }
                 parts.pop();
             }
@@ -268,7 +288,7 @@ fn project_path(url: &str, folder: &str, project: &str) -> Result<String, &'stat
         }
     }
     if !parts.starts_with(&root) || parts.len() <= root.len() {
-        return Err("Outside the project");
+        return Err(Refused::Outside);
     }
     Ok(format!("/{}", parts.join("/")))
 }

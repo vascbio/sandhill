@@ -31,6 +31,7 @@ pub mod code;
 pub mod kept;
 pub mod language;
 pub mod live;
+mod pictures;
 #[cfg(test)]
 mod reopen_tests;
 mod results;
@@ -50,6 +51,7 @@ use nsh_base::{
     EditorRange,
 };
 use nsh_core::element::{Style, StyleRefinement, after_render};
+use nsh_core::geometry::Point;
 use nsh_core::prelude::*;
 use sandhill_proto::Call;
 
@@ -90,6 +92,8 @@ pub struct Page {
     cards: Signal<HashMap<u64, agent::Card>>,
     /// Its web pages that are alive.
     live: live::Live,
+    /// The pictures written in its text.
+    pictures: pictures::Pictures,
     inner: Rc<Inner>,
 }
 
@@ -159,6 +163,7 @@ impl Page {
             folds: signal(Vec::new()),
             cards: signal(HashMap::new()),
             live: live::Live::new(),
+            pictures: pictures::Pictures::new(),
             inner: Rc::new(Inner::default()),
         }
     }
@@ -200,6 +205,7 @@ impl Page {
             self.heights.set(place.heights);
             self.folded.set(place.folded);
             self.folds.set(self.folds_of(&parsed));
+            self.pictures.open(parsed.pictures());
             self.chunks.set(chunks);
         });
     }
@@ -339,6 +345,7 @@ impl Page {
         self.inner.graves.replace(again.graves);
         batch(|| {
             wb.rename_cells(&again.renames);
+            self.pictures.read(parsed.pictures());
             self.chunks.set(now);
         });
         // One edit over several chunks (the file's new text, the whole text
@@ -385,6 +392,52 @@ impl Page {
     pub fn chunk(&self, key: u64) -> Option<Chunk> {
         self.chunks
             .with_untracked(|c| c.iter().find(|c| c.key == key).cloned())
+    }
+}
+
+/// The first line in view of the page's editor and where it stands, so that
+/// it stands there again after lines come or go above it.
+struct Held {
+    line: u32,
+    top: Option<Points>,
+    scroll: Point<Points>,
+}
+
+impl Held {
+    fn of(api: &EditorApi) -> Held {
+        let first = api.visible_range().start;
+        Held {
+            line: first.line,
+            top: Held::top(api, first),
+            scroll: api.scroll_offset(),
+        }
+    }
+
+    fn top(api: &EditorApi, at: EditorPosition) -> Option<Points> {
+        let bounds = api.range_bounds(EditorRange::new(at, at));
+        bounds.first().map(|bounds| bounds.bounds.origin.y)
+    }
+
+    fn back(mut self, api: &EditorApi) {
+        let now = Held::top(api, EditorPosition::new(self.line, 0));
+        if let (Some(was), Some(now)) = (self.top, now) {
+            self.scroll.y = api.scroll_offset().y + (now - was);
+        }
+        api.set_scroll_offset(self.scroll);
+    }
+}
+
+/// Does `change`, after which blocks above the view may have another
+/// height; the lines in view stay where they are. Nothing is scrolled when
+/// they do anyway: that would stop a scroll in progress.
+fn steady(wb: &Workbench, change: impl FnOnce()) {
+    let editor = wb.find.editor(0).filter(|_| wb.page.drawn(wb));
+    let held = editor.map(|(api, _)| (Held::of(&api), api));
+    change();
+    if let Some((held, api)) = held
+        && Held::top(&api, EditorPosition::new(held.line, 0)) != held.top
+    {
+        held.back(&api);
     }
 }
 
@@ -584,6 +637,7 @@ pub fn page_view(wb: &Workbench) -> AnyElement {
     page.open(wb, &start, place);
     let edit_wb = wb.clone();
     let typed_page = page.clone();
+    page.pictures.follow(wb);
     // Long lines wrap as Quarto's saved choice says (on by default, as
     // Markdown's).
     let wrap_changes = wb.wrap_changes;
