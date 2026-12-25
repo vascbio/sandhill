@@ -1,11 +1,9 @@
 //! The CUT&RUN and CUT&Tag map (`docs/design/metro-map-plan.md`, phase 5):
-//! Sandhill's own map of nf-core/cutandrun and its table, against the pin's
+//! where Sandhill's own map of nf-core/cutandrun puts each of the pin's
 //! steps; the two lines, each sample's and each control's; the stations the
 //! run's sheet and settings decide (the spike-in, SEACR or MACS2, the
 //! duplicates removed from the controls only, the comparison and the merged
 //! peaks); the reads' mark; and the study rows read from the map.
-
-use std::path::{Path, PathBuf};
 
 use proptest::prelude::*;
 use sandhill_proto::{
@@ -15,60 +13,15 @@ use sandhill_proto::{
 };
 
 use super::super::events::{Progress, Task, TaskState};
-use super::super::{CUT_PIN, SheetSample, cutrun};
+use super::super::{SheetSample, cutrun};
+use super::every_map_tests::*;
 use super::*;
-
-const PIN_STEPS: &str = "nf-core-cutandrun-3.3.0dev-steps.txt";
-const REAL_RUN: &str = "nf-core-cutandrun-3.3.0dev-tutorial-run.txt";
-
-fn fixtures() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/pipeline")
-}
-
-/// A recorded list's names, and its commit from its first line.
-fn list(file: &str) -> Option<(String, Vec<String>)> {
-    let text = std::fs::read_to_string(fixtures().join(file)).ok()?;
-    let commit = text
-        .lines()
-        .next()
-        .and_then(|l| {
-            l.split_whitespace()
-                .map(|w| w.trim_end_matches(','))
-                .find(|w| w.len() == 40)
-        })
-        .unwrap_or_default()
-        .to_owned();
-    let names = text
-        .lines()
-        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
-        .map(|l| l.trim().to_owned())
-        .collect();
-    Some((commit, names))
-}
-
-fn map() -> &'static MetroMap {
-    &CUTANDRUN_MAP
-}
 
 fn table() -> &'static Table {
     &CUTANDRUN
 }
 
-// ---- The map, its pin and its table -----------------------------------------
-
-#[test]
-fn the_map_and_its_list_are_of_the_pinned_commit() {
-    assert_eq!(
-        map().commit,
-        CUT_PIN.commit,
-        "the map file is of another commit"
-    );
-    assert_eq!(map().release, CUT_PIN.release);
-    assert_eq!(map().pipeline, CUT_PIN.name);
-    let (commit, names) = list(PIN_STEPS).expect("the pin's list of every step");
-    assert_eq!(commit, CUT_PIN.commit);
-    assert_eq!(names.len(), 110);
-}
+// ---- Where each step goes -----------------------------------------------------
 
 /// Where each of the pin's 110 steps belongs, written out for itself and
 /// not by the table's rules: the same tool names (`AWK`, `SAMTOOLS_SORT`,
@@ -273,7 +226,7 @@ const EVERY_STEP: &[(&str, &str)] = &[
 
 #[test]
 fn every_step_the_pin_can_run_has_its_own_place() {
-    let (_, names) = list(PIN_STEPS).unwrap();
+    let (_, names) = list("nf-core-cutandrun-3.3.0dev-steps.txt");
     assert_eq!(names.len(), EVERY_STEP.len());
     for name in &names {
         let tail = name.strip_prefix("NFCORE_CUTANDRUN:CUTANDRUN:").unwrap();
@@ -289,133 +242,6 @@ fn every_step_the_pin_can_run_has_its_own_place() {
         };
         assert_eq!(got, want, "{tail}");
     }
-}
-
-#[test]
-fn every_step_a_station_needs_is_a_step_of_the_pin() {
-    let (_, names) = list(PIN_STEPS).unwrap();
-    for (station, needs) in CUTANDRUN.needs {
-        for ending in *needs {
-            assert!(
-                names.iter().any(|n| n.ends_with(&format!(":{ending}"))
-                    && place(table(), n) == Some(Place::Station(station))),
-                "{station} needs {ending}, which no step of the pin is"
-            );
-        }
-    }
-}
-
-#[test]
-fn every_rule_of_the_table_places_a_step_of_the_pin() {
-    let (_, names) = list(PIN_STEPS).unwrap();
-    let scope = map().scope.clone();
-    for (ending, _) in CUTANDRUN.helpers {
-        assert!(
-            names.iter().any(|n| matches(&scope, n, ending)),
-            "no step of the pin ends with {ending}"
-        );
-    }
-    for (segment, _) in CUTANDRUN.under {
-        assert!(
-            names.iter().any(|n| n.split(':').any(|s| s == *segment)),
-            "no step of the pin runs in {segment}"
-        );
-    }
-    let ids = CUTANDRUN
-        .helpers
-        .iter()
-        .chain(CUTANDRUN.under)
-        .map(|(_, id)| *id)
-        .chain(
-            CUTANDRUN
-                .lines
-                .iter()
-                .flat_map(|l| l.route.iter().map(|(id, _)| *id)),
-        )
-        .chain(CUTANDRUN.study.iter().copied())
-        .chain(CUTANDRUN.when.iter().map(|(id, _)| *id))
-        .chain(CUTANDRUN.needs.iter().map(|(id, _)| *id))
-        .chain(CUTANDRUN.start)
-        .chain(
-            CUTANDRUN
-                .rows
-                .iter()
-                .flat_map(|(_, parts)| parts.iter().map(|(id, _)| *id)),
-        );
-    for id in ids {
-        assert!(map().stations.iter().any(|s| s.id == id), "{id}");
-    }
-}
-
-#[test]
-fn every_stop_has_steps_in_the_pin() {
-    let (_, names) = list(PIN_STEPS).unwrap();
-    for line in CUTANDRUN.lines {
-        for (id, _) in line.route.iter().filter(|(_, stop)| *stop) {
-            if map()
-                .stations
-                .iter()
-                .any(|s| s.id == *id && s.steps.is_empty())
-            {
-                continue; // a file mark
-            }
-            assert!(
-                names
-                    .iter()
-                    .any(|n| place(table(), n) == Some(Place::Station(id))),
-                "{} stops at {id} with none of its steps",
-                line.id
-            );
-        }
-    }
-}
-
-/// When the real run's list is recorded (the CUT&Tag tutorial's H3K27me3,
-/// two samples and two IgG, *E. coli* named): every step it ran has a
-/// place, none ran at a station that run passes, and every station it
-/// stops at had a step (its FastQC, a stop at first, had none: Trim Galore!
-/// runs FastQC at the pin).
-#[test]
-fn the_real_runs_steps_fit_the_route() {
-    let (commit, names) = list(REAL_RUN).expect("the real run's list");
-    assert_eq!(commit, CUT_PIN.commit);
-    let nowhere: Vec<&String> = names
-        .iter()
-        .filter(|n| place(table(), n).is_none())
-        .collect();
-    assert!(nowhere.is_empty(), "{nowhere:#?}");
-    let samples = tutorial();
-    let route = route(table(), &run_with(&samples, true));
-    let passed: Vec<(&String, &str)> = names
-        .iter()
-        .filter_map(|n| match place(table(), n) {
-            Some(Place::Station(id))
-                if !route.iter().any(|(r, p)| *r == id && *p == Route::Stop) =>
-            {
-                Some((n, id))
-            }
-            _ => None,
-        })
-        .collect();
-    assert!(
-        passed.is_empty(),
-        "steps ran at stations the run passes: {passed:#?}"
-    );
-    let idle: Vec<&str> = route
-        .iter()
-        .filter(|(id, p)| {
-            *p == Route::Stop
-                && map()
-                    .stations
-                    .iter()
-                    .any(|s| s.id == *id && !s.steps.is_empty())
-                && !names
-                    .iter()
-                    .any(|n| place(table(), n) == Some(Place::Station(id)))
-        })
-        .map(|(id, _)| *id)
-        .collect();
-    assert!(idle.is_empty(), "stops with no step in the run: {idle:?}");
 }
 
 // ---- The sheets ------------------------------------------------------------------
@@ -477,6 +303,13 @@ fn tutorial() -> Vec<SheetSample> {
     ]
 }
 
+/// The stations that the tutorial's run stops at, *E. coli* named.
+pub(super) fn stops_of_the_tutorial(table: &'static Table) -> Vec<&'static str> {
+    let route = route(table, &run_with(&tutorial(), true));
+    let stops = route.into_iter().filter(|(_, part)| *part == Route::Stop);
+    stops.map(|(id, _)| id).collect()
+}
+
 /// The same with input DNA as the controls: MACS2's route (Q1229).
 fn with_inputs() -> Vec<SheetSample> {
     vec![
@@ -488,26 +321,7 @@ fn with_inputs() -> Vec<SheetSample> {
 }
 
 fn task(process: &str, tag: &str, state: TaskState) -> Task {
-    Task {
-        process: format!("NFCORE_CUTANDRUN:CUTANDRUN:{process}"),
-        tag: (!tag.is_empty()).then(|| tag.to_owned()),
-        state,
-        exit: None,
-        attempt: 1,
-        workdir: None,
-        retried: false,
-        submitted_at: 0,
-        ended_at: None,
-        realtime_ms: None,
-    }
-}
-
-fn progress(tasks: Vec<Task>) -> Progress {
-    let mut p = Progress::default();
-    for (i, t) in tasks.into_iter().enumerate() {
-        p.tasks.insert(format!("{i:04}"), t);
-    }
-    p
+    task_in("NFCORE_CUTANDRUN:CUTANDRUN", process, tag, state)
 }
 
 /// nf-core/cutandrun's tag for a sample or a control, as the run reads it.
@@ -569,17 +383,6 @@ fn rows_of(
     id: &str,
 ) -> PipelineStationDetail {
     popup_of(samples, &progress(tasks), false, running, id)
-}
-
-fn station<'a>(m: &'a PipelineMap, id: &str) -> &'a PipelineStation {
-    m.stations
-        .iter()
-        .find(|s| s.id == id)
-        .unwrap_or_else(|| panic!("{id} is not listed"))
-}
-
-fn names(detail: &PipelineStationDetail) -> Vec<String> {
-    detail.rows.iter().map(|r| r.sample.clone()).collect()
 }
 
 fn part(m: &PipelineMap, id: &str) -> (Route, u32) {
@@ -817,27 +620,48 @@ fn the_spike_in_is_a_stop_when_named() {
 
 /// nf-core compares every library only when there is more than one (the
 /// controls counted), and merges the peaks only when more than one sample
-/// has some: Nextflow writes no step otherwise, so the map passes them.
+/// has some: Nextflow writes no step otherwise, so the map passes them, and a
+/// study row without a station in the run leaves the page.
 #[test]
-fn stations_nf_core_skips_for_the_sheet_are_passed() {
-    let route_of = |samples: &[SheetSample], id: &str| part(&fold_run(samples, vec![], false), id);
-    let one = vec![sample("K27me3_1", "K562", 1, None)];
-    assert_eq!(route_of(&one, "correlation"), (Route::Pass, 0));
-    assert_eq!(route_of(&one, "consensus"), (Route::Pass, 0));
-    let one_with_igg = vec![
-        sample("K27me3_1", "K562", 1, Some("IgG_1")),
-        control("IgG_1", "IGG", 1, ChipControlKind::Igg),
-    ];
-    assert_eq!(route_of(&one_with_igg, "correlation"), (Route::Stop, 1));
-    assert_eq!(route_of(&one_with_igg, "consensus"), (Route::Pass, 0));
-    let two = tutorial();
-    assert_eq!(route_of(&two, "consensus"), (Route::Stop, 1));
-    // A library in two lanes: cat FASTQ joins it, and only it.
+fn stations_and_rows_nf_core_skips_for_the_sheet_are_passed() {
+    let alone = sample("K27me3_1", "K562", 1, None);
+    let against = sample("K27me3_1", "K562", 1, Some("IgG_1"));
+    let igg = control("IgG_1", "IGG", 1, ChipControlKind::Igg);
+    for (what, samples, compared, merged) in [
+        ("one sample", vec![alone], false, false),
+        ("one sample and its IgG", vec![against, igg], true, false),
+        ("two samples and their IgG", tutorial(), true, true),
+    ] {
+        let m = fold_run(&samples, vec![], false);
+        for (id, stops) in [("correlation", compared), ("consensus", merged)] {
+            let want = if stops {
+                (Route::Stop, 1)
+            } else {
+                (Route::Pass, 0)
+            };
+            assert_eq!(part(&m, id), want, "{what}: {id}");
+        }
+        for (step, stays) in [
+            (Study::ConsensusRegions, merged),
+            (Study::ComparingSamples, compared),
+            (Study::MakingReport, true),
+            (Study::CountingFragments, true),
+        ] {
+            let row = row_in_run(table(), &run(&samples), step);
+            assert_eq!(row, stays, "{what}: {step:?}");
+        }
+    }
+}
+
+/// A library in two lanes: cat FASTQ joins it, and only it.
+#[test]
+fn cat_fastq_joins_only_a_library_in_lanes() {
     let mut lanes = tutorial();
     lanes[2]
         .lanes
         .push(["IgG_1_L2_R1.fq.gz".into(), "IgG_1_L2_R2.fq.gz".into()]);
-    assert_eq!(route_of(&lanes, "cat_fastq"), (Route::Stop, 1));
+    let m = fold_run(&lanes, vec![], false);
+    assert_eq!(part(&m, "cat_fastq"), (Route::Stop, 1));
     assert_eq!(
         names(&rows_of(&lanes, vec![], false, "cat_fastq")),
         ["IgG_1"]
@@ -1000,22 +824,6 @@ fn an_ignored_preseq_failure_stays_at_preseq() {
 
 // ---- A step that failed before it started ---------------------------------------------
 
-fn image_failure(step: &str, sample: Option<&str>) -> sandhill_proto::PipelineFailure {
-    sandhill_proto::PipelineFailure {
-        kind: sandhill_proto::PipelineFailureKind::Network,
-        sample: sample.map(str::to_owned),
-        step: Some(step.into()),
-        tool: Some("SEACR".into()),
-        message: "This server couldn't fetch the image for SEACR.".into(),
-        advice: String::new(),
-        actions: Vec::new(),
-        step_log: None,
-        file: None,
-        reason: None,
-        image: Some("https://depot.galaxyproject.org/singularity/seacr".into()),
-    }
-}
-
 /// The shared rule of the map, its popups and the study rows: a failure
 /// naming a peak finder that never started fails that station, for the
 /// failure's sample or every sample the station serves.
@@ -1133,25 +941,6 @@ fn the_study_rows_say_what_the_map_does() {
         study_of(&samples, vec![], true, Study::CountingFragments),
         None
     );
-}
-
-#[test]
-fn a_row_nf_core_wont_run_leaves_the_page() {
-    let in_run = |samples: &[SheetSample], step| row_in_run(table(), &run(samples), step);
-    let two = tutorial();
-    for step in [
-        Study::ConsensusRegions,
-        Study::ComparingSamples,
-        Study::MakingReport,
-        Study::CountingFragments,
-    ] {
-        assert!(in_run(&two, step), "{step:?}");
-    }
-    let one = vec![sample("K27me3_1", "K562", 1, None)];
-    assert!(!in_run(&one, Study::ConsensusRegions));
-    assert!(!in_run(&one, Study::ComparingSamples));
-    assert!(in_run(&one, Study::MakingReport));
-    assert!(in_run(&one, Study::CountingFragments));
 }
 
 // ---- Property tests ------------------------------------------------------------------
@@ -1284,27 +1073,7 @@ proptest! {
     ) {
         let p = progress(tasks);
         let m = map_of(&samples, &p, spike_in, running);
-        for s in &m.stations {
-            prop_assert!(s.done <= s.total, "{}: {} of {}", s.id, s.done, s.total);
-            prop_assert_eq!(s.state == State::Failed, !s.failed.is_empty(), "{}", s.id);
-            if s.state != State::Failed {
-                prop_assert_eq!(s.state == State::Running, s.running > 0, "{}", s.id);
-            }
-            if !running {
-                prop_assert_eq!(s.running, 0);
-            }
-            let study = CUTANDRUN.study.contains(&s.id.as_str()) || s.id == "report_final";
-            let detail = popup_of(&samples, &p, spike_in, running, &s.id);
-            let units = detail.rows.iter().filter(|r| study || !r.sample.is_empty());
-            prop_assert_eq!(units.clone().count() as u32, s.total, "{}", s.id);
-            prop_assert_eq!(
-                units.filter(|r| matches!(r.state, Row::Done | Row::Reused)).count() as u32,
-                s.done,
-                "{}",
-                s.id
-            );
-            prop_assert!(detail.rows.len() as u32 <= s.total + 1, "{}", s.id);
-        }
+        both_lines_count_their_units_of(table(), &m, running, |id| popup_of(&samples, &p, spike_in, running, id))?;
     }
 
     /// For any sheet and spike-in, the stations the run decides are stops
@@ -1351,34 +1120,8 @@ proptest! {
     ) {
         let m = fold_run(&samples, tasks.clone(), running);
         for (step, parts) in CUTANDRUN.rows {
-            let mut covered = Vec::new();
-            for (id, part) in *parts {
-                let Some(s) = m.stations.iter().find(|s| s.id == *id) else { continue };
-                if s.route != Route::Stop {
-                    continue;
-                }
-                let rows = rows_of(&samples, tasks.clone(), running, id).rows;
-                covered.extend(rows.into_iter().filter(|r| match part {
-                    Part::All => {
-                        CUTANDRUN.study.contains(id)
-                            || !r.sample.is_empty()
-                            || matches!(r.state, Row::Failed | Row::Running | Row::TryingAgain)
-                    }
-                    Part::Groups => false,
-                    Part::Study => r.sample.is_empty() && !CUTANDRUN.study.contains(id),
-                }).map(|r| r.state));
-            }
-            let want = if covered.is_empty() {
-                None
-            } else if covered.contains(&Row::Failed) {
-                Some(Step::Failed)
-            } else if covered.iter().any(|s| matches!(s, Row::Running | Row::TryingAgain)) {
-                Some(Step::Running)
-            } else if covered.iter().all(|s| matches!(s, Row::Done | Row::Reused)) {
-                Some(Step::Done)
-            } else {
-                Some(Step::Waiting)
-            };
+            let rows = |id: &str| rows_of(&samples, tasks.clone(), running, id);
+            let want = said_by_the_units(table(), &m, parts, &[], rows);
             prop_assert_eq!(study_of(&samples, tasks.clone(), running, *step), want, "{:?}", step);
         }
     }

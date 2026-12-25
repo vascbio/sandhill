@@ -1,9 +1,7 @@
-//! The ChIP-seq map (`docs/design/metro-map-plan.md`, phase 4): Sandhill's
-//! own map of nf-core/chipseq and its table, against the pin's steps; the
-//! two lines, each sample's and each control's; the stations nf-core runs
-//! only for some sheets; and the study rows read from the map.
-
-use std::path::{Path, PathBuf};
+//! The ChIP-seq map (`docs/design/metro-map-plan.md`, phase 4): the two
+//! lines of Sandhill's own map of nf-core/chipseq, each sample's and each
+//! control's; the stations nf-core runs only for some sheets; and the study
+//! rows read from the map.
 
 use proptest::prelude::*;
 use sandhill_proto::{
@@ -12,172 +10,13 @@ use sandhill_proto::{
     PipelineStudyStep as Study,
 };
 
+use super::super::SheetSample;
 use super::super::events::{Progress, Task, TaskState};
-use super::super::{CHIP_PIN, SheetSample};
+use super::every_map_tests::*;
 use super::*;
-
-const PIN_STEPS: &str = "nf-core-chipseq-2.2.0dev-steps.txt";
-const REAL_RUN: &str = "nf-core-chipseq-2.2.0dev-default-run.txt";
-
-fn fixtures() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/pipeline")
-}
-
-/// A recorded list's names, and its commit from its first line.
-fn list(file: &str) -> Option<(String, Vec<String>)> {
-    let text = std::fs::read_to_string(fixtures().join(file)).ok()?;
-    let commit = text
-        .lines()
-        .next()
-        .and_then(|l| {
-            l.split_whitespace()
-                .map(|w| w.trim_end_matches(','))
-                .find(|w| w.len() == 40)
-        })
-        .unwrap_or_default()
-        .to_owned();
-    let names = text
-        .lines()
-        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
-        .map(|l| l.trim().to_owned())
-        .collect();
-    Some((commit, names))
-}
-
-fn map() -> &'static MetroMap {
-    &CHIPSEQ_MAP
-}
 
 fn table() -> &'static Table {
     &CHIPSEQ
-}
-
-// ---- The map, its pin and its table -----------------------------------------
-
-#[test]
-fn the_map_and_its_list_are_of_the_pinned_commit() {
-    assert_eq!(
-        map().commit,
-        CHIP_PIN.commit,
-        "the map file is of another commit"
-    );
-    assert_eq!(map().release, CHIP_PIN.release);
-    assert_eq!(map().pipeline, CHIP_PIN.name);
-    let (commit, names) = list(PIN_STEPS).expect("the pin's list of every step");
-    assert_eq!(commit, CHIP_PIN.commit);
-    assert_eq!(names.len(), 88);
-}
-
-#[test]
-fn every_step_the_pin_can_run_has_one_place() {
-    let (_, names) = list(PIN_STEPS).unwrap();
-    let nowhere: Vec<&String> = names
-        .iter()
-        .filter(|n| place(table(), n).is_none())
-        .collect();
-    assert!(nowhere.is_empty(), "steps with no place: {nowhere:#?}");
-}
-
-#[test]
-fn every_step_a_station_needs_is_a_step_of_the_pin() {
-    let (_, names) = list(PIN_STEPS).unwrap();
-    for (station, needs) in CHIPSEQ.needs {
-        for ending in *needs {
-            assert!(
-                names.iter().any(|n| n.ends_with(&format!(":{ending}"))
-                    && place(table(), n) == Some(Place::Station(station))),
-                "{station} needs {ending}, which no step of the pin is"
-            );
-        }
-    }
-}
-
-#[test]
-fn every_rule_of_the_table_places_a_step_of_the_pin() {
-    let (_, names) = list(PIN_STEPS).unwrap();
-    let scope = map().scope.clone();
-    for (ending, _) in CHIPSEQ.helpers {
-        assert!(
-            names.iter().any(|n| matches(&scope, n, ending)),
-            "no step of the pin ends with {ending}"
-        );
-    }
-    for (segment, _) in CHIPSEQ.under {
-        assert!(
-            names.iter().any(|n| n.split(':').any(|s| s == *segment)),
-            "no step of the pin runs in {segment}"
-        );
-    }
-    let ids = CHIPSEQ
-        .helpers
-        .iter()
-        .chain(CHIPSEQ.under)
-        .map(|(_, id)| *id)
-        .chain(
-            CHIPSEQ
-                .lines
-                .iter()
-                .flat_map(|l| l.route.iter().map(|(id, _)| *id)),
-        )
-        .chain(CHIPSEQ.study.iter().copied())
-        .chain(CHIPSEQ.when.iter().map(|(id, _)| *id))
-        .chain(CHIPSEQ.needs.iter().map(|(id, _)| *id))
-        .chain(
-            CHIPSEQ
-                .rows
-                .iter()
-                .flat_map(|(_, parts)| parts.iter().map(|(id, _)| *id)),
-        );
-    for id in ids {
-        assert!(map().stations.iter().any(|s| s.id == id), "{id}");
-    }
-}
-
-#[test]
-fn every_stop_has_steps_in_the_pin() {
-    let (_, names) = list(PIN_STEPS).unwrap();
-    for line in CHIPSEQ.lines {
-        for (id, _) in line.route.iter().filter(|(_, stop)| *stop) {
-            if map()
-                .stations
-                .iter()
-                .any(|s| s.id == *id && s.steps.is_empty())
-            {
-                continue; // a file mark
-            }
-            assert!(
-                names
-                    .iter()
-                    .any(|n| place(table(), n) == Some(Place::Station(id))),
-                "{} stops at {id} with none of its steps",
-                line.id
-            );
-        }
-    }
-}
-
-/// Every step it ran has a place,
-/// and none ran at a station the run passes.
-#[test]
-fn the_real_runs_steps_fit_the_route() {
-    let (commit, names) = list(REAL_RUN).expect("the real run's list");
-    assert_eq!(commit, CHIP_PIN.commit);
-    let nowhere: Vec<&String> = names
-        .iter()
-        .filter(|n| place(table(), n).is_none())
-        .collect();
-    assert!(nowhere.is_empty(), "{nowhere:#?}");
-    let passed: Vec<(&String, &str)> = names
-        .iter()
-        .filter_map(|n| match place(table(), n) {
-            Some(Place::Station(id)) if !stops(table(), id) => Some((n, id)),
-            _ => None,
-        })
-        .collect();
-    assert!(
-        passed.is_empty(),
-        "steps ran at stations the run passes: {passed:#?}"
-    );
 }
 
 // ---- The two lines --------------------------------------------------------------
@@ -244,26 +83,7 @@ fn six() -> Vec<SheetSample> {
 }
 
 fn task(process: &str, tag: &str, state: TaskState) -> Task {
-    Task {
-        process: format!("NFCORE_CHIPSEQ:CHIPSEQ:{process}"),
-        tag: (!tag.is_empty()).then(|| tag.to_owned()),
-        state,
-        exit: None,
-        attempt: 1,
-        workdir: None,
-        retried: false,
-        submitted_at: 0,
-        ended_at: None,
-        realtime_ms: None,
-    }
-}
-
-fn progress(tasks: Vec<Task>) -> Progress {
-    let mut p = Progress::default();
-    for (i, t) in tasks.into_iter().enumerate() {
-        p.tasks.insert(format!("{i:04}"), t);
-    }
-    p
+    task_in("NFCORE_CHIPSEQ:CHIPSEQ", process, tag, state)
 }
 
 /// nf-core's tag for a sample or a control: `K562_REP1`, `K562_INPUT_REP1`;
@@ -321,17 +141,6 @@ fn rows_of(
             now: 0,
         },
     )
-}
-
-fn station<'a>(m: &'a PipelineMap, id: &str) -> &'a PipelineStation {
-    m.stations
-        .iter()
-        .find(|s| s.id == id)
-        .unwrap_or_else(|| panic!("{id} is not listed"))
-}
-
-fn names(detail: &PipelineStationDetail) -> Vec<String> {
-    detail.rows.iter().map(|r| r.sample.clone()).collect()
 }
 
 const MACS3: &str = "BAM_PEAKS_CALL_QC_ANNOTATE_MACS3_HOMER:MACS3_CALLPEAK";
@@ -429,54 +238,60 @@ fn a_run_with_controls_takes_both_lines_and_counts_each_where_it_stops() {
 /// nf-core joins an antibody's peaks only with more than one sample, and
 /// checks how they group with DESeq2 only with more than one group and a
 /// group with replicates (`ext.when`): Nextflow writes no step for them
-/// otherwise, so the map passes them rather than wait.
+/// otherwise, so the map passes them rather than wait, and a study row
+/// without a station in the run leaves the page.
 #[test]
-fn stations_nf_core_skips_for_the_sheet_are_passed() {
-    let route_of = |samples: &[SheetSample], id: &str| {
-        let m = fold_run(samples, vec![], false);
-        let s = station(&m, id);
-        (s.route, s.total)
-    };
-    // Two groups with replicates: all three.
-    let samples = six();
-    for id in ["consensus", "featurecounts", "deseq2"] {
-        assert_eq!(route_of(&samples, id), (Route::Stop, 1), "{id}");
+fn stations_and_rows_nf_core_skips_for_the_sheet_are_passed() {
+    let k562 = |r: u32| chip(&format!("K562_{r}"), "K562", r, "K562_input");
+    let gm12878 = chip("GM12878_1", "GM12878", 1, "K562_input");
+    let dna = |name: &str| input(name, "K562_INPUT");
+    let sheets = [
+        ("two groups with replicates", six(), true, true),
+        (
+            "one group with replicates",
+            vec![k562(1), k562(2), dna("K562_input")],
+            true,
+            false,
+        ),
+        (
+            "two groups of one sample",
+            vec![k562(1), gm12878, dna("K562_input")],
+            true,
+            false,
+        ),
+        ("one sample", vec![k562(1), dna("K562_input")], false, false),
+        (
+            "one sample and two controls, which don't count",
+            vec![k562(1), dna("K562_input"), dna("K562_input_2")],
+            false,
+            false,
+        ),
+    ];
+    for (what, samples, shared, deseq2) in sheets {
+        let m = fold_run(&samples, vec![], true);
+        for (id, stops) in [
+            ("consensus", shared),
+            ("featurecounts", shared),
+            ("deseq2", deseq2),
+        ] {
+            let s = station(&m, id);
+            // Never waiting where it is passed.
+            let want = if stops {
+                (Route::Stop, 1, State::Waiting)
+            } else {
+                (Route::Pass, 0, State::NotInRun)
+            };
+            assert_eq!((s.route, s.total, s.state), want, "{what}: {id}");
+        }
+        for (step, stays) in [
+            (Study::ConsensusRegions, shared),
+            (Study::ComparingSamples, deseq2),
+            (Study::MakingReport, true),
+        ] {
+            let row = row_in_run(table(), &run(&samples), step);
+            assert_eq!(row, stays, "{what}: {step:?}");
+        }
     }
-    // One group with replicates: no DESeq2.
-    let one_group = vec![
-        chip("K562_1", "K562", 1, "K562_input"),
-        chip("K562_2", "K562", 2, "K562_input"),
-        input("K562_input", "K562_INPUT"),
-    ];
-    assert_eq!(route_of(&one_group, "consensus"), (Route::Stop, 1));
-    assert_eq!(route_of(&one_group, "featurecounts"), (Route::Stop, 1));
-    assert_eq!(route_of(&one_group, "deseq2"), (Route::Pass, 0));
-    // Two groups of one sample: shared regions, no DESeq2.
-    let ones = vec![
-        chip("K562_1", "K562", 1, "K562_input"),
-        chip("GM12878_1", "GM12878", 1, "K562_input"),
-        input("K562_input", "K562_INPUT"),
-    ];
-    assert_eq!(route_of(&ones, "consensus"), (Route::Stop, 1));
-    assert_eq!(route_of(&ones, "deseq2"), (Route::Pass, 0));
-    // One sample: neither.
-    let one = vec![
-        chip("K562_1", "K562", 1, "K562_input"),
-        input("K562_input", "K562_INPUT"),
-    ];
-    for id in ["consensus", "featurecounts", "deseq2"] {
-        assert_eq!(route_of(&one, id), (Route::Pass, 0), "{id}");
-    }
-    // The controls don't count as samples here.
-    let with_two_controls = vec![
-        chip("K562_1", "K562", 1, "K562_input"),
-        input("K562_input", "K562_INPUT"),
-        input("K562_input_2", "K562_INPUT"),
-    ];
-    assert_eq!(route_of(&with_two_controls, "consensus"), (Route::Pass, 0));
-    // A passed station's state is "not in this run", never waiting.
-    let m = fold_run(&one_group, vec![], true);
-    assert_eq!(station(&m, "deseq2").state, State::NotInRun);
 }
 
 /// As on the ATAC map: Picard joins a sample's files, then marks copied
@@ -664,41 +479,6 @@ fn the_study_rows_say_what_the_map_does() {
     );
 }
 
-/// A row whose stations nf-core won't run for this sheet has no part in
-/// the run: the page leaves it out rather than say it waits for ever.
-#[test]
-fn a_row_nf_core_wont_run_leaves_the_page() {
-    let in_run = |samples: &[SheetSample], step| row_in_run(table(), &run(samples), step);
-    let samples = six();
-    assert!(in_run(&samples, Study::ConsensusRegions));
-    assert!(in_run(&samples, Study::ComparingSamples));
-    assert!(in_run(&samples, Study::MakingReport));
-    let one_group = vec![
-        chip("K562_1", "K562", 1, "K562_input"),
-        chip("K562_2", "K562", 2, "K562_input"),
-        input("K562_input", "K562_INPUT"),
-    ];
-    assert!(in_run(&one_group, Study::ConsensusRegions));
-    assert!(!in_run(&one_group, Study::ComparingSamples));
-    let one = vec![
-        chip("K562_1", "K562", 1, "K562_input"),
-        input("K562_input", "K562_INPUT"),
-    ];
-    assert!(!in_run(&one, Study::ConsensusRegions));
-    assert!(!in_run(&one, Study::ComparingSamples));
-    assert!(in_run(&one, Study::MakingReport));
-    // The ATAC map's group tracks have no part without a merged group.
-    let atac_ones = [&one[0]].map(|s| {
-        let mut s = s.clone();
-        let row = s.atac.as_mut().unwrap();
-        row.assignment.antibody = None;
-        row.assignment.control = None;
-        s
-    });
-    assert!(!row_in_run(&ATACSEQ, &run(&atac_ones), Study::GroupTracks));
-    assert!(row_in_run(&ATACSEQ, &run(&atac_ones), Study::MakingReport));
-}
-
 // ---- Property tests ------------------------------------------------------------------
 
 fn any_task() -> impl Strategy<Value = Task> {
@@ -789,27 +569,7 @@ proptest! {
     ) {
         let samples = six();
         let m = fold_run(&samples, tasks.clone(), running);
-        for s in &m.stations {
-            prop_assert!(s.done <= s.total, "{}: {} of {}", s.id, s.done, s.total);
-            prop_assert_eq!(s.state == State::Failed, !s.failed.is_empty(), "{}", s.id);
-            if s.state != State::Failed {
-                prop_assert_eq!(s.state == State::Running, s.running > 0, "{}", s.id);
-            }
-            if !running {
-                prop_assert_eq!(s.running, 0);
-            }
-            let study = CHIPSEQ.study.contains(&s.id.as_str()) || s.id == "report_final";
-            let detail = rows_of(&samples, tasks.clone(), running, &s.id);
-            let units = detail.rows.iter().filter(|r| study || !r.sample.is_empty());
-            prop_assert_eq!(units.clone().count() as u32, s.total, "{}", s.id);
-            prop_assert_eq!(
-                units.filter(|r| matches!(r.state, Row::Done | Row::Reused)).count() as u32,
-                s.done,
-                "{}",
-                s.id
-            );
-            prop_assert!(detail.rows.len() as u32 <= s.total + 1, "{}", s.id);
-        }
+        both_lines_count_their_units_of(table(), &m, running, |id| rows_of(&samples, tasks.clone(), running, id))?;
     }
 
     /// A control is never one of the units of a station only the samples'
@@ -875,34 +635,8 @@ proptest! {
         let samples = six();
         let m = fold_run(&samples, tasks.clone(), running);
         for (step, parts) in CHIPSEQ.rows {
-            let mut covered = Vec::new();
-            for (id, part) in *parts {
-                let Some(s) = m.stations.iter().find(|s| s.id == *id) else { continue };
-                if s.route != Route::Stop {
-                    continue;
-                }
-                let rows = rows_of(&samples, tasks.clone(), running, id).rows;
-                covered.extend(rows.into_iter().filter(|r| match part {
-                    Part::All => {
-                        CHIPSEQ.study.contains(id)
-                            || !r.sample.is_empty()
-                            || matches!(r.state, Row::Failed | Row::Running | Row::TryingAgain)
-                    }
-                    Part::Groups => false,
-                    Part::Study => r.sample.is_empty() && !CHIPSEQ.study.contains(id),
-                }).map(|r| r.state));
-            }
-            let want = if covered.is_empty() {
-                None
-            } else if covered.contains(&Row::Failed) {
-                Some(Step::Failed)
-            } else if covered.iter().any(|s| matches!(s, Row::Running | Row::TryingAgain)) {
-                Some(Step::Running)
-            } else if covered.iter().all(|s| matches!(s, Row::Done | Row::Reused)) {
-                Some(Step::Done)
-            } else {
-                Some(Step::Waiting)
-            };
+            let rows = |id: &str| rows_of(&samples, tasks.clone(), running, id);
+            let want = said_by_the_units(table(), &m, parts, &[], rows);
             prop_assert_eq!(study_of(&samples, tasks.clone(), running, *step), want, "{:?}", step);
         }
     }
@@ -1015,24 +749,6 @@ fn an_untagged_finished_step_at_macs3_reads_done() {
 }
 
 // ---- A step that failed before it started ---------------------------------------------
-
-/// The real run's first attempt: the server couldn't fetch MACS3's image,
-/// so no MACS3 step ever started and the map marked nothing.
-fn image_failure(step: &str, sample: Option<&str>) -> sandhill_proto::PipelineFailure {
-    sandhill_proto::PipelineFailure {
-        kind: sandhill_proto::PipelineFailureKind::Network,
-        sample: sample.map(str::to_owned),
-        step: Some(step.into()),
-        tool: Some("MACS3".into()),
-        message: "This server couldn't fetch the image for MACS3.".into(),
-        advice: String::new(),
-        actions: Vec::new(),
-        step_log: None,
-        file: None,
-        reason: None,
-        image: Some("docker://community.wave.seqera.io/library/macs3".into()),
-    }
-}
 
 fn with_failures(tasks: Vec<Task>, failures: Vec<sandhill_proto::PipelineFailure>) -> Progress {
     let mut p = progress(tasks);

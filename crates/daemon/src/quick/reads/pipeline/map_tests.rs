@@ -1,41 +1,15 @@
-//! The metro map's table and stations (`docs/design/metro-map-plan.md`,
-//! section 6): the test that fails when the pin moves, the fold's
-//! examples, and the property test of its rules.
+//! The metro map's stations (`docs/design/metro-map-plan.md`, section 6):
+//! the fold's examples, and the property test of its rules.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 
 use proptest::prelude::*;
 use sandhill_proto::{PipelineStationRoute as Route, PipelineStationState as State};
 
-use super::super::events::{Progress, Task, TaskState};
+use super::super::events::{Task, TaskState};
 use super::super::{PIN, SheetSample};
+use super::every_map_tests::{fixtures, list, progress, station, task_in};
 use super::*;
-
-fn fixtures() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/pipeline")
-}
-
-/// A recorded list: its commit (from its first line) and its names.
-fn list(file: &str) -> Option<(String, Vec<String>)> {
-    let text = std::fs::read_to_string(fixtures().join(file)).ok()?;
-    let commit = text
-        .lines()
-        .next()
-        .and_then(|l| {
-            l.split_whitespace()
-                .map(|w| w.trim_matches(|c: char| !c.is_ascii_hexdigit()))
-                .find(|w| w.len() == 40)
-        })
-        .unwrap_or_default()
-        .to_owned();
-    let names = text
-        .lines()
-        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
-        .map(|l| l.trim().to_owned())
-        .collect();
-    Some((commit, names))
-}
 
 const PIN_STEPS: &str = "nf-core-rnaseq-3.28.0-steps.txt";
 const REAL_RUN: &str = "nf-core-rnaseq-3.28.0-default-run.txt";
@@ -62,145 +36,6 @@ fn stops() -> Vec<&'static str> {
         .collect()
 }
 
-// ---- The test that fails when the pin moves ---------------------------
-
-#[test]
-fn the_map_and_the_lists_are_of_the_pinned_commit() {
-    assert_eq!(
-        map().commit,
-        PIN.commit,
-        "the map file is of another commit"
-    );
-    assert_eq!(map().release, PIN.release);
-    assert_eq!(map().pipeline, PIN.name);
-    let (commit, names) = list(PIN_STEPS).expect("the pin's list of every step");
-    assert_eq!(commit, PIN.commit, "{PIN_STEPS} is of another commit");
-    assert_eq!(names.len(), 179);
-    let (commit, _) = list(REAL_RUN).expect("the real run's list");
-    assert_eq!(commit, PIN.commit, "{REAL_RUN} is of another commit");
-}
-
-#[test]
-fn every_step_the_pin_can_run_has_one_place() {
-    let (_, names) = list(PIN_STEPS).unwrap();
-    let nowhere: Vec<&String> = names
-        .iter()
-        .filter(|n| place(table(), n).is_none())
-        .collect();
-    assert!(nowhere.is_empty(), "steps with no place: {nowhere:#?}");
-    // A step nf-core's patterns put on several stations is placed on the
-    // one this run stops at.
-    for name in &names {
-        let candidates: Vec<&str> = map()
-            .stations
-            .iter()
-            .filter(|s| s.steps.iter().any(|e| matches(&map().scope, name, e)))
-            .map(|s| s.id.as_str())
-            .collect();
-        if candidates.len() > 1 {
-            let Some(Place::Station(id)) = place(table(), name) else {
-                panic!("{name}: no station");
-            };
-            assert!(stops().contains(&id), "{name} goes to {id}, not a stop");
-        }
-    }
-}
-
-#[test]
-fn every_rule_of_the_table_places_a_step_of_the_pin() {
-    let (_, names) = list(PIN_STEPS).unwrap();
-    let scope = &map().scope;
-    for (ending, _) in RNASEQ.helpers {
-        assert!(
-            names.iter().any(|n| matches(scope, n, ending)),
-            "no step of the pin ends with {ending}"
-        );
-    }
-    for (tail, _) in RNASEQ.exact {
-        assert!(
-            names.iter().any(|n| *n == format!("{scope}:{tail}")),
-            "no step of the pin is {tail}"
-        );
-    }
-    for (segment, _) in RNASEQ.under {
-        assert!(
-            names.iter().any(|n| n.split(':').any(|s| s == *segment)),
-            "no step of the pin runs in {segment}"
-        );
-    }
-    // Every station a rule names is on the map.
-    for (_, id) in RNASEQ
-        .helpers
-        .iter()
-        .chain(RNASEQ.exact)
-        .chain(RNASEQ.under)
-    {
-        assert!(map().stations.iter().any(|s| s.id == *id), "{id}");
-    }
-    for (id, _) in RNASEQ_ROUTE {
-        assert!(map().stations.iter().any(|s| s.id == *id), "{id}");
-    }
-}
-
-#[test]
-fn every_stop_of_the_route_has_steps_in_the_pin() {
-    let (_, names) = list(PIN_STEPS).unwrap();
-    for id in stops() {
-        assert!(
-            names
-                .iter()
-                .any(|n| place(table(), n) == Some(Place::Station(id))),
-            "{id} has no step of the pin"
-        );
-        // No pattern of a station the route stops at matches nothing.
-        let station = map().stations.iter().find(|s| s.id == id).unwrap();
-        assert!(
-            station
-                .steps
-                .iter()
-                .any(|e| names.iter().any(|n| matches(&map().scope, n, e))),
-            "{id}'s patterns match no step"
-        );
-    }
-}
-
-/// The steps one real default run had (`docs/design/metro-map-plan.md`,
-/// phase 1, on the lab server): each has its place, on a station the run
-/// stops at or in the reference's preparation, every stop has one, and the
-/// rows know each.
-#[test]
-fn the_real_runs_steps_fit_the_route() {
-    let Some((_, names)) = list(REAL_RUN) else {
-        panic!("{REAL_RUN} is missing: record it from a real default run");
-    };
-    let (_, pin) = list(PIN_STEPS).unwrap();
-    for name in &names {
-        assert!(pin.contains(name), "{name} is not a step of the pin");
-        match place(table(), name) {
-            Some(Place::Reference) => {}
-            Some(Place::Station(id)) => {
-                assert!(
-                    stops().contains(&id) || id == "fastq_in",
-                    "{name} ran at {id}, which the route passes"
-                );
-            }
-            None => panic!("{name} has no place"),
-        }
-        assert!(
-            super::super::state::classify(name).is_some(),
-            "the rows don't know {name}"
-        );
-    }
-    for id in stops() {
-        assert!(
-            names
-                .iter()
-                .any(|n| place(table(), n) == Some(Place::Station(id))),
-            "the route stops at {id}, but the real run had no step there"
-        );
-    }
-}
-
 // ---- The fold's examples ---------------------------------------------
 
 fn sample(name: &str, lanes: usize) -> SheetSample {
@@ -221,26 +56,7 @@ fn sample(name: &str, lanes: usize) -> SheetSample {
 }
 
 fn task(process: &str, tag: &str, state: TaskState) -> Task {
-    Task {
-        process: format!("NFCORE_RNASEQ:RNASEQ:{process}"),
-        tag: (!tag.is_empty()).then(|| tag.to_owned()),
-        state,
-        exit: None,
-        attempt: 1,
-        workdir: None,
-        retried: false,
-        submitted_at: 0,
-        ended_at: None,
-        realtime_ms: None,
-    }
-}
-
-fn progress(tasks: Vec<Task>) -> Progress {
-    let mut p = Progress::default();
-    for (i, t) in tasks.into_iter().enumerate() {
-        p.tasks.insert(format!("{i:04}"), t);
-    }
-    p
+    task_in("NFCORE_RNASEQ:RNASEQ", process, tag, state)
 }
 
 fn fold_run(
@@ -257,16 +73,6 @@ fn fold_run(
     stations(table(), &progress(tasks), &run, running, move |tag| {
         names.iter().find(|n| *n == tag).cloned()
     })
-}
-
-fn station<'a>(
-    m: &'a sandhill_proto::PipelineMap,
-    id: &str,
-) -> &'a sandhill_proto::PipelineStation {
-    m.stations
-        .iter()
-        .find(|s| s.id == id)
-        .unwrap_or_else(|| panic!("{id} is not listed"))
 }
 
 const STAR: &str = "ALIGN_STAR:STAR_ALIGN";
@@ -967,7 +773,7 @@ const NOT_DEFAULT: &[&str] = &[
 
 #[test]
 fn the_rows_know_every_step_of_the_route_in_the_pin() {
-    let (_, names) = list(PIN_STEPS).unwrap();
+    let (_, names) = list(PIN_STEPS);
     let stops = stops();
     let unknown: Vec<&String> = names
         .iter()
@@ -980,13 +786,16 @@ fn the_rows_know_every_step_of_the_route_in_the_pin() {
         .filter(|n| super::super::state::classify(n).is_none())
         .collect();
     assert!(unknown.is_empty(), "the rows don't know: {unknown:#?}");
+    for name in &list(REAL_RUN).1 {
+        assert!(super::super::state::classify(name).is_some(), "{name} ran");
+    }
 }
 
 // ---- The playback fixtures ---------------------------------------------
 
 #[test]
 fn the_playback_fixtures_use_the_pins_names() {
-    let (_, pin) = list(PIN_STEPS).unwrap();
+    let (_, pin) = list(PIN_STEPS);
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
     for entry in std::fs::read_dir(fixtures().join("playback")).unwrap() {
         let path = entry.unwrap().path();

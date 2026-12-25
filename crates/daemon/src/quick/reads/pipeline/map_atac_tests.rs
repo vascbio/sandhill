@@ -1,8 +1,6 @@
-//! The Bulk ATAC-seq map (`docs/design/metro-map-plan.md`, phase 3):
-//! Sandhill's own map of nf-core/atacseq and its table, against the pin's
-//! steps; and the two lines, each sample's and each group's.
-
-use std::path::{Path, PathBuf};
+//! The Bulk ATAC-seq map (`docs/design/metro-map-plan.md`, phase 3): the two
+//! lines of Sandhill's own map of nf-core/atacseq, each sample's and each
+//! group's; and the study rows read from it.
 
 use proptest::prelude::*;
 use sandhill_proto::{
@@ -10,200 +8,13 @@ use sandhill_proto::{
     PipelineStationState as State,
 };
 
-use super::super::events::{Progress, Task, TaskState};
-use super::super::{ATAC_PIN, SheetSample};
+use super::super::SheetSample;
+use super::super::events::{Task, TaskState};
+use super::every_map_tests::*;
 use super::*;
-
-const PIN_STEPS: &str = "nf-core-atacseq-2.2.0dev-steps.txt";
-const REAL_RUN: &str = "nf-core-atacseq-2.2.0dev-default-run.txt";
-const GRAPH: &str = "nf-core-atacseq-2.2.0dev-preview-graph.txt";
-
-fn fixtures() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/pipeline")
-}
-
-/// A recorded list's names, and its commit from its first line.
-fn list(file: &str) -> Option<(String, Vec<String>)> {
-    let text = std::fs::read_to_string(fixtures().join(file)).ok()?;
-    let commit = text
-        .lines()
-        .next()
-        .and_then(|l| {
-            l.split_whitespace()
-                .map(|w| w.trim_end_matches(','))
-                .find(|w| w.len() == 40)
-        })
-        .unwrap_or_default()
-        .to_owned();
-    let names = text
-        .lines()
-        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
-        .map(|l| l.trim().to_owned())
-        .collect();
-    Some((commit, names))
-}
-
-fn map() -> &'static MetroMap {
-    &ATACSEQ_MAP
-}
 
 fn table() -> &'static Table {
     &ATACSEQ
-}
-
-fn scope() -> String {
-    map().scope.clone()
-}
-
-// ---- The map, its pin and its table -----------------------------------------
-
-#[test]
-fn the_map_and_its_list_are_of_the_pinned_commit() {
-    assert_eq!(
-        map().commit,
-        ATAC_PIN.commit,
-        "the map file is of another commit"
-    );
-    assert_eq!(map().release, ATAC_PIN.release);
-    assert_eq!(map().pipeline, ATAC_PIN.name);
-    let (commit, names) = list(PIN_STEPS).expect("the pin's list of every step");
-    assert_eq!(commit, ATAC_PIN.commit);
-    assert_eq!(names.len(), 116);
-}
-
-#[test]
-fn every_step_the_pin_can_run_has_one_place() {
-    let (_, names) = list(PIN_STEPS).unwrap();
-    let nowhere: Vec<&String> = names
-        .iter()
-        .filter(|n| place(table(), n).is_none())
-        .collect();
-    assert!(nowhere.is_empty(), "steps with no place: {nowhere:#?}");
-}
-
-#[test]
-fn every_step_a_station_needs_is_a_step_of_the_pin() {
-    let (_, names) = list(PIN_STEPS).unwrap();
-    for (station, needs) in ATACSEQ.needs {
-        for ending in *needs {
-            assert!(
-                names.iter().any(|n| n.ends_with(&format!(":{ending}"))
-                    && place(table(), n) == Some(Place::Station(station))),
-                "{station} needs {ending}, which no step of the pin is"
-            );
-        }
-    }
-}
-
-#[test]
-fn every_rule_of_the_table_places_a_step_of_the_pin() {
-    let (_, names) = list(PIN_STEPS).unwrap();
-    let scope = scope();
-    for (ending, _) in ATACSEQ.helpers {
-        assert!(
-            names.iter().any(|n| matches(&scope, n, ending)),
-            "no step of the pin ends with {ending}"
-        );
-    }
-    for (segment, _) in ATACSEQ.under {
-        assert!(
-            names.iter().any(|n| n.split(':').any(|s| s == *segment)),
-            "no step of the pin runs in {segment}"
-        );
-    }
-    for prefix in ATACSEQ.group_steps {
-        assert!(
-            names
-                .iter()
-                .any(|n| n.split(':').any(|s| s.starts_with(prefix))),
-            "no step of the pin is a group's: {prefix}"
-        );
-    }
-    for (_, id) in ATACSEQ.helpers.iter().chain(ATACSEQ.under) {
-        assert!(map().stations.iter().any(|s| s.id == *id), "{id}");
-    }
-    for line in ATACSEQ.lines {
-        for (id, _) in line.route {
-            assert!(map().stations.iter().any(|s| s.id == *id), "{id}");
-        }
-    }
-    for id in ATACSEQ.study {
-        assert!(map().stations.iter().any(|s| s.id == *id), "{id}");
-    }
-}
-
-#[test]
-fn every_stop_has_steps_in_the_pin_on_its_own_line() {
-    let (_, names) = list(PIN_STEPS).unwrap();
-    for line in ATACSEQ.lines {
-        for (id, stop) in line.route.iter().filter(|(_, stop)| *stop) {
-            let _ = stop;
-            if map()
-                .stations
-                .iter()
-                .any(|s| s.id == *id && s.steps.is_empty())
-            {
-                continue; // a file mark
-            }
-            let here: Vec<&String> = names
-                .iter()
-                .filter(|n| place(table(), n) == Some(Place::Station(id)))
-                .collect();
-            let of_groups = |n: &&&String| {
-                n.split(':')
-                    .any(|s| ATACSEQ.group_steps.iter().any(|g| s.starts_with(g)))
-            };
-            let mine = if line.kind == LineKind::Groups {
-                here.iter().filter(of_groups).count()
-            } else {
-                here.iter().filter(|n| !of_groups(n)).count()
-            };
-            assert!(mine > 0, "{} stops at {id} with none of its steps", line.id);
-        }
-    }
-}
-
-/// Nextflow's own graph of a default run (its preview, the names rebuilt
-/// from its subworkflows): every step has a place, and none sits at a
-/// station the run passes.
-#[test]
-fn every_step_of_nextflows_graph_has_a_place() {
-    let (commit, names) = list(GRAPH).expect("the preview graph's steps");
-    assert_eq!(commit, ATAC_PIN.commit);
-    let nowhere: Vec<&String> = names
-        .iter()
-        .filter(|n| place(table(), n).is_none())
-        .collect();
-    assert!(nowhere.is_empty(), "{nowhere:#?}");
-    let passed: Vec<&String> = names
-        .iter()
-        .filter(|n| matches!(place(table(), n), Some(Place::Station(id)) if !stops(table(), id)))
-        .collect();
-    assert!(passed.is_empty(), "{passed:#?}");
-}
-
-/// Every step it ran has a place,
-/// and the stations the lines stop at all had steps.
-#[test]
-fn the_real_runs_steps_fit_the_route() {
-    let (commit, names) = list(REAL_RUN).expect("the real run's list");
-    assert_eq!(commit, ATAC_PIN.commit);
-    let nowhere: Vec<&String> = names
-        .iter()
-        .filter(|n| place(table(), n).is_none())
-        .collect();
-    assert!(nowhere.is_empty(), "{nowhere:#?}");
-    let passed: Vec<(&String, &str)> = names
-        .iter()
-        .filter_map(|n| match place(table(), n) {
-            Some(Place::Station(id)) if !stops(table(), id) => Some((n, id)),
-            _ => None,
-        })
-        .collect();
-    assert!(
-        passed.is_empty(),
-        "steps ran at stations the run passes: {passed:#?}"
-    );
 }
 
 // ---- The two lines --------------------------------------------------------------
@@ -239,26 +50,7 @@ fn four() -> Vec<SheetSample> {
 }
 
 fn task(process: &str, tag: &str, state: TaskState) -> Task {
-    Task {
-        process: format!("NFCORE_ATACSEQ:ATACSEQ:{process}"),
-        tag: (!tag.is_empty()).then(|| tag.to_owned()),
-        state,
-        exit: None,
-        attempt: 1,
-        workdir: None,
-        retried: false,
-        submitted_at: 0,
-        ended_at: None,
-        realtime_ms: None,
-    }
-}
-
-fn progress(tasks: Vec<Task>) -> Progress {
-    let mut p = Progress::default();
-    for (i, t) in tasks.into_iter().enumerate() {
-        p.tasks.insert(format!("{i:04}"), t);
-    }
-    p
+    task_in("NFCORE_ATACSEQ:ATACSEQ", process, tag, state)
 }
 
 /// nf-core's tag for a sample: its group and replicate, `K562_REP1`.
@@ -317,16 +109,6 @@ fn rows_of(
             now: 0,
         },
     )
-}
-
-fn station<'a>(
-    m: &'a sandhill_proto::PipelineMap,
-    id: &str,
-) -> &'a sandhill_proto::PipelineStation {
-    m.stations
-        .iter()
-        .find(|s| s.id == id)
-        .unwrap_or_else(|| panic!("{id} is not listed"))
 }
 
 const MACS3: &str = "MERGED_LIBRARY_CALL_ANNOTATE_PEAKS:MACS3_CALLPEAK";
@@ -571,6 +353,15 @@ fn groups_of_one_sample_take_no_groups_line() {
     assert_eq!(station(&m, "macs3").total, 2);
     // Merging replicates is off this run's lines: not listed.
     assert!(m.stations.iter().all(|s| s.id != "merge_groups"));
+    // Nor does the page have a row for the groups' tracks.
+    let run = RunOf {
+        samples: &samples,
+        groups_pass: &[],
+        spike_in: false,
+    };
+    let row = |step| row_in_run(table(), &run, step);
+    assert!(!row(sandhill_proto::PipelineStudyStep::GroupTracks));
+    assert!(row(sandhill_proto::PipelineStudyStep::MakingReport));
 }
 
 #[test]
@@ -680,27 +471,7 @@ proptest! {
     ) {
         let samples = four();
         let m = fold_run(&samples, tasks.clone(), running, &[]);
-        for s in &m.stations {
-            prop_assert!(s.done <= s.total, "{}: {} of {}", s.id, s.done, s.total);
-            prop_assert_eq!(s.state == State::Failed, !s.failed.is_empty(), "{}", s.id);
-            if s.state != State::Failed {
-                prop_assert_eq!(s.state == State::Running, s.running > 0, "{}", s.id);
-            }
-            if !running {
-                prop_assert_eq!(s.running, 0);
-            }
-            let study = ATACSEQ.study.contains(&s.id.as_str()) || s.id == "report_final";
-            let detail = rows_of(&samples, tasks.clone(), running, &s.id);
-            let units = detail.rows.iter().filter(|r| study || !r.sample.is_empty());
-            prop_assert_eq!(units.clone().count() as u32, s.total, "{}", s.id);
-            prop_assert_eq!(
-                units.filter(|r| matches!(r.state, Row::Done | Row::Reused)).count() as u32,
-                s.done,
-                "{}",
-                s.id
-            );
-            prop_assert!(detail.rows.len() as u32 <= s.total + 1, "{}", s.id);
-        }
+        both_lines_count_their_units_of(table(), &m, running, |id| rows_of(&samples, tasks.clone(), running, id))?;
     }
 }
 
@@ -840,34 +611,8 @@ proptest! {
         let m = fold_run(&samples, tasks.clone(), running, &[]);
         let groups: Vec<String> = merged_groups(&samples).into_iter().map(|(_, n)| n).collect();
         for (step, parts) in ATACSEQ.rows {
-            let mut covered = Vec::new();
-            for (id, part) in *parts {
-                let Some(s) = m.stations.iter().find(|s| s.id == *id) else { continue };
-                if s.route != Route::Stop {
-                    continue;
-                }
-                let rows = rows_of(&samples, tasks.clone(), running, id).rows;
-                covered.extend(rows.into_iter().filter(|r| match part {
-                    Part::All => {
-                        ATACSEQ.study.contains(id)
-                            || !r.sample.is_empty()
-                            || matches!(r.state, Row::Failed | Row::Running | Row::TryingAgain)
-                    }
-                    Part::Groups => groups.contains(&r.sample),
-                    Part::Study => r.sample.is_empty() && !ATACSEQ.study.contains(id),
-                }).map(|r| r.state));
-            }
-            let want = if covered.is_empty() {
-                None
-            } else if covered.contains(&Row::Failed) {
-                Some(Step::Failed)
-            } else if covered.iter().any(|s| matches!(s, Row::Running | Row::TryingAgain)) {
-                Some(Step::Running)
-            } else if covered.iter().all(|s| matches!(s, Row::Done | Row::Reused)) {
-                Some(Step::Done)
-            } else {
-                Some(Step::Waiting)
-            };
+            let rows = |id: &str| rows_of(&samples, tasks.clone(), running, id);
+            let want = said_by_the_units(table(), &m, parts, &groups, rows);
             let got = study_of(&samples, tasks.clone(), running, *step);
             prop_assert_eq!(got, want, "{:?}", step);
             if got == Some(Step::Done) {

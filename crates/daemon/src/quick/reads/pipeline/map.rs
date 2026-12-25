@@ -1888,6 +1888,10 @@ fn worse(a: PipelineStepState, b: PipelineStepState) -> PipelineStepState {
 mod tests;
 
 #[cfg(test)]
+#[path = "map_every_tests.rs"]
+mod every_map_tests;
+
+#[cfg(test)]
 #[path = "map_atac_tests.rs"]
 mod atac_tests;
 
