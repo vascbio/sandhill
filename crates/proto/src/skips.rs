@@ -15,6 +15,11 @@ use std::fmt::Display;
 use std::io::Write;
 use std::panic::Location;
 
+/// The program that holds all big tests of a side (`tests/all.rs`), each named
+/// by its file already: `plots::r_plots_show_up`. `tools/run_tests.py` leaves
+/// this name out as well.
+const JOINED: &str = "all";
+
 /// The file that a run's skips are written to, a line each.
 pub const FILE: &str = "SANDHILL_SKIPPED_TESTS";
 
@@ -152,8 +157,8 @@ fn write((shown, line): (String, String)) {
 }
 
 /// `cell_map::figures::a_figure_from_seurat`: the test program without
-/// cargo's hash, and the test, whose thread has its name. Elsewhere, such
-/// as on a runtime's own thread, the line that called.
+/// cargo's hash, unless it is [`JOINED`], and the test, whose thread has its
+/// name. Elsewhere, such as on a runtime's own thread, the line that called.
 fn name(program: Option<&std::path::Path>, thread: Option<&str>, at: &Location) -> String {
     let stem = program
         .and_then(|p| p.file_stem()?.to_str())
@@ -162,12 +167,12 @@ fn name(program: Option<&std::path::Path>, thread: Option<&str>, at: &Location) 
         Some((name, hash)) if hash.len() == 16 => name,
         _ => stem,
     };
-    match thread {
-        Some(test) if test != "main" && !test.contains(['-', ' ']) => format!("{program}::{test}"),
-        _ => {
-            let file = at.file().rsplit(['/', '\\']).next().unwrap_or_default();
-            format!("{program} ({file}:{})", at.line())
-        }
+    let test = thread.filter(|test| *test != "main" && !test.contains(['-', ' ']));
+    let file = at.file().rsplit(['/', '\\']).next().unwrap_or_default();
+    match test {
+        Some(test) if program == JOINED => test.into(),
+        Some(test) => format!("{program}::{test}"),
+        None => format!("{program} ({file}:{})", at.line()),
     }
 }
 
@@ -203,6 +208,11 @@ mod tests {
             let said = named(elsewhere);
             assert!(said.starts_with("cell_map (skips.rs:"), "{said}");
         }
+        // The joined program's tests are named by their files.
+        let all = std::path::Path::new("/t/deps/all-d61747162cd3688c");
+        let named = |thread| name(Some(all), thread, at);
+        assert_eq!(named(Some("cell_map::seurat")), "cell_map::seurat");
+        assert!(named(None).starts_with("all (skips.rs:"));
         // A program of this name, not a hash.
         let own = std::path::Path::new("/t/my-tests");
         assert_eq!(name(Some(own), Some("a"), at), "my-tests::a");

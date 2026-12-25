@@ -238,6 +238,30 @@ fn a_test_that_fails_or_never_ends_fails_the_run() {
     assert!(said.ends_with("The run failed, and no skipped test was recorded.\n"));
 }
 
+/// A side's big tests are one program, `all`, and are said by their files. The
+/// ones that go by the clock still run last.
+#[test]
+fn a_joined_programs_tests_are_said_by_their_files() {
+    let tests = "kernel_language::quick ok\nplots::shown ok\nplots::bad fails";
+    let project = project("joined").has("side", "test", "all", tests);
+    let (said, result) = project.run(&["--", "--test-threads", "1"]);
+    assert_eq!(result, 101, "{said}");
+    let at = |line: &str| {
+        said.find(line)
+            .unwrap_or_else(|| panic!("{line}\n--\n{said}"))
+    };
+    assert!(
+        at(" s  plots::shown") < at(" s  kernel_language::quick"),
+        "{said}"
+    );
+    has(&said, "plots::bad");
+    has(
+        &said,
+        "tools/test.sh -p side --test all -- --exact plots::bad",
+    );
+    assert!(!said.contains("all::"), "{said}");
+}
+
 #[test]
 fn what_it_does_not_know_is_left_to_cargo() {
     let project = project("cargo");

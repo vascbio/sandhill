@@ -41,6 +41,11 @@ BY_THE_CLOCK = (
 )
 FEW = 4
 
+# The program that holds all big tests of a side (tests/all.rs), each named by
+# its file already: `plots::r_plots_show_up`. crates/proto/src/skips.rs leaves
+# this name out as well.
+JOINED = "all"
+
 # Cargo's options that take a value, those that choose packages and programs,
 # and those with which cargo does it all, as `cargo test` would.
 VALUED = set(
@@ -149,6 +154,10 @@ class Program:
         self.tests = [test for test in named if test not in self.by_hand]
         return self
 
+    def called(self, test):
+        """A test's name in what a run says."""
+        return test if self.own_file and self.name == JOINED else f"{self.name}::{test}"
+
 
 class Job:
     """A process: one test, or a crate's small tests together."""
@@ -157,7 +166,7 @@ class Job:
         self.program, self.tests, self.room = program, tests, room
         self.command, self.env = [program.exe, *more], program.env
         if program.own_file:
-            self.label = f"{program.name}::{tests[0]}"
+            self.label = program.called(tests[0])
         else:
             self.label = f"{program.name}, its {len(tests):,} small tests"
         self.by_the_clock = self.label.startswith(BY_THE_CLOCK)
@@ -422,8 +431,8 @@ def report(ended, programs, documented, asked, at_once, minutes):
     named = sum(len(program.tests) for program in programs) + documented
     by_hand = sum(len(program.by_hand) for program in programs)
     passed = sum(job.passed for job in ended) + documented
-    failed = [f"{job.program.name}::{test}" for job in ended for test in job.failed]
-    lost = [f"{job.program.name}::{test}" for job in ended for test in job.lost]
+    failed = [job.program.called(test) for job in ended for test in job.failed]
+    lost = [job.program.called(test) for job in ended for test in job.lost]
     added = sum(job.seconds for job in ended) / 60
     say(
         f"\n{named:,} test{'' if named == 1 else 's'}: {passed:,} passed, {len(failed):,} failed"
