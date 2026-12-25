@@ -1,6 +1,6 @@
 # 动物手术要用多少只老鼠
 
-2026-12-24 · 给 Juanjose 的设计草案，待批准。先做手术，随后支持 RT-qPCR 和 Western blot。只规划独立实验单位和要准备的动物，不含基因型配种、繁育冗余或测序。见[三种入口、反算图和问题 Q1831、Q1832](ui/animal-numbers/index.html)。图中和下文所有手术、检测数字均为虚构示例，不是经验推荐。没有读取个人数据或动物数据。
+2026-12-24 · Juanjose 已批准。Q1831 B 在 Start an Analysis 单列 Plan sample size。Q1832 A 五步都做，第一步合并阶段 0 和 1，其余依次为阶段 2 至 5。每步给 Juanjose 看过再继续。先做手术，随后支持 RT-qPCR 和 Western blot。只规划独立实验单位和要准备的动物，不含基因型配种、繁育冗余或测序。见[三种入口、反算图和问题 Q1831、Q1832](ui/animal-numbers/index.html)。图中和下文所有手术、检测数字均为虚构示例，不是经验推荐。没有读取个人数据或动物数据。
 
 ## 1. 第一次打开
 
@@ -165,3 +165,15 @@ uniroot(function(d) pw(12,d)-.8,c(0,20))$root
 - [Cochrane Handbook 第 6 章](https://training.cochrane.org/handbook/current/chapter-06)核对均值 SE 还原 SD，[标准差区间](https://itl.nist.gov/div898/software/dataplot/refman1/auxillar/sdconfli.htm)核对卡方关系，取单侧分位点。上限只作敏感性分析。
 - R 文档的 [power.t.test](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/power.t.test.html)、[t.test](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/t.test.html)、[fisher.test](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/fisher.test.html)、[Tukey](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/Tukey.html)、[p.adjust](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/p.adjust.html)、[lme](https://stat.ethz.ch/R-manual/R-devel/library/nlme/html/lme.html)、[survdiff](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/survdiff.html)核对相关参数与原理。Dunnett 和分层比较以本仓库 stats.R 及统计计划 §7 的对照为准。未独立核验广义 Welch 积分或所有模型组合。
 - [Schoenfeld 1983](https://pubmed.ncbi.nlm.nih.gov/6354290/)只读摘要，计算依据另核[手册公式和示例](https://www.stata.com/manuals15/psspowerlogrank.pdf#page=18)。[Li & Baron 2012 §7.1](https://doi.org/10.1007/978-1-4614-1238-0_7)读到印刷章节示例摘录。[G*Power 3.1 手册](https://www.psychologie.hhu.de/fileadmin/redaktion/Fakultaeten/Mathematisch-Naturwissenschaftliche_Fakultaet/Psychologie/AAP/gpower/GPowerManual.pdf)只读相关页，未运行 G*Power 或 Stata。未查到完全对应本程序跨膜、跨目标校正的印刷样本量例。
+
+## 第一步 · 2026-12-24
+
+Juanjose 选 Q1831 B、Q1832 A。五步按顺序交付，每步看过再继续。[第一步页面](ui/animal-numbers/step-1/index.html)。
+
+从 Start an Analysis 的 Plan sample size 新建本机项目。用一个现有的向导步骤槽位（记录里的 Quality，在这里显示为 Sample size），走同一套项目保存、停止、后台运行和重新打开流程。表单的草稿与上一次运行的输入分开保存。修改后保留灰色的旧结果，禁止复制旧说明。新计算用独立的 SampleSize 请求，不需要计数表或测序包。
+
+- 两组等量、共同规划 SD 的 Welch，或完整配对的双侧 t。同一只前后和两只配对分别换算。只有这三种选择。小预实验提示线取独立数小于 10，提示不代表达到 10 就精确。范围按最大 SD 汇总，同时显示每个 SD 所需的有效数。
+- 在 Explore 的测量表选中三列复制，粘到 Paste pilot table。第一列为不重复的行号或配对编号，后两列为两组或前后数值。独立组取合并组内方差，配对取差值的 SD。只接受完整矩形和已合并技术重复的数据。不能自动判断两个不同编号是否其实来自同一只。独立组分配不等、两组规划 SD 不同、两组损失率不同、非完整配对和多时间点先不开放。
+- 反算输入是最终可分析的每组数或完整对数，和正算放在一起。准备数按平均保留比例取整，另给足数概率。没有把随机留存后的联合把握当作条件把握。代码复制的是数值核心和本次换算后的 SD，独立运行不需要 Sandhill。倍数换算留给第五步。
+- [预写答案与随机检查](../../tools/animal-numbers/answers.R)含 SEM、表格、反算、极小预实验、配对、误用拦截和导出重算。取整用 14 位有效数字消除二进制浮点误差，例如 7 份、93% 损失应为 100。自动检查通过真实 R 运行。与 Compare groups 的 `stats.R` 相同，独立用 `t.test(var.equal=FALSE)` 的 Welch 临界规则，配对用 `t.test(paired=TRUE)` 的差值规则。
+- [独立反查](../../tools/animal-numbers/verify.R)取固定种子 1845，不加载规划代码。虚构的正态数据，双侧 5%，每格 100,000 次，逐次调用 R t.test。独立两组各 17 份，真实差为 1 个 SD 时 80,435 次检出（80.435%，标准误 0.125 个百分点），无差时误报 4,866 次。10 对的差为 1 个差值 SD 时 80,328 次检出（80.328%，标准误 0.126 个百分点），无差时误报 4,884 次。误报率的标准误各约 0.068 个百分点。只跑一次，没有动物或个人数据。

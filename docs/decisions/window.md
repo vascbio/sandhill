@@ -2260,6 +2260,17 @@ test chosen from the design, a figure with its marks).
   its own, opening as a tab in any project, can follow on the same engine
   if tables inside ordinary projects turn out to matter. After groups
   come two things varied and the same subjects again (Q1066).
+- Sample size (Juanjose, 2026-12-24, Q1831 B, Q1832 A,
+  [five steps](../design/animal-numbers-plan.md)). Start an Analysis has
+  a separate Plan sample size row on This Mac. No input file is required.
+  Begin with independent groups and pairs, then groups and factors,
+  proportions and time to event, repeated measurements, then RT-qPCR and
+  Western blot. Leave sequencing’s Work It Out unchanged.
+  Plan prospectively with the test Compare groups will use. Count independent
+  units, distinguish evaluable numbers from preparation after loss, and
+  show uncertainty in pilot SDs. Never use an observed effect to explain
+  a completed study by calculating its power. Keep the assumptions,
+  English justification and reproducible R calculation with the plan.
 - The ways in: Start an Analysis ▸ "a table someone gave me" gains New
   Table… (its new line, "A table of numbers: someone's results, or my
   own measurements", is a proposal); Images, blots and qPCR gains a last

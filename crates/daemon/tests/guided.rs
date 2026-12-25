@@ -6191,3 +6191,78 @@ async fn differential_design_checks_stop_before_r_and_valid_designs_reach_it() {
         "{failure:#}"
     );
 }
+
+#[tokio::test]
+async fn sample_size_real_r() {
+    let dir = common::tempdir().unwrap();
+    let Some(r) = TestR::find(dir.path(), "sample size").await else {
+        return;
+    };
+    let (_daemon, client) = r.start(dir.path()).await;
+    let folder: String = client
+        .call(Call::GuidedCreatePlan {
+            kind: GuidedKind::SampleSize,
+            parent: dir.path().display().to_string(),
+            name: "Planning".into(),
+        })
+        .await
+        .unwrap();
+    client.trust_folder(&folder).await.unwrap();
+    let session = client
+        .call::<SessionInfo>(Call::StartSession {
+            kernel: "ir".into(),
+            cwd: Some(folder.clone()),
+            project: Some(folder.clone()),
+        })
+        .await
+        .unwrap()
+        .id;
+    let project = ScProject {
+        client: &client,
+        folder,
+        session,
+    };
+    let mut analysis = project.read().await;
+    assert_eq!(analysis.step_order(), &[GuidedStepId::Quality]);
+    let request = QuickRequest::SampleSize {
+        plan: serde_json::json!({"unit":"animal","purpose":"next","design":"independent","source":"Synthetic pilot","outcome":"Area","spread":"sd","delta":"10","sd":"10","loss":"10","alpha":"5","power":"80","fixed":"12"}),
+    };
+    analysis.steps[0].facts = serde_json::json!({"draft":{"delta":"10"}});
+    project.save(analysis).await;
+    assert_eq!(project.read().await.steps[0].facts["draft"]["delta"], "10");
+    common::steps::carried(
+        &client,
+        &project.folder,
+        StepRunStart {
+            session: project.session.clone(),
+            step: Some(GuidedStepId::Quality),
+            words: "Calculating sample size…".into(),
+            requests: vec![request],
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(project.read().await.steps[0].facts["total"], 38);
+    assert_eq!(project.read().await.steps[0].facts["n"], 17);
+}
+
+#[tokio::test]
+async fn sample_size_known_answers_and_random_inputs() {
+    let dir = common::tempdir().unwrap();
+    let Some(r) = TestR::find(dir.path(), "sample size known answers").await else {
+        return;
+    };
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let out = r
+        .script()
+        .current_dir(root)
+        .arg("tools/animal-numbers/answers.R")
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

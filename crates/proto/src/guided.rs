@@ -218,6 +218,7 @@ impl GuidedAnalysis {
         use GuidedStepId::*;
         let design = usize::from(!self.has_design());
         match (self.kind, self.language, self.from_reads()) {
+            (GuidedKind::SampleSize, _, _) => &[Quality],
             (GuidedKind::BulkRnaseq, _, true) if self.splits_experiments() => {
                 &BULK_READS_EXPERIMENTS
             }
@@ -532,6 +533,7 @@ impl GuidedAnalysis {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum GuidedKind {
+    SampleSize,
     /// Bulk RNA-seq from counts or FASTQ files.
     #[default]
     BulkRnaseq,
@@ -698,6 +700,7 @@ impl GuidedKind {
             // well, lane, band or cell is what, and what each cluster of
             // single-cell's is called (Juanjose, 2026-12-22).
             Self::Immunofluorescence => &[ImageQuality, FindCells, CompareGroups],
+            Self::SampleSize => &[],
             Self::Rtqpcr | Self::WesternBlot => &[CompareGroups],
             Self::SingleCell => &[Quality, Normalise, Clusters, Markers, Compare, Pathways],
         }
@@ -788,6 +791,7 @@ impl GuidedKind {
                 GuidedStepId::Report,
             ],
             // Phase 1 builds the first four; the last three show faint.
+            Self::SampleSize => &[GuidedStepId::Quality],
             Self::Rtqpcr => &[
                 GuidedStepId::Plates,
                 GuidedStepId::Targets,
@@ -817,6 +821,7 @@ impl GuidedKind {
             Self::ChipCut => "ChIP-seq, CUT&RUN or CUT&Tag",
             Self::Immunofluorescence => "Immunofluorescence images",
             Self::SingleCell => "Single-cell RNA-seq",
+            Self::SampleSize => "Plan sample size",
             Self::Rtqpcr => "RT-qPCR",
             Self::WesternBlot => "Western blot",
         }
@@ -1071,6 +1076,7 @@ impl GuidedStepId {
     /// changed regions for ATAC-seq.
     pub fn label_in(self, kind: GuidedKind) -> &'static str {
         match (self, kind) {
+            (Self::Quality, GuidedKind::SampleSize) => "Sample size",
             (Self::Changed, kind) if kind.peaks() => "Find changed regions",
             _ => self.label(),
         }

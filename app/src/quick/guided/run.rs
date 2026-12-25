@@ -565,6 +565,9 @@ impl Workbench {
 
     /// Why `step` doesn't start on the groups there are (`groups_problem`).
     pub(super) fn guided_groups_problem(&self, step: GuidedStepId) -> Option<&'static str> {
+        if self.guided_analysis()?.kind == GuidedKind::SampleSize {
+            return None;
+        }
         matches!(step, GuidedStepId::Quality | GuidedStepId::Changed)
             .then(|| self.with_quick_untracked(crate::quick::groups_problem))??
     }

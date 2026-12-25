@@ -68,7 +68,7 @@ pub fn compared(requests: &[QuickRequest]) -> Option<&ImageComparison> {
 /// Whether [`keep`] keeps this step's results.
 pub fn keeps(kind: GuidedKind, id: GuidedStepId) -> bool {
     match id {
-        GuidedStepId::Quality => bulk(kind),
+        GuidedStepId::Quality => bulk(kind) || kind == GuidedKind::SampleSize,
         GuidedStepId::NearbyGenes | GuidedStepId::Motifs => kind.peaks(),
         _ => figures_only(kind, id) || compares(kind, id),
     }

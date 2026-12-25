@@ -11,6 +11,7 @@ use sandhill_proto::{
     GuidedStepId, Known, QuickPlot, QuickRequest,
 };
 
+pub(crate) mod sample_size;
 use super::bench_runs;
 use super::images;
 use super::links::Links;
@@ -1588,7 +1589,15 @@ fn frame(s: &Shown) -> AnyElement {
             .then(|| super::atac_steps::purpose(s.analysis.kind, step.id))
             .flatten()
             .unwrap_or_else(|| purpose(step.id, single_cell));
-        let summary = if python {
+        let summary = if s.analysis.kind == GuidedKind::SampleSize {
+            if step.status == GuidedStatus::OutOfDate {
+                "Inputs changed".into()
+            } else {
+                step.sentence
+                    .clone()
+                    .unwrap_or_else(|| "Plan a new study".into())
+            }
+        } else if python {
             sc::python::step_summary(step, samples, purpose_text)
         } else {
             step_summary(step, samples, purpose_text)
@@ -1944,6 +1953,9 @@ fn with_run_card(s: &Shown, id: GuidedStepId, page: View) -> View {
 
 /// The open step: what it is for, its choices, Run, and what it found.
 fn step_body(s: &Shown, step: &GuidedStep) -> View {
+    if s.analysis.kind == GuidedKind::SampleSize {
+        return with_missing_r(s, step.id, sample_size::body(s, step));
+    }
     if images::is_images(&s.analysis)
         && let Some(page) = images::guide::body(s, step)
     {
@@ -4015,7 +4027,7 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
     let filter_problem = (!single_cell && id == GuidedStepId::Changed)
         .then(|| counts_table(q).and_then(|table| s.wb.guided_filter_problem(table)))
         .flatten();
-    let bulk_problem = if single_cell {
+    let bulk_problem = if single_cell || analysis.kind == GuidedKind::SampleSize {
         None
     } else {
         match id {
@@ -4620,6 +4632,18 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
         ),
         None => bar.child(said),
     };
+    if s.analysis.kind == GuidedKind::SampleSize {
+        if open_ready || s.q.not_ready {
+            let host = sandhill_link::LOCAL.to_string();
+            return bar.child(small_button(
+                "Open R and Python",
+                Kind::Plain,
+                true,
+                move || crate::welcome::show_page_on(crate::welcome::Page::Ready, &host),
+            ));
+        }
+        return bar.child(sample_size::run(s, step, run_blocked));
+    }
     if ready_before && let Some(change) = change_button(s, step, busy) {
         bar = bar.child(change);
     }

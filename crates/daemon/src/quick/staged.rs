@@ -178,6 +178,7 @@ fn writes(request: &mut QuickRequest) -> Option<Writes<'_>> {
         | R::Factors { .. }
         | R::DeCoefficients { .. }
         | R::Symbols { .. }
+        | R::SampleSize { .. }
         | R::Quality { .. }
         | R::ScRead { .. }
         | R::ScSuggestScsa { .. } => return None,

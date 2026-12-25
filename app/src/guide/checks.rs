@@ -150,6 +150,12 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             .flatten()
             .ok_or("no guided analysis is open")
     };
+    if matches!(cmd, "size" | "run")
+        && let Some(a) = wb.guided_analysis()
+        && a.kind == sandhill_proto::GuidedKind::SampleSize
+    {
+        return crate::quick::guided::view::sample_size::check(wb, &a.steps[0], cmd, arg);
+    }
     if cmd.starts_with("design-") {
         return crate::quick::guided::design::check(wb, cmd, arg);
     }

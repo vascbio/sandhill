@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>手术前准备多少只？第一步 · 两组和配对</title>
+<style>
+.snap{margin:1em 0;max-width:100%}.snap img{width:100%;height:auto;display:block}
+.snap .day,[data-gx-theme=light] .snap .night{display:none}
+[data-gx-theme=light] .snap .day{display:block}
+</style>
+</head>
+<body>
+<gx-page>
+<header>
+<span class="gx-eyebrow">Sandhill · 第 1 步，共 5 步</span>
+<h1>手术前准备多少只？第一步 · 两组和配对</h1>
+<p class="gx-lede">举个编出来的例子。术后第 14 天测面积，想看出两组相差 10 平方毫米。假设同组的标准差也是 10，预计有一成测不到。算下来，最后每组要测到 17 只，手术前两组合计准备 38 只。</p>
+</header>
+<h2>从空白开始</h2>
+<p>在 Start an Analysis 点 Plan sample size，给计划起名，选本机文件夹。还没有数据表也能开始。图是测试版截图，切换深浅外观可以看另一套。</p>
+<figure class="snap"><img class="night" src="start-dark.png" alt="开始分析时，可以直接选 Plan sample size。"><img class="day" src="start-light.png" alt="开始分析时，可以直接选 Plan sample size。"><figcaption>开始分析时，可以直接选 Plan sample size。</figcaption></figure>
+<h2>先说清楚，一只怎么算</h2>
+<p>选 Plan a new study 和 One animal。不同动物分成两组选 Two independent groups。同一只手术前后各测一次选 Before and after。两只不同动物配成一对选 Matched animals。</p>
+<figure class="snap"><img class="night" src="fields-dark.png" alt="虚构例子里，差别填 10，标准差填 10，把握填 80%，预计损失填 10%。"><img class="day" src="fields-light.png" alt="虚构例子里，差别填 10，标准差填 10，把握填 80%，预计损失填 10%。"><figcaption>虚构例子里，差别填 10，标准差填 10，把握填 80%，预计损失填 10%。</figcaption></figure>
+<p>SD 表示同组里各只测量值的分散程度。论文写的是 SEM 时选 SEM，还要填独立样品数。配对要用每对差值的波动。没有可靠数字时，用 Try several SDs 并排看几个可能值。</p>
+<h2>先看分析数，再看准备数</h2>
+<div class="gx-grid">
+<section class="gx-card"><h3>最后每组 17 只</h3><p>真有这么大的差别，约有 80.6% 的机会看出来。若最后每组只有 12 只，把握约 64.5%。要达到八成，差别得有约 12.01 平方毫米。</p></section>
+<section class="gx-card"><h3>手术前每组 19 只</h3><p>按平均损失折算，两组合计 38 只。每只独立损失时，两组最后都够数的机会约 49.8%。这和上面的检出把握是两个问题。</p></section>
+</div>
+<figure class="snap"><img class="night" src="answer-dark.png" alt="曲线显示只数和把握的关系。Copy methods 复制英文说明，Copy R code 复制可单独运行的计算代码。"><img class="day" src="answer-light.png" alt="曲线显示只数和把握的关系。Copy methods 复制英文说明，Copy R code 复制可单独运行的计算代码。"><figcaption>曲线显示只数和把握的关系。Copy methods 复制英文说明，Copy R code 复制可单独运行的计算代码。</figcaption></figure>
+<p>改了数字，旧答案会变灰。重新点 Calculate 后再用。计划保存在选定的文件夹里，之后从最近项目打开。计算期间可按 Stop 停止。</p>
+<figure class="snap"><img class="night" src="old-dark.png" alt="输入变了，旧结果留作对照，不能再复制成申请材料。"><img class="day" src="old-light.png" alt="输入变了，旧结果留作对照，不能再复制成申请材料。"><figcaption>输入变了，旧结果留作对照，不能再复制成申请材料。</figcaption></figure>
+<h2>手边有预实验表时</h2>
+<p>从测量表复制三列，不带表头。选 Paste pilot table 后粘贴。例如前后测量时，依次是编号、术前值、术后值。这里用三行编的数字，三个差值分别为 3、5、7。只有三对，估计的标准差很不稳定。</p>
+<figure class="snap"><img class="night" src="pilot-dark.png" alt="完整三对的例子。样品很少时会提醒，并给标准差的上限。"><img class="day" src="pilot-light.png" alt="完整三对的例子。样品很少时会提醒，并给标准差的上限。"><figcaption>完整三对的例子。样品很少时会提醒，并给标准差的上限。</figcaption></figure>
+<h2>两种容易算错的情况</h2>
+<figure class="snap"><img class="night" src="unit-dark.png" alt="三张切片或三个复孔仍来自同一只。先合成一个值，再按动物计数。"><img class="day" src="unit-light.png" alt="三张切片或三个复孔仍来自同一只。先合成一个值，再按动物计数。"><figcaption>三张切片或三个复孔仍来自同一只。先合成一个值，再按动物计数。</figcaption></figure>
+<figure class="snap"><img class="night" src="after-dark.png" alt="解释已完成的实验时，看实际差别和置信区间。不能把这次的差别代回去算把握。"><img class="day" src="after-light.png" alt="解释已完成的实验时，看实际差别和置信区间。不能把这次的差别代回去算把握。"><figcaption>解释已完成的实验时，看实际差别和置信区间。不能把这次的差别代回去算把握。</figcaption></figure>
+<p>这一步只支持每组等量、预计波动相近的两组，或完整配对。手术死亡本身是要研究的结果时，不填成损失。后续步骤再加入多组、比例、生存时间、多次测量和两种实验室检测。</p>
+</gx-page>
+</body>
+</html>

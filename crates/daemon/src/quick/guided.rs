@@ -51,6 +51,7 @@ pub fn create(
 ) -> Result<PathBuf> {
     let mut tables = Vec::new();
     let matrices = match (kind, inputs) {
+        (GuidedKind::SampleSize, _) => bail!("Start a sample size plan without input files."),
         (GuidedKind::BulkRnaseq, [counts]) => {
             tables.push((GuidedInputRole::Counts, folder::table_path(counts)?));
             Vec::new()
@@ -184,6 +185,23 @@ pub fn create_plan_with(
     copied: Option<(GuidedDesign, Option<GuidedStep>)>,
     files: &[sandhill_proto::DesignFile],
 ) -> Result<PathBuf> {
+    if kind == GuidedKind::SampleSize {
+        anyhow::ensure!(
+            copied.is_none() && files.is_empty(),
+            "Start a new sample size plan."
+        );
+        return create_project(
+            kind,
+            GuidedLanguage::R,
+            parent,
+            name,
+            None,
+            None,
+            None,
+            false,
+            |_| Ok((Vec::new(), QuickCard::default(), None)),
+        );
+    }
     anyhow::ensure!(
         matches!(
             kind,

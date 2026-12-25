@@ -188,6 +188,7 @@ impl Setup {
             | GuidedKind::ChipCut
             | GuidedKind::Immunofluorescence
             | GuidedKind::WesternBlot
+            | GuidedKind::SampleSize
             | GuidedKind::Rtqpcr => Vec::new(),
         }
     }
@@ -200,6 +201,7 @@ impl Setup {
             | GuidedKind::ChipCut
             | GuidedKind::Immunofluorescence
             | GuidedKind::WesternBlot
+            | GuidedKind::SampleSize
             | GuidedKind::Rtqpcr => false,
         }
     }
@@ -312,6 +314,7 @@ impl Setup {
             | GuidedKind::ChipCut
             | GuidedKind::Immunofluorescence
             | GuidedKind::WesternBlot
+            | GuidedKind::SampleSize
             | GuidedKind::Rtqpcr => GuidedLanguage::R,
         }
     }
@@ -325,6 +328,7 @@ impl Setup {
             | GuidedKind::ChipCut
             | GuidedKind::Immunofluorescence
             | GuidedKind::WesternBlot
+            | GuidedKind::SampleSize
             | GuidedKind::Rtqpcr => Stage::From,
         }
     }
@@ -499,6 +503,7 @@ fn place_for(kind: GuidedKind, first: &str) -> (Option<String>, String) {
         | GuidedKind::ChipCut
         | GuidedKind::Immunofluorescence
         | GuidedKind::WesternBlot
+        | GuidedKind::SampleSize
         | GuidedKind::Rtqpcr => {
             let name = base_name(first);
             (
@@ -696,6 +701,7 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
             s.planning.set(false);
             s.stage.set(Stage::Kind);
         }
+        "analysis-size" => plan::sample_size(),
         "analysis-plan" => plan::start(),
         "analysis-plan-kind" => plan::choose(match arg {
             "bulk" => GuidedKind::BulkRnaseq,
@@ -1136,6 +1142,7 @@ fn question(w: &Welcome, page: View) -> View {
     let (folder, geo_w) = (w.clone(), w.clone());
     let page = page
         .child(heading("What do you have?"))
+        .child(choice("analysis-size","Plan sample size","How many animals to prepare for a new study, with or without pilot data.",plan::sample_size))
         .child(choice(
             "analysis-plan",
             plan::PLAN_TITLE,

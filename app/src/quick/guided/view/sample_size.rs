@@ -1,0 +1,370 @@
+//! Prospective two-group and paired planning (Q1831, Q1832).
+use super::*;
+use crate::look::FieldLook as _;
+use serde_json::{Value, json};
+
+fn draft(step: &GuidedStep) -> Value {
+    if step.facts["draft"].is_object() {
+        return step.facts["draft"].clone();
+    }
+    if let Some(QuickRequest::SampleSize { plan }) = step.requests.first() {
+        return plan.clone();
+    }
+    json!({"design":"independent","power":"80","alpha":"5","fixed":"12","spread":"sd","purpose":"","unit":"","outcome":"","source":"","pilot":"","pilot_n":"","loss":"","delta":"","sd":""})
+}
+
+fn allowed(a: &Value) -> bool {
+    a["purpose"] == "next" && a["unit"] == "animal"
+}
+
+fn change(step: &mut GuidedStep, key: &str, value: &str) {
+    let mut plan = draft(step);
+    if plan[key] == value {
+        return;
+    }
+    plan[key] = json!(value);
+    if key == "design" || key == "spread" {
+        for k in ["sd", "pilot", "pilot_n", "source"] {
+            plan[k] = json!("");
+        }
+    }
+    if key == "purpose" {
+        plan["delta"] = json!("");
+    }
+    if step.sentence.is_some() || step.status == GuidedStatus::Done {
+        step.status = GuidedStatus::OutOfDate;
+    }
+    step.facts["draft"] = plan;
+}
+
+fn edit(wb: &Workbench, key: &str, value: &str) {
+    wb.guided_update(|a| {
+        if let Some(step) = a.steps.first_mut() {
+            change(step, key, value)
+        }
+    });
+}
+
+pub(super) fn run(s: &Shown, step: &GuidedStep, blocked: bool) -> View {
+    let plan = draft(step);
+    let wb = s.wb.clone();
+    small_button(
+        "Calculate",
+        Kind::Primary,
+        !blocked && allowed(&plan),
+        move || {
+            wb.guided_carry(
+                Some(GuidedStepId::Quality),
+                "Calculating sample size…",
+                vec![QuickRequest::SampleSize { plan: plan.clone() }],
+            );
+        },
+    )
+    .test_id("guided-run")
+}
+
+pub(super) fn body(s: &Shown, step: &GuidedStep) -> View {
+    let a = draft(step);
+    let busy = s.busy();
+    let input = |key: &'static str, label: &str, hint: &str| {
+        let wb = s.wb.clone();
+        let multiline = key == "pilot";
+        let field = nsh_core::element::input()
+            .multiline(multiline)
+            .value(a[key].as_str().unwrap_or_default().to_owned())
+            .on_change(move |v: &str| edit(&wb, key, v))
+            .auto_correct(false)
+            .placeholder(hint.to_string())
+            .label(label.to_string())
+            .test_id(&format!("size-{key}"))
+            .field_look()
+            .h(move || px(look::control_card() * if multiline { 3.0 } else { 1.0 }))
+            .px(px(look::GAP_8))
+            .text_size(move || px(look::small()))
+            .disabled(busy)
+            .flex_1();
+        row().child(t(label).w(px(GUIDE_FORM_FIELD))).child(field)
+    };
+    let options = |key: &'static str, values: &[(&'static str, &str)]| {
+        let mut r = row();
+        for &(value, label) in values {
+            let wb = s.wb.clone();
+            r = r.child(
+                crate::quick::view::pill(label, a[key] == value, move || edit(&wb, key, value))
+                    .disabled(busy)
+                    .test_id(&format!("size-{value}")),
+            );
+        }
+        r
+    };
+    let mut page = column()
+        .gap(px(look::GAP_12))
+        .child(step_title(s, step.id))
+        .child(options(
+            "purpose",
+            &[
+                ("next", "Plan a new study"),
+                ("observed", "Explain a completed study"),
+            ],
+        ));
+    if s.q.not_ready {
+        page = page.child(prose("Set up R in R and Python to calculate sample size."));
+    }
+    if a["purpose"] == "observed" {
+        return page.child(prose("Report the observed difference and its confidence interval. Power calculated from the same result adds no evidence. For a new study, choose a meaningful difference in advance."));
+    }
+    page = page
+        .child(bold("What counts as one observation?"))
+        .child(options(
+            "unit",
+            &[
+                ("animal", "One animal"),
+                ("well", "A section, well or reading"),
+            ],
+        ));
+    if a["unit"] == "well" {
+        return page.child(prose("Combine technical repeats within each animal first. Three sections from one animal still count as one animal."));
+    }
+    if !allowed(&a) {
+        return page.child(prose("Confirm both choices before entering numbers."));
+    }
+    let paired = a["design"] != "independent";
+    page=page.child(options("design",&[("independent","Two independent groups"),("before","Before and after"),("pairs","Matched animals")]))
+ .child(input("outcome","Measurement","Outcome, time and unit"))
+ .child(input("delta","Difference","Smallest difference worth detecting"))
+ .child(prose(if paired{"SD measures how much the differences within pairs vary. Use one difference per pair."}else{"SD measures how much individual values vary within a group. Use a common SD only if both groups have similar spread."}))
+ .child(options("spread",&[("sd","SD"),("sem","SEM"),("table","Paste pilot table"),("range","Try several SDs")]));
+    if a["spread"] == "table" {
+        page=page.child(prose(if paired{"Paste three columns from Measurements, without headers. Pair ID, first value, second value. One row per pair."}else{"Paste three columns from Measurements without headers. Unique row ID, group A value, group B value. Equal numbers of independent animals. Rows are not matched."})).child(input("pilot","Pilot rows","ID and two values per line"));
+    } else {
+        let sem = a["spread"] == "sem";
+        if sem {
+            page=page.child(prose("Use only a mean’s standard error (SEM) on this scale. SD = SEM × √n. For pairs use the SEM of the differences."));
+        }
+        page = page.child(input(
+            "sd",
+            if sem { "SEM" } else { "SD" },
+            if a["spread"] == "range" {
+                "Separate with commas, smallest to largest"
+            } else {
+                "In measurement units"
+            },
+        ));
+        if a["spread"] != "range" {
+            page = page.child(input(
+                "pilot_n",
+                "Pilot size",
+                if sem {
+                    "Required independent count"
+                } else {
+                    "If known, per group or complete pairs"
+                },
+            ));
+        }
+    }
+    page = page
+        .child(input("source", "Source", "Study or pilot behind the SD"))
+        .child(prose(
+            "Power is the chance of detecting the difference if it is real. Use a two-sided test.",
+        ))
+        .child(input("power", "Power (%)", "Above 50 and below 100"))
+        .child(input("alpha", "False positive (%)", "Two-sided alpha"))
+        .child(input(
+            "loss",
+            if paired { "Pair loss (%)" } else { "Loss (%)" },
+            "Expected loss, including exclusions",
+        ))
+        .child(input(
+            "fixed",
+            if paired {
+                "Available pairs"
+            } else {
+                "Available per group"
+            },
+            "Evaluable units for the reverse calculation",
+        ))
+        .child(after_stop(s, step));
+    if let Some(err) = &s.q.error {
+        page = page.child(line(err.clone(), gp().err));
+    }
+    if step.facts["n"].is_number() {
+        let stale = step.status == GuidedStatus::OutOfDate;
+        if stale {
+            page = page.child(bold(
+                "Inputs changed. Calculate again before using these results.",
+            ));
+        }
+        page = page.child(results(step, stale, s.step_width()));
+    }
+    page
+}
+
+fn results(step: &GuidedStep, stale: bool, width: f32) -> View {
+    let f = &step.facts;
+    let value = |k: &str| f[k].as_f64().unwrap_or_default();
+    let string = |k: &str| f[k].as_str().unwrap_or_default().to_owned();
+    let original = match step.requests.first() {
+        Some(QuickRequest::SampleSize { plan }) => plan,
+        _ => &Value::Null,
+    };
+    let paired = original["design"] != "independent";
+    let units = if paired { "pairs" } else { "per group" };
+    let fixed = original["fixed"].as_str().unwrap_or_default();
+    let mut panel=column().child(bold(format!("Analyse {} {units}  ·  {:.1}% power",f["n"],100.*value("power"))))
+ .child(bold(format!("Prepare {} {units}  ·  {} animals in total",f["prepare"],f["total"])))
+ .child(prose(format!("With independent losses, the chance of retaining enough is {:.1}%. Power assumes the full evaluable number.",100.*value("enough"))))
+ .child(t(format!("SD → evaluable units    {}. Using the largest SD.",string("range"))));
+    if f["small"] == true {
+        panel = panel.child(line(
+            "A small pilot gives an uncertain SD. Try a range before deciding.",
+            gp().warn,
+        ));
+    }
+    panel = panel
+        .child(prose(string("pilot")))
+        .child(bold(format!(
+            "With {fixed} {units}  ·  {:.1}% power",
+            100. * value("fixed_power")
+        )))
+        .child(t(format!(
+            "Detectable difference at the target power: {:.3}",
+            value("mde")
+        )));
+    if let Some(points) = f["curve"].as_array().filter(|v| v.len() > 1) {
+        let height = look::row() * 3.;
+        let width = (width - 2. * look::PANE_PAD_X).clamp(look::row(), look::reading_measure());
+        let end = points[points.len() - 1]["n"].as_f64().unwrap_or(3.).max(3.);
+        let x = move |n: f64| width * ((n - 2.) / (end - 2.)) as f32;
+        let y = move |p: f64| height * (1. - p as f32);
+        let path: Vec<_> = points
+            .iter()
+            .map(|v| {
+                (
+                    x(v["n"].as_f64().unwrap_or(2.)),
+                    y(v["p"].as_f64().unwrap_or_default()),
+                )
+            })
+            .collect();
+        let hit = x(value("n"));
+        let goal = original["power"]
+            .as_str()
+            .and_then(|s| s.parse::<f64>().ok())
+            .unwrap_or(80.);
+        let graph = canvas(move || {
+            let ink = |c: AdaptiveColor| {
+                if nsh_core::element::dark() {
+                    c.dark
+                } else {
+                    c.light
+                }
+            };
+            let mut brush = Painter::new()
+                .stroke_color(ink(gp().muted))
+                .line_width(1.)
+                .begin_path()
+                .move_to(0., y(goal / 100.))
+                .line_to(width, y(goal / 100.))
+                .move_to(hit, 0.)
+                .line_to(hit, height)
+                .stroke()
+                .stroke_color(ink(look::accent_mark()))
+                .line_width(2.)
+                .begin_path()
+                .move_to(path[0].0, path[0].1);
+            for &(x, y) in &path[1..] {
+                brush = brush.line_to(x, y);
+            }
+            brush.stroke()
+        })
+        .w(px(width))
+        .h(px(height));
+        panel = panel
+            .child(prose(format!(
+                "Power (0–100%) · horizontal line at {goal}% · vertical line at {}",
+                f["n"]
+            )))
+            .child(graph)
+            .child(
+                row()
+                    .w(px(width))
+                    .justify_between()
+                    .child(t("2"))
+                    .child(t(units))
+                    .child(t(format!("{end}"))),
+            );
+    }
+    let methods = string("methods");
+    let code = string("code");
+    panel
+        .child(prose(methods.clone()))
+        .child(
+            row()
+                .child(small_button(
+                    "Copy methods",
+                    Kind::Plain,
+                    !stale,
+                    move || drop(set_clipboard_text(methods.clone())),
+                ))
+                .child(small_button(
+                    "Copy R code",
+                    Kind::Plain,
+                    !stale,
+                    move || drop(set_clipboard_text(code.clone())),
+                )),
+        )
+        .opacity(if stale { 0.45 } else { 1. })
+}
+
+pub(crate) fn check(
+    wb: &Workbench,
+    step: &GuidedStep,
+    cmd: &str,
+    arg: &str,
+) -> Result<Option<String>, String> {
+    if cmd == "size" {
+        let (key, value) = arg.split_once(' ').ok_or("Give a field and value.")?;
+        edit(wb, key, value);
+    } else {
+        let plan = draft(step);
+        if !allowed(&plan) {
+            return Err("Confirm the study and unit first.".into());
+        }
+        wb.guided_carry(
+            Some(GuidedStepId::Quality),
+            "Calculating sample size…",
+            vec![QuickRequest::SampleSize { plan }],
+        );
+    }
+    Ok(None)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn sample_size_edit_preserves_previous_result_until_recalculated() {
+        let mut step = GuidedStep::new(GuidedStepId::Quality);
+        step.status = GuidedStatus::Done;
+        step.requests.push(QuickRequest::SampleSize {
+            plan: json!({"delta":"10","fixed":"12"}),
+        });
+        step.facts = json!({"total":38});
+        change(&mut step, "delta", "9");
+        assert_eq!(step.status, GuidedStatus::OutOfDate);
+        assert_eq!(step.facts["total"], 38);
+        assert_eq!(draft(&step)["fixed"], "12");
+        assert_eq!(draft(&step)["delta"], "9");
+    }
+    #[test]
+    fn sample_size_requires_prospective_independent_units() {
+        let mut a = draft(&GuidedStep::new(GuidedStepId::Quality));
+        assert!(!allowed(&a));
+        a["unit"] = json!("animal");
+        a["purpose"] = json!("next");
+        assert!(allowed(&a));
+        a["purpose"] = json!("observed");
+        assert!(!allowed(&a));
+        a["purpose"] = json!("next");
+        a["unit"] = json!("well");
+        assert!(!allowed(&a));
+    }
+}

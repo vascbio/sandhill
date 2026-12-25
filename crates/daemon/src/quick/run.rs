@@ -27,6 +27,8 @@ use super::{guided, scsa};
 /// The templates (`assets/quick/quick.R`, with RT-qPCR's `qpcr.R`, a
 /// Western blot's `blots.R` and the statistics engine's `stats.R`).
 pub const SCRIPT: &str = concat!(
+    include_str!("../../assets/quick/sample-size.R"),
+    "\n",
     include_str!("../../assets/quick/combat_ref.R"),
     "\n",
     include_str!("../../assets/quick/qpcr.R"),
@@ -186,6 +188,7 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
     let full =
         |name: &str| -> Result<String> { Ok(inside(folder, name)?.to_string_lossy().into_owned()) };
     Ok(match request {
+        QuickRequest::SampleSize { .. } => request.clone(),
         QuickRequest::Sheets { file } => QuickRequest::Sheets { file: full(file)? },
         QuickRequest::CompareGroups { spec, live, record } => {
             let mut spec = spec.as_ref().clone();
@@ -1967,7 +1970,8 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
                 enrich_sentence(&result.facts)
             };
         }
-        QuickRequest::QpcrCompare { .. }
+        QuickRequest::SampleSize { .. }
+        | QuickRequest::QpcrCompare { .. }
         | QuickRequest::CompareGroups { .. }
         | QuickRequest::FigurePage { .. } => {
             result.sentence = reply["sentence"].as_str().map(str::to_owned);

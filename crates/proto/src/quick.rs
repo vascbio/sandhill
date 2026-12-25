@@ -1373,8 +1373,13 @@ pub struct QuickArchiveCounts {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum QuickRequest {
+    SampleSize {
+        plan: Value,
+    },
     /// The sheets of an Excel file, in order.
-    Sheets { file: String },
+    Sheets {
+        file: String,
+    },
     /// Reads `file` (one `sheet` of a workbook) into the R variable `name`.
     Load {
         file: String,
@@ -1415,7 +1420,10 @@ pub enum QuickRequest {
         value: String,
     },
     /// Every annotation column other than the sample name column.
-    Factors { table: String, key: String },
+    Factors {
+        table: String,
+        key: String,
+    },
     /// Validate the formula and return the names of its model matrix coefficients.
     DeCoefficients {
         samples: Vec<String>,
@@ -1526,13 +1534,17 @@ pub enum QuickRequest {
     /// again at its place's size and puts them together into
     /// `spec.figure`. Returns the legend as the sentence and the facts as
     /// [`crate::PageResult`] reads them.
-    FigurePage { spec: Box<crate::FigurePageSpec> },
+    FigurePage {
+        spec: Box<crate::FigurePageSpec>,
+    },
     /// Single-cell, "Your samples": reads each sample's matrix. Returns
     /// `facts.samples`: `[{sample, cells, genes, raw, mito_genes}]` (`raw`:
     /// every value a whole number of at least 0; `mito_genes`: how many
     /// names start `MT-` or `mt-`), and `facts.organism` (`human`,
     /// `mouse`, or absent when the names don't say). Writes nothing.
-    ScRead { samples: Vec<crate::ScSample> },
+    ScRead {
+        samples: Vec<crate::ScSample>,
+    },
     /// Single-cell, "Quality check", with scop's `RunCellQC` in each sample
     /// (see [`crate::ScCutoffs`]): genes, counts, % mitochondrial, %
     /// hemoglobin and % ribosomal per cell as violin plots per sample with
@@ -1607,7 +1619,10 @@ pub enum QuickRequest {
     /// [`QuickResult::table`]; a figure of the top markers. Returns
     /// `facts.top`: `[{cluster, genes}]` (five per cluster),
     /// `facts.checks` and `facts.methods`.
-    ScMarkers { input: String, table: String },
+    ScMarkers {
+        input: String,
+        table: String,
+    },
     /// OmicVerse's Wilcoxon markers on all kept log-normalised genes. Returns
     /// `table`, `figures`, and `facts.rows`, `top` (`[{cluster, genes}]`),
     /// `genes_tested`, `method`, `exploratory`, `outputs`, `checks` and `methods`.

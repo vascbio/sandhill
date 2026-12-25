@@ -45,7 +45,12 @@ const READS_LATER: &str =
 const ATAC_ON_SERVER: &str = "Its peaks are found on a server: when the reads come, Your reads asks which server holds them.";
 const ATAC_ON_MAC: &str = "The plan is kept on This Mac, and the analysis continues on a server when the reads come: its peaks are found only on a server.";
 
-/// The first page's choice: on to "What will you sequence?".
+pub fn sample_size() {
+    start();
+    choose(GuidedKind::SampleSize);
+    setup().name.set("Sample size".into());
+}
+
 pub fn start() {
     let s = setup();
     batch(|| {
@@ -75,7 +80,8 @@ pub fn choose(kind: GuidedKind) {
         s.kind.set(kind);
         s.language.set(sandhill_proto::GuidedLanguage::R);
         // Western blot and RT-qPCR run on This Mac.
-        if kind.bench() && s.plan_host.get_untracked() != LOCAL {
+        if (kind.bench() || kind == GuidedKind::SampleSize) && s.plan_host.get_untracked() != LOCAL
+        {
             s.plan_host.set(LOCAL.to_string());
             s.parent.set(None);
         }
@@ -174,7 +180,7 @@ pub fn place_page(w: &Welcome, page: View) -> View {
     // Drawn again as devices connect or go.
     w.machines.with(|_| ());
     let host = s.plan_host.get();
-    let bench = s.kind.get().bench();
+    let bench = s.kind.get().bench() || s.kind.get() == GuidedKind::SampleSize;
     let hosts: Vec<String> = w
         .hosts()
         .into_iter()
@@ -188,7 +194,11 @@ pub fn place_page(w: &Welcome, page: View) -> View {
     });
     let (change_w, create_w) = (w.clone(), w.clone());
     page.child(heading("Name and place"))
-        .child(muted(PLACE_LINE))
+        .child(muted(if s.kind.get() == GuidedKind::SampleSize {
+            "Keep the assumptions and results together in a folder."
+        } else {
+            PLACE_LINE
+        }))
         .child(keep_on)
         .children(super::reads::connection(w, &host))
         .child(
@@ -218,19 +228,28 @@ pub fn place_page(w: &Welcome, page: View) -> View {
                 )),
         )
         .child(muted(match s.kind.get() {
+            GuidedKind::SampleSize => "R calculates the numbers on this Mac.",
             GuidedKind::WesternBlot => BLOTS_LATER,
             GuidedKind::Rtqpcr => QPCR_LATER,
             GuidedKind::BulkAtacseq | GuidedKind::ChipCut if host == LOCAL => ATAC_ON_MAC,
             GuidedKind::BulkAtacseq | GuidedKind::ChipCut => ATAC_ON_SERVER,
             _ => READS_LATER,
         }))
-        .child(row().child(back(Stage::Plan)).child(button(
-            if creating { "Creating…" } else { "Create" },
-            "analysis-create",
-            Kind::Primary,
-            !creating && has_parent && connected,
-            move || create(&create_w),
-        )))
+        .child(
+            row()
+                .child(back(if s.kind.get() == GuidedKind::SampleSize {
+                    Stage::Question
+                } else {
+                    Stage::Plan
+                }))
+                .child(button(
+                    if creating { "Creating…" } else { "Create" },
+                    "analysis-create",
+                    Kind::Primary,
+                    !creating && has_parent && connected,
+                    move || create(&create_w),
+                )),
+        )
 }
 
 /// Create: the plan's folder on its device, opened there.
