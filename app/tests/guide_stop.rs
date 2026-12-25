@@ -83,7 +83,17 @@ fn run_and_stop(app: &mut Headless, button: &str, hold: impl Fn(&str)) {
     app.press("id:guided-stop").unwrap();
     wait_for(app, "id:guided-stop-confirm");
     app.press("id:guided-stop-confirm").unwrap();
-    wait_for(app, "text:Stopping…");
+    // A Stop that comes before the step has reached R ends it at once.
+    app.wait_until(
+        "the stop to be on its way",
+        Duration::from_secs(90),
+        |screen| {
+            ["text:Stopping…", STOPPED]
+                .iter()
+                .any(|said| screen.matches(said).unwrap_or(false))
+        },
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{}", texts(app)));
     hold("-CONT");
     wait_for(app, STOPPED);
 }
