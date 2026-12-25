@@ -315,13 +315,14 @@ async fn a_project_runs_python_in_its_own_venv_with_its_env_file() {
 
 #[tokio::test]
 async fn r_starts_in_the_project_folder_then_moves_to_the_documents() {
-    let Some(kernel) = common::any_kernel(&["ir", "ark"]).await else {
+    let kernels = common::installed(&["ir", "ark"]).await;
+    if kernels.is_empty() {
         return;
-    };
+    }
     let tmp = common::tempdir().unwrap();
     let base = tmp.path().canonicalize().unwrap();
     let project = base.join("pbmc");
-    let docs = project.join("reports");
+    let docs = project.join("“DHT” ÷ 对照");
     std::fs::create_dir_all(&docs).unwrap();
     // What renv's .Rprofile does, in short: set the project up as R starts.
     std::fs::write(
@@ -330,7 +331,9 @@ async fn r_starts_in_the_project_folder_then_moves_to_the_documents() {
     )
     .unwrap();
     std::fs::write(project.join(".Renviron"), "SANDHILL_RENVIRON=yes\n").unwrap();
-    std::fs::write(project.join(".env"), "SANDHILL_DOTENV=1\n").unwrap();
+    // As on a server that sets no language: R then knows no character but
+    // English ones, and IRkernel took “ for the end of a string.
+    std::fs::write(project.join(".env"), "SANDHILL_DOTENV=1\nLC_ALL=C\n").unwrap();
     std::fs::write(project.join("renv.lock"), "{}").unwrap();
     let daemon = TestDaemon::start(&base.join("state")).await;
     let mut client = daemon.client().await;
@@ -339,20 +342,28 @@ async fn r_starts_in_the_project_folder_then_moves_to_the_documents() {
     assert_eq!(found.found[0].file, "renv.lock", "{found:?}");
     assert!(found.r.is_some(), "{found:?}");
 
-    let session = start(&client, kernel, &docs, &project).await;
-    assert_eq!(session.cwd, docs.to_string_lossy());
-    let code = r#"cat(getOption("sandhill.profile"), Sys.getenv("SANDHILL_RENVIRON"), Sys.getenv("SANDHILL_DOTENV"), getwd(), sep = "\n")"#;
-    let out = run(&mut client, &session.id, code).await;
-    assert_eq!(
-        out.lines().collect::<Vec<_>>(),
-        [
-            &*project.to_string_lossy(),
-            "yes",
-            "1",
-            &*docs.to_string_lossy(),
-        ]
-    );
-    client.shutdown(&session.id).await.unwrap();
+    for kernel in kernels {
+        let session = start(&client, kernel, &docs, &project).await;
+        assert_eq!(session.cwd, docs.to_string_lossy());
+        let code = r#"cat(getOption("sandhill.profile"), Sys.getenv("SANDHILL_RENVIRON"), Sys.getenv("SANDHILL_DOTENV"), getwd(), "“KLK3” − 对照", sep = "\n")"#;
+        let out = run(&mut client, &session.id, code).await;
+        assert_eq!(
+            out.lines().collect::<Vec<_>>(),
+            [
+                &*project.to_string_lossy(),
+                "yes",
+                "1",
+                &*docs.to_string_lossy(),
+                "“KLK3” − 对照",
+            ],
+            "{kernel}"
+        );
+        let guides = sandhill_daemon::quick::run::define_code();
+        let code = format!("{guides}\ncat(is.function(.sandhill_quick))");
+        let out = run(&mut client, &session.id, &code).await;
+        assert_eq!(out, "TRUE", "the Guides' code in {kernel}");
+        client.shutdown(&session.id).await.unwrap();
+    }
 }
 
 /// The text of a tool's reply.

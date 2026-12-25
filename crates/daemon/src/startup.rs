@@ -1,5 +1,5 @@
-//! The code a new session runs, out of sight, before anything else:
-//! Sandhill's `View` and `%view` (see `view`), in R a viewer for web pages
+//! The code a new session runs, out of sight, before anything else: in R
+//! every character, whatever language the computer sets, Sandhill's `View` and `%view` (see `view`), in R a viewer for web pages
 //! (see `viewer`), keeping the plots IRkernel and Python show so they can be
 //! drawn again at another size (see `redraw`), IRkernel's dropping of what
 //! waits behind an error, Python's debugger and orderly ipykernel shutdown,
@@ -11,17 +11,14 @@ use crate::{redraw, view, viewer};
 
 pub fn code(language: &str, chdir: Option<&Path>) -> Option<String> {
     match crate::cells::normalize_language(language).as_str() {
-        "r" => Some(match chdir {
-            // A JSON string is also an R string literal.
-            Some(dir) => format!(
-                "{}\n{}\n{}\n{R_DROP}\nsetwd({})",
-                view::R,
-                viewer::R,
-                redraw::R_KEEP,
-                serde_json::to_string(&dir.to_string_lossy()).unwrap_or_default()
-            ),
-            None => format!("{}\n{}\n{}\n{R_DROP}", view::R, viewer::R, redraw::R_KEEP),
-        }),
+        "r" => {
+            let (view, viewer, keep) = (view::R, viewer::R, redraw::R_KEEP);
+            let start = format!("{R_CHARACTERS}\n{view}\n{viewer}\n{keep}\n{R_DROP}");
+            Some(match chdir {
+                Some(dir) => format!("{start}\nsetwd({})", r_ascii(&dir.to_string_lossy())),
+                None => start,
+            })
+        }
         "python" => Some(format!(
             "{}\n{}\n{PYTHON_BREAKPOINT}\n{PYTHON_SHUTDOWN}",
             view::PYTHON,
@@ -30,6 +27,33 @@ pub fn code(language: &str, chdir: Option<&Path>) -> Option<String> {
         _ => None,
     }
 }
+
+/// `text` as an R string that R reads right whatever its characters are: it
+/// reads all of the start's code before it runs [`R_CHARACTERS`].
+fn r_ascii(text: &str) -> String {
+    // A JSON string is also an R string literal.
+    let json = serde_json::to_string(text).unwrap_or_default();
+    let mut out = String::with_capacity(json.len());
+    for c in json.chars() {
+        match u32::from(c) {
+            n if n < 0x80 => out.push(c),
+            n if n < 0x1_0000 => out.push_str(&format!("\\u{n:04x}")),
+            n => out.push_str(&format!("\\U{n:08x}")),
+        }
+    }
+    out
+}
+
+/// On a server that sets no language R knows the English characters alone:
+/// IRkernel took a curly quote for the end of a string, so none of the
+/// Guides' code ran, and Ark wrote `<U+00F7>` for ÷. Only what a character
+/// is changes: sorting and the rest stay as they were.
+const R_CHARACTERS: &str = r#"tryCatch(local({
+  if (isTRUE(l10n_info()[["UTF-8"]])) return(invisible())
+  for (utf8 in c("C.UTF-8", "en_US.UTF-8")) {
+    if (nzchar(suppressWarnings(Sys.setlocale("LC_CTYPE", utf8)))) break
+  }
+}), error = function(e) invisible())"#;
 
 /// After any error IRkernel drops all that waits behind it, whatever the
 /// request's `stop_on_error` says. With this it heeds it, as ipykernel does
@@ -77,5 +101,35 @@ mod tests {
             code.ends_with(r#"setwd("/data/my \"lab\"/analysis")"#),
             "{code}"
         );
+    }
+
+    proptest::proptest! {
+        /// R's own reading of the string gives the text back.
+        #[test]
+        fn any_folder_is_named_in_ascii(text in "[ -~“”÷对照😀é\n]{0,40}|\\PC{0,40}") {
+            let written = super::r_ascii(&text);
+            proptest::prop_assert!(written.is_ascii(), "{}", written);
+            let mut read = String::new();
+            let mut left = written[1..written.len() - 1].chars();
+            while let Some(c) = left.next() {
+                proptest::prop_assert!(c != '"', "an unescaped quote in {}", written);
+                let digits = match (c, (c == '\\').then(|| left.next().unwrap())) {
+                    (_, Some('u')) => 4,
+                    (_, Some('U')) => 8,
+                    (_, Some('n')) => {
+                        read.push('\n');
+                        continue;
+                    }
+                    (c, escaped) => {
+                        read.push(escaped.unwrap_or(c));
+                        continue;
+                    }
+                };
+                let code: String = left.by_ref().take(digits).collect();
+                let code = u32::from_str_radix(&code, 16).unwrap();
+                read.push(char::from_u32(code).unwrap());
+            }
+            proptest::prop_assert_eq!(read, text);
+        }
     }
 }
