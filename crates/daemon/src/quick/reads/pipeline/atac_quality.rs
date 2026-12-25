@@ -117,7 +117,7 @@ fn flagstat(text: &str, label: &str) -> Option<u64> {
 
 fn fraction(n: Option<u64>, d: Option<u64>) -> Option<f64> {
     let (n, d) = (n?, d?);
-    (d > 0 && n <= d).then(|| n as f64 / d as f64)
+    (d > 0 && n <= d).then_some(n as f64 / d as f64)
 }
 
 fn mitochondrial_idxstats(text: &str) -> Option<f64> {

@@ -70,19 +70,6 @@ pub struct PingReply {
     pub lifecycle: String,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::PingReply;
-
-    #[test]
-    fn old_ping_has_no_operating_system() {
-        let ping: PingReply =
-            serde_json::from_str(r#"{"protocol_version":1,"daemon_version":"old"}"#).unwrap();
-        assert!(ping.os.is_empty());
-        assert!(ping.os_name.is_empty());
-    }
-}
-
 /// The end of the daemon's log file.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct LogTail {
@@ -215,4 +202,17 @@ pub struct JobUsage {
     pub cpu: Option<f64>,
     /// Resident memory, in bytes.
     pub rss: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PingReply;
+
+    #[test]
+    fn old_ping_has_no_operating_system() {
+        let ping: PingReply =
+            serde_json::from_str(r#"{"protocol_version":1,"daemon_version":"old"}"#).unwrap();
+        assert!(ping.os.is_empty());
+        assert!(ping.os_name.is_empty());
+    }
 }

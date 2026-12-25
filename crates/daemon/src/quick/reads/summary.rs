@@ -160,7 +160,7 @@ fn sample_quality(
             salmon.num_processed
         },
         counted: salmon.num_mapped,
-        percent_kept: (all_lanes && reads > 0).then(|| 100. * kept as f64 / reads as f64),
+        percent_kept: (all_lanes && reads > 0).then_some(100. * kept as f64 / reads as f64),
         percent_counted: salmon.percent_mapped.filter(|n| (0. ..=100.).contains(n)),
         library_type_label: library_type
             .as_deref()
@@ -168,7 +168,7 @@ fn sample_quality(
             .map(str::to_owned),
         library_type,
         percent_duplicated: (all_lanes && duplicate_weight > 0 && duplicate_weight == reads)
-            .then(|| 100. * duplicate_reads / duplicate_weight as f64),
+            .then_some(100. * duplicate_reads / duplicate_weight as f64),
         percent_ribosomal,
         percent_mitochondrial,
         ..ReadsQualitySample::default()

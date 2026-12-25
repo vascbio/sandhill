@@ -362,7 +362,7 @@ impl Export<'_> {
             paired: true,
             reads: Some(read_pairs),
             counted: Some(placed),
-            percent_counted: (read_pairs > 0).then(|| 100.0 * placed as f64 / read_pairs as f64),
+            percent_counted: (read_pairs > 0).then_some(100.0 * placed as f64 / read_pairs as f64),
             cells: Some(ReadsCellMetrics {
                 kit: self.kit,
                 called,
@@ -373,10 +373,10 @@ impl Export<'_> {
                         .collect(),
                 ),
                 median_molecules: median(cell_molecules),
-                mean_reads: (called > 0).then(|| read_pairs as f64 / called as f64),
+                mean_reads: (called > 0).then_some(read_pairs as f64 / called as f64),
                 percent_valid_barcodes: self.percent_valid_barcodes,
                 percent_reads_in_cells: (placed > 0)
-                    .then(|| 100.0 * reads_in_cells as f64 / placed as f64),
+                    .then_some(100.0 * reads_in_cells as f64 / placed as f64),
                 percent_saturation: (reads_in_cells > 0).then(|| {
                     100.0 * reads_in_cells.saturating_sub(cell_molecules_sum) as f64
                         / reads_in_cells as f64

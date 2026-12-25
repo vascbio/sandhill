@@ -386,7 +386,7 @@ pub struct TissueFacts {
 impl TissueFacts {
     /// The share of the fields' area that is tissue.
     pub fn share(&self) -> Option<f64> {
-        (self.fields_um2 > 0.0).then(|| self.tissue_um2 / self.fields_um2)
+        (self.fields_um2 > 0.0).then_some(self.tissue_um2 / self.fields_um2)
     }
 }
 
@@ -737,7 +737,7 @@ impl VesselSum {
     }
 
     pub fn covered_share(&self) -> Option<f64> {
-        (self.judged > 0).then(|| self.covered as f64 / self.judged as f64)
+        (self.judged > 0).then_some(self.covered as f64 / self.judged as f64)
     }
 }
 

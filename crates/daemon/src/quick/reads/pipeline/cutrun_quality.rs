@@ -200,7 +200,7 @@ pub(super) fn fragment_lengths(text: &str) -> Vec<(u32, u64)> {
 fn under_120(bins: &[(u32, u64)]) -> Option<f64> {
     let total: u64 = bins.iter().map(|(_, n)| n).sum();
     let short: u64 = bins.iter().filter(|(l, _)| *l < 120).map(|(_, n)| n).sum();
-    (total > 0).then(|| short as f64 / total as f64)
+    (total > 0).then_some(short as f64 / total as f64)
 }
 
 /// A hill at one nucleosome (about 140 to 250 bases) and another at two
@@ -335,7 +335,7 @@ pub(super) fn sample_numbers(
         .and_then(|text| bowtie2_log(&text))
     {
         out.spike_in_reads = Some(found.aligned);
-        out.spike_in_share = (found.pairs > 0).then(|| found.aligned as f64 / found.pairs as f64);
+        out.spike_in_share = (found.pairs > 0).then_some(found.aligned as f64 / found.pairs as f64);
     }
     out
 }
@@ -374,7 +374,7 @@ pub(super) fn measure(
             if let Some(frip) = assignments.get(&sample.name) {
                 row.fragments_assigned = Some(frip.assigned);
                 row.fragments_counted = Some(frip.total);
-                row.frip = (frip.total > 0).then(|| frip.assigned as f64 / frip.total as f64);
+                row.frip = (frip.total > 0).then_some(frip.assigned as f64 / frip.total as f64);
             }
             row
         })

@@ -1527,7 +1527,7 @@ fn refresh(
         remove_sample(project, own)?;
     }
     mine.inputs.retain(|input| {
-        input.role != GuidedInputRole::Fastq || input.sample.as_deref().is_some_and(&kept)
+        input.role != GuidedInputRole::Fastq || input.sample.as_deref().is_some_and(kept)
     });
     let new: HashSet<&str> = now.keys().copied().filter(|own| !kept(own)).collect();
     let linked = link_reads(&project.join("data"), run, plan, &new)?;

@@ -242,7 +242,7 @@ pub(super) fn measure(
             if let Some(frip) = assignments.get(&sample.name) {
                 row.fragments_assigned = Some(frip.assigned);
                 row.fragments_counted = Some(frip.total);
-                row.frip = (frip.total > 0).then(|| frip.assigned as f64 / frip.total as f64);
+                row.frip = (frip.total > 0).then_some(frip.assigned as f64 / frip.total as f64);
             }
             row
         })
@@ -312,7 +312,7 @@ fn multiqc_alignment(project: &Path, narrow: bool, id: &str) -> Option<f64> {
     )
     .ok()?;
     let (mapped, total) = readers::multiqc_flagstat(&text, id)?;
-    (total > 0 && mapped <= total).then(|| mapped as f64 / total as f64)
+    (total > 0 && mapped <= total).then_some(mapped as f64 / total as f64)
 }
 
 fn save(project: &Path, quality: &AtacQuality) -> Result<()> {
