@@ -1,9 +1,10 @@
 //! The AI works the Bulk ATAC-seq Guide (`docs/design/ai-guide-plan.md`,
 //! “Bulk ATAC-seq”, Juanjose, 2026-12-22), on nsh's headless driver with
-//! the Claude Code and Codex stand-ins, which only use the test daemon's
-//! own tools, sign in to nothing and contact no provider: the steps after
-//! the peaks (`support/guide_peaks.rs` says what is checked), and suggested
-//! cores, which wait on Find the peaks until its Start.
+//! the Codex stand-in, which only uses the test daemon's own tools, signs in
+//! to nothing and contacts no provider: the steps after the peaks
+//! (`support/guide_peaks.rs` says what is checked), and suggested cores,
+//! which wait on Find the peaks until its Start. Claude Code takes the same
+//! walk through ChIP-seq (`guide_ai_chip.rs`).
 //!
 //! Needs what `guide_ai.rs` needs, and skips with a message as it does.
 
@@ -26,13 +27,10 @@ use support::recovery;
 #[test]
 fn the_ai_works_the_atac_guide() {
     let _alone = alone();
-    // Each world puts its own stand-in first on this process's PATH as it
-    // opens, so both are made before either opens.
-    let (Some(codex), Some(claude)) = (atac_world("codex"), atac_world("claude")) else {
+    let Some(w) = atac_world("codex") else {
         return;
     };
-    works(codex, "Codex");
-    works(claude, "Claude Code");
+    works(w, "Codex");
 }
 
 /// Before the server's Start, suggested cores are a card on Find the

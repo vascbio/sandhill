@@ -1,9 +1,9 @@
-//! The AI works the ChIP-seq, CUT&RUN and CUT&Tag Guide on CUT&RUN and
-//! CUT&Tag (`docs/design/ai-guide-plan.md`, “ChIP-seq, CUT&RUN and
-//! CUT&Tag”, Juanjose, 2026-12-22): Bulk ATAC-seq's walk
-//! (`support/guide_peaks.rs`) on a histone mark's CUT&Tag with Claude Code,
-//! and CUT&RUN's Find changed regions with *E. coli* DNA named, which an
-//! agent's run normalises by as the analyst's own does (Q1218).
+//! The AI works the ChIP-seq, CUT&RUN and CUT&Tag Guide on CUT&RUN
+//! (`docs/design/ai-guide-plan.md`, “ChIP-seq, CUT&RUN and CUT&Tag”,
+//! Juanjose, 2026-12-22): Find changed regions with *E. coli* DNA named,
+//! which an agent's run normalises by as the analyst's own does (Q1218).
+//! The walk through the other steps is the same for the three methods, and
+//! ChIP-seq's test takes it (`guide_ai_chip.rs`).
 //!
 //! Needs what `guide_ai.rs` needs, and skips with a message as it does.
 
@@ -23,32 +23,64 @@ use serde_json::Value;
 mod common;
 mod support;
 
-use support::guide_peaks::{open_step, runs_the_same, step, texts, wait_for, works};
+use support::guide_peaks::{open_step, runs_the_same, step, texts, wait_for};
 use support::guide_world::{World, chip_world, record};
 use support::recovery;
 
 #[test]
-fn the_ai_works_the_cut_and_run_and_cut_and_tag_guide() {
-    let mark = ChipChoice {
-        method: ChipMethod::CutTag,
-        antibody: "H3K27ac".into(),
-        target: ChipTarget::SharpMark,
-        spike_in: ChipSpikeIn::None,
-    };
+fn the_ai_finds_changed_regions_by_the_spike_in() {
     let spiked = ChipChoice {
         method: ChipMethod::CutRun,
         antibody: "AR".into(),
         target: ChipTarget::Factor,
         spike_in: ChipSpikeIn::EColi,
     };
-    // Each world puts its own stand-in first on this process's PATH as it
-    // opens, so both are made before either opens.
-    let (Some(claude), Some(codex)) = (chip_world("claude", mark), chip_world("codex", spiked))
-    else {
+    let Some(mut w) = chip_world("codex", spiked) else {
         return;
     };
-    works(claude, "Claude Code");
-    changed_regions_by_the_spike_in(codex, "Codex");
+    nearby_genes_ran(&w);
+    let mut app = recovery::open(
+        &w.dir.app_daemon(&w.exe).unwrap(),
+        &w.home,
+        &w.state,
+        &w.project,
+    );
+    wait_for(&mut app, "id:guide-header");
+    wait_for(&mut app, "id:agent-composer");
+    open_step(
+        &mut app,
+        &w.project,
+        GuidedStepId::Changed,
+        "text:/E. coli spike-in read pairs/",
+    );
+    app.wait_until(
+        "the Guide to finish loading its counts",
+        Duration::from_secs(90),
+        |screen| screen.enabled("id:guided-run").unwrap_or(false),
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+    let id = GuidedStepId::Changed;
+    runs_the_same(
+        &mut app,
+        &w,
+        "Codex",
+        (id, "Find changed regions"),
+        "id:guided-run",
+        "choices proposed by",
+    );
+    let analysis = record(&w.project);
+    let chosen = step(&analysis, id)
+        .requests
+        .iter()
+        .find_map(|request| match request {
+            QuickRequest::Differential { settings, .. } => settings.normalise,
+            _ => None,
+        });
+    assert_eq!(chosen, Some(QuickNormalise::Spike));
+
+    drop(app);
+    let _ = w.serve.kill();
+    let _ = w.serve.wait();
 }
 
 /// Nearby genes as a run leaves it, with made-up genes: ChIPseeker isn't in
@@ -80,50 +112,4 @@ fn nearby_genes_ran(w: &World) {
             analysis: Box::new(analysis),
         },
     );
-}
-
-fn changed_regions_by_the_spike_in(mut w: World, agent: &str) {
-    nearby_genes_ran(&w);
-    let mut app = recovery::open(
-        &w.dir.app_daemon(&w.exe).unwrap(),
-        &w.home,
-        &w.state,
-        &w.project,
-    );
-    wait_for(&mut app, "id:guide-header");
-    wait_for(&mut app, "id:agent-composer");
-    open_step(
-        &mut app,
-        &w.project,
-        GuidedStepId::Changed,
-        "text:/E. coli spike-in read pairs/",
-    );
-    app.wait_until(
-        "the Guide to finish loading its counts",
-        Duration::from_secs(90),
-        |screen| screen.enabled("id:guided-run").unwrap_or(false),
-    )
-    .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
-    let id = GuidedStepId::Changed;
-    runs_the_same(
-        &mut app,
-        &w,
-        agent,
-        (id, "Find changed regions"),
-        "id:guided-run",
-        "choices proposed by",
-    );
-    let analysis = record(&w.project);
-    let chosen = step(&analysis, id)
-        .requests
-        .iter()
-        .find_map(|request| match request {
-            QuickRequest::Differential { settings, .. } => settings.normalise,
-            _ => None,
-        });
-    assert_eq!(chosen, Some(QuickNormalise::Spike));
-
-    drop(app);
-    let _ = w.serve.kill();
-    let _ = w.serve.wait();
 }
