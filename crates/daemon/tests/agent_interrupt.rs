@@ -104,6 +104,22 @@ fn stops(dir: &Path) -> Vec<Value> {
         .collect()
 }
 
+/// The end of the turn, which is written once the agent is idle: whoever
+/// sees the end also sees it idle, and not the other way round.
+async fn ended(dir: &Path) -> Vec<Value> {
+    tokio::time::timeout(TIMEOUT, async {
+        loop {
+            let ended = stops(dir);
+            if !ended.is_empty() {
+                return ended;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the turn's end was never written")
+}
+
 async fn key(terminals: &Terminals, id: &str, data: &str) {
     terminals
         .send(id, ToHost::Input { data: data.into() })
@@ -147,11 +163,11 @@ async fn a_stopped_claude_code_turn_ends_when_its_record_says_so() {
     begin(&terminals, &stopped.id, &path, "t1", "busy").await;
     key(&terminals, &stopped.id, "\x1b").await;
     wait_for(&terminals, &stopped.id, "idle").await;
-    let ended = stops(&stopped_dir);
-    assert_eq!(ended.len(), 1, "{ended:?}");
-    assert_eq!(ended[0]["turn"], "t1");
-    assert_eq!(ended[0]["status"], "interrupted");
-    assert!(ended[0]["at_ms"].is_i64());
+    let end = ended(&stopped_dir).await;
+    assert_eq!(end.len(), 1, "{end:?}");
+    assert_eq!(end[0]["turn"], "t1");
+    assert_eq!(end[0]["status"], "interrupted");
+    assert!(end[0]["at_ms"].is_i64());
     // A late step report and a late Stop of that turn change nothing.
     terminals
         .send(
@@ -207,7 +223,7 @@ async fn a_stopped_claude_code_turn_ends_when_its_record_says_so() {
     key(&terminals, &stuck.id, "\x1b").await;
     wait_for(&terminals, &stuck.id, "idle").await;
     assert_eq!(
-        stops(&terminals.dir(&stuck.id).unwrap())[0]["status"],
+        ended(&terminals.dir(&stuck.id).unwrap()).await[0]["status"],
         "interrupted"
     );
 

@@ -683,6 +683,20 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     })
     .unwrap();
     app.wait_for_within("id:jump-more", long).unwrap();
+    // Everything fits a while longer beside a kernel with a shorter name
+    // than "Choose a kernel" ("R 4.6.2 · Ark"), where the Mac has one.
+    for _ in 0..5 {
+        app.wait(Duration::from_millis(200)).unwrap();
+        if !app.screen().matches("id:jump-history").unwrap() {
+            break;
+        }
+        app.drag(
+            "label:Left panes' width",
+            point(px(20.0), px(0.0)),
+            nsh_testing::DragOptions::default(),
+        )
+        .unwrap();
+    }
     app.wait_for_gone("id:jump-history", long).unwrap();
     app.wait_for_within("id:save >> text:Save", long).unwrap();
     // A notebook's bar: Run All and its kernel, no name or folder.
