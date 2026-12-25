@@ -27,10 +27,6 @@ use super::{guided, scsa};
 /// The templates (`assets/quick/quick.R`, with RT-qPCR's `qpcr.R`, a
 /// Western blot's `blots.R` and the statistics engine's `stats.R`).
 pub const SCRIPT: &str = concat!(
-    include_str!("../../assets/quick/sample-groups.R"),
-    "\n",
-    include_str!("../../assets/quick/sample-size.R"),
-    "\n",
     include_str!("../../assets/quick/combat_ref.R"),
     "\n",
     include_str!("../../assets/quick/qpcr.R"),
@@ -39,7 +35,16 @@ pub const SCRIPT: &str = concat!(
     "\n",
     include_str!("../../assets/quick/stats.R"),
     "\n",
+    // Saved runs source this script directly in the user's workspace.
+    // Keep the planner's helpers in the enclosing environment of the
+    // dispatcher, even without define_code's private kernel environment.
+    "sandhill_quick <- local({\n",
+    include_str!("../../assets/quick/sample-groups.R"),
+    "\n",
+    include_str!("../../assets/quick/sample-size.R"),
+    "\n",
     include_str!("../../assets/quick/quick.R"),
+    "\nsandhill_quick\n})\n",
 );
 
 /// What a visible line calls: it runs the request and prints the answer

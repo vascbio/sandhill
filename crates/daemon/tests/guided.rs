@@ -6285,3 +6285,51 @@ async fn sample_size_known_answers_and_random_inputs() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+/// A console can already have objects with the planner's helper names.
+/// Check both the kernel's quiet definition and source() from a saved run.
+#[tokio::test]
+async fn sample_size_helpers_stay_private() {
+    use sandhill_daemon::quick::run::{SCRIPT, define_code};
+    let dir = common::tempdir().unwrap();
+    let Some(r) = TestR::find(dir.path(), "sample size helper scope").await else {
+        return;
+    };
+    fs::write(dir.path().join("quick.R"), SCRIPT).unwrap();
+    let code = format!(
+        r#"
+helpers <- c("size_groups", "size_family", "size_number", "size_prepare",
+             "size_sd", "sandhill_size", "sandhill_size_core")
+size_groups <- function() "mine"
+size_sd <- 42
+check_names <- function() {{
+  stopifnot(identical(size_sd, 42), identical(size_groups(), "mine"),
+            !any(helpers[-c(1,5)] %in% ls(globalenv(), all.names=TRUE)))
+}}
+{}
+check_names()
+source("quick.R")
+check_names()
+plan <- list(purpose="next",unit="animal",design="groups",names="A,B,C",
+             comparison="every",means="0,10,20",outcome="Area",sd="10",
+             source="Synthetic",power="80",alpha="5",loss="10",fixed="12")
+answer <- sandhill_quick(list(action="sample_size",plan=plan))
+stopifnot(answer$facts$n==22, !is.null(answer$facts$n))
+check_names()
+"#,
+        define_code()
+    );
+    fs::write(dir.path().join("check.R"), code).unwrap();
+    let output = r
+        .script()
+        .current_dir(dir.path())
+        .arg("check.R")
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
