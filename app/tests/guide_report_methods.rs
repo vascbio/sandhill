@@ -1,7 +1,9 @@
 //! The Report step's Methods are the report's own, every paragraph in its
 //! order, word for word, with what an AI did in them and nothing about one
 //! when none took part (Juanjose, 2026-12-23). A test for each Guide whose
-//! Report step has them, on nsh's headless driver with the Codex stand-in.
+//! Report step has them, on nsh's headless driver with the Codex stand-in,
+//! after an AI's step and with its notebook's figure; ATAC-seq's has the
+//! three states before and after that as well.
 //! RT-qPCR's and Western blot's Report step keeps them in the record, where
 //! an agent reads them, and shows no card.
 //!
@@ -38,6 +40,7 @@ const IN_FILE: &str = "How the pictures for the paper were made, with each chann
 /// Where the daemon keeps the figures chosen for the report.
 const FIGURES: &str = ".sandhill/further-analysis.json";
 const ASSISTED: &str = "AI assistance contributed to the choices or run requests for";
+const BY_CLAUDE: &str = "AI assistance contributed to the choices or run requests for Quality check by Claude Code, with the analyst’s approval";
 const NOTEBOOKS: &str =
     "Further analyses are in notebooks/ and were prepared with an AI assistant.";
 
@@ -135,44 +138,54 @@ fn add_figure(w: &World) {
 
 const READS_CARD: &str = "id:reads-report-methods";
 
-/// Without an AI, with one, and with its notebook's figure too: the page
-/// says what the report says, every paragraph of it.
-fn says_what_the_report_says(w: World, card: &str) -> String {
+/// What the page says, which is what the report says, every paragraph of it.
+fn said(w: &World, daemon: &Path, card: &str) -> String {
+    let written = methods_of(&report(w));
+    let mut app = open_with(w, daemon);
+    let shown = shown(&mut app, w, card);
+    drop(app);
+    assert!(written.len() > 3, "{written:?}");
+    assert_eq!(shown, written.join("\n\n"));
+    shown
+}
+
+/// After an AI's step, and with its notebook's figure.
+fn says_what_the_report_says(mut w: World, card: &str) -> String {
     every_step_ran(&w, &[]);
-    let daemon = w.dir.app_daemon(&w.exe).unwrap();
-    let said = |w: &World| {
-        let written = methods_of(&report(w));
-        let mut app = open_with(w, &daemon);
-        let shown = shown(&mut app, w, card);
-        drop(app);
-        assert!(written.len() > 3, "{written:?}");
-        assert_eq!(shown, written.join("\n\n"));
-        shown
-    };
-    ran(&w, "quality", None);
-    assert_eq!(about_ai(&said(&w)), [false, false]);
     ran(&w, "quality", Some("Claude Code"));
-    let by = format!("{ASSISTED} Quality check by Claude Code, with the analyst’s approval");
-    assert!(said(&w).contains(&by));
     add_figure(&w);
-    assert_eq!(about_ai(&said(&w)), [true, true]);
-    // Written again after a run by hand, nothing older stays.
-    ran(&w, "quality", None);
-    let methods = said(&w);
-    assert_eq!(about_ai(&methods), [false, true]);
-    let mut w = w;
+    let methods = said(&w, &w.dir.app_daemon(&w.exe).unwrap(), card);
+    assert!(methods.contains(BY_CLAUDE), "{methods}");
+    assert_eq!(about_ai(&methods), [true, true]);
     let _ = w.serve.kill();
     let _ = w.serve.wait();
     methods
 }
 
+/// Without an AI, with one, with its notebook's figure too, and with that
+/// step run again by hand.
 #[test]
 fn atac_seqs_report_step() {
     let _alone = alone();
-    let Some(w) = atac_world("codex") else {
+    let Some(mut w) = atac_world("codex") else {
         return;
     };
-    says_what_the_report_says(w, READS_CARD);
+    every_step_ran(&w, &[]);
+    let daemon = w.dir.app_daemon(&w.exe).unwrap();
+    let said = |w: &World| said(w, &daemon, READS_CARD);
+    ran(&w, "quality", None);
+    assert_eq!(about_ai(&said(&w)), [false, false]);
+    ran(&w, "quality", Some("Claude Code"));
+    let methods = said(&w);
+    assert!(methods.contains(BY_CLAUDE), "{methods}");
+    assert_eq!(about_ai(&methods), [true, false]);
+    add_figure(&w);
+    assert_eq!(about_ai(&said(&w)), [true, true]);
+    // Written again after a run by hand, nothing older stays.
+    ran(&w, "quality", None);
+    assert_eq!(about_ai(&said(&w)), [false, true]);
+    let _ = w.serve.kill();
+    let _ = w.serve.wait();
 }
 
 fn chip(method: ChipMethod) {
@@ -403,7 +416,8 @@ fn western_blots_report_step() {
 /// Immunofluorescence writes its report in a job of its own, and puts the
 /// card together from the steps. How the pictures for the paper were made is
 /// in its Methods file, which the page says; and once a step has run after
-/// the report, there is no card till it is written again.
+/// the report, there is no card till it is written again. So its first
+/// report, before any AI, has to be there too.
 #[test]
 fn immunofluorescences_report_step() {
     let _alone = alone();
@@ -459,14 +473,12 @@ fn immunofluorescences_report_step() {
         steps[compare]["methods"] = json!("Compared again, with another test.");
         steps[report]["status"] = json!(GuidedStatus::OutOfDate);
     });
+    add_figure(&w);
     let mut app = open_with(&w, &daemon);
     open_step(&mut app, &w.project, REPORT, "id:report-open");
     assert!(!app.screen().shows(HEADING), "{}", texts(&app));
     let said = write(&mut app);
     assert!(said.contains(&format!("{ASSISTED} Compare groups by Claude Code")));
-    drop(app);
-    add_figure(&w);
-    let mut app = open_with(&w, &daemon);
-    assert_eq!(about_ai(&write(&mut app)), [true, true]);
+    assert_eq!(about_ai(&said), [true, true]);
     close(app, w);
 }
