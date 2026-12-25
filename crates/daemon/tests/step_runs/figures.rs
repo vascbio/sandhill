@@ -28,9 +28,13 @@ const NORMALIZED: &str = "LNCaP_regions_normalized";
 pub(super) const THEN: [&str; 3] = ["ma", "volcano", "results_heatmap"];
 
 /// The comparison of two groups' means, and a plot that shows the numbers
-/// and the settings that it was drawn with.
-pub(super) const STAND_IN: &str = r#"local({
+/// and the settings that it was drawn with. Neither needs a package or
+/// PubOmixR's style, so the daemon's look for the step's own packages, which
+/// loads them all in every new R, is told that they are there.
+pub(super) const STAND_IN: &str = r#"attach(list(requireNamespace = function(...) TRUE), name = "stand-in")
+local({
   e <- environment(get("sandhill_quick", environment(.sandhill_quick)))
+  e$plot_style_problem <- function() NULL
   real <- e$run
   e$run <- function(request, render) {
     s <- request$settings

@@ -598,7 +598,7 @@ impl Tables {
     pub(super) async fn undisturbed(&self, window: &mut Window) -> (Left, String) {
         self.run(window).await;
         let ended = window.ended().await;
-        assert_eq!(how(&ended), StepRunHow::Finished);
+        assert_eq!(how(&ended), StepRunHow::Finished, "{ended:?}");
         assert_eq!(self.world.asked(), self.names().len());
         let left = self.left();
         let status = left.step["status"].as_str().unwrap();
