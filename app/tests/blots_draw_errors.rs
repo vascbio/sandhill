@@ -1,7 +1,9 @@
 //! Western blot says what went wrong when R can't finish a step, and never
 //! leaves what R made before on the page as if it were the new result
-//! (Juanjose, 2026-12-22), as RT-qPCR does (`qpcr_draw_errors.rs`). The blot
-//! for a figure and Normalise's numbers aren't R's and stay.
+//! (Juanjose, 2026-12-22), as RT-qPCR does. The two share the page and its
+//! footer, so each way for Compare groups to end is tested there
+//! (`qpcr_draw_errors.rs`), and two of them here on a blot's page, whose
+//! blot for a figure isn't R's and stays. So do Normalise's numbers.
 //!
 //! Needs what `qpcr_figures.rs` needs, and skips with a message as it does.
 
@@ -14,7 +16,7 @@ mod common;
 mod support;
 
 use support::bench_errors::{
-    BLOTS_SETTLED, Bench, COMPARE, End, FIGURES, NO_R, SAID, close, compare_groups_ends,
+    BLOTS_SETTLED, Bench, COMPARE, End, NO_R, R_STOPPED, close, compare_groups_ends,
     compare_groups_ends_while_closed, drawn, on_page, open,
 };
 use support::guide_bench::{alone, blots_measured_world, blots_to_normalise_world};
@@ -44,21 +46,6 @@ const BLOTS: Bench = Bench {
 };
 
 #[test]
-fn compare_groups_says_why_its_figure_was_not_drawn() {
-    compare_groups_ends(&BLOTS, End::Shut(FIGURES));
-}
-
-#[test]
-fn compare_groups_says_why_its_table_was_not_saved() {
-    compare_groups_ends(&BLOTS, End::Shut(BLOTS_COMPARE));
-}
-
-#[test]
-fn compare_groups_says_when_r_stopped() {
-    compare_groups_ends(&BLOTS, End::Killed);
-}
-
-#[test]
 fn compare_groups_can_be_stopped() {
     compare_groups_ends(&BLOTS, End::Halted);
 }
@@ -67,30 +54,16 @@ fn compare_groups_can_be_stopped() {
 /// closed is what it leaves on the page (Juanjose, 2026-12-23,
 /// `docs/design/done/guide-background-plan.md`, phase 3).
 #[test]
-fn a_figure_not_drawn_while_the_project_is_closed_is_told() {
-    compare_groups_ends_while_closed(&BLOTS, End::Shut(FIGURES));
-}
-
-#[test]
 fn a_table_not_saved_while_the_project_is_closed_is_told() {
     compare_groups_ends_while_closed(&BLOTS, End::Shut(BLOTS_COMPARE));
 }
 
+/// Normalise draws again for another loading control: the figures of the one
+/// before go, its new numbers stand, the footer has the reason, and Draw the
+/// Figures draws. Its status is the numbers': R changes nothing of it.
+/// Continue goes on without the figures.
 #[test]
-fn r_stopped_while_the_project_is_closed_is_told() {
-    compare_groups_ends_while_closed(&BLOTS, End::Killed);
-}
-
-#[test]
-fn stopped_with_the_project_compare_groups_is_put_away() {
-    compare_groups_ends_while_closed(&BLOTS, End::Halted);
-}
-
-/// Normalise draws again for another loading control and ends as `end`
-/// says: the figures of the one before go, its new numbers stand, the footer
-/// has the reason, and Draw the Figures draws. Its status is the numbers':
-/// R changes nothing of it. Continue goes on without the figures.
-fn normalise_ends(end: End) {
+fn normalise_says_when_r_stopped() {
     let _alone = alone();
     let Some(w) = blots_measured_world("codex") else {
         return;
@@ -100,9 +73,9 @@ fn normalise_ends(end: End) {
     app.press(NOTHING).unwrap();
     let older = drawn(&mut app, &w, NORMALISE);
 
-    end.before(&w);
+    End::Killed.before(&w);
     app.press(TOTAL).unwrap();
-    end.now(&mut app, &w);
+    End::Killed.now(&mut app, &w);
     assert!(!on_page(&app, &older), "{}", texts(&app));
     wait_for(&mut app, FIRST_LANE);
     let kept = record(&w.project);
@@ -115,29 +88,13 @@ fn normalise_ends(end: End) {
     open_step(&mut app, &w.project, NORMALISE, DRAW);
     assert!(!on_page(&app, &older), "{}", texts(&app));
 
-    end.over(&w);
     app.press(DRAW).unwrap();
     drawn(&mut app, &w, NORMALISE);
-    assert!(!app.screen().matches(SAID).unwrap(), "{}", texts(&app));
+    assert!(!app.screen().matches(R_STOPPED).unwrap(), "{}", texts(&app));
     assert!(!app.screen().matches(DRAW).unwrap());
     app.press("id:guided-continue").unwrap();
     drawn(&mut app, &w, COMPARE);
     close(app, w);
-}
-
-#[test]
-fn normalise_says_why_its_figures_were_not_drawn() {
-    normalise_ends(End::Shut(FIGURES));
-}
-
-#[test]
-fn normalise_says_when_r_stopped() {
-    normalise_ends(End::Killed);
-}
-
-#[test]
-fn normalise_can_be_stopped_while_it_draws() {
-    normalise_ends(End::Halted);
 }
 
 /// A step that was done and only lacks its figures stays done when they are
