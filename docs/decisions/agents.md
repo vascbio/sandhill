@@ -49,7 +49,10 @@ differs, this wins.
   Changing the switch applies to new conversations. (Juanjose, 2026-11-26)
 - AI conversations belong to the whole project, not to one file. `@file`
   attaches a file to that one message only; `#` picks a notebook cell
-  (and brings its output). No @ symbol is shown in the composer box.
+  (and brings its output). In its list the cell or chunk with the number
+  typed comes first (`#3`), a chunk with a label too, then one with exactly
+  that name, then the others in the document's order (Juanjose,
+  2026-12-24). No @ symbol is shown in the composer box.
   Messages carry no implicit document context (open file, cell or
   selection); only what the box shows: what the user adds with @ and #
   (Juanjose, 2026-11-12) and, in a guided analysis, the Guide chip

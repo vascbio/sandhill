@@ -107,7 +107,7 @@ impl Agents {
                         .unwrap_or_default();
                     let compact = convo.is_some_and(|c| c.info.running);
                     composer::sandhill_commands(&mut listed, compact);
-                    listed.into_iter().map(|item| Mention { detail: item["description"].as_str().map(str::to_owned), item, label: None, source: None }).collect()
+                    listed.into_iter().map(|item| Mention { detail: item["description"].as_str().map(str::to_owned), item, label: None, source: None, number: None }).collect()
                 }
                 _ => Vec::new(),
             };
@@ -353,7 +353,7 @@ async fn project_mentions(daemon: &Daemon, project: &str) -> Vec<Mention> {
         if let Ok(vars) = vars.await {
             result.extend(vars.variables.into_iter().map(|var| Mention {
                 item: json!({"kind":"variable", "name":var.name, "session":session.id, "language":session.language}),
-                label: None, detail: Some(session.language.clone()), source: None,
+                label: None, detail: Some(session.language.clone()), source: None, number: None,
             }));
         }
         if let Ok(plots) = plots.await {
@@ -391,6 +391,7 @@ async fn project_mentions(daemon: &Daemon, project: &str) -> Vec<Mention> {
                         label: None,
                         detail: None,
                         source: Some(json!({"run":plot.run,"mime":mime,"value":plot.data[mime]})),
+                        number: None,
                     },
                 ));
             }
@@ -430,6 +431,10 @@ pub(super) fn open_cells(wb: &Workbench, path: &str) -> Option<Vec<DocCell>> {
                 DocCell {
                     id: cell.id.clone(),
                     name,
+                    number: match notebook.format {
+                        Format::Quarto => chunk,
+                        _ => index + 1,
+                    },
                     code: if page {
                         cell.source.clone()
                     } else {

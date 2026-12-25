@@ -639,6 +639,8 @@ pub struct Mention {
     /// What picking it saves first, as a plot's image is saved where the
     /// agent can see it.
     pub source: Option<Value>,
+    /// A cell's or chunk's number in its document.
+    pub number: Option<usize>,
 }
 
 impl Mention {
@@ -648,6 +650,7 @@ impl Mention {
             label: None,
             detail: None,
             source: None,
+            number: None,
         }
     }
 
@@ -834,6 +837,8 @@ pub struct DocCell {
     /// "cell 3" in a notebook (its place among all cells), a chunk's label
     /// or "chunk 2" in Quarto.
     pub name: String,
+    /// The number in that name; a chunk with a label has one too.
+    pub number: usize,
     pub code: String,
 }
 
@@ -849,6 +854,7 @@ pub fn document_cells(path: &str, text: &str) -> Vec<DocCell> {
             .map(|(i, c)| DocCell {
                 id: c["id"].as_str().unwrap_or_default().to_string(),
                 name: format!("cell {}", i + 1),
+                number: i + 1,
                 code: match &c["source"] {
                     Value::Array(lines) => lines.iter().filter_map(Value::as_str).collect(),
                     other => other.as_str().unwrap_or_default().to_string(),
@@ -861,6 +867,7 @@ pub fn document_cells(path: &str, text: &str) -> Vec<DocCell> {
         .enumerate()
         .map(|(i, c)| DocCell {
             name: c.label.clone().unwrap_or(format!("chunk {}", i + 1)),
+            number: i + 1,
             id: c.cell_id,
             code: c.code,
         })
@@ -889,6 +896,7 @@ pub fn cell_mentions(path: &str, name: &str, cells: &[DocCell]) -> Vec<Mention> 
         .map(|cell| Mention {
             item: item(cell),
             source: None,
+            number: Some(cell.number),
             label: Some(cell.name.clone()),
             detail: cell
                 .code
@@ -941,29 +949,34 @@ pub fn deleted_chunk(r: &mut Value) {
 }
 
 /// The # menu: the cells matching `query` (a number finds that cell, words
-/// its name or code), under their document's name.
+/// its name or code), under their document's name. The one with that number
+/// comes first, then one with exactly that name, then the others in order
+/// (Juanjose, 2026-12-24).
 pub fn filter_cells<'a>(all: &'a [Mention], query: &str) -> Vec<(String, Vec<&'a Mention>)> {
     let q = query.to_lowercase();
-    let numeric = !q.is_empty() && q.chars().all(|c| c.is_ascii_digit());
-    let mut groups: Vec<(String, Vec<&Mention>)> = Vec::new();
+    let mut hits: Vec<(u8, &Mention)> = Vec::new();
     for m in all {
-        let name = m.name();
-        let number: String = {
-            let tail: String = name
-                .chars()
-                .rev()
-                .take_while(char::is_ascii_digit)
-                .collect();
-            tail.chars().rev().collect()
-        };
-        let hit = q.is_empty()
-            || (numeric && !number.is_empty() && number.starts_with(&q))
-            || format!("{name} {}", m.detail.as_deref().unwrap_or_default())
-                .to_lowercase()
-                .contains(&q);
-        if !hit {
+        let name = m.name().to_lowercase();
+        let has = |text: &str| text.to_lowercase().contains(&q);
+        let rank = if q.is_empty() {
+            2
+        } else if m.number.is_some_and(|number| number.to_string() == q) {
+            0
+        } else if name == q {
+            1
+        } else if has(&format!(
+            "{name} {}",
+            m.detail.as_deref().unwrap_or_default()
+        )) {
+            2
+        } else {
             continue;
-        }
+        };
+        hits.push((rank, m));
+    }
+    hits.sort_by_key(|(rank, _)| *rank);
+    let mut groups: Vec<(String, Vec<&Mention>)> = Vec::new();
+    for (_, m) in hits {
         let doc = m.item["path"]
             .as_str()
             .unwrap_or_default()
@@ -1068,6 +1081,7 @@ mod tests {
                 item,
                 label: None,
                 source: None,
+                number: None,
             })
             .collect();
         let groups = filter_commands(&all, "");
@@ -1119,6 +1133,7 @@ mod tests {
                 source: None,
                 label: None,
                 detail: None,
+                number: None,
             },
             Mention::file("R/markers.R"),
             Mention {
@@ -1126,6 +1141,7 @@ mod tests {
                 source: None,
                 label: None,
                 detail: None,
+                number: None,
             },
         ];
         let groups: Vec<(String, Vec<&str>)> = filter_mentions(&all, "MARK")
@@ -1172,6 +1188,66 @@ mod tests {
         assert_eq!(by_number[0].0, "de.ipynb");
         assert_eq!(by_number[0].1[0].name(), "cell 3");
         assert_eq!(filter_cells(&all, "umap")[0].1[0].item["cell"], "umap");
+    }
+
+    #[test]
+    fn a_number_finds_its_cell_first() {
+        // Forty chunks: the third has a label, the second's code a 3.
+        let mut qmd = String::new();
+        for n in 1..=40 {
+            let (label, code) = match n {
+                2 => ("", "x <- 3".to_owned()),
+                3 => (" load", "library(Seurat)".to_owned()),
+                5 => (" umap-cells", "a".to_owned()),
+                6 => (" umap", "b".to_owned()),
+                n => ("", format!("y{}", "z".repeat(n % 5))),
+            };
+            qmd.push_str(&format!("Text\n\n```{{r{label}}}\n{code}\n```\n\n"));
+        }
+        let found = |all: &[Mention], query: &str| -> Vec<Vec<String>> {
+            let named = |m: &&Mention| m.name().to_owned();
+            let groups = filter_cells(all, query);
+            (groups
+                .iter()
+                .map(|(_, list)| list.iter().map(named).collect()))
+            .collect()
+        };
+        let chunks = cell_mentions("a.qmd", "a.qmd", &document_cells("a.qmd", &qmd));
+        let three = found(&chunks, "3").remove(0);
+        assert_eq!(three[..3], ["load", "chunk 2", "chunk 13"]);
+        // The rest in their order, after it.
+        let one = found(&chunks, "1").remove(0);
+        assert_eq!(one[..4], ["chunk 1", "chunk 10", "chunk 11", "chunk 12"]);
+        // A name typed in full, before one that only holds it.
+        assert_eq!(found(&chunks, "umap"), [["umap", "umap-cells"]]);
+        assert_eq!(found(&chunks, "UMAP")[0][0], "umap");
+        // Nothing typed: as they stand in the document.
+        assert_eq!(found(&chunks, "")[0][..3], ["chunk 1", "chunk 2", "load"]);
+
+        // A notebook, its text cells counted; the list ends at 30, and the
+        // one asked for is in it.
+        let cells: Vec<Value> = (1..=60)
+            .map(|n| {
+                let kind = if n == 1 { "markdown" } else { "code" };
+                json!({"cell_type": kind, "id": format!("c{n}"), "source": "n = 50"})
+            })
+            .collect();
+        let text = json!({"cells": cells}).to_string();
+        let cells = cell_mentions("b.ipynb", "b.ipynb", &document_cells("b.ipynb", &text));
+        let fifty = found(&cells, "50").remove(0);
+        assert_eq!(fifty[..3], ["cell 50", "cell 2", "cell 3"]);
+        assert_eq!(fifty.len(), SHOWN);
+
+        // Two documents: the one with that number comes first.
+        let short = cell_mentions(
+            "short.qmd",
+            "short.qmd",
+            &document_cells("short.qmd", "```{r}\nx <- 40\n```\n"),
+        );
+        let both: Vec<Mention> = short.into_iter().chain(chunks).collect();
+        let forty = filter_cells(&both, "40");
+        let documents: Vec<&str> = forty.iter().map(|(doc, _)| doc.as_str()).collect();
+        assert_eq!(documents, ["a.qmd", "short.qmd"]);
     }
 
     #[test]
