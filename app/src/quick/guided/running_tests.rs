@@ -7,7 +7,7 @@
 //! without Reduce Motion. Drawn without a window, from a made-up human
 //! bulk RNA-seq analysis.
 
-use std::sync::{Mutex, MutexGuard};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use nsh_core::prelude::*;
@@ -74,10 +74,9 @@ fn changed_running(since_ms: i64) -> Quick {
         ..Quick::default()
     }
 }
-/// The case the next app draws, made on the engine's thread; the tests
-/// take turns ([`SERIAL`]).
+
+/// The case the next app draws, made on the engine's thread.
 static CASE: Mutex<Option<fn() -> Quick>> = Mutex::new(None);
-static SERIAL: Mutex<()> = Mutex::new(());
 
 #[component]
 fn Footer() -> impl IntoElement {
@@ -111,15 +110,14 @@ fn drawn(q: Quick) -> View {
         .child(text(format!("rail {run:?}")).test_id("rail-run"))
 }
 
-fn draw(make: fn() -> Quick) -> (Headless, MutexGuard<'static, ()>) {
-    let turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+fn draw(make: fn() -> Quick) -> Headless {
     *CASE.lock().unwrap() = Some(make);
     let mut config = EngineConfig::new(nsh_testing::windowed_root::<Footer>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1058.0), px(200.0));
     let mut app = Headless::start(config).unwrap();
     app.wait_for_within("id:guided-footer", LIMIT).unwrap();
-    (app, turn)
+    app
 }
 
 fn texts(app: &Headless) -> String {
@@ -130,35 +128,219 @@ fn has_id(app: &Headless, id: &str) -> bool {
     app.screen().matches(&format!("id:{id}")).unwrap()
 }
 
-/// A step that runs: the spinner, never the warning triangle; its line,
-/// the time so far and last time; Stop; the step list says it runs.
-#[test]
-fn a_running_step_shows_the_spinner_its_time_last_time_and_stop() {
-    let (app, _turn) = draw(|| changed_running(72_000));
-    let all = texts(&app);
-    assert!(all.contains("Finding changed genes…"), "{all}");
-    assert!(all.contains(" · 1m 12s so far"), "{all}");
-    assert!(all.contains(" · last time 1m 52s"), "{all}");
-    assert!(has_id(&app, "spinner"), "{all}");
-    assert!(has_id(&app, "guided-stop"), "{all}");
-    assert!(!has_id(&app, "guided-continue"), "{all}");
-    assert!(all.contains("rail Since("), "{all}");
+/// A footer, by what is on: the words it says and never says (`rail`, the
+/// step list's word for the run, among them), and the ids that are there
+/// and aren't.
+struct Case {
+    when: &'static str,
+    quick: fn() -> Quick,
+    says: &'static [&'static str],
+    never: &'static [&'static str],
+    shows: &'static [&'static str],
+    hides: &'static [&'static str],
 }
 
-/// The 1-second rule (Q1294): a step just started shows its mark and no
-/// time yet; from 1 second the time counts.
+fn changed_stopped(before: GuidedStatus) -> Quick {
+    let mut q = Quick {
+        halted: Some(Halted {
+            step: GuidedStepId::Changed,
+            after_ms: 72_000,
+            together: true,
+            tables: false,
+        }),
+        ..changed_ended(None)
+    };
+    for step in &mut q.analysis.as_mut().unwrap().steps {
+        if step.id == GuidedStepId::Changed {
+            step.status = before;
+        }
+    }
+    q
+}
+
+/// Its run is over, perhaps with a problem.
+fn changed_ended(error: Option<String>) -> Quick {
+    Quick {
+        busy: None,
+        running: None,
+        work: None,
+        error,
+        ..changed_running(0)
+    }
+}
+
+/// What the client makes of the daemon's own refusal.
+fn refused(message: &str) -> String {
+    crate::quick::plain_error(&anyhow::Error::from(
+        sandhill_proto::client::ClientError::Remote(message.into()),
+    ))
+}
+
+const BUSY: &str = "the session is busy running code; try again once it is idle";
+const FROM_R: &str = "Error in fitNbinomGLMs(object): DESeq2 couldn't fit the model.";
+
+const CASES: &[Case] = &[
+    // The spinner, never the warning triangle; its line, the time so far and
+    // last time; Stop; the step list says it runs.
+    Case {
+        when: "a step runs",
+        quick: || changed_running(72_000),
+        says: &[
+            "Finding changed genes…",
+            " · 1m 12s so far",
+            " · last time 1m 52s",
+            "rail Since(",
+        ],
+        never: &[],
+        shows: &["spinner", "guided-stop"],
+        hides: &["guided-continue"],
+    },
+    // The 1-second rule (Q1294): a step just started shows its mark and no
+    // time yet; from 1 second the time counts.
+    Case {
+        when: "a step just started",
+        quick: || changed_running(400),
+        says: &["Finding changed genes…", " · last time 1m 52s"],
+        never: &["so far"],
+        shows: &["spinner"],
+        hides: &[],
+    },
+    Case {
+        when: "a step runs for more than a second",
+        quick: || changed_running(2_500),
+        says: &["s so far"],
+        never: &[],
+        shows: &[],
+        hides: &[],
+    },
+    Case {
+        when: "Stop is asked, in the row",
+        quick: || Quick {
+            stop: Stop::Asked,
+            ..changed_running(72_000)
+        },
+        says: &["Stop finding changed genes? It will need to run again."],
+        never: &[],
+        shows: &["guided-stop-cancel", "guided-stop-confirm"],
+        hides: &["spinner"],
+    },
+    Case {
+        when: "Stop waits for R",
+        quick: || Quick {
+            stop: Stop::Stopping,
+            ..changed_running(72_000)
+        },
+        says: &["Stopping…"],
+        never: &["so far"],
+        shows: &["spinner"],
+        hides: &["guided-stop"],
+    },
+    // The spinner stops, the line says so, the step runs again.
+    Case {
+        when: "a step was stopped",
+        quick: || changed_stopped(GuidedStatus::OutOfDate),
+        says: &["Stopped after 1m 12s. Run it again to continue.", "rail No"],
+        never: &[],
+        shows: &[],
+        hides: &["spinner"],
+    },
+    // It stays done (Juanjose, 2026-12-23, Q1807): its page says whose
+    // results it shows.
+    Case {
+        when: "a step that had finished before was stopped",
+        quick: || changed_stopped(GuidedStatus::Done),
+        says: &["|Continue|", "rail No"],
+        never: &["Stopped after"],
+        shows: &[],
+        hides: &["spinner"],
+    },
+    // The spinner and its line, no Stop, and no step turns in the list.
+    Case {
+        when: "work that belongs to no step",
+        quick: || Quick {
+            busy: Some("Starting R…".into()),
+            work: Some(Work {
+                step: None,
+                started_ms: now_ms() - 12_000,
+                words: "Starting R…".into(),
+                session: None,
+                kind: sandhill_proto::StepRunKind::Step,
+                first: false,
+                carried: false,
+            }),
+            ..changed_running(72_000)
+        },
+        says: &["Starting R…", " · 12s so far", "rail No"],
+        never: &[],
+        shows: &["spinner"],
+        hides: &["guided-stop"],
+    },
+    // Its name, a thin bar and "9 of 14".
+    Case {
+        when: "a counted phase",
+        quick: || Quick {
+            phase: Some(Phase::new("Choosing a resolution", 9, 14)),
+            ..changed_running(130_000)
+        },
+        says: &["Choosing a resolution", "9 of 14", " · 2m 10s so far"],
+        never: &[],
+        shows: &["progress-bar"],
+        hides: &[],
+    },
+    // The Guide's own reason a run couldn't start is said as it is, not as an
+    // error from R.
+    Case {
+        when: "the Guide's own reason",
+        quick: || changed_ended(Some("Choose at least one comparison first.".into())),
+        says: &["Choose at least one comparison first."],
+        never: &["Find changed genes stopped."],
+        shows: &[],
+        hides: &[],
+    },
+    // The daemon's refusal is said as it is, without the client's "daemon
+    // error: " (Juanjose, 2026-12-16), as Explore a Table's do.
+    Case {
+        when: "the daemon refused",
+        quick: || changed_ended(Some(refused(BUSY))),
+        says: &[BUSY],
+        never: &["daemon error"],
+        shows: &[],
+        hides: &[],
+    },
+    // An error from R: the footer says only that it stopped, with its
+    // triangle, and nothing turns; why is on the page, once, with R's message
+    // under a fold (Juanjose, 2026-12-15, part 3).
+    Case {
+        when: "R failed",
+        quick: || changed_ended(Some(refused(FROM_R))),
+        says: &["Find changed genes stopped.", "rail No"],
+        never: &["fitNbinomGLMs", "daemon error"],
+        shows: &[],
+        hides: &["spinner"],
+    },
+];
+
 #[test]
-fn the_time_waits_one_second() {
-    let (app, _turn) = draw(|| changed_running(400));
-    let all = texts(&app);
-    assert!(all.contains("Finding changed genes…"), "{all}");
-    assert!(!all.contains("so far"), "{all}");
-    assert!(all.contains(" · last time 1m 52s"), "{all}");
-    assert!(has_id(&app, "spinner"), "{all}");
-    drop((app, _turn));
-    let (app, _turn) = draw(|| changed_running(2_500));
-    let all = texts(&app);
-    assert!(all.contains("s so far"), "{all}");
+fn the_footer_says_what_is_on() {
+    for message in [BUSY, FROM_R] {
+        assert_eq!(refused(message), message);
+    }
+    for case in CASES {
+        let app = draw(case.quick);
+        let (all, when) = (texts(&app), case.when);
+        for words in case.says {
+            assert!(all.contains(words), "{when}: no {words:?} in {all}");
+        }
+        for words in case.never {
+            assert!(!all.contains(words), "{when}: {words:?} in {all}");
+        }
+        for id in case.shows {
+            assert!(has_id(&app, id), "{when}: no {id}: {all}");
+        }
+        for id in case.hides {
+            assert!(!has_id(&app, id), "{when}: {id} is there: {all}");
+        }
+    }
 }
 
 /// The footer is still (Q1292–Q1294): the running mark, nothing that
@@ -182,194 +364,4 @@ fn the_running_footer_is_still_with_or_without_reduce_motion() {
         said.push(all.replace(|c: char| c.is_ascii_digit(), "#"));
     }
     assert_eq!(said[0], said[1]);
-}
-
-#[test]
-fn stop_is_asked_in_the_row() {
-    let (app, _turn) = draw(|| Quick {
-        stop: Stop::Asked,
-        ..changed_running(72_000)
-    });
-    let all = texts(&app);
-    assert!(
-        all.contains("Stop finding changed genes? It will need to run again."),
-        "{all}"
-    );
-    assert!(has_id(&app, "guided-stop-cancel"));
-    assert!(has_id(&app, "guided-stop-confirm"));
-    assert!(!has_id(&app, "spinner"));
-}
-
-#[test]
-fn stopping_waits_for_r_without_stop() {
-    let (app, _turn) = draw(|| Quick {
-        stop: Stop::Stopping,
-        ..changed_running(72_000)
-    });
-    let all = texts(&app);
-    assert!(all.contains("Stopping…"), "{all}");
-    assert!(!all.contains("so far"), "{all}");
-    assert!(has_id(&app, "spinner"));
-    assert!(!has_id(&app, "guided-stop"));
-}
-
-fn changed_stopped(before: GuidedStatus) -> Quick {
-    let mut q = Quick {
-        busy: None,
-        running: None,
-        work: None,
-        halted: Some(Halted {
-            step: GuidedStepId::Changed,
-            after_ms: 72_000,
-            together: true,
-            tables: false,
-        }),
-        ..changed_running(0)
-    };
-    for step in &mut q.analysis.as_mut().unwrap().steps {
-        if step.id == GuidedStepId::Changed {
-            step.status = before;
-        }
-    }
-    q
-}
-
-/// Stopped: the spinner stops, the line says so, the step runs again.
-#[test]
-fn a_stopped_step_says_after_how_long() {
-    let (app, _turn) = draw(|| changed_stopped(GuidedStatus::OutOfDate));
-    let all = texts(&app);
-    assert!(
-        all.contains("Stopped after 1m 12s. Run it again to continue."),
-        "{all}"
-    );
-    assert!(!has_id(&app, "spinner"), "{all}");
-    assert!(all.contains("rail No"), "{all}");
-}
-
-/// One that had finished before stays done (Juanjose, 2026-12-23, Q1807):
-/// its page says whose results it shows.
-#[test]
-fn a_finished_step_stays_ready_after_stop() {
-    let (app, _turn) = draw(|| changed_stopped(GuidedStatus::Done));
-    let all = texts(&app);
-    assert!(!all.contains("Stopped after"), "{all}");
-    assert!(all.contains("|Continue|"), "{all}");
-    assert!(!has_id(&app, "spinner"), "{all}");
-    assert!(all.contains("rail No"), "{all}");
-}
-
-/// Work that belongs to no step: the spinner and its line, no Stop, and
-/// no step turns in the list.
-#[test]
-fn work_of_no_step_has_no_stop() {
-    let (app, _turn) = draw(|| Quick {
-        busy: Some("Starting R…".into()),
-        work: Some(Work {
-            step: None,
-            started_ms: now_ms() - 12_000,
-            words: "Starting R…".into(),
-            session: None,
-            kind: sandhill_proto::StepRunKind::Step,
-            first: false,
-            carried: false,
-        }),
-        ..changed_running(72_000)
-    });
-    let all = texts(&app);
-    assert!(all.contains("Starting R…"), "{all}");
-    assert!(all.contains(" · 12s so far"), "{all}");
-    assert!(has_id(&app, "spinner"));
-    assert!(!has_id(&app, "guided-stop"));
-    assert!(all.contains("rail No"), "{all}");
-}
-
-/// A counted phase: its name, a thin bar and "9 of 14".
-#[test]
-fn a_counted_phase_has_a_thin_bar() {
-    let (app, _turn) = draw(|| Quick {
-        phase: Some(Phase::new("Choosing a resolution", 9, 14)),
-        ..changed_running(130_000)
-    });
-    let all = texts(&app);
-    assert!(all.contains("Choosing a resolution"), "{all}");
-    assert!(all.contains("9 of 14"), "{all}");
-    assert!(all.contains(" · 2m 10s so far"), "{all}");
-    assert!(has_id(&app, "progress-bar"), "{all}");
-}
-
-/// The Guide's own reason a run couldn't start is said as it is, not as
-/// an error from R.
-#[test]
-fn the_guides_own_reason_is_said_as_it_is() {
-    let (app, _turn) = draw(|| Quick {
-        busy: None,
-        running: None,
-        work: None,
-        error: Some("Choose at least one comparison first.".into()),
-        ..changed_running(0)
-    });
-    let all = texts(&app);
-    assert!(
-        all.contains("Choose at least one comparison first."),
-        "{all}"
-    );
-    assert!(!all.contains("Find changed genes stopped."), "{all}");
-}
-
-/// The Guide's stops say what the daemon or R said, without the client's
-/// "daemon error: " (Juanjose, 2026-12-16), as Explore a Table's do: the
-/// daemon's own refusal as it is, and R's failure still read as R's.
-#[test]
-fn a_stop_says_what_the_daemon_said_without_its_prefix() {
-    fn refused(message: &str) -> String {
-        crate::quick::plain_error(&anyhow::Error::from(
-            sandhill_proto::client::ClientError::Remote(message.into()),
-        ))
-    }
-    const BUSY: &str = "the session is busy running code; try again once it is idle";
-    assert_eq!(refused(BUSY), BUSY);
-    let (app, turn) = draw(|| Quick {
-        busy: None,
-        running: None,
-        work: None,
-        error: Some(refused(BUSY)),
-        ..changed_running(0)
-    });
-    let all = texts(&app);
-    assert!(all.contains(BUSY), "{all}");
-    assert!(!all.contains("daemon error"), "{all}");
-    drop((app, turn));
-    let (app, _turn) = draw(|| Quick {
-        busy: None,
-        running: None,
-        work: None,
-        error: Some(refused(
-            "Error in fitNbinomGLMs(object): DESeq2 couldn't fit the model.",
-        )),
-        ..changed_running(0)
-    });
-    let all = texts(&app);
-    assert!(all.contains("Find changed genes stopped."), "{all}");
-    assert!(!all.contains("daemon error"), "{all}");
-}
-
-/// A run that failed: the problem keeps its triangle, nothing turns.
-#[test]
-fn a_failed_run_stops_the_spinner() {
-    let (app, _turn) = draw(|| Quick {
-        busy: None,
-        running: None,
-        work: None,
-        error: Some("Error in fitNbinomGLMs(object): DESeq2 couldn't fit the model.".into()),
-        ..changed_running(0)
-    });
-    let all = texts(&app);
-    // An error from R: the footer says only that it stopped; why is on the
-    // page, once, with R's message under a fold (Juanjose, 2026-12-15,
-    // part 3).
-    assert!(all.contains("Find changed genes stopped."), "{all}");
-    assert!(!all.contains("fitNbinomGLMs"), "{all}");
-    assert!(!has_id(&app, "spinner"), "{all}");
-    assert!(all.contains("rail No"), "{all}");
 }

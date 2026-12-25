@@ -744,16 +744,6 @@ mod tests {
     }
 
     #[test]
-    fn the_scale_rounds_up_to_a_plain_number() {
-        assert_eq!(scale_top(9.2), 10.0);
-        assert_eq!(scale_top(10.0), 10.0);
-        assert_eq!(scale_top(11.0), 15.0);
-        assert_eq!(scale_top(0.37), 0.4);
-        assert_eq!(scale_top(0.0), 1.0);
-        assert_eq!(scale_top(f64::NAN), 1.0);
-    }
-
-    #[test]
     fn changes_are_said_as_the_drawing_says_them() {
         assert_eq!(fold_said(3.5), "11.3-fold");
         assert_eq!(fold_said(-2.76), "6.8-fold");

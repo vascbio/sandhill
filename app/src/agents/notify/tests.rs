@@ -47,209 +47,120 @@ fn glance(asks: Vec<Asked>, turn: Option<TurnState>) -> Glance {
     }
 }
 
-fn unseen(_: &str) -> bool {
-    false
+/// What one conversation is told as it goes on, `at` ms after the window
+/// opened.
+#[derive(Default)]
+struct Followed(Memory);
+
+impl Followed {
+    fn now(&mut self, at: i64, conversation: &Glance, seen: bool) -> (Vec<Act>, Option<i64>) {
+        decide(
+            &mut self.0,
+            std::slice::from_ref(conversation),
+            &|_: &str| seen,
+            &moment(SINCE + at),
+        )
+    }
 }
 
-fn seen(_: &str) -> bool {
-    true
-}
-
-fn shows(acts: &[Act]) -> Vec<(String, String)> {
-    acts.iter()
-        .filter_map(|act| match act {
-            Act::Show { title, body, .. } => Some((title.clone(), body.clone())),
-            Act::Close(_) => None,
-        })
-        .collect()
+/// `news` (a question or a turn) showing, with what it says.
+fn showing(news: &str, says: &str) -> Vec<Act> {
+    vec![Act::Show {
+        id: format!("agent:local:t1:{news}"),
+        title: "Find the outliers".into(),
+        body: format!("{says}\npbmc3k"),
+    }]
 }
 
 #[test]
 fn a_question_notifies_once_and_goes_when_answered() {
-    let mut memory = Memory::default();
+    let mut followed = Followed::default();
     let waiting = glance(
         vec![ask("q1", SINCE + 500)],
         turn("u1", WorkState::Waiting, 0, false),
     );
-    let (acts, _) = decide(
-        &mut memory,
-        std::slice::from_ref(&waiting),
-        &unseen,
-        &moment(SINCE + 600),
-    );
-    assert_eq!(
-        acts,
-        vec![Act::Show {
-            id: "agent:local:t1:ask:q1".into(),
-            title: "Find the outliers".into(),
-            body: "Codex asks to run a command\npbmc3k".into(),
-        }]
-    );
+    let asks = showing("ask:q1", "Codex asks to run a command");
+    assert_eq!(followed.now(600, &waiting, false).0, asks);
     // Still waiting: nothing again.
-    let (acts, _) = decide(&mut memory, &[waiting], &unseen, &moment(SINCE + 900));
-    assert!(acts.is_empty());
+    assert_eq!(followed.now(900, &waiting, false).0, []);
     // Answered: its notification goes, once.
     let answered = glance(vec![], turn("u1", WorkState::Working, 0, false));
-    let (acts, _) = decide(
-        &mut memory,
-        std::slice::from_ref(&answered),
-        &unseen,
-        &moment(SINCE + 1_200),
+    assert_eq!(
+        followed.now(1_200, &answered, false).0,
+        [Act::Close("agent:local:t1:ask:q1".into())]
     );
-    assert_eq!(acts, vec![Act::Close("agent:local:t1:ask:q1".into())]);
-    let (acts, _) = decide(&mut memory, &[answered], &unseen, &moment(SINCE + 1_500));
-    assert!(acts.is_empty());
+    assert_eq!(followed.now(1_500, &answered, false).0, []);
 }
 
 #[test]
 fn a_question_asked_before_the_window_opened_is_not_news() {
-    let mut memory = Memory::default();
+    let mut followed = Followed::default();
     let old = glance(vec![ask("q1", SINCE - 60_000)], None);
-    let (acts, _) = decide(&mut memory, &[old], &unseen, &moment(SINCE + 600));
-    assert!(acts.is_empty());
+    assert_eq!(followed.now(600, &old, false).0, []);
     // Nor is its answer: nothing showed.
-    let (acts, _) = decide(
-        &mut memory,
-        &[glance(vec![], None)],
-        &unseen,
-        &moment(SINCE + 900),
-    );
-    assert!(acts.is_empty());
+    assert_eq!(followed.now(900, &glance(vec![], None), false).0, []);
 }
 
 #[test]
 fn nothing_notifies_while_its_conversation_is_seen() {
-    let mut memory = Memory::default();
+    let mut followed = Followed::default();
     let waiting = glance(
         vec![ask("q1", SINCE + 500)],
         turn("u1", WorkState::Waiting, 0, false),
     );
-    let (acts, _) = decide(
-        &mut memory,
-        std::slice::from_ref(&waiting),
-        &seen,
-        &moment(SINCE + 600),
-    );
-    assert!(acts.is_empty());
+    assert_eq!(followed.now(600, &waiting, true).0, []);
     // Seen when it began: looking away later doesn't bring it.
-    let (acts, _) = decide(&mut memory, &[waiting], &unseen, &moment(SINCE + 900));
-    assert!(acts.is_empty());
+    assert_eq!(followed.now(900, &waiting, false).0, []);
     let done = glance(vec![], turn("u1", WorkState::Done, 90_000, true));
-    let (acts, _) = decide(&mut memory, &[done], &seen, &moment(SINCE + 92_000));
-    assert!(acts.is_empty());
+    assert_eq!(followed.now(92_000, &done, true).0, []);
 }
 
 #[test]
 fn a_turn_of_a_minute_or_more_notifies_as_it_ends() {
-    let mut memory = Memory::default();
-    let going = glance(vec![], turn("u1", WorkState::Working, 0, false));
-    let (acts, _) = decide(&mut memory, &[going], &unseen, &moment(SINCE + 2_000));
-    assert!(acts.is_empty());
-    let done = glance(vec![], turn("u1", WorkState::Done, 75_000, true));
-    let (acts, _) = decide(
-        &mut memory,
-        std::slice::from_ref(&done),
-        &unseen,
-        &moment(SINCE + 77_000),
-    );
-    assert_eq!(
-        acts,
-        vec![Act::Show {
-            id: "agent:local:t1:turn:u1".into(),
-            title: "Find the outliers".into(),
-            body: "Codex worked for 1m 15s\npbmc3k".into(),
-        }]
-    );
-    // Once.
-    let (acts, _) = decide(&mut memory, &[done], &unseen, &moment(SINCE + 80_000));
-    assert!(acts.is_empty());
-}
-
-#[test]
-fn a_short_turn_does_not_notify() {
-    let mut memory = Memory::default();
-    let going = glance(vec![], turn("u1", WorkState::Working, 0, false));
-    decide(&mut memory, &[going], &unseen, &moment(SINCE + 2_000));
-    let done = glance(vec![], turn("u1", WorkState::Done, 59_400, true));
-    let (acts, _) = decide(&mut memory, &[done], &unseen, &moment(SINCE + 61_000));
-    assert!(acts.is_empty());
+    for (state, took, says) in [
+        (WorkState::Done, 75_000, Some("Codex worked for 1m 15s")),
+        (WorkState::Done, 59_400, None),
+        (WorkState::Failed, 125_000, Some("Failed after 2m 05s")),
+    ] {
+        let mut followed = Followed::default();
+        let going = glance(vec![], turn("u1", WorkState::Working, 0, false));
+        assert_eq!(followed.now(2_000, &going, false).0, [], "{says:?}: going");
+        let ended = glance(vec![], turn("u1", state, took, true));
+        let want = says.map_or(Vec::new(), |says| showing("turn:u1", says));
+        assert_eq!(followed.now(took + 2_000, &ended, false).0, want);
+        // Once.
+        assert_eq!(followed.now(took + 5_000, &ended, false).0, [], "{says:?}");
+    }
 }
 
 #[test]
 fn history_read_back_never_notifies() {
     // A project opened: its conversations' past turns come back ended,
     // never seen going in this run.
-    let mut memory = Memory::default();
     let past = glance(vec![], turn("u1", WorkState::Failed, 600_000, true));
-    let (acts, wake) = decide(&mut memory, &[past], &unseen, &moment(SINCE + 2_000));
-    assert!(acts.is_empty());
-    assert_eq!(wake, None);
+    let told = Followed::default().now(2_000, &past, false);
+    assert_eq!(told, (vec![], None));
 }
 
 #[test]
 fn a_turn_that_ends_without_saying_how_waits_a_moment() {
     // Codex is idle a moment before it says how the turn ended: the turn
-    // reads Stopped until then.
-    let mut memory = Memory::default();
-    let going = glance(vec![], turn("u1", WorkState::Working, 0, false));
-    decide(&mut memory, &[going], &unseen, &moment(SINCE + 2_000));
+    // reads Stopped until then. Claude Code's turn stopped by the user ends
+    // without its Stop, so it never says.
     let idle = glance(vec![], turn("u1", WorkState::Stopped, 120_000, false));
-    let now = SINCE + 121_500;
-    let (acts, wake) = decide(&mut memory, &[idle], &unseen, &moment(now));
-    assert!(acts.is_empty());
-    assert_eq!(wake, Some(now + GRACE_MS));
-    // Then it says it completed.
     let done = glance(vec![], turn("u1", WorkState::Done, 120_000, true));
-    let (acts, wake) = decide(&mut memory, &[done], &unseen, &moment(now + 300));
-    assert_eq!(
-        shows(&acts),
-        vec![(
-            "Find the outliers".into(),
-            "Codex worked for 2m 00s\npbmc3k".into()
-        )]
-    );
-    assert_eq!(wake, None);
-}
-
-#[test]
-fn a_turn_that_never_says_reads_stopped_after_the_moment() {
-    // Claude Code's turn stopped by the user ends without its Stop.
-    let mut memory = Memory::default();
-    let going = glance(vec![], turn("u1", WorkState::Working, 0, false));
-    decide(&mut memory, &[going], &unseen, &moment(SINCE + 2_000));
-    let idle = glance(vec![], turn("u1", WorkState::Stopped, 100_000, false));
-    let now = SINCE + 101_500;
-    decide(
-        &mut memory,
-        std::slice::from_ref(&idle),
-        &unseen,
-        &moment(now),
-    );
-    let (acts, wake) = decide(&mut memory, &[idle], &unseen, &moment(now + GRACE_MS));
-    assert_eq!(
-        shows(&acts),
-        vec![(
-            "Find the outliers".into(),
-            "Stopped after 1m 40s\npbmc3k".into()
-        )]
-    );
-    assert_eq!(wake, None);
-}
-
-#[test]
-fn a_failed_turn_says_so() {
-    let mut memory = Memory::default();
-    let going = glance(vec![], turn("u1", WorkState::Working, 0, false));
-    decide(&mut memory, &[going], &unseen, &moment(SINCE + 2_000));
-    let failed = glance(vec![], turn("u1", WorkState::Failed, 125_000, true));
-    let (acts, _) = decide(&mut memory, &[failed], &unseen, &moment(SINCE + 127_000));
-    assert_eq!(
-        shows(&acts),
-        vec![(
-            "Find the outliers".into(),
-            "Failed after 2m 05s\npbmc3k".into()
-        )]
-    );
+    for (then, later, says) in [
+        (&done, 300, "Codex worked for 2m 00s"),
+        (&idle, GRACE_MS, "Stopped after 2m 00s"),
+    ] {
+        let mut followed = Followed::default();
+        let going = glance(vec![], turn("u1", WorkState::Working, 0, false));
+        followed.now(2_000, &going, false);
+        let waits = Some(SINCE + 121_500 + GRACE_MS);
+        assert_eq!(followed.now(121_500, &idle, false), (vec![], waits));
+        let told = followed.now(121_500 + later, then, false);
+        assert_eq!(told, (showing("turn:u1", says), None));
+    }
 }
 
 #[test]

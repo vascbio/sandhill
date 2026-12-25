@@ -661,66 +661,46 @@ fn lines_ready() -> GuidedAnalysis {
 }
 
 #[test]
-fn a_line_is_set_from_the_control_with_group_names_hidden() {
-    let i = imaging();
-    let texts = draw_with(
-        i,
-        lines_ready(),
-        GuidedStepId::PositiveCells,
-        |g: &mut ImagesGuide| {
-            g.cells.lines = Some(Ok(vec![
-                marker_line(1, "CD31", "control", false),
-                marker_line(2, "αSMA", "otsu", true),
-            ]));
-        },
-    );
-    for want in [
-        "Positive cells",
-        "CD31",
-        "αSMA",
-        "Set from",
-        "The control",
-        "All cells",
-        "By eye",
-        "Group names hidden",
-        "Just below the line",
-        "Just above the line",
-        "Sample A",
-        "Next Marker",
-        "Save the Lines",
-        "CD31: 412, from the control. αSMA is next.",
-    ] {
-        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
-    }
-    assert!(
+fn a_line_is_set_from_the_control_and_a_weak_one_by_eye() {
+    let page = |edit: fn(&mut ImagesGuide), wants: &[&str]| {
+        let step = GuidedStepId::PositiveCells;
+        let texts = draw_with(imaging(), lines_ready(), step, edit);
+        for want in wants {
+            assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+        }
         texts
-            .iter()
-            .any(|t| t.starts_with("Line 412 · 99% of the control’s 1,212 cells are below it")),
-        "{texts:?}"
+    };
+    let texts = page(
+        two_lines,
+        &[
+            "Positive cells",
+            "CD31",
+            "αSMA",
+            "Set from",
+            "The control",
+            "All cells",
+            "By eye",
+            "Group names hidden",
+            "Just below the line",
+            "Just above the line",
+            "Sample A",
+            "Next Marker",
+            "Save the Lines",
+            "CD31: 412, from the control. αSMA is next.",
+        ],
     );
-}
-
-#[test]
-fn a_weak_suggestion_asks_for_the_line_by_eye() {
-    let i = imaging();
-    let texts = draw_with(
-        i,
-        lines_ready(),
-        GuidedStepId::PositiveCells,
-        |g: &mut ImagesGuide| {
-            g.cells.lines = Some(Ok(vec![
-                marker_line(1, "CD31", "control", false),
-                marker_line(2, "αSMA", "otsu", true),
-            ]));
+    let below = "Line 412 · 99% of the control’s 1,212 cells are below it";
+    assert!(texts.iter().any(|t| t.starts_with(below)), "{texts:?}");
+    page(
+        |g| {
+            two_lines(g);
             g.cells.shown = 1;
         },
+        &[
+            "No clear dim and bright groups: 412 is a weak suggestion. Set the line by eye, with the examples.",
+            "Set αSMA’s line: drag it on the histogram or type a value.",
+        ],
     );
-    for want in [
-        "No clear dim and bright groups: 412 is a weak suggestion. Set the line by eye, with the examples.",
-        "Set αSMA’s line: drag it on the histogram or type a value.",
-    ] {
-        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
-    }
 }
 
 /// CD31 from the control, then a weak αSMA from all cells.

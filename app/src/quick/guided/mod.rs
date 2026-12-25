@@ -982,10 +982,6 @@ mod tests {
         )
     }
 
-    fn outcomes(checks: &[GuidedCheck]) -> Vec<GuidedOutcome> {
-        checks.iter().map(|c| c.outcome).collect()
-    }
-
     /// Juanjose, 2026-12-14, Q1335: the groups in one line with the
     /// reference named in it ("8 samples · 2 conditions (…)" and "2
     /// groups: … is the reference, …" said it twice).
@@ -1048,30 +1044,74 @@ mod tests {
     }
 
     #[test]
-    fn two_groups_of_three_raw_counts_pass() {
-        let checks = sample_checks(Some(&counts(QuickValues::Counts)), &[groups()], &[]);
-        assert_eq!(outcomes(&checks), [GuidedOutcome::Pass]);
-        assert_eq!(
-            checks[0].text,
-            "6 samples in 2 groups: control 3 (the reference) and treated 3."
-        );
-    }
-
-    #[test]
-    fn normalized_values_and_missing_groups_stop_the_analysis() {
-        let checks = sample_checks(Some(&counts(QuickValues::Normalized)), &[groups()], &[]);
-        assert_eq!(outcomes(&checks), [GuidedOutcome::Fail]);
-        assert!(checks[0].text.contains("raw counts"));
-        let checks = sample_checks(Some(&counts(QuickValues::Counts)), &[], &[]);
-        assert_eq!(outcomes(&checks), [GuidedOutcome::Fail]);
-    }
-
-    #[test]
-    fn a_group_left_with_one_sample_stops_and_says_which() {
-        let left_out = ["t2".to_string(), "t3".to_string()];
-        let checks = sample_checks(Some(&counts(QuickValues::Counts)), &[groups()], &left_out);
-        assert_eq!(outcomes(&checks), [GuidedOutcome::Fail]);
-        assert!(checks[0].text.ends_with("treated has 1."), "{checks:?}");
+    fn the_samples_checks_say_what_stops_or_warns() {
+        let batch = |of: [&str; 6]| {
+            let samples = ["c1", "c2", "c3", "t1", "t2", "t3"];
+            factor(
+                "batch",
+                &std::array::from_fn::<_, 6, _>(|n| (samples[n], of[n])),
+            )
+        };
+        let (raw, normalized) = (QuickValues::Counts, QuickValues::Normalized);
+        let passes = "6 samples in 2 groups: control 3 (the reference) and treated 3.";
+        for (what, values, factors, left_out, outcome, says) in [
+            (
+                "two groups of three",
+                raw,
+                vec![groups()],
+                &[][..],
+                GuidedOutcome::Pass,
+                passes,
+            ),
+            (
+                "normalized values",
+                normalized,
+                vec![groups()],
+                &[],
+                GuidedOutcome::Fail,
+                "These look normalized. Finding changed genes needs the raw counts: ask your core facility for them.",
+            ),
+            (
+                "no groups",
+                raw,
+                vec![],
+                &[],
+                GuidedOutcome::Fail,
+                "Tell Sandhill which group each sample is in: add a sample sheet, or make groups below.",
+            ),
+            (
+                "a group left with one sample",
+                raw,
+                vec![groups()],
+                &["t2", "t3"],
+                GuidedOutcome::Fail,
+                "Each group needs at least 2 samples to find changed genes: treated has 1.",
+            ),
+            (
+                "a batch the same as the groups",
+                raw,
+                vec![groups(), batch(["1", "1", "1", "2", "2", "2"])],
+                &[],
+                GuidedOutcome::Warning,
+                "The same samples are grouped together by condition and batch, so their effects can't be told apart.",
+            ),
+            (
+                "a batch across the groups",
+                raw,
+                vec![groups(), batch(["1", "2", "1", "2", "1", "2"])],
+                &[],
+                GuidedOutcome::Pass,
+                passes,
+            ),
+        ] {
+            let left_out: Vec<String> = left_out.iter().map(|s| s.to_string()).collect();
+            let checks = sample_checks(Some(&counts(values)), &factors, &left_out);
+            let said: Vec<_> = checks
+                .iter()
+                .map(|c| (c.outcome, c.text.as_str()))
+                .collect();
+            assert_eq!(said, [(outcome, says)], "{what}");
+        }
     }
 
     #[test]
@@ -1170,40 +1210,6 @@ mod tests {
         let mut analysis = quick.analysis.unwrap();
         set_samples_kept(&mut analysis, vec!["c3".into()], true);
         assert_eq!(left_out_after_quality(&analysis), ["t3"]);
-    }
-
-    #[test]
-    fn a_batch_the_same_as_the_groups_is_a_warning_but_a_mixed_one_is_not() {
-        let same = factor(
-            "batch",
-            &[
-                ("c1", "1"),
-                ("c2", "1"),
-                ("c3", "1"),
-                ("t1", "2"),
-                ("t2", "2"),
-                ("t3", "2"),
-            ],
-        );
-        let checks = sample_checks(Some(&counts(QuickValues::Counts)), &[groups(), same], &[]);
-        assert_eq!(outcomes(&checks), [GuidedOutcome::Warning]);
-        assert_eq!(
-            checks[0].text,
-            "The same samples are grouped together by condition and batch, so their effects can't be told apart."
-        );
-        let mixed = factor(
-            "batch",
-            &[
-                ("c1", "1"),
-                ("c2", "2"),
-                ("c3", "1"),
-                ("t1", "2"),
-                ("t2", "1"),
-                ("t3", "2"),
-            ],
-        );
-        let checks = sample_checks(Some(&counts(QuickValues::Counts)), &[groups(), mixed], &[]);
-        assert_eq!(outcomes(&checks), [GuidedOutcome::Pass]);
     }
 
     #[test]

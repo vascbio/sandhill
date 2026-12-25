@@ -145,39 +145,61 @@ fn answer(pinned: GuidedPythonPin, probed: Vec<(String, GuidedPythonKernel)>) ->
 }
 
 #[test]
-fn python_reads_ready_when_the_pin_is() {
-    let ready = answer(
-        pin(GuidedPythonPinState::Ready, Some("sandhill-omicverse")),
-        vec![],
-    );
-    assert_eq!(
-        python_line(&ready),
-        (
-            "Runs in sandhill-omicverse: OmicVerse 2.4.3, at the versions Sandhill tested. Ready."
-                .into(),
-            Tone::Muted
-        )
-    );
-}
-
-#[test]
-fn python_not_made_says_its_measured_size() {
-    let missing = answer(pin(GuidedPythonPinState::NotMade, None), vec![]);
-    assert_eq!(
-        python_line(&missing),
-        (
-            "Needs its own environment, sandhill-omicverse: about 1.9 GB, made once on R and Python before the first step."
-                .into(),
-            Tone::Warn
-        )
+fn python_says_what_it_runs_in_or_needs() {
+    use GuidedPythonPinState::{NeedsAttention, NotMade, Ready, UnsupportedPlatform};
+    let old = kernel(
+        "omicverse",
+        Some("2.3.2"),
+        GuidedOmicverseCompatibility::TooOld,
+        &[],
+        &[],
     );
     // Linux has only the download measured.
-    let mut on_linux = pin(GuidedPythonPinState::NotMade, None);
+    let mut on_linux = pin(NotMade, None);
     on_linux.measurements = Some(linux());
-    assert_eq!(
-        python_line(&answer(on_linux, vec![])).0,
-        "Needs its own environment, sandhill-omicverse: about 418 MB, made once on R and Python before the first step."
-    );
+    let mut elsewhere = pin(UnsupportedPlatform, None);
+    elsewhere.packages.clear();
+    elsewhere.measurements = None;
+    for (pin, kernels, says, tone) in [
+        (
+            pin(Ready, Some("sandhill-omicverse")),
+            vec![],
+            "Runs in sandhill-omicverse: OmicVerse 2.4.3, at the versions Sandhill tested. Ready.",
+            Tone::Muted,
+        ),
+        (
+            pin(NotMade, None),
+            vec![],
+            "Needs its own environment, sandhill-omicverse: about 1.9 GB, made once on R and Python before the first step.",
+            Tone::Warn,
+        ),
+        (
+            on_linux,
+            vec![],
+            "Needs its own environment, sandhill-omicverse: about 418 MB, made once on R and Python before the first step.",
+            Tone::Warn,
+        ),
+        (
+            pin(NotMade, None),
+            vec![("omicverse".into(), old)],
+            "OmicVerse 2.3.2 is older than the guided analysis needs (2.4 or newer). Needs its own environment, sandhill-omicverse: about 1.9 GB, made once on R and Python before the first step.",
+            Tone::Warn,
+        ),
+        (
+            pin(NeedsAttention, Some("sandhill-omicverse")),
+            vec![],
+            "sandhill-omicverse differs from the versions Sandhill tested: Check and Repair it on R and Python before the first step.",
+            Tone::Warn,
+        ),
+        (
+            elsewhere,
+            vec![],
+            "Needs a Python with OmicVerse 2.4 or newer; sandhill-omicverse can't be made on this computer.",
+            Tone::Warn,
+        ),
+    ] {
+        assert_eq!(python_line(&answer(pin, kernels)), (says.into(), tone));
+    }
 }
 
 #[test]
@@ -263,57 +285,6 @@ fn a_persons_own_omicverse_says_its_version() {
                 .into(),
             Tone::Warn
         )
-    );
-}
-
-#[test]
-fn an_omicverse_too_old_is_refused_with_what_python_needs() {
-    let old = answer(
-        pin(GuidedPythonPinState::NotMade, None),
-        vec![(
-            "omicverse".into(),
-            kernel(
-                "omicverse",
-                Some("2.3.2"),
-                GuidedOmicverseCompatibility::TooOld,
-                &[],
-                &[],
-            ),
-        )],
-    );
-    assert_eq!(
-        python_line(&old),
-        (
-            "OmicVerse 2.3.2 is older than the guided analysis needs (2.4 or newer). Needs its own environment, sandhill-omicverse: about 1.9 GB, made once on R and Python before the first step."
-                .into(),
-            Tone::Warn
-        )
-    );
-}
-
-#[test]
-fn a_pin_that_differs_or_cant_be_made_says_so() {
-    let differs = answer(
-        pin(
-            GuidedPythonPinState::NeedsAttention,
-            Some("sandhill-omicverse"),
-        ),
-        vec![],
-    );
-    assert_eq!(
-        python_line(&differs),
-        (
-            "sandhill-omicverse differs from the versions Sandhill tested: Check and Repair it on R and Python before the first step."
-                .into(),
-            Tone::Warn
-        )
-    );
-    let mut elsewhere = pin(GuidedPythonPinState::UnsupportedPlatform, None);
-    elsewhere.packages.clear();
-    elsewhere.measurements = None;
-    assert_eq!(
-        python_line(&answer(elsewhere, vec![])).0,
-        "Needs a Python with OmicVerse 2.4 or newer; sandhill-omicverse can't be made on this computer."
     );
 }
 

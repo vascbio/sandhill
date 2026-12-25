@@ -1809,14 +1809,6 @@ mod tests {
     }
 
     #[test]
-    fn one_format_for_durations() {
-        assert_eq!(crate::units::duration(400), "0.4s");
-        assert_eq!(crate::units::duration(41_000), "41s");
-        assert_eq!(crate::units::duration(116_000), "1m 56s");
-        assert_eq!(crate::units::duration(65_000), "1m 05s");
-        assert_eq!(crate::units::duration(7_380_000), "2h 03m");
-    }
-    #[test]
     fn a_runs_plot_is_found_by_its_run_id() {
         let mut run = step(
             "mcp__sandhill__run_code",

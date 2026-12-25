@@ -1712,7 +1712,7 @@ mod tests {
     }
 
     #[component]
-    fn AtacKind() -> impl IntoElement {
+    fn KindsPage() -> impl IntoElement {
         let s = setup();
         view()
             .child(kinds(view(), move |kind| s.choose_kind(kind), None))
@@ -1726,83 +1726,68 @@ mod tests {
             }))
     }
 
-    #[test]
-    fn atac_is_the_third_kind_and_goes_straight_to_your_reads_in_r() {
-        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<AtacKind>());
+    const LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+    fn on_the_kinds() -> nsh_testing::Headless {
+        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<KindsPage>());
         config.environment.os = nsh_core::platform::Os::MacOs;
         config.viewport = nsh_core::geometry::size(px(900.), px(500.));
         let mut app = nsh_testing::Headless::start(config).unwrap();
-        let limit = std::time::Duration::from_secs(5);
-        app.wait_for_within("id:analysis-atac", limit).unwrap();
-        let text = app.screen().texts();
-        let row = |name| text.iter().position(|s| *s == name).unwrap();
-        assert!(row("Bulk RNA-seq") < row("Single-cell RNA-seq"));
-        assert!(row("Single-cell RNA-seq") < row("Bulk ATAC-seq"));
-        assert!(text.contains(&reads::ATAC_LINE));
-        app.press("id:analysis-atac").unwrap();
-        app.wait_for_within("text:Reads · R · FASTQ true", limit)
-            .unwrap();
+        app.wait_for_within("id:analysis-atac", LIMIT).unwrap();
+        app
     }
 
     #[test]
-    fn immunofluorescence_is_the_first_bench_kind_and_asks_for_the_images() {
-        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<AtacKind>());
-        config.environment.os = nsh_core::platform::Os::MacOs;
-        config.viewport = nsh_core::geometry::size(px(900.), px(500.));
-        let mut app = nsh_testing::Headless::start(config).unwrap();
-        let limit = std::time::Duration::from_secs(5);
-        app.wait_for_within("id:analysis-atac", limit).unwrap();
+    fn the_kinds_come_in_order_sequencing_first() {
+        /// The page shows `lines`, and `names` from the top down.
+        fn shows(app: &nsh_testing::Headless, names: &[&str], lines: &[&str]) {
+            let text = app.screen().texts();
+            let at = |name: &&str| text.iter().position(|s| s == name);
+            let rows: Vec<Option<usize>> = names.iter().map(at).collect();
+            assert!(rows.iter().all(Option::is_some), "{names:?} in {text:?}");
+            assert!(rows.is_sorted(), "{names:?} in {text:?}");
+            for line in lines {
+                assert!(text.contains(line), "{line}: {text:?}");
+            }
+        }
+        let bench = ["Immunofluorescence images", "Western blot", "RT-qPCR"];
+        let sequencing = ["Bulk RNA-seq", "Single-cell RNA-seq", "Bulk ATAC-seq"];
+        let mut app = on_the_kinds();
         // The page opens on Sequencing: the bench kinds are one pill away.
-        let text = app.screen().texts();
-        assert!(!text.contains(&"Immunofluorescence images"));
-        assert!(!text.contains(&"RT-qPCR"));
+        shows(&app, &sequencing, &[reads::ATAC_LINE]);
+        assert!(!bench.iter().any(|kind| app.screen().texts().contains(kind)));
         app.press(&format!("text:{BENCH}")).unwrap();
-        app.wait_for_within("id:analysis-immunofluorescence", limit)
+        app.wait_for_within("id:analysis-immunofluorescence", LIMIT)
             .unwrap();
-        let text = app.screen().texts();
-        let row = |name| text.iter().position(|s| *s == name).unwrap();
-        assert!(row("What kind of data?") < row(SEQUENCING));
-        assert!(row(BENCH) < row("Immunofluorescence images"));
-        assert!(row("Immunofluorescence images") < row("Western blot"));
-        assert!(row("Western blot") < row("RT-qPCR"));
-        assert!(!text.contains(&"Bulk RNA-seq"));
-        assert!(text.contains(&images::KIND_LINE));
-        assert!(text.contains(&blots::KIND_LINE));
-        assert!(text.contains(&qpcr::KIND_LINE));
-        app.press("id:analysis-immunofluorescence").unwrap();
-        app.wait_for_within("text:Images · R · FASTQ false", limit)
-            .unwrap();
+        let [images, blot, qpcr] = bench;
+        shows(
+            &app,
+            &["What kind of data?", SEQUENCING],
+            &[images::KIND_LINE, blots::KIND_LINE, qpcr::KIND_LINE],
+        );
+        shows(&app, &[BENCH, images, blot, qpcr], &[]);
+        assert!(!app.screen().texts().contains(&"Bulk RNA-seq"));
     }
 
     #[test]
-    fn rt_qpcr_asks_for_the_plates_in_r() {
-        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<AtacKind>());
-        config.environment.os = nsh_core::platform::Os::MacOs;
-        config.viewport = nsh_core::geometry::size(px(900.), px(500.));
-        let mut app = nsh_testing::Headless::start(config).unwrap();
-        let limit = std::time::Duration::from_secs(5);
-        app.wait_for_within("id:analysis-atac", limit).unwrap();
-        app.press(&format!("text:{BENCH}")).unwrap();
-        app.wait_for_within("id:analysis-rtqpcr", limit).unwrap();
-        app.press("id:analysis-rtqpcr").unwrap();
-        app.wait_for_within("text:Plates · R · FASTQ false", limit)
-            .unwrap();
-    }
-
-    #[test]
-    fn a_western_blot_asks_for_the_blots_in_r() {
-        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<AtacKind>());
-        config.environment.os = nsh_core::platform::Os::MacOs;
-        config.viewport = nsh_core::geometry::size(px(900.), px(500.));
-        let mut app = nsh_testing::Headless::start(config).unwrap();
-        let limit = std::time::Duration::from_secs(5);
-        app.wait_for_within("id:analysis-atac", limit).unwrap();
-        app.press(&format!("text:{BENCH}")).unwrap();
-        app.wait_for_within("id:analysis-western-blot", limit)
-            .unwrap();
-        app.press("id:analysis-western-blot").unwrap();
-        app.wait_for_within("text:Blots · R · FASTQ false", limit)
-            .unwrap();
+    fn each_kind_goes_straight_to_its_files_in_r() {
+        for (kind, on_the_bench, lands) in [
+            ("atac", false, "Reads · R · FASTQ true"),
+            ("immunofluorescence", true, "Images · R · FASTQ false"),
+            ("western-blot", true, "Blots · R · FASTQ false"),
+            ("rtqpcr", true, "Plates · R · FASTQ false"),
+        ] {
+            let mut app = on_the_kinds();
+            let button = format!("id:analysis-{kind}");
+            if on_the_bench {
+                app.press(&format!("text:{BENCH}")).unwrap();
+                app.wait_for_within(&button, LIMIT)
+                    .unwrap_or_else(|err| panic!("{kind}: {err}"));
+            }
+            app.press(&button).unwrap();
+            app.wait_for_within(&format!("text:{lands}"), LIMIT)
+                .unwrap_or_else(|err| panic!("{kind}: {err}"));
+        }
     }
 
     #[test]
