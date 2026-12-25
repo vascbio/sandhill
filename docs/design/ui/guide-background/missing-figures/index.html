@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>只画还缺的图</title>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · Bulk 向导</span>
+    <h1>只画还缺的图</h1>
+    <p class="gx-lede">表格已经算好，图还没画完就停了：现在按 Draw Missing Figures，只画缺的那几张，不用把整步重跑一遍。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已提交，没有推送</span>
+      <span class="gx-chip">Bulk RNA-seq</span>
+      <span class="gx-chip">ATAC-seq</span>
+      <span class="gx-chip">ChIP-seq、CUT&amp;RUN、CUT&amp;Tag</span>
+    </div>
+  </header>
+
+  <h2>1. 在这一步的页面上</h2>
+  <p>Find changed genes（或 regions）和 Pathways 都是先存表格，再画图。如果在这两者之间按了 Stop、R 停了，或者有一张图画不出来，页面会写还缺哪几张，旁边就是按钮。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="step-light.jpg" alt="浅色。Find changed genes 页面，写着 Figures still to be drawn: Volcano, MA plot and Heatmap，右边是 Draw Missing Figures 按钮。"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="step-dark.jpg" alt="深色。同一个页面，内容和浅色的一样。"></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>2. 在 Report 的页面上</h2>
+  <p>以前 Report 不会提前面的步骤缺图。现在每个缺图的步骤有一行，也有同样的按钮。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="report-light.jpg" alt="浅色。Report 页面，写着 Find changed genes still has figures to be drawn: Volcano, MA plot and Heatmap，右边是 Draw Missing Figures 按钮。"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="report-dark.jpg" alt="深色。同一个页面，内容和浅色的一样。"></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>3. 按了以后</h2>
+  <ul>
+    <li><b>表格不动。</b>图用的是算这些表格时的设置，不是页面上后来改的。</li>
+    <li><b>和跑一步一样：</b>可以关掉项目，Recent 会写画到哪里，也可以按 Stop。已经画好的会留下，下次只画剩下的。</li>
+    <li><b>一张图画不出来，</b>不会挡住其他的图。</li>
+    <li><b>都画完，这一步就算做完了，</b>图、表格和 steps.R 里的内容，和一次跑完的一样。</li>
+  </ul>
+
+  <h2>4. 什么时候没有按钮</h2>
+  <p>表格、前面的步骤、样品分组或 cutoffs 变了，再画就对不上了。这时没有按钮，那一行后面会写 “Run the step again to draw them.”</p>
+
+  <h2>要注意的</h2>
+  <ul>
+    <li><b>只有 Bulk 向导有。</b>单细胞和其他向导的步骤不是分成表格和图两段存的。</li>
+    <li><b>只画缺的图不会弹通知。</b>结果写在 Recent 里。</li>
+    <li><b>顺便修好一个老毛病：</b>R 在两张图之间停掉时，页面以前写成“失败”，每张没画的图各写一遍。现在写的是 R 停了。</li>
+  </ul>
+
+  <h2>没有试到的</h2>
+  <ul>
+    <li>用的是编出来的人类数据和真的 R，没有在真的项目上试。</li>
+    <li>没有在实验室服务器上试。</li>
+  </ul>
+  <p>图是 Sandhill 自己画的，项目是测试用的。</p>
+</gx-page>
+</body>
+</html>

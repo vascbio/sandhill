@@ -28,32 +28,33 @@
       <figure class="gx-figure"><img src="recent-dark.jpg" alt="深色。Recent 页面，内容和浅色的一样。"></figure>
     </section>
   </gx-tabs>
-  <p>还会弹一次通知：“LNCaP ATAC: Codex asks to run quality check”，下面写着 “Open the project to answer. Nothing runs before you press Run.” 点一下就打开项目。通知里不能直接批准。</p>
+  <p>还会弹一次通知：“LNCaP ATAC: Codex asks to run quality check”，下面写着 “Open the project to press Run or Don’t Run.” 点一下就打开项目。通知里不能直接批准。</p>
 
   <h2>2. 打开项目，卡片在那里</h2>
   <gx-tabs>
     <section data-tab="浅色">
-      <figure class="gx-figure"><img src="card-light.jpg" alt="浅色。Quality check 页面上的卡片：Codex wants to run Quality check。Then runs Nearby genes, Find changed regions, Motifs。With the project closed, Motifs waits until you open it again。下面有 Don’t Run 和 Run 两个按钮。"></figure>
+      <figure class="gx-figure"><img src="card-light.jpg" alt="浅色。Quality check 页面上的卡片：Codex wants to run Quality check。Then runs Nearby genes, Find changed regions, Motifs。They begin by themselves, with the last choices on their pages。With the project closed, Motifs waits until you open it again。下面有 Don’t Run 和 Run 两个按钮。"></figure>
     </section>
     <section data-tab="深色">
       <figure class="gx-figure"><img src="card-dark.jpg" alt="深色。同一张卡片，内容和浅色的一样。"></figure>
     </section>
   </gx-tabs>
   <ul>
+    <li>AI 点名要的每个设置，卡片上都会写，和页面上已经一样的也写。按 Run 时，跑的就是卡片上写的。</li>
     <li>等几天也可以，重启或更新 Sandhill 也不会丢。</li>
     <li>按 Run 或 Don’t Run 以后，AI 会在你下次给它发消息时知道结果，只告诉一次。</li>
     <li>一个项目最多一张卡片。AI 反复问同一件事，还是那一张。</li>
     <li>等的时候，如果样品、cutoffs、卡片上任何一步的设置、前面的步骤等等变了，这张卡片就不能跑了，上面会写变了什么。</li>
   </ul>
 
-  <h2>3. AI 自己开始不了</h2>
-  <p>这是最要紧的一条，所以从 AI 那边一样一样试过：</p>
+  <h2>3. 用 Sandhill 给的工具，AI 自己开始不了</h2>
+  <p>这是最要紧的一条，所以从 AI 那边一样一样试过。表里说的是 AI 用 Sandhill 给它的工具、走它自己的那条连接。它要是有自己的命令行，就不一样了，见下面“要注意的”。</p>
   <table>
     <thead><tr><th>AI 做什么</th><th>结果</th></tr></thead>
     <tbody>
       <tr><td>反复请求，重启以后再请求</td><td>还是那一张卡片，什么都没有开始</td></tr>
       <tr><td>自己发出“批准”，用对的、编的或旧的编号</td><td>拒绝</td></tr>
-      <tr><td>假装成一个窗口，再批准</td><td>拒绝</td></tr>
+      <tr><td>在同一条连接上假装成一个窗口，再批准</td><td>拒绝</td></tr>
       <tr><td>不等批准，直接开始那一步，写不写自己的名字都试了</td><td>拒绝</td></tr>
       <tr><td>批准以后，偷偷换掉后面几步的设置</td><td>不算数</td></tr>
       <tr><td>用这个项目的请求，去批准另一个项目</td><td>拒绝</td></tr>
@@ -73,7 +74,17 @@
       <tr><td>Immunofluorescence</td><td>Find the cells</td><td></td></tr>
     </tbody>
   </table>
-  <p>后面几步用的是你按 Run 时页面上的设置。按了 Run 以后你又在窗口里改了，还没开始的步骤就用新的，正常关掉项目也一样。只有窗口崩溃或连接断了没再接上时，才用按 Run 时的设置。</p>
+  <p>后面几步会自己开始，用的是它们页面上最后的设置。按了 Run 以后你又改了，还没开始的步骤就用新的。每改一次都马上记下来，所以关掉项目、窗口崩溃或连接断了都不会丢。连接断着的时候改的，要等重新连上才算，那时已经开始的步骤不受影响。</p>
+  <p>轮到之前，那一步的页面上也会写：</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="turn-light.jpg" alt="浅色。Nearby genes 页面最上面写着：Codex asked for this step too. It begins by itself after Quality check, with the last choices on this page。左边 Quality check 正在跑。"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="turn-dark.jpg" alt="深色。同一个页面，内容和浅色的一样。"></figure>
+    </section>
+  </gx-tabs>
+  <p>如果轮到它时开始不了，比如公式只写了一半，页面会说 AI 的请求正等着这一步，后面的也不跑了。</p>
 
   <h2>5. Bulk 向导：用了 AI 的建议，再按 Stop</h2>
   <p>和单细胞改了设置一样：按了 Run 又按 Stop，Find changed genes（或 regions）的旧结果会回来，这一步还算做完。</p>
@@ -81,8 +92,8 @@
   <h2>要注意的</h2>
   <ul>
     <li><b>通知可能不止一次。</b>一张卡片有几步，每一步跑了一分钟以上都会通知，这是 Q1803 的规则。</li>
-    <li><b>卡片还没回答就关掉项目，页面上改过但没跑过的设置不会留下。</b>这和以前一样。再打开时，页面和卡片用的都是原来的设置，按 Run 之前请看一眼。</li>
-    <li><b>Clean Up 会删掉还在等的卡片。</b></li>
+    <li><b>卡片还没回答就关掉项目，你自己改过但没跑过的设置不会留下。</b>这和以前一样，按 Run 之前请看一眼。你点了 Apply 的 AI 建议会留下，再打开时还在页面上。</li>
+    <li><b>Clean Up 会删掉还在等的卡片，</b>也会告诉 AI。Stop All and Quit、Stop Kernels and Close 会让还没开始的步骤都不再开始。</li>
     <li><b>后台程序和 Sandhill 要一起更新。</b>版本对不上时，会说清楚该更新哪一个。</li>
     <li><b>拦得住的，是 AI 用 Sandhill 给它的工具。</b>AI 要是有自己的命令行，特别是开了 Full Access 或 Bypass permissions，就能在你的账号下运行任何程序，也就能装成一个窗口，自己按 Run。这里拦不住。以前也是这样，这样的 AI 本来也可以不用向导，自己去跑 R。</li>
   </ul>
