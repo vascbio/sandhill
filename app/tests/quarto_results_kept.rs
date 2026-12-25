@@ -412,6 +412,23 @@ fn results_stay_with_their_own_chunks() {
     page.shows(&[(2, "TP53"), (3, "EGFR")], &[1]);
     page.keeps("after another program's", &[(2, "TP53"), (3, "EGFR")]);
     page.close("id:save-save");
+    // The same, with a new file under the old name before it was opened:
+    // the results stay with the name. One shows under code that continues
+    // its own, and says so; under quite other code none does.
+    let inside = project.join("two/inside.qmd");
+    fs::rename(&inside, project.join("two/moved.qmd")).unwrap();
+    fs::write(&inside, crate::page(&["BRCA1", "EGFR"])).unwrap();
+    let mut page = Page::of(&mut screen, &project, "two/inside.qmd");
+    page.open();
+    page.shows(&[], &[1, 2]);
+    page.close("id:save-save");
+    let edited = crate::page(&["TP53", "EGFR"]).replace("'TP53')", "'TP53', 'BRCA1')");
+    fs::write(&inside, edited).unwrap();
+    page.open();
+    page.shows(&[(1, "TP53")], &[2]);
+    page.s
+        .wait_for("id:run-line-chunk-1 >> id:edited-since-run");
+    page.close("id:save-save");
 
     // Windows line ends: only what was typed changes.
     let mut page = Page::of(&mut screen, &project, "windows.qmd");
