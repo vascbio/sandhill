@@ -17,6 +17,7 @@ use sandhill_daemon::blobs::BlobStore;
 use sandhill_daemon::journal::Journal;
 use sandhill_daemon::session::{SessionHandle, Start};
 use sandhill_proto::client::Client;
+use sandhill_proto::skips;
 use sandhill_proto::{Call, EVENT_RUN_FINISHED, EVENT_RUN_STARTED, Event};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -59,6 +60,28 @@ fn code(kernel: &str) -> Code {
             completes: "gen",
         }
     }
+}
+
+/// Only the table cases need pandas. Probe inside the same test kernel
+/// and let unexpected errors (including a broken installation) fail.
+async fn has_pandas(client: &mut Client, session: &str, count: usize) -> bool {
+    client.subscribe(session, None).await.unwrap();
+    let check = "import importlib.util\nprint(importlib.util.find_spec('pandas') is not None)";
+    let id = client.execute(session, check, None).await.unwrap().run;
+    let (status, result) = ends(client, &[id]).await.pop().unwrap();
+    client.unsubscribe(session).await.unwrap();
+    assert_eq!(status, "ok", "{result}");
+    if result == "True" {
+        return true;
+    }
+    assert_eq!(result, "False");
+    let why = skips::python_packages("pandas");
+    if count == 1 {
+        skips::test(why);
+    } else {
+        skips::part("with Python", why);
+    }
+    false
 }
 
 /// How each of `runs` ended, with all it printed; each is said to start once
@@ -137,11 +160,16 @@ async fn after<T>(ms: u64, work: impl Future<Output = T>) -> T {
 
 #[tokio::test]
 async fn a_read_that_fails_takes_nothing_with_it() {
-    for kernel in common::installed(&KERNELS).await {
+    let kernels = common::installed(&KERNELS).await;
+    for &kernel in &kernels {
         let dir = common::tempdir().unwrap();
         let daemon = TestDaemon::start(dir.path()).await;
         let mut client = daemon.client().await;
         let session = client.start_session(kernel, None).await.unwrap().id;
+        if kernel == "python3" && !has_pandas(&mut client, &session, kernels.len()).await {
+            client.shutdown(&session).await.unwrap();
+            continue;
+        }
         let code = code(kernel);
         assert_eq!(
             run(&mut client, &session, code.table, None, None).await,
@@ -199,11 +227,16 @@ async fn a_read_that_fails_takes_nothing_with_it() {
 
 #[tokio::test]
 async fn a_read_dropped_by_the_users_error_is_asked_again() {
-    for kernel in common::installed(&KERNELS).await {
+    let kernels = common::installed(&KERNELS).await;
+    for &kernel in &kernels {
         let dir = common::tempdir().unwrap();
         let daemon = TestDaemon::start(dir.path()).await;
         let mut client = daemon.client().await;
         let session = client.start_session(kernel, None).await.unwrap().id;
+        if kernel == "python3" && !has_pandas(&mut client, &session, kernels.len()).await {
+            client.shutdown(&session).await.unwrap();
+            continue;
+        }
         let code = code(kernel);
         assert_eq!(
             run(&mut client, &session, code.table, None, None).await,
@@ -314,11 +347,16 @@ async fn every_order_of_reads_and_code_keeps_the_rule() {
 /// over. IRkernel drops that question too when the code fails.
 #[tokio::test]
 async fn a_session_whose_code_failed_after_a_restart_is_not_busy_for_ever() {
-    for kernel in common::installed(&KERNELS).await {
+    let kernels = common::installed(&KERNELS).await;
+    for &kernel in &kernels {
         let dir = common::tempdir().unwrap();
         let daemon = TestDaemon::start(dir.path()).await;
         let mut client = daemon.client().await;
         let session = client.start_session(kernel, None).await.unwrap().id;
+        if kernel == "python3" && !has_pandas(&mut client, &session, kernels.len()).await {
+            client.shutdown(&session).await.unwrap();
+            continue;
+        }
         let code = code(kernel);
         assert_eq!(
             run(&mut client, &session, code.table, None, None).await,
