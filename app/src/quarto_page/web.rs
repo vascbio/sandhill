@@ -107,13 +107,15 @@ fn shown(wb: &Workbench, live: &Live, block: SharedString, page: Page) -> AnyEle
             }
         });
     }
-    // When it last loaded: it settles from then on.
-    let loads = signal(0u32);
+    // It settles once it has loaded, and again when it loads again.
+    let loads = {
+        let live = live.clone();
+        computed(move || alive.get().map(|uid| (uid, live.loads(uid))))
+    };
     {
         let live = live.clone();
         effect(move || {
-            loads.get();
-            let Some(uid) = alive.get().filter(|_| in_view.get()) else {
+            let Some((uid, 1..)) = loads.get().filter(|_| in_view.get()) else {
                 return;
             };
             let live = live.clone();
@@ -134,12 +136,7 @@ fn shown(wb: &Workbench, live: &Live, block: SharedString, page: Page) -> AnyEle
             return said("Loading the page…".into(), None);
         };
         let (live, at) = (live.clone(), live.clone());
-        let loaded = move || {
-            batch(|| {
-                at.loaded(uid);
-                loads.update(|n| *n += 1);
-            });
-        };
+        let loaded = move || at.loaded(uid);
         // Out of view it starts again when it comes back; in view, when
         // asked: a page that ends its process each time must not go on.
         let ended = move |why: String| {

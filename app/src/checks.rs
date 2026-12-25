@@ -52,6 +52,9 @@
 //!   document, unsaved, logged `agent-edit: added CELL` or
 //!   `agent-edit: refused: WHY`;
 //!   `agent-delete ID`: an agent's `delete_cell` of cell ID, logged so too;
+//! - `pages-loaded`: the web pages in view under a Quarto page's chunks
+//!   have loaded, as WebKit says outside tests; `pages-settle`: log how
+//!   many of those alive have yet to settle (`quarto_page::live`);
 //! - `scroll Y`: scroll the cells to Y points from their top;
 //! - `window`: Window → New Window (Welcome); `close`: close the
 //!   project (its capsule's ×); `projects`: log the main window's
@@ -672,6 +675,13 @@ async fn run(dir: &std::path::Path, line: &str) {
                 None => "document: none".to_string(),
             };
             log(dir, &said);
+            return;
+        }
+        // A test's driver runs no WebKit to say that a page loaded.
+        "pages-loaded" => wb().page.pages_loaded(),
+        "pages-settle" => {
+            let left = wb().page.pages_to_settle();
+            log(dir, &format!("pages-settle: {left} left"));
             return;
         }
         "autosave" => {

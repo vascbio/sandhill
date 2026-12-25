@@ -2,7 +2,8 @@
 //! (`docs/design/done/quarto-page-plan.md`, phase 4), with a real Python kernel,
 //! a home and a daemon of the test's own. The test Python has no plotly,
 //! altair or pandas: chunks send what those send, by hand. The headless
-//! driver runs no WebKit, so what is told here is that a page's view stays
+//! driver runs no WebKit, so the check aid says when a page has loaded, and
+//! what is told here is that a page's view stays
 //! the same one: a web view keeps what the reader did in it as long as it
 //! is there (the real windows are in the plan).
 //!
@@ -34,12 +35,14 @@ use nsh_testing::{LayoutNode, TouchAction, TouchPointer};
 mod common;
 mod support;
 
+use support::document::check;
 use support::left::{GENES, LONG, Screen, start};
 use support::web::kept;
 
 const PAGE: &str = "id:quarto-page";
 const RUN: Duration = Duration::from_secs(120);
-/// A page this long in view is kept when it is left (`live::SETTLE`).
+/// A page that has loaded and is this long in view is kept when it is left
+/// (`live::SETTLE`).
 const SETTLED: Duration = Duration::from_millis(1300);
 
 /// What a chunk sends: an HTML page, a plotly figure as data, a page as
@@ -108,6 +111,21 @@ impl Pages {
     fn view(&mut self, gene: &str) -> NodeId {
         self.s.wait_for(&page_of(gene));
         self.s.app.screen().id(&page_of(gene)).unwrap()
+    }
+
+    /// The pages on screen have loaded, and stay there until they are kept.
+    fn settle(&mut self) {
+        let end = Instant::now() + LONG;
+        loop {
+            self.s.say("pages-loaded");
+            let asked = "pages-settle";
+            let left = check(&self.s.checks, &mut self.s.sent, asked, "pages-settle: ");
+            if left.contains("pages-settle: 0 left") {
+                return;
+            }
+            assert!(Instant::now() < end, "{left}");
+            self.s.app.wait(Duration::from_millis(100)).unwrap();
+        }
     }
 
     /// Every page there is, with the result it is in, and whether it is
@@ -183,32 +201,39 @@ fn a_page_stays_as_the_reader_left_it() {
     let first = p.view("TP53");
     let (here, away) = (Some((first, false)), Some((first, true)));
     // The next one is below the screen: its place says it loads.
-    p.s.app.wait(SETTLED).unwrap();
+    p.settle();
     assert_eq!(p.page("EGFR"), None, "it started before it was on screen");
     // One that is still being read as the reader goes on (the daemon is held
-    // still) starts afresh once they are back.
+    // still) starts afresh once they are back, however long they waited.
     let daemon = serve.id() as i32;
     // SAFETY: plain signals to this test's own daemon.
     unsafe { libc::kill(daemon, libc::SIGSTOP) };
     p.show("DUSP1");
-    p.s.app.wait(Duration::from_millis(500)).unwrap();
+    p.s.app.wait(SETTLED).unwrap();
     assert_eq!(p.page("DUSP1"), None, "there before it was read");
     p.show("TP53");
     unsafe { libc::kill(daemon, libc::SIGCONT) };
     p.s.app.wait(Duration::from_millis(800)).unwrap();
     assert_eq!(p.page("DUSP1"), None, "made out of view");
-    let from = Instant::now();
+    // So does one that is read and has not loaded yet.
     p.show("DUSP1");
     p.view("DUSP1");
-    // Left as soon as it is there, it isn't kept; after a while it is. (On
+    p.s.app.wait(SETTLED).unwrap();
+    p.show("TP53");
+    assert_eq!(p.page("DUSP1"), None, "kept before it had loaded");
+    p.show("DUSP1");
+    p.view("DUSP1");
+    // Left as soon as it has loaded, it isn't kept; after a while it is. (On
     // a busy Mac getting away may take that while.)
+    let from = Instant::now();
+    p.s.say("pages-loaded");
     p.show("TP53");
     if from.elapsed() < Duration::from_secs(1) {
         assert_eq!(p.page("DUSP1"), None, "kept before it had settled");
     }
     p.show("DUSP1");
     let dusp1 = p.view("DUSP1");
-    p.s.app.wait(SETTLED).unwrap();
+    p.settle();
     p.show("TP53");
     assert_eq!(p.page("DUSP1"), Some((dusp1, true)), "not kept");
     // Typing in the text above it.
@@ -275,7 +300,7 @@ fn a_page_stays_as_the_reader_left_it() {
     for gene in &GENES[1..] {
         p.show(gene);
         let view = p.view(gene);
-        p.s.app.wait(SETTLED).unwrap();
+        p.settle();
         seen.push((gene, view));
         assert!(p.pages().len() <= 6, "alive: {:?}", p.pages());
     }

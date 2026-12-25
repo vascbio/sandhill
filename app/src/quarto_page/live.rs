@@ -1,8 +1,8 @@
 //! Which web pages of a Quarto page are alive: a web page or an HTML widget
 //! under its chunk runs in a WebKit process of its own, which holds what
 //! the reader turned, zoomed or filtered in it and tens of megabytes. One
-//! starts once it has been in view for a moment. Once it has settled there
-//! ([`SETTLE`]) it stays, also while it is out of view, in a fold or under a
+//! starts once it has been in view for a moment. Once it has loaded and
+//! settled there ([`SETTLE`]) it stays, also while it is out of view, in a fold or under a
 //! folded result (its block is kept made:
 //! [`nsh_base::EditorBlock::keep`]). Past [`MOST`] of them one out of view
 //! is let go, the longest unseen first, and those the reader pressed in only
@@ -23,8 +23,9 @@ pub const MOST: usize = 6;
 /// scrolling past many starts none.
 pub(super) const REST: Duration = Duration::from_millis(150);
 
-/// How long a page is in view, since it was made and since it last loaded,
-/// before it is kept out of view. In one trial three pages left within 0.4
+/// How long a page is in view, since it last loaded, before it is kept out
+/// of view. One that has not loaded is never kept: it would load where nobody
+/// sees it, in a place that one the reader looked at may need. In one trial three pages left within 0.4
 /// seconds of loading never drew again (2026-12-25; it could not be brought
 /// about again, and why is not known). One left sooner than this starts
 /// afresh: the reader has done nothing in it.
@@ -33,7 +34,7 @@ pub(super) const SETTLE: Duration = Duration::from_secs(1);
 /// How far a page has come. In the order they are let go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Stage {
-    /// Just made or loaded: not kept out of view.
+    /// Not loaded yet, or just now: not kept out of view.
     New,
     Settled,
     /// The reader pressed in it: it may have been turned or filtered.
@@ -49,6 +50,8 @@ struct Alive {
     /// the same block.
     uid: u64,
     stage: Stage,
+    /// How often it has loaded.
+    loads: u32,
 }
 
 /// The pages of `alive`, the longest unseen first, to let go: never one in
@@ -110,8 +113,13 @@ impl Live {
     pub(super) fn starts(&self, block: SharedString) -> u64 {
         let uid = self.next.get();
         self.next.set(uid + 1);
-        let stage = Stage::New;
-        self.change(|alive| alive.push(Alive { block, uid, stage }));
+        let page = Alive {
+            block,
+            uid,
+            stage: Stage::New,
+            loads: 0,
+        };
+        self.change(|alive| alive.push(page));
         uid
     }
 
@@ -121,28 +129,54 @@ impl Live {
         self.change(|alive| alive.retain(|page| page.uid != uid));
     }
 
+    /// How often the page `uid` has loaded, tracked.
+    pub(super) fn loads(&self, uid: u64) -> u32 {
+        let of = |alive: &Vec<Alive>| alive.iter().find(|p| p.uid == uid).map(|p| p.loads);
+        self.alive.with(of).unwrap_or_default()
+    }
+
     /// The page `uid` loaded: it has to settle (again).
     pub(super) fn loaded(&self, uid: u64) {
-        self.comes(uid, |stage| match stage {
-            Stage::Used => Stage::Used,
-            _ => Stage::New,
+        self.comes(uid, |page| {
+            page.loads += 1;
+            if page.stage == Stage::Settled {
+                page.stage = Stage::New;
+            }
         });
     }
 
-    /// The page `uid` was in view for [`SETTLE`].
+    /// Every page in view that has not loaded has now: for the check aid, as
+    /// a test's driver runs no WebKit to say so.
+    pub(super) fn all_loaded(&self) {
+        let alive = self.alive.get_untracked();
+        let waits = |page: &&Alive| {
+            page.loads == 0 && self.in_view.with_untracked(|v| v.contains(&page.block))
+        };
+        for page in alive.iter().filter(waits) {
+            self.loaded(page.uid);
+        }
+    }
+
+    /// How many are alive and have not settled: for the check aid.
+    pub(super) fn unsettled(&self) -> usize {
+        let new = |alive: &Vec<Alive>| alive.iter().filter(|p| p.stage == Stage::New).count();
+        self.alive.with_untracked(new)
+    }
+
+    /// The page `uid` was in view for [`SETTLE`] after it loaded.
     pub(super) fn settled(&self, uid: u64) {
-        self.comes(uid, |stage| stage.max(Stage::Settled));
+        self.comes(uid, |page| page.stage = page.stage.max(Stage::Settled));
     }
 
     /// The reader pressed in the page `uid`.
     pub(super) fn used(&self, uid: u64) {
-        self.comes(uid, |_| Stage::Used);
+        self.comes(uid, |page| page.stage = Stage::Used);
     }
 
-    fn comes(&self, uid: u64, to: impl Fn(Stage) -> Stage) {
+    fn comes(&self, uid: u64, change: impl Fn(&mut Alive)) {
         self.change(|alive| {
             if let Some(page) = alive.iter_mut().find(|page| page.uid == uid) {
-                page.stage = to(page.stage);
+                change(page);
             }
         });
     }
@@ -182,7 +216,12 @@ mod tests {
 
     fn page(uid: u64, stage: Stage) -> Alive {
         let block = format!("{uid}/out/0").into();
-        Alive { block, uid, stage }
+        Alive {
+            block,
+            uid,
+            stage,
+            loads: 1,
+        }
     }
 
     #[test]

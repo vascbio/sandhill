@@ -676,6 +676,12 @@ reads what the daemon keeps, by its run.
   first, and one the reader pressed in only when no other is left. A page
   only turned with the wheel counts as not pressed in. One not running says
   "Loading the page…" for a moment when it comes into view.
+  [2026-12-25, found by `quarto_web_results.rs` failing now and then on a
+  busy Mac: the second was counted from when the page started, also while it
+  was still loading. So a slow page left before it had come was kept, loaded
+  where nobody saw it, and took one of the six places. Now the second starts
+  when it has loaded, as written here, and one left before that starts again
+  on the way back.]
 - **Why a second**: in one trial (a debug build, the Mac busy) three pages
   that were left within 0.4 seconds of loading stayed blank, also after
   coming back. It did not happen again in about 200 tries, also with the

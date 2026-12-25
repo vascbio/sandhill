@@ -168,6 +168,16 @@ impl Page {
         }
     }
 
+    /// The web pages in view have loaded, and how many have yet to settle:
+    /// for the check aid ([`live::Live::all_loaded`]).
+    pub fn pages_loaded(&self) {
+        self.live.all_loaded();
+    }
+
+    pub fn pages_to_settle(&self) -> usize {
+        self.live.unsettled()
+    }
+
     fn fresh_key(&self) -> u64 {
         let key = self.inner.next_key.get() + 1;
         self.inner.next_key.set(key);
