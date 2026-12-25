@@ -1295,7 +1295,7 @@ mod tests {
             skips::test(skips::r());
             return;
         };
-        if !r_has(&r, &["jsonlite", "ggplot2"]) {
+        if !r_has(&r, &["jsonlite", "ggplot2", "PubOmixR"]) {
             return;
         }
         let dir = tempfile::tempdir().unwrap();
