@@ -152,7 +152,9 @@ A thread also waits for its turn, since one full run goes at a time. On
 25 December one of them stood in that queue for 48 minutes. A shorter run
 shortens the queue as well.
 
-### 2.2 What `tools/test.sh` would do
+### 2.2 What `tools/test.sh` does
+
+Built as step 1. Section 11 says what came out otherwise than planned.
 
 It keeps its name, its arguments and its summary of skipped tests:
 
@@ -163,7 +165,9 @@ It keeps its name, its arguments and its summary of skipped tests:
 3. The small tests of a crate stay one program with its own threads: they take
    seconds. Every other test is a process of its own (`PROGRAM --exact NAME`).
 4. The processes run N at a time, the longest first, by the times of the last
-   run on this computer (`target/test-times.tsv`, never committed).
+   runs on this computer (`sandhill-test-times.tsv` beside the repository's
+   history, never committed, so that a new working folder has them at once).
+   GitHub's machines start without it, so there the order is the programs'.
 5. **N is 16 on this Mac and the number of cores on GitHub's machines** (4 on
    Linux, 3 on a Mac), unless `SANDHILL_TESTS_AT_ONCE` says otherwise.
 6. The small tests get a disk in memory for their temporary folder where that
@@ -216,9 +220,9 @@ with a small margin of time.
 | --- | --- | --- |
 | `guide_ai_cells::the_ai_works_the_single_cell_guide_in_r` | a notice ("… finished in …") still lies over Send when it is pressed | wait until the notice is gone |
 | `step_runs::tables::on_another_disk::the_new_ones_are_put_in_place_as_one` | it kills the daemon in a pause of 150 ms between two files, and comes one file too late | the daemon holds after that file until the test lets it go on |
-| `console_prompt_python::the_console_continues_unfinished_python_while_the_kernel_is_busy` | it types while Python sleeps for 6 s, which are over | Python waits for a file |
-| `guide_stop::stop_after_a_changed_choice_shows_the_older_cells_again` | Run pressed right after R was killed ends with "R stopped before this step finished". Failed also two at a time | look first whether Sandhill is at fault: 4f90dc18 (ai-qpcr-wb) or 5137d62d (python) may have mended it |
-| `guide_ai_late`, three tests | "I stopped waiting." All three failed at 10 at once, one of them also two at a time, none at 20 | cause not found yet |
+| `console_prompt_python::the_console_continues_unfinished_python_while_the_kernel_is_busy` | it types while Python sleeps for 6 s, which are over | Python waits for a file, and the test until its code is sent |
+| `guide_stop::stop_after_a_changed_choice_shows_the_older_cells_again` | Run pressed right after R was killed ends with "R stopped before this step finished". Failed also two at a time | wait until the window knows that R is gone: Sandhill looks every two seconds, and what it says before that is right |
+| `guide_ai_late`, three tests | "I stopped waiting." All three failed at 10 at once, one of them also two at a time, none at 20 | three moments that the test didn't wait for: section 11 |
 | `step_runs_figures::a_figure_saved_from_the_signal_opens_in_the_plot_window` | a fault in Sandhill: a figure was saved before R had started | mended by 173a9d92 (ai-qpcr-wb) |
 | `qpcr_draw_errors::reference_genes_says_when_r_stopped` (at 10 at once) | a fault in Sandhill: it didn't say that R stopped just before a step's first line | mended by 4f90dc18 (ai-qpcr-wb) |
 
@@ -565,3 +569,99 @@ To go into CLAUDE.md under Conventions, with step 1:
 - **The near copies.** None was joined, and each has to be read when it is.
 - **Real R packages that a test lacks here**: 28 of the 386 skipped all or
   part of their checks, as they do in every run on this Mac.
+
+## 11. Step 1 as built (2026-12-25)
+
+`tools/test.sh` still says what was skipped; `tools/run_tests.py` runs the
+tests (Python 3.9 or later, nothing to install). `crates/proto/tests/run_tests.rs`
+checks both with a stand-in for cargo.
+
+**The full run** (25 December, `tools/test.sh --both` through the lock, 16 at
+once, on a Mac that other threads compiled on, and for its first two minutes
+beside repeats of my own: load 30 to 105. It was made before ai-qpcr-wb came in
+and before the last tests were mended; after that only the tests touched and
+those that had failed ran again):
+
+| | |
+| --- | --- |
+| Tests in `cargo test`'s own lists | 1,986 + 1,913 = 3,899, each of them in the script's lists by name |
+| Ran | 3,880; the other 19 run only by hand |
+| On the clock | 15.3 minutes; 201.7 added up |
+| Failed | 16; 146 more were skipped, which the end of the run lists |
+
+Added up it is more than the 108 minutes measured alone: beside others each
+test takes longer. The 16:
+- **Too little time on a busy Mac (9), mended.** Six passed, and then failed
+  because the cleanup of their processes had 3 seconds; one gave R 15 seconds to
+  say which packages it has; one pressed a switch while its page was read again;
+  and `figure_options` in the app opened a figure before the page had read its
+  new picture, and got the stand-in of 1 × 1 point, too small to be saved.
+- **Mended by ai-qpcr-wb since (2):** `step_runs_figures` and `window_frame`.
+- **From how this run was started (2):** `own_lock` and `own_environment` lock R
+  and Python in, which can't be done inside the lock this run was itself in.
+  Outside it both pass.
+- **This Mac (2):** `figure_options::no_figure_has_bold_text`, as before; and
+  `guided::pubomixr_styles_a_grouped_plot_in_a_real_r_session`, since the
+  PubOmixR beside Sandhill is 0.3.5 and Sandhill wants 0.3.9.
+- **Left for ai-3 (1):** `quarto_web_results`, whose file that branch changes.
+  Alone it passed four times of four: it fails on a busy Mac.
+
+**The 146 skipped** weren't compared with an earlier full run, of which no list
+was kept. Most name a program, a folder or a server that this Mac lacks or that
+wasn't given. The nine of `qpcr_r` and two of `guided` say that R lacks ggplot2,
+which other tests in the same run used: by their own code they look only at the
+library that comes with R, never at Juanjose's. So they never run here, also not
+alone on a calm Mac, unless `SANDHILL_TEST_RSCRIPT` names an R that has ggplot2
+and jsonlite in its own library.
+
+**Two more that another thread saw fail once on a busy Mac:**
+`step_runs::a_step_outlives_its_daemon` passed in the full run and after it; its
+limits of 10 and 30 seconds, now longer, are the likely cause.
+`undo_goes_on_with_its_cell_out_of_view` passed 72 times, 24 at once; cause not
+found.
+
+A test broken on purpose is reported with what it printed, its name at the end
+and the line that runs it again; the run ends as failed.
+
+**What a thread types:** `tools/test.sh --workspace` for the daemon's side,
+`tools/test.sh --both` for both sides in one turn, or as before with names. A
+run with more than 100 tests of their own waits for the lock
+`/private/tmp/sandhill-full-tests.lock` by itself, after it has built, and
+builds again if it had to wait. One started with `lockf` on the same file, as
+the rule was until now, goes on without waiting for itself.
+
+**Otherwise than planned:**
+- The seconds of the last run are kept beside the repository's history, not in
+  `target/`: each thread has a new working folder, whose `target/` is empty.
+- The disk in memory has the Mac's own format, APFS. A file saved for good took
+  0.2 ms there and 4.7 ms on the real disk.
+- All tests run whatever fails, also without `--no-fail-fast`.
+- The Mac's `/usr/bin/python3` sets the paths of Apple's compiler for whatever
+  it starts, and cargo then builds the libraries in C, and all that uses them,
+  again. The script starts the Python behind it, so that `cargo test`, `cargo
+  clippy` and `tools/test.sh` share what they built.
+
+**The tests that a slow moment broke (section 2.3):**
+- The daemon now stops before each change as it puts a step's files in place,
+  and goes on when the test takes a file away. The tests that kill it there no
+  longer count on 150 ms.
+- `guide_ai_late` pressed Conversations before the new conversation had begun:
+  Sandhill shows it then and closes the list. It waited one second for an
+  agent's line to close, which on a busy Mac took longer; the card says when it
+  has. And it pressed Send while that was still off. Before the mends 3 of 25
+  runs failed on the busy Mac, after them none of 32.
+- `guide_stop` and `console_prompt_python`: as in section 2.3. Before the wait
+  for R's end, 5 of 12 failed while three threads compiled; after it, none of
+  12. The Console's: none of 30.
+- `staged::a_requests_files_go_here_and_are_told_of_where_they_will_be`, a small
+  test of 23 December, passed only where the temporary folder is reached
+  through a link, as on a Mac. It would have failed at the next push, on Linux.
+- Three more came mended with ai-qpcr-wb: `step_runs_figures`,
+  `qpcr_draw_errors` and `guide_ai_cells`.
+- A limit that only stops a test that is stuck is long now: 60 seconds for a
+  test daemon to answer (it was 10) and for the cleanup (3), 120 for a step to
+  end in `step_runs` (30) and for R to say which packages it has (15). A test
+  ends as soon as it has what it waits for, so none of them became slower.
+
+**Not tried:** GitHub. The runner's test passed with `dash` for `sh` and with
+Python 3.13, as on Ubuntu; the folder in memory on Linux (`/dev/shm`) was not.
