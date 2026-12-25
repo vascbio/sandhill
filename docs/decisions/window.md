@@ -2282,6 +2282,15 @@ test chosen from the design, a figure with its marks).
   means. Recalculate for a smaller shared control. Count a descriptive
   sham separately and give no power claim for it. Explain combinations
   without a matching analysis before giving any count.
+- Sample size, step 3 (Juanjose, 2026-12-25, Q1832 A). Keep a
+  fixed-day event percentage separate from the event-free percentage
+  at follow-up. Scan integer counts for two-sided Fisher and show dips.
+  For time to an event, show Schoenfeld events before animal counts.
+  Confirm with the unweighted log-rank rule used in Compare groups,
+  including ties and independent censoring. Apply Holm across all pairs
+  for three groups. Count deaths under study as events. Stop for
+  competing deaths, crossing risks or related dropout. Use the existing
+  Statistics package notice for missing survival (Q1072).
 - The ways in: Start an Analysis ▸ "a table someone gave me" gains New
   Table… (its new line, "A table of numbers: someone's results, or my
   own measurements", is a proposal); Images, blots and qPCR gains a last

@@ -6244,6 +6244,26 @@ async fn sample_size_real_r() {
     .await;
     assert_eq!(project.read().await.steps[0].facts["total"], 38);
     assert_eq!(project.read().await.steps[0].facts["n"], 17);
+    for (design, rates, total) in [("binary", "20,80", 28), ("time", "40,75", 62)] {
+        if design == "time" && !r.missing(&["survival"]).await.is_empty() {
+            skips::part("time to event", skips::r_packages("survival"));
+            continue;
+        }
+        let plan = serde_json::json!({"design":design,"rates":rates,"purpose":"next","unit":"animal","cause":"death","outcome":"Death","origin":"Entry","days":"30","step":"1","hazards":"constant","source":"Synthetic","power":"80","alpha":"5","loss":"10","fixed":"14"});
+        common::steps::carried(
+            &client,
+            &project.folder,
+            StepRunStart {
+                session: project.session.clone(),
+                step: Some(GuidedStepId::Quality),
+                words: "Calculating sample size…".into(),
+                requests: vec![QuickRequest::SampleSize { plan }],
+                ..Default::default()
+            },
+        )
+        .await;
+        assert_eq!(project.read().await.steps[0].facts["total"], total);
+    }
     for (design, comparison, means, total) in [
         ("groups", "control", "0,10,20", 69),
         ("factor", "interaction", "0,10,0,20", 144),
@@ -6299,7 +6319,7 @@ async fn sample_size_helpers_stay_private() {
     let code = format!(
         r#"
 helpers <- c("size_groups", "size_family", "size_number", "size_prepare",
-             "size_sd", "sandhill_size", "sandhill_size_core")
+             "size_sd", "sandhill_size", "sandhill_size_core","size_events","event_time","event_binary","event_rank")
 size_groups <- function() "mine"
 size_sd <- 42
 check_names <- function() {{
@@ -6316,6 +6336,10 @@ plan <- list(purpose="next",unit="animal",design="groups",names="A,B,C",
 answer <- sandhill_quick(list(action="sample_size",plan=plan))
 stopifnot(answer$facts$n==22, !is.null(answer$facts$n))
 check_names()
+requireNamespace <- function(package, ...) if (package=="survival") FALSE else base::requireNamespace(package,...)
+missing <- tryCatch(sandhill_quick(list(action="sample_size",plan=list(design="time"))),
+                    sandhill_missing_packages=function(e) e$packages)
+stopifnot(identical(missing,"survival"))
 "#,
         define_code()
     );

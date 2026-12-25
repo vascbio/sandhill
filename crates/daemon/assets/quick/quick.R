@@ -6197,7 +6197,10 @@ sandhill_quick <- local({
     list(plots = character())
 
   run <- function(request, render) {
-    if (request$action == "sample_size") return(sandhill_size(request$plan))
+    if (request$action == "sample_size") {
+      if (identical(request$plan$design,"time")) need_packages("survival")
+      return(sandhill_size(request$plan))
+    }
     if (request$action == "sheets") {
       need_packages("readxl")
       sheets <- tryCatch(readxl::excel_sheets(request$file), error = function(e) fail("Could not read the workbook."))

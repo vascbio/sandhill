@@ -17,11 +17,17 @@ fn family(a: &Value) -> bool {
     matches!(a["design"].as_str(), Some("groups" | "factor"))
 }
 
+fn endpoint(a: &Value) -> bool {
+    matches!(a["design"].as_str(), Some("binary" | "time"))
+}
+
 fn allowed(a: &Value) -> bool {
     a["purpose"] == "next"
         && (a["unit"] == "animal"
             || family(a) && matches!(a["unit"].as_str(), Some("cage" | "litter")))
         && a["batch"] != "confounded"
+        && (!endpoint(a) || matches!(a["cause"].as_str(), Some("death" | "other")))
+        && (a["design"] != "time" || a["hazards"] == "constant")
 }
 
 fn change(step: &mut GuidedStep, key: &str, value: &str) {
@@ -36,6 +42,9 @@ fn change(step: &mut GuidedStep, key: &str, value: &str) {
         }
     }
     if key == "design" {
+        if endpoint(&plan) || !plan["cause"].is_null() && plan["cause"] != "" {
+            plan["outcome"] = json!("");
+        }
         plan["spread"] = json!("sd");
         for (k, v) in [
             (
@@ -59,6 +68,12 @@ fn change(step: &mut GuidedStep, key: &str, value: &str) {
             ("pairs", ""),
             ("capacity", ""),
             ("cluster", ""),
+            ("cause", ""),
+            ("rates", ""),
+            ("days", ""),
+            ("step", "1"),
+            ("origin", ""),
+            ("hazards", ""),
         ] {
             plan[k] = json!(v);
         }
@@ -192,6 +207,13 @@ pub(super) fn body(s: &Shown, step: &GuidedStep) -> View {
                 ("groups", "Groups and surgery days"),
                 ("factor", "Two factors"),
             ],
+        ))
+        .child(options(
+            "design",
+            &[
+                ("binary", "Yes or no by a set day"),
+                ("time", "Time to an event"),
+            ],
         ));
     page = page
         .child(bold("What counts as one observation?"))
@@ -222,8 +244,59 @@ pub(super) fn body(s: &Shown, step: &GuidedStep) -> View {
         return page.child(prose("Confirm the study and independent unit first."));
     }
     let multi = family(&a);
-    let paired = !multi && a["design"] != "independent";
-    if multi {
+    let event = endpoint(&a);
+    let time = a["design"] == "time";
+    let paired = !event && !multi && a["design"] != "independent";
+    if event {
+        page = page
+            .child(input("outcome", "Event", "What will count as an event?"))
+            .child(input(
+                "origin",
+                "Starting point",
+                "When does follow-up start?",
+            ))
+            .child(bold("What if an animal dies?"))
+            .child(options(
+                "cause",
+                &[
+                    ("death", "Death is the event"),
+                    ("other", "No competing deaths"),
+                    ("competing", "Death can prevent the event"),
+                ],
+            ));
+        if a["cause"] == "competing" {
+            return page.child(prose("Death from another cause can prevent the event. This needs a competing risks analysis. Counting these deaths as losses could bias the result."));
+        }
+        if a["cause"] == "death" {
+            page = page.child(prose(
+                "Count deaths from surgery as events. Leave them out of losses.",
+            ));
+        }
+        if time {
+            page=page.child(prose("Assume a constant event rate in each group and unrelated dropout. Follow animals until the event or last observation."))
+            .child(options("hazards",&[("constant","Fits this study"),("cross","Rates cross or dropout is related")]));
+            if a["hazards"] == "cross" {
+                return page.child(prose("A single hazard ratio cannot describe crossing risks. Related dropout also needs a different analysis."));
+            }
+            page = page
+                .child(input(
+                    "days",
+                    "Follow-up days",
+                    "One duration or equally likely durations, e.g. 30, 20",
+                ))
+                .child(input("step", "Record every (days)", "Use equal intervals"))
+                .child(input(
+                    "rates",
+                    "Event-free (%)",
+                    "Still event-free at the longest follow-up, in group order",
+                ));
+        } else {
+            page=page.child(input("days","Assessment day","Days from the starting point"))
+                .child(input("rates","With event (%)","Expected percentage in each group, separated by commas"))
+                .child(prose("An unknown outcome cannot count as a no. Only include losses unrelated to the outcome."));
+        }
+        page=page.child(prose("Use two or three independent groups of equal size. Enter groups 1 and 2 first for the planned comparison. With three groups, Holm adjusts all pairs."));
+    } else if multi {
         let factor = a["design"] == "factor";
         let clusters = a["unit"] != "animal";
         if clusters {
@@ -382,7 +455,15 @@ pub(super) fn body(s: &Shown, step: &GuidedStep) -> View {
         }
     }
     page = page
-        .child(input("source", "Source", "Study or pilot behind the SD"))
+        .child(input(
+            "source",
+            "Source",
+            if event {
+                "Study or pilot behind the percentages"
+            } else {
+                "Study or pilot behind the SD"
+            },
+        ))
         .child(prose(if multi && a["comparison"] != "interaction" {
             "Use two-sided comparisons."
         } else {
@@ -392,14 +473,22 @@ pub(super) fn body(s: &Shown, step: &GuidedStep) -> View {
         .child(input("alpha", "False positive (%)", "Two-sided alpha"))
         .child(input(
             "loss",
-            if a["batch"] == "block" {
+            if time {
+                "Dropout (%)"
+            } else if event {
+                "Unknown (%)"
+            } else if a["batch"] == "block" {
                 "Block loss (%)"
             } else if paired {
                 "Pair loss (%)"
             } else {
                 "Loss (%)"
             },
-            if multi && a["batch"] != "block" {
+            if time {
+                "By the longest follow-up if no event occurred"
+            } else if event {
+                "Expected share without a known outcome"
+            } else if multi && a["batch"] != "block" {
                 "One rate or comma-separated rates in group order"
             } else {
                 "Expected loss, including exclusions"
@@ -414,7 +503,11 @@ pub(super) fn body(s: &Shown, step: &GuidedStep) -> View {
             } else {
                 "Available per group"
             },
-            "Evaluable units for the reverse calculation",
+            if time {
+                "Starting count for the reverse calculation"
+            } else {
+                "Evaluable units for the reverse calculation"
+            },
         ))
         .child(after_stop(s, step));
     if let Some(err) = &s.q.error {
@@ -441,7 +534,8 @@ fn results(step: &GuidedStep, stale: bool, width: f32) -> View {
         _ => &Value::Null,
     };
     let multi = f["family"] == true;
-    let paired = !multi && original["design"] != "independent";
+    let event = f["endpoint"] == true;
+    let paired = !event && !multi && original["design"] != "independent";
     let units = if multi {
         "units per full group"
     } else if paired {
@@ -450,7 +544,32 @@ fn results(step: &GuidedStep, stale: bool, width: f32) -> View {
         "per group"
     };
     let fixed = original["fixed"].as_str().unwrap_or_default();
-    let mut panel = if multi {
+    let mut panel = if event {
+        let mut result = column()
+            .gap(px(look::GAP_8))
+            .child(prose(string("test")))
+            .child(prose(string("summary")))
+            .child(bold(format!(
+                "{} per group · {:.2}% power",
+                f["n"],
+                100. * value("power")
+            )))
+            .child(bold(format!(
+                "Prepare {} per group · {} animals in total",
+                f["prepare"], f["total"]
+            )));
+        for key in ["dip", "evidence", "neighbours", "assumptions"] {
+            if !string(key).is_empty() {
+                result = result.child(prose(string(key)));
+            }
+        }
+        result
+            .child(bold(format!(
+                "With {fixed} per group · {:.2}% power",
+                100. * value("fixed_power")
+            )))
+            .child(prose(string("reverse")))
+    } else if multi {
         column().gap(px(look::GAP_8))
         .child(bold(format!("Prepare {} animals in total",f["total"])))
         .child(prose(string("test")))
@@ -479,7 +598,7 @@ fn results(step: &GuidedStep, stale: bool, width: f32) -> View {
                 panel = panel.child(prose(string(key)));
             }
         }
-    } else {
+    } else if !event {
         if f["small"] == true {
             panel = panel.child(line(
                 "A small pilot gives an uncertain SD. Try a range before deciding.",
@@ -633,6 +752,31 @@ mod tests {
         a["purpose"] = json!("next");
         a["unit"] = json!("well");
         assert!(!allowed(&a));
+    }
+
+    #[test]
+    fn sample_size_event_plans_need_independent_follow_up() {
+        let mut s = GuidedStep::new(GuidedStepId::Quality);
+        for (key, value) in [
+            ("purpose", "next"),
+            ("unit", "animal"),
+            ("design", "binary"),
+            ("rates", "20,80"),
+            ("cause", "competing"),
+        ] {
+            change(&mut s, key, value);
+        }
+        assert!(!allowed(&draft(&s)));
+        change(&mut s, "cause", "death");
+        assert!(allowed(&draft(&s)));
+        change(&mut s, "design", "time");
+        assert_eq!(draft(&s)["rates"], "");
+        change(&mut s, "cause", "other");
+        assert!(!allowed(&draft(&s)));
+        change(&mut s, "hazards", "constant");
+        assert!(allowed(&draft(&s)));
+        change(&mut s, "hazards", "cross");
+        assert!(!allowed(&draft(&s)));
     }
 
     #[test]

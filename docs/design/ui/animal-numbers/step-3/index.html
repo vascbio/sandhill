@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>手术前准备多少只？第三步 · 是否发生和发生时间</title>
+<style>
+.snap{margin:1em 0;max-width:100%}.snap img{width:100%;height:auto;display:block}
+.snap .day,[data-gx-theme=light] .snap .night{display:none}
+[data-gx-theme=light] .snap .day{display:block}
+</style>
+</head>
+<body>
+<gx-page>
+<header>
+<span class="gx-eyebrow">Sandhill · 第 3 步，共 5 步</span>
+<h1>到第 30 天有没有发生？还是过了多久才发生？</h1>
+<p class="gx-lede">假设关心术后死亡。只看第 30 天的记录，术后第一天和第二十九天死亡都算一次。要看存活时间，就要记下是哪一天。这两种问题填的百分比正好相反。</p>
+</header>
+<h2>只看第 30 天</h2>
+<p>从 Start an Analysis 打开 Plan sample size。以下都是编出来的数字，只用来演示。选 Yes or no by a set day，填事件 Death，从 Surgery 开始，选 Death is the event。预计两组到第 30 天分别有 20% 和 80% 死亡，在 With event 填 20, 80。</p>
+<figure class="snap"><img class="night" src="binary-dark.png" alt="每只动物算一次。死亡是要记录的结果，不能再把它算进损失。"><img class="day" src="binary-light.png" alt="每只动物算一次。死亡是要记录的结果，不能再把它算进损失。"><figcaption>每只动物算一次。死亡是要记录的结果，不能再把它算进损失。</figcaption></figure>
+<p>希望有 85% 的把握看出这个差别，双侧误报率填 5%。预计会有 10% 的记录因无关原因缺失，填到 Unknown。手头要是每组能测到 14 只，就在 Available per group 填 14。</p>
+<h2>为什么 13 只够了，14 只反而不够？</h2>
+<p>每组测到 13 只时，把握为 86.88%。按预计损失，每组准备 15 只，共 30 只。每组测到 14 只时，把握只有 83.74%。因为有几只死亡只能是整数，加一只后，Fisher 检验判为有差别的门槛也可能跟着变。</p>
+<figure class="snap"><img class="night" src="answer-dark.png" alt="每个只数都单独算。准备数按平均损失估计，不能保证每组最后都够。"><img class="day" src="answer-light.png" alt="每个只数都单独算。准备数按平均损失估计，不能保证每组最后都够。"><figcaption>每个只数都单独算。准备数按平均损失估计，不能保证每组最后都够。</figcaption></figure>
+<p>这是规划时要知道的回落。做完实验要保留所有合格记录，不能为了凑 13 只删掉一只。</p>
+<h2>换一个例子，记录术后存活时间</h2>
+<p>选 Time to an event。仍随访 30 天，每天记录。这次假设两组第 30 天还活着的比例为 40% 和 75%，在 Event-free 填 40, 75。假设各组死亡风险随时间恒定，另有 10% 的独立失访，把握目标改为 80%。</p>
+<figure class="snap"><img class="night" src="time-dark.png" alt="失访前活了多久仍是有用的记录。填最后一次知道它还活着的日期。"><img class="day" src="time-light.png" alt="失访前活了多久仍是有用的记录。填最后一次知道它还活着的日期。"><figcaption>失访前活了多久仍是有用的记录。填最后一次知道它还活着的日期。</figcaption></figure>
+<p>先估计需要观察到 24 次死亡。按随访长度和失访率换算，初估每组 29 只。再模拟每天的记录，用 log-rank 检验核对，建议每组 31 只，共 62 只。失访已经算过了。</p>
+<figure class="snap"><img class="night" src="logrank-dark.png" alt="2 万次模拟里有 16190 次看出差别，约 80.95%。相邻只数之间有模拟误差。"><img class="day" src="logrank-light.png" alt="2 万次模拟里有 16190 次看出差别，约 80.95%。相邻只数之间有模拟误差。"><figcaption>2 万次模拟里有 16190 次看出差别，约 80.95%。相邻只数之间有模拟误差。</figcaption></figure>
+<h2>什么时候先停下来？</h2>
+<p>如果关心的是另一种事件，动物可能先因别的原因死亡，就再也看不到那件事了。选 Death can prevent the event，向导会停下来。两组风险随时间交叉、病得越重越容易失访，也不能沿用这里的算法。</p>
+<figure class="snap"><img class="night" src="warning-dark.png" alt="死亡会阻止另一件事发生时，要另外设计分析。"><img class="day" src="warning-light.png" alt="死亡会阻止另一件事发生时，要另外设计分析。"><figcaption>死亡会阻止另一件事发生时，要另外设计分析。</figcaption></figure>
+<p>这里只算两个或三个独立、等大的组。三组时把最关心的两组写在前面，三个比较一起做 Holm 校正。暂不算配对、同笼相关或不同大小的组。</p>
+</gx-page>
+</body>
+</html>
