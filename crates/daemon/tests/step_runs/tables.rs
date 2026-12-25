@@ -80,6 +80,8 @@ async fn r_kernels(kind: GuidedKind, rs: Rs) -> Vec<sandhill_proto::KernelspecIn
     kernels
 }
 
+// Only a Mac makes the small disks.
+#[cfg_attr(not(target_os = "macos"), allow(unused_mut, unused_variables))]
 async fn tables_at(kind: GuidedKind, results: Results, rs: Rs) -> Vec<Tables> {
     let mut all = Vec::new();
     for kernel in r_kernels(kind, rs).await {
@@ -94,7 +96,6 @@ async fn tables_at(kind: GuidedKind, results: Results, rs: Rs) -> Vec<Tables> {
             project
         };
         let world = World::with(GuidedLanguage::R, &kernel.name, project).await;
-        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
         let mut it = Tables::new(world, kind);
         #[cfg(target_os = "macos")]
         {
