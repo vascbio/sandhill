@@ -26,6 +26,7 @@ use tokio::task::JoinHandle;
 
 use crate::journal::{Journal, NewRun, SessionRecord, now_ms};
 use crate::kernel::{self, KernelConnection, KernelMsg};
+use crate::shown_app::App;
 use crate::sidecar::QuartoRun;
 use crate::{startup, view, viewer};
 
@@ -120,8 +121,11 @@ enum Command {
         deadline: tokio::time::Instant,
         reply: oneshot::Sender<Result<u16>>,
     },
+    /// Answers with the app that the interrupted run serves, if it does.
     Interrupt {
-        reply: oneshot::Sender<Result<()>>,
+        /// Only for this app, while its run goes on.
+        again: Option<Arc<App>>,
+        reply: oneshot::Sender<Result<Option<Arc<App>>>>,
     },
     Stop {
         run: String,
@@ -677,10 +681,26 @@ impl SessionHandle {
         .context("Ark language server startup timed out")?
     }
 
+    /// Interrupts what runs. An app that drops the interrupt is interrupted
+    /// again, after this returns (`shown_app`).
     pub async fn interrupt(&self) -> Result<()> {
         let (reply, rx) = oneshot::channel();
-        self.send(Command::Interrupt { reply }).await?;
-        rx.await.map_err(|_| ended())?
+        let again = None;
+        self.send(Command::Interrupt { again, reply }).await?;
+        let Some(app) = rx.await.map_err(|_| ended())?? else {
+            return Ok(());
+        };
+        let commands = self.commands.clone();
+        tokio::spawn(async move {
+            app.follow(async || {
+                let (reply, rx) = oneshot::channel();
+                let again = Some(app.clone());
+                let sent = commands.send(Command::Interrupt { again, reply }).await;
+                sent.is_ok() && matches!(rx.await, Ok(Ok(Some(_))))
+            })
+            .await;
+        });
+        Ok(())
     }
 
     /// Stops `run`, one of this session's, at any moment of it: also when
@@ -786,6 +806,8 @@ struct RunState {
     dropped: u32,
     again: Option<tokio::time::Instant>,
     stop: Stopping,
+    /// The app it goes on serving.
+    app: Option<Arc<App>>,
 }
 
 impl RunState {
@@ -802,6 +824,7 @@ impl RunState {
             dropped: 0,
             again: None,
             stop: Stopping::default(),
+            app: None,
         }
     }
 }
@@ -1235,8 +1258,19 @@ impl Actor {
                     }
                 }
             }
-            Command::Interrupt { reply } => {
-                let _ = reply.send(self.interrupt().await);
+            Command::Interrupt { again, reply } => {
+                let app = self
+                    .runs
+                    .values()
+                    .filter(|run| run.reply.is_none())
+                    .find_map(|run| run.app.clone())
+                    .filter(|app| again.as_ref().is_none_or(|asked| Arc::ptr_eq(app, asked)));
+                let answer = if again.is_some() && app.is_none() {
+                    Ok(None)
+                } else {
+                    self.interrupt().await.map(|()| app)
+                };
+                let _ = reply.send(answer);
             }
             Command::Stop { run, reply } => {
                 let run = self.runs.iter_mut().find(|(_, r)| r.run_id == run);
@@ -1837,7 +1871,10 @@ impl Actor {
                 content["text"] = serde_json::Value::String(left);
                 self.publish(run_id.as_deref(), msg_type, content);
             }
-            for target in pages {
+            for viewer::Named { target, app } in pages {
+                if app {
+                    self.serves(parent.as_deref(), &target);
+                }
                 // Reads the page and the files beside it.
                 let shown = tokio::task::spawn_blocking(move || viewer::display(&target))
                     .await
@@ -1847,6 +1884,9 @@ impl Actor {
             return;
         }
         let content = if matches!(msg_type, "display_data" | "execute_result") {
+            if let Some(address) = viewer::app(&content) {
+                self.serves(parent.as_deref(), address);
+            }
             viewer::name(content)
         } else {
             content
@@ -1865,6 +1905,14 @@ impl Actor {
             }
         } else if JOURNALED.contains(&msg_type) {
             self.publish(run_id.as_deref(), msg_type, content);
+        }
+    }
+
+    /// The run that `parent` asked for goes on serving the app at `address`.
+    fn serves(&mut self, parent: Option<&str>, address: &str) {
+        let parent = parent.or(self.busy.as_deref());
+        if let Some(run) = parent.and_then(|parent| self.runs.get_mut(parent)) {
+            run.app = App::at(address).map(Arc::new);
         }
     }
 

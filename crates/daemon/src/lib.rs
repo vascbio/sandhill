@@ -58,6 +58,7 @@ pub mod quirks;
 pub mod redraw;
 pub mod server;
 pub mod session;
+mod shown_app;
 pub mod sidecar;
 mod sign_in;
 pub mod signal;

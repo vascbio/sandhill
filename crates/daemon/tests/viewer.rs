@@ -421,3 +421,69 @@ async fn r_apps_open_in_the_viewer_and_stop_when_interrupted() {
         client.shutdown(&session).await.unwrap();
     }
 }
+
+/// Stop while an app prepares a page: R drops that interrupt and goes on
+/// serving, so the app is interrupted again. An app that puts its things
+/// away as it stops is left to do so.
+#[tokio::test]
+async fn an_r_app_stops_while_it_prepares_a_page_and_puts_its_things_away() {
+    let tmp = common::tempdir().unwrap();
+    let daemon = TestDaemon::start(&tmp.path().join("state")).await;
+    let names = kernels(&daemon.client().await).await;
+    let r: Vec<&str> = ["ir", "ark"]
+        .into_iter()
+        .filter(|k| names.iter().any(|n| n == k))
+        .collect();
+    common::went_without(&["ir", "ark"], &r);
+    for kernel in r {
+        let mut client = daemon.client().await;
+        let session = client.start_session(kernel, None).await.unwrap().id;
+        if !r_has(&mut client, &session, "shiny").await {
+            skips::part(
+                format!("a Shiny app in {kernel}"),
+                skips::r_packages("shiny"),
+            );
+            client.shutdown(&session).await.unwrap();
+            continue;
+        }
+        let away = tmp.path().join(format!("{kernel}-put-away"));
+        for at_a_page in [true, false] {
+            let free = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+            let port = free.local_addr().unwrap().port();
+            drop(free);
+            let code = format!(
+                "shiny::shinyApp(function(req) {{ Sys.sleep(3); shiny::h1('cranes') }}, function(input, output) {{}}, onStart = function() shiny::onStop(function() {{ Sys.sleep(2); file.create('{}') }}), options = list(port = {port}))",
+                away.display()
+            );
+            client.subscribe(&session, None).await.unwrap();
+            let run = client.execute(&session, &code, None).await.unwrap().run;
+            let until = async |client: &mut Client, wanted: &str| {
+                let seen = async {
+                    loop {
+                        let event = client.next_event().await.expect("connection closed");
+                        if event.run.as_deref() == Some(run.as_str()) && event.msg_type == wanted {
+                            break;
+                        }
+                    }
+                };
+                tokio::time::timeout(TIMEOUT, seen)
+                    .await
+                    .unwrap_or_else(|_| panic!("{kernel}, at a page {at_a_page}: no {wanted}"));
+            };
+            until(&mut client, "display_data").await;
+            // The app is at its page once it has read the request, some
+            // milliseconds after it: the page takes 3 s.
+            let mut asked = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            if at_a_page {
+                let request = "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+                asked.write_all(request.as_bytes()).await.unwrap();
+                tokio::time::sleep(Duration::from_millis(1000)).await;
+            }
+            client.interrupt(&session).await.unwrap();
+            until(&mut client, EVENT_RUN_FINISHED).await;
+            assert!(away.exists(), "{kernel}, at a page {at_a_page}");
+            std::fs::remove_file(&away).unwrap();
+        }
+        client.shutdown(&session).await.unwrap();
+    }
+}

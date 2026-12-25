@@ -467,6 +467,12 @@ by sentence); where an older plan differs, this wins.
   (Juanjose, 2026-12-16), asked of the session that ran it; once they
   are in, it says "Installed. Run it again." It runs only in R, so it
   never names missing Python packages.
+- **Stop ends a Shiny app also while it prepares a page** (2026-12-25). R
+  drops an interrupt that comes then (httpuv catches it) and the app went
+  on. Sandhill now asks the app whether it still answers, and interrupts it
+  again each time it does. One that doesn't within 10 seconds is left alone:
+  it is putting its things away (`onStop`), or is at a long page, and Stop
+  can be pressed again.
 - **Sandhill's own reads and the user's code don't stop each other**
   (Juanjose, 2026-12-24). A read is what Sandhill asks a session by itself
   (`quiet`): a table's page, Variables, Help, packages, a cell map, a figure
@@ -1045,6 +1051,8 @@ by sentence); where an older plan differs, this wins.
     scale, so the figure's heights are the tab's, in the project's colours
     and with PubOmixR's theme, with the changed regions (a triangle up or
     down beside each colour) and the genes the tab drew; no text is bold.
+    Pressed while the analysis's R is still starting, it waits for it
+    (2026-12-25; it said that R hadn't started).
     It opens in the plot window, whose Save draws it again at any size and
     format. The step's own picture, "Signal at the most changed regions",
     draws the list's first six regions each in the tab's view of it.

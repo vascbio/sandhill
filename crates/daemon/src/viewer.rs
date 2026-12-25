@@ -20,6 +20,8 @@ use crate::url::decode_legacy_lossy as decode;
 pub const MIME: &str = "application/vnd.sandhill.page+json";
 
 const START: &str = "\x1b]sandhill-page;";
+/// Before the address of an app that R goes on serving (`Named::app`).
+const APP: &str = "app=";
 const END: char = '\x07';
 
 /// The viewer for R sessions, set as they start (see `startup`): it prints
@@ -27,35 +29,43 @@ const END: char = '\x07';
 /// `browseURL()` go the same way, and the daemon sends an app's address to
 /// the Viewer and any other web page to the browser.
 pub const R: &str = r#"tryCatch(local({
-  page <- function(target) {
+  page <- function(target, app = FALSE) {
     if (!is.character(target) || length(target) != 1) stop("`url` must be a string.")
     target <- sub("^file://", "", target)
     if (!grepl("^https?://", target)) target <- normalizePath(target, mustWork = FALSE)
     show <- getOption("jupyter.base_display_func")
     if (is.function(show) && grepl("^https?://", target)) {
       # IRkernel sends what is printed once the code is done, and an app's never is.
-      show(list("application/vnd.sandhill.page+json" = list(url = target), "text/plain" = target), NULL)
+      show(list("application/vnd.sandhill.page+json" = list(url = target, app = app), "text/plain" = target), NULL)
       return(invisible())
     }
     flush(stdout())
     # IRkernel shows only stdout. Ark holds back stdout while it prints a
     # value until the value is printed, and printing a Shiny app runs it.
     to <- if (is.function(show)) stdout() else stderr()
-    cat(paste0("\033]sandhill-page;", utils::URLencode(enc2utf8(target), reserved = TRUE), "\a"), file = to)
+    cat(paste0("\033]sandhill-page;", if (app) "app=", utils::URLencode(enc2utf8(target), reserved = TRUE), "\a"), file = to)
     flush(to)
     invisible()
   }
   options(
     viewer = function(url, height = NULL, ...) page(url),
-    shiny.launch.browser = function(url) page(url),
+    shiny.launch.browser = function(url) page(url, app = TRUE),
     browser = function(url, ...) page(url)
   )
 }), error = function(e) invisible())
 "#;
 
+/// A page R named: its path or address, and whether it is an app that the
+/// run goes on serving.
+#[derive(Debug, PartialEq)]
+pub struct Named {
+    pub target: String,
+    pub app: bool,
+}
+
 /// What a stream's text names, with the text left once the names are taken
 /// out; `None` when it names no page.
-pub fn take(text: &str) -> Option<(String, Vec<String>)> {
+pub fn take(text: &str) -> Option<(String, Vec<Named>)> {
     if !text.contains(START) {
         return None;
     }
@@ -71,11 +81,22 @@ pub fn take(text: &str) -> Option<(String, Vec<String>)> {
             rest = "";
             break;
         };
-        targets.push(decode(&after[..end]));
+        let named = &after[..end];
+        let app = named.strip_prefix(APP);
+        targets.push(Named {
+            target: decode(app.unwrap_or(named)),
+            app: app.is_some(),
+        });
         rest = &after[end + END.len_utf8()..];
     }
     left.push_str(rest);
     Some((left, targets))
+}
+
+/// The address of an app that IRkernel's viewer sent as it is (see `R`).
+pub fn app(content: &Value) -> Option<&str> {
+    let page = &content["data"][MIME];
+    page["url"].as_str().filter(|_| page["app"] == true)
 }
 
 /// The display_data content for a page R named: an app on this machine
@@ -228,10 +249,15 @@ fn named(html: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    fn page(target: &str) -> Named {
+        let (target, app) = (target.into(), false);
+        Named { target, app }
+    }
+
     #[test]
     fn percent_encoding_viewer_links() {
         let text = "\x1b]sandhill-page;é+%2b%C3%A4%+A%FF%aé%ZZ%2%\x07";
-        assert_eq!(take(text).unwrap().1, ["é++ä\n�%aé%ZZ%2%"]);
+        assert_eq!(take(text).unwrap().1, [page("é++ä\n�%aé%ZZ%2%")]);
     }
 
     #[test]
@@ -243,8 +269,18 @@ mod tests {
             take(text),
             Some((
                 "before\nafter\n".to_string(),
-                vec!["/tmp/Rtmp x/viewhtml1/index.html".to_string()]
+                vec![page("/tmp/Rtmp x/viewhtml1/index.html")]
             ))
+        );
+        // An app that R goes on serving, and a page of the same name.
+        let app = "\x1b]sandhill-page;app=http%3A%2F%2F127.0.0.1%3A7123\x07\x1b]sandhill-page;app%3Dx\x07";
+        let served = Named {
+            target: "http://127.0.0.1:7123".into(),
+            app: true,
+        };
+        assert_eq!(
+            take(app),
+            Some((String::new(), vec![served, page("app=x")]))
         );
         // Cut off before its end: left alone.
         let cut = "\x1b]sandhill-page;%2Ftmp";
