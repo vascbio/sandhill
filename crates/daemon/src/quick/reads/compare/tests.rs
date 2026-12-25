@@ -526,6 +526,30 @@ fn the_reports_paragraph_waits_for_the_tick() {
     assert_eq!(report_paragraph(&project, &analysis()), None);
 }
 
+/// R before 4.4 reads what it runs 4,095 bytes at a time, and refuses a line
+/// cut in the middle of an escape such as `\n`. Sandhill's code is one line of
+/// 700 KB. `source` reads a file whole.
+#[test]
+fn an_older_r_is_given_no_line_that_it_would_cut() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let (_dir, project) = project_with(QUICK, PIPELINE);
+    let older = project.join("Rscript");
+    let last_line = r#"#!/bin/sh
+case $1 in
+  -e) echo "$2" ;;
+  *) cat "$1" ;;
+esac | LC_ALL=C awk 'length > 4095 { cut = 1 } END { print cut ? "a line was cut" : $0 }' >&2
+"#;
+    fs::write(&older, last_line).unwrap();
+    fs::set_permissions(&older, fs::Permissions::from_mode(0o700)).unwrap();
+    let said = run_changed(&project, &settings(None), Some(&older)).unwrap_err();
+    assert_eq!(
+        said.to_string(),
+        r#"source(".sandhill/compare/changed.R", keep.source = FALSE)"#
+    );
+}
+
 /// Find changed genes' own R code, on both tables, in a real R with DESeq2.
 #[test]
 fn the_changed_genes_run_on_both_tables_in_r() {

@@ -6417,10 +6417,12 @@ for (design in c("visits","batch")) {{
         define_code()
     );
     fs::write(dir.path().join("check.R"), code).unwrap();
+    // Read whole, as a kernel reads it: R before 4.4 cuts a long line of the
+    // script it is given itself.
     let output = r
         .script()
         .current_dir(dir.path())
-        .arg("check.R")
+        .args(["-e", "source('check.R')"])
         .output()
         .await
         .unwrap();

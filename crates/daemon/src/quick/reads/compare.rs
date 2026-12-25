@@ -879,8 +879,10 @@ pub(crate) fn run_changed(
         "Finding changed genes on both tables, with the same groups and settings ({} samples).",
         samples.len()
     );
+    // Read whole: R before 4.4 cuts a long line of the script it is given
+    // itself, and refuses one cut inside an escape.
     let output = Command::new(rscript)
-        .arg(SCRIPT)
+        .args(["-e", &format!("source(\"{SCRIPT}\", keep.source = FALSE)")])
         .current_dir(project)
         .output()
         .context("The analysis's R couldn't start.")?;
