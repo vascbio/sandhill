@@ -25,7 +25,7 @@
 <body>
 <gx-questions>
 <header>
-<span class="gx-eyebrow">Sandhill · 设计草案 · 只需选一个入口</span>
+<span class="gx-eyebrow">Sandhill · 设计草案 · 两个问题</span>
 <h1>动物手术要用多少只老鼠：计划</h1>
 <p class="gx-lede">假设术后第 14 天测面积。两组各用不同的老鼠，每只测一次。差 10 平方毫米才值得关注。你想有八成把握看出这个差别。</p>
 </header>
@@ -95,6 +95,36 @@
 <p>先做手术规划，随后加 RT-qPCR 和 Western blot。假设同一天取材，组织够分，各项分别要准备 19、14、17 只。每组取最大的 19 只。若要在不同日子分别取终末组织，就要分批算。每项各有八成把握，也不等于三项同时都有发现的机会是八成。</p>
 <p><strong>一只做三个复孔，仍算一只。同一份样品跑两条带，也只算一份。</strong> 独立单位也可以是一名病人或独立做的一轮实验。选做完的分析或旧表，先核对独立编号。每组才三份，波动很难估准，会给范围。</p>
 <p>你填“变成几倍”，程序按 Compare groups 实际使用的尺度计算。也能反过来填已有几份，看看多大倍数才容易看出来。</p>
+<h2>按什么顺序做</h2>
+<ol>
+<li><strong>先能用起来：</strong>两组比较、手术前后比较，用以前的表估计波动，加上损失，反过来算，英文说明。</li>
+<li><strong>更多的组：</strong>多组、两个因素（比如手术和基因型）、雌雄、分批手术、同窝同笼。</li>
+<li><strong>有或没有，和生存时间。</strong></li>
+<li><strong>同一只测很多次，</strong>和同一批动物的几种测量一起算。</li>
+<li><strong>RT-qPCR 和 Western blot，</strong>直接用做完的分析当预实验。</li>
+</ol>
+<p>每做完一步都给你看，做到哪一步都能停。不用装新的包，测序的部分不变。</p>
+<gx-wide><div class="gx-options">
+<section data-question="Q1832" data-choice="A">
+<span class="gx-ribbon">推荐</span>
+<h3>A. 五步都做</h3>
+<p>先动物手术的四种结果，最后加 RT-qPCR 和 Western blot。</p>
+</section>
+<section data-question="Q1832" data-choice="B">
+<h3>B. 先只做动物手术</h3>
+<p>做前四步，RT-qPCR 和 Western blot 以后再说。</p>
+</section>
+<section data-question="Q1832" data-choice="C">
+<h3>C. 先改计划</h3>
+<p>还不动手。把要改的写在问题下面的框里，改好再给你看。</p>
+</section>
+</div></gx-wide>
+<gx-question tag="Q1832" title="这份估算只数的计划，可以开始做吗？">
+<p>推荐 A。前四步是动物手术的四种结果，第五步是 RT-qPCR 和 Western blot。选好以后就按上面的顺序动手。</p>
+<gx-choice value="A" recommended>A. 五步都做<small>先手术，后两种检测。</small></gx-choice>
+<gx-choice value="B">B. 先只做动物手术<small>前四步。</small></gx-choice>
+<gx-choice value="C">C. 先改计划<small>把要改的写在下面的框里。</small></gx-choice>
+</gx-question>
 </gx-questions>
 <script>
 (()=>{
