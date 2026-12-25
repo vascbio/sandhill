@@ -6244,6 +6244,25 @@ async fn sample_size_real_r() {
     .await;
     assert_eq!(project.read().await.steps[0].facts["total"], 38);
     assert_eq!(project.read().await.steps[0].facts["n"], 17);
+    for (design, comparison, means, total) in [
+        ("groups", "control", "0,10,20", 69),
+        ("factor", "interaction", "0,10,0,20", 144),
+    ] {
+        let plan = serde_json::json!({"unit":"animal","purpose":"next","design":design,"source":"Synthetic pilot","outcome":"Area","sd":"10","loss":"10","alpha":"5","power":"80","fixed":"12","names":"Sham,Low,High","rows":"WT,KO","cols":"Sham,Surgery","means":means,"comparison":comparison});
+        common::steps::carried(
+            &client,
+            &project.folder,
+            StepRunStart {
+                session: project.session.clone(),
+                step: Some(GuidedStepId::Quality),
+                words: "Calculating sample size…".into(),
+                requests: vec![QuickRequest::SampleSize { plan }],
+                ..Default::default()
+            },
+        )
+        .await;
+        assert_eq!(project.read().await.steps[0].facts["total"], total);
+    }
 }
 
 #[tokio::test]

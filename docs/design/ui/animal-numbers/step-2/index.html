@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>手术前准备多少只？第二步 · 多组和两个因素</title>
+<style>
+.snap{margin:1em 0;max-width:100%}.snap img{width:100%;height:auto;display:block}
+.snap .day,[data-gx-theme=light] .snap .night{display:none}
+[data-gx-theme=light] .snap .day{display:block}
+</style>
+</head>
+<body>
+<gx-page>
+<header>
+<span class="gx-eyebrow">Sandhill · 第 2 步，共 5 步</span>
+<h1>假手术组少做一些，总数会更少吗？</h1>
+<p class="gx-lede">这个虚构例子里，三组一样大要准备 69 只。把假手术组减到另两组的一半，反倒要准备 83 只。因为两组都要和它比，对照太少，两次比较都会受影响。</p>
+</header>
+<h2>先把三组填进去</h2>
+<p>从 Start an Analysis 打开 Plan sample size，选 Groups and surgery days。术后第 14 天测面积，假手术、低剂量、高剂量的预计均值填 30、40、50。组内标准差填 10，单位都是平方毫米。这些数只为演示。</p>
+<figure class="snap"><img class="night" src="fields-dark.png" alt="把共同对照写在第一位，选 Against first group。这里每只动物独立计数。"><img class="day" src="fields-light.png" alt="把共同对照写在第一位，选 Against first group。这里每只动物独立计数。"><figcaption>把共同对照写在第一位，选 Against first group。这里每只动物独立计数。</figcaption></figure>
+<p>预计损失 10%，每天最多做 6 只，雌雄平衡后合并分析。希望每个差别各有 80% 的把握看出来，所有比较合起来的误报率控制在 5%。点 Calculate。</p>
+<h2>三组一样大</h2>
+<p>两组都和同一个假手术组比，按 Dunnett 校正。较难看出的差是 10，最后每组测到 20 只才有 81.18% 的把握。每组手术前准备 23 只，三组合计 69 只，至少排 12 天。假如每组只有 12 只可分析，这个差别的把握会降到 56%。</p>
+<figure class="snap"><img class="night" src="answer-dark.png" alt="箭头左边是最后要测到的数，右边是手术前准备的数。奇数多出来的一只在雌雄之间轮换。"><img class="day" src="answer-light.png" alt="箭头左边是最后要测到的数，右边是手术前准备的数。奇数多出来的一只在雌雄之间轮换。"><figcaption>箭头左边是最后要测到的数，右边是手术前准备的数。奇数多出来的一只在雌雄之间轮换。</figcaption></figure>
+<h2>把共同对照减半</h2>
+<p>选 Half as many in first group。要保持同样的把握，另外两组各要测到 29 只，对照组要测到 15 只。加上预计损失，分别准备 17、33、33 只。若假手术只作描述，另选 Additional descriptive sham，填准备数和理由，不把它列入比较。</p>
+<figure class="snap"><img class="night" src="half-dark.png" alt="减少对照后重新计算。结果同时列出等量分组的准备总数。"><img class="day" src="half-light.png" alt="减少对照后重新计算。结果同时列出等量分组的准备总数。"><figcaption>减少对照后重新计算。结果同时列出等量分组的准备总数。</figcaption></figure>
+<h2>换个问题，答案也会变</h2>
+<p>每两组都要比，选 Every pair，用 Tukey。只关心几对，选 Selected pairs，按组号写 1-2, 2-3，用 Holm。每对各有八成把握和一次全部看出来是两个目标。上面的三个均值改成两两比，每组 22 只时，最弱一对约 82%，全部同时检出约 64%。</p>
+<h2>手术和基因型一起看</h2>
+<p>选 Two factors。第一行野生型填 30、40，第二行敲除填 30、50。每行先填假手术，再填手术。两行分别变化 10 和 20，选 Difference between changes 问的是这两个变化相差的 10。</p>
+<figure class="snap"><img class="night" src="factor-dark.png" alt="四个均值按行填写。也可以把两行换成雌、雄。"><img class="day" src="factor-light.png" alt="四个均值按行填写。也可以把两行换成雌、雄。"><figcaption>四个均值按行填写。也可以把两行换成雌、雄。</figcaption></figure>
+<figure class="snap"><img class="night" src="interaction-dark.png" alt="比较两行变化量之差，要测到每格 32 只。预计损失一成，准备每格 36 只，共 144 只。"><img class="day" src="interaction-light.png" alt="比较两行变化量之差，要测到每格 32 只。预计损失一成，准备每格 36 只，共 144 只。"><figcaption>比较两行变化量之差，要测到每格 32 只。预计损失一成，准备每格 36 只，共 144 只。</figcaption></figure>
+<p>如果关心每种基因型各自的手术差，选 Compare within each row。两行放在一起用 Holm 校正。模拟区间只表示重复计算的误差，不能弥补预实验太小带来的不确定性。</p>
+<figure class="snap"><img class="night" src="rows-dark.png" alt="同样四格，换成分行比较，所需只数也会改变。"><img class="day" src="rows-light.png" alt="同样四格，换成分行比较，所需只数也会改变。"><figcaption>同样四格，换成分行比较，所需只数也会改变。</figcaption></figure>
+<h2>一天能做几只</h2>
+<p>只排日程选 Schedule only。若每天每组各一个独立单位，而且分析也按天配成完整一套，选 Block by day，填整套不完整的比例。容量不够一整套时会拦住。一组只在一天做，另一组只在另一天做，就分不清差别来自哪一项。</p>
+<figure class="snap"><img class="night" src="mix-dark.png" alt="分组和日期完全重合时，先调整排班。"><img class="day" src="mix-light.png" alt="分组和日期完全重合时，先调整排班。"><figcaption>分组和日期完全重合时，先调整排班。</figcaption></figure>
+<h2>处理按整笼或整窝分配</h2>
+<p>每笼 3 只、按笼给处理，先对每笼取平均。标准差也要从各笼的平均值估计。假设这个标准差为 10，每组要测到 20 笼，预计损失一成，准备每组 23 笼，三组合计 207 只。整窝同理。</p>
+<figure class="snap"><img class="night" src="units-dark.png" alt="按独立笼数算把握，再换成要准备的动物总数。"><img class="day" src="units-light.png" alt="按独立笼数算把握，再换成要准备的动物总数。"><figcaption>按独立笼数算把握，再换成要准备的动物总数。</figcaption></figure>
+<p>跨组同窝相关、缺格、三个因素和多组方差不等的设计，暂时不给只数。第一步保存的两组和配对计划仍可照常打开。</p>
+</gx-page>
+</body>
+</html>

@@ -39,3 +39,5 @@ for (i in 1:256) {
   stopifnot(abs(size_number(sprintf(" %.2f ",x),"input")-x)<1e-9,
             inherits(try(size_number(paste0(x,"x"),"input"),silent=TRUE),"try-error"))
 }
+source("crates/daemon/assets/quick/sample-groups.R")
+source("tools/animal-numbers/groups-answers.R")

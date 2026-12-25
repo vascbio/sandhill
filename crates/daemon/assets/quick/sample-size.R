@@ -44,6 +44,7 @@ size_number <- function(x, name, limit=Inf, zero=FALSE) {
 }
 
 sandhill_size <- function(a) {
+  if (identical(a$purpose,"next") && a$unit %in% c("animal","cage","litter") && a$design %in% c("groups","factor")) return(size_groups(a))
   if (!identical(a$purpose,"next"))
     stop("Plan a new study with a meaningful difference chosen in advance. For completed work, report the difference and its confidence interval.")
   if (!identical(a$unit,"animal")) stop("Count independent animals, not sections, wells or repeated readings.")

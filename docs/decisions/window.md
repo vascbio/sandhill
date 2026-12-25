@@ -2271,6 +2271,17 @@ test chosen from the design, a figure with its marks).
   show uncertainty in pilot SDs. Never use an observed effect to explain
   a completed study by calculating its power. Keep the assumptions,
   English justification and reproducible R calculation with the plan.
+- Sample size, step 2 (Juanjose, 2026-12-24, Q1832 A). Size the
+  comparisons the experiment needs, with the same family as Compare
+  groups. Use Dunnett for a common control, Tukey for all pairs and
+  Holm for selected pairs or across the two rows. Keep a difference
+  between changes distinct from two within-row comparisons. A day used
+  only for scheduling differs from a complete block. For pooled sexes
+  balance the allocation. For separate effects use sex as a factor.
+  Count whole cages or litters when assigned together and analysed as
+  means. Recalculate for a smaller shared control. Count a descriptive
+  sham separately and give no power claim for it. Explain combinations
+  without a matching analysis before giving any count.
 - The ways in: Start an Analysis ▸ "a table someone gave me" gains New
   Table… (its new line, "A table of numbers: someone's results, or my
   own measurements", is a proposal); Images, blots and qPCR gains a last

@@ -13,8 +13,15 @@ fn draft(step: &GuidedStep) -> Value {
     json!({"design":"independent","power":"80","alpha":"5","fixed":"12","spread":"sd","purpose":"","unit":"","outcome":"","source":"","pilot":"","pilot_n":"","loss":"","delta":"","sd":""})
 }
 
+fn family(a: &Value) -> bool {
+    matches!(a["design"].as_str(), Some("groups" | "factor"))
+}
+
 fn allowed(a: &Value) -> bool {
-    a["purpose"] == "next" && a["unit"] == "animal"
+    a["purpose"] == "next"
+        && (a["unit"] == "animal"
+            || family(a) && matches!(a["unit"].as_str(), Some("cage" | "litter")))
+        && a["batch"] != "confounded"
 }
 
 fn change(step: &mut GuidedStep, key: &str, value: &str) {
@@ -28,8 +35,65 @@ fn change(step: &mut GuidedStep, key: &str, value: &str) {
             plan[k] = json!("");
         }
     }
+    if key == "design" {
+        plan["spread"] = json!("sd");
+        for (k, v) in [
+            (
+                "comparison",
+                if value == "factor" {
+                    "interaction"
+                } else {
+                    "control"
+                },
+            ),
+            ("sham", "equal"),
+            ("goal", "each"),
+            ("batch", "schedule"),
+            ("sex", "pooled"),
+            ("row_kind", "custom"),
+            ("means", ""),
+            ("loss", ""),
+            ("rows", "WT, KO"),
+            ("cols", "Sham, Surgery"),
+            ("names", ""),
+            ("pairs", ""),
+            ("capacity", ""),
+            ("cluster", ""),
+        ] {
+            plan[k] = json!(v);
+        }
+        if plan["unit"] != "animal" {
+            plan["unit"] = json!("");
+        }
+    }
+    if key == "row_kind" {
+        plan["rows"] = json!(if value == "sex_rows" {
+            "Female, Male"
+        } else {
+            "WT, KO"
+        });
+        plan["sex"] = json!("pooled");
+        plan["means"] = json!("");
+    }
+    if key == "comparison" {
+        plan["sham"] = json!("equal");
+        plan["goal"] = json!("each");
+    }
+    if key == "names" && value.split(',').count() == 2 && plan["sham"] == "half" {
+        plan["sham"] = json!("equal");
+    }
+    if key == "batch" {
+        plan["loss"] = json!("");
+        plan["sham"] = json!("equal");
+    }
+    if key == "unit" && family(&plan) {
+        for k in ["sd", "source", "cluster", "loss", "fixed"] {
+            plan[k] = json!("");
+        }
+    }
     if key == "purpose" {
         plan["delta"] = json!("");
+        plan["means"] = json!("");
     }
     if step.sentence.is_some() || step.status == GuidedStatus::Done {
         step.status = GuidedStatus::OutOfDate;
@@ -114,6 +178,22 @@ pub(super) fn body(s: &Shown, step: &GuidedStep) -> View {
         return page.child(prose("Report the observed difference and its confidence interval. Power calculated from the same result adds no evidence. For a new study, choose a meaningful difference in advance."));
     }
     page = page
+        .child(options(
+            "design",
+            &[
+                ("independent", "Two independent groups"),
+                ("before", "Before and after"),
+                ("pairs", "Matched animals"),
+            ],
+        ))
+        .child(options(
+            "design",
+            &[
+                ("groups", "Groups and surgery days"),
+                ("factor", "Two factors"),
+            ],
+        ));
+    page = page
         .child(bold("What counts as one observation?"))
         .child(options(
             "unit",
@@ -122,61 +202,214 @@ pub(super) fn body(s: &Shown, step: &GuidedStep) -> View {
                 ("well", "A section, well or reading"),
             ],
         ));
+    if family(&a) {
+        page = page.child(options(
+            "unit",
+            &[
+                ("cage", "One cage mean"),
+                ("litter", "One litter mean"),
+                ("clustered", "Related animals across groups"),
+            ],
+        ));
+        if a["unit"] == "clustered" {
+            return page.child(prose("These animals share a cage or litter across treatments. Compare groups needs a matching correlation model before we can give a count."));
+        }
+    }
     if a["unit"] == "well" {
         return page.child(prose("Combine technical repeats within each animal first. Three sections from one animal still count as one animal."));
     }
-    if !allowed(&a) {
-        return page.child(prose("Confirm both choices before entering numbers."));
+    if a["purpose"] != "next" || a["unit"] == "" {
+        return page.child(prose("Confirm the study and independent unit first."));
     }
-    let paired = a["design"] != "independent";
-    page=page.child(options("design",&[("independent","Two independent groups"),("before","Before and after"),("pairs","Matched animals")]))
- .child(input("outcome","Measurement","Outcome, time and unit"))
+    let multi = family(&a);
+    let paired = !multi && a["design"] != "independent";
+    if multi {
+        let factor = a["design"] == "factor";
+        let clusters = a["unit"] != "animal";
+        if clusters {
+            page=page.child(prose("Assign whole independent cages or litters. Use one mean per unit in Compare groups. Count loss of whole units."))
+            .child(input("cluster","Animals per unit","Equal numbers in each cage or litter"));
+        }
+        page = page.child(input("outcome", "Measurement", "Outcome, time and unit"));
+        if factor {
+            page = page.child(options(
+                "row_kind",
+                &[
+                    ("custom", "Name two rows"),
+                    ("sex_rows", "Female and male rows"),
+                ],
+            ));
+            if a["row_kind"] != "sex_rows" {
+                page = page.child(input("rows", "Two rows", "WT, KO"));
+            } else {
+                page = page.child(prose("Enter female means first, then male means."));
+            }
+            page=page
+            .child(input("cols","Two columns","Sham, Surgery"))
+            .child(options("comparison",&[("interaction","Difference between changes"),("rows","Compare within each row")]))
+            .child(prose("Enter both means for row 1, then both for row 2. Compare the two changes or test both rows with Holm. A third factor is not supported."));
+        } else {
+            page = page
+                .child(input("names", "Group names", "Sham, Low, High"))
+                .child(options(
+                    "comparison",
+                    &[
+                        ("control", "Against first group"),
+                        ("every", "Every pair"),
+                        ("chosen", "Selected pairs"),
+                    ],
+                ));
+            if a["comparison"] == "chosen" {
+                page = page
+                    .child(input("pairs", "Group numbers", "1-2, 2-3"))
+                    .child(prose(
+                        "Holm adjusts the selected pairs. Use up to six pairs.",
+                    ));
+            } else {
+                page=page.child(prose("For 3–6 groups use Dunnett against the first or Tukey for every pair. Two groups use Welch with equal counts."));
+            }
+        }
+        page=page.child(input("means","Expected means","Separate with commas, in group order"))
+        .child(prose("Use differences worth detecting. SD measures the spread within groups. Use one common SD, after accounting for day if blocked. Unequal SDs are not supported."))
+        .child(input("sd",if clusters {"SD of unit means"}else{"Residual SD"},"In measurement units"));
+        if a["comparison"] != "interaction" {
+            page=page.child(prose("Power is the chance of detecting real differences. Reaching the target for each comparison does not guarantee finding all of them."));
+            page = page.child(options(
+                "goal",
+                &[
+                    ("each", "Power for each"),
+                    ("all", "Detect all together"),
+                    ("any", "Detect at least one"),
+                ],
+            ));
+        }
+        page = page.child(bold("Surgery days")).child(options(
+            "batch",
+            &[
+                ("schedule", "Schedule only"),
+                ("block", "Block by day"),
+                ("confounded", "Separate days by group"),
+            ],
+        ));
+        if a["batch"] == "confounded" {
+            return page.child(prose("Day and treatment would be inseparable. Mix treatments across days before calculating."));
+        }
+        let blocked = a["batch"] == "block";
+        if blocked {
+            page=page.child(prose("One unit per group on every day. Use complete days as matched rows. A missing unit loses a complete block. Mixed models for incomplete days are not supported."));
+        }
+        page = page.child(input(
+            "capacity",
+            "Animals per day",
+            if blocked {
+                "Enough for one complete set"
+            } else {
+                "Optional daily limit"
+            },
+        ));
+        if a["row_kind"] != "sex_rows" {
+            page = page.child(options(
+                "sex",
+                &[
+                    ("pooled", "No sex split"),
+                    ("balance", "Balance sexes and pool"),
+                ],
+            ));
+        }
+        if a["sex"] == "balance" {
+            page=page.child(prose("Alternate the extra unit between sexes. To test sex differences, use sex as the row factor instead."));
+        }
+        if !factor && !blocked {
+            page = page.child(bold("Sham or reference group"));
+            if a["comparison"] == "control"
+                && a["names"].as_str().unwrap_or("").split(',').count() != 2
+            {
+                page = page.child(options(
+                    "sham",
+                    &[
+                        ("equal", "Equal sizes"),
+                        ("half", "Half as many in first group"),
+                        ("extra", "Additional descriptive sham"),
+                    ],
+                ));
+            } else {
+                page = page.child(options(
+                    "sham",
+                    &[
+                        ("equal", "Equal sizes"),
+                        ("extra", "Additional descriptive sham"),
+                    ],
+                ));
+            }
+            if a["sham"] == "extra" {
+                page=page.child(prose("Leave this extra group out of the names and the tests. Its count is for preparation only."))
+                .child(input("extra","Extra units","How many to prepare"))
+                .child(input("reason","Reason","Why this count?"));
+            }
+        }
+    } else {
+        page=page .child(input("outcome","Measurement","Outcome, time and unit"))
  .child(input("delta","Difference","Smallest difference worth detecting"))
  .child(prose(if paired{"SD measures how much the differences within pairs vary. Use one difference per pair."}else{"SD measures how much individual values vary within a group. Use a common SD only if both groups have similar spread."}))
  .child(options("spread",&[("sd","SD"),("sem","SEM"),("table","Paste pilot table"),("range","Try several SDs")]));
-    if a["spread"] == "table" {
-        page=page.child(prose(if paired{"Paste three columns from Measurements, without headers. Pair ID, first value, second value. One row per pair."}else{"Paste three columns from Measurements without headers. Unique row ID, group A value, group B value. Equal numbers of independent animals. Rows are not matched."})).child(input("pilot","Pilot rows","ID and two values per line"));
-    } else {
-        let sem = a["spread"] == "sem";
-        if sem {
-            page=page.child(prose("Use only a mean’s standard error (SEM) on this scale. SD = SEM × √n. For pairs use the SEM of the differences."));
-        }
-        page = page.child(input(
-            "sd",
-            if sem { "SEM" } else { "SD" },
-            if a["spread"] == "range" {
-                "Separate with commas, smallest to largest"
-            } else {
-                "In measurement units"
-            },
-        ));
-        if a["spread"] != "range" {
+        if a["spread"] == "table" {
+            page=page.child(prose(if paired{"Paste three columns from Measurements, without headers. Pair ID, first value, second value. One row per pair."}else{"Paste three columns from Measurements without headers. Unique row ID, group A value, group B value. Equal numbers of independent animals. Rows are not matched."})).child(input("pilot","Pilot rows","ID and two values per line"));
+        } else {
+            let sem = a["spread"] == "sem";
+            if sem {
+                page=page.child(prose("Use only a mean’s standard error (SEM) on this scale. SD = SEM × √n. For pairs use the SEM of the differences."));
+            }
             page = page.child(input(
-                "pilot_n",
-                "Pilot size",
-                if sem {
-                    "Required independent count"
+                "sd",
+                if sem { "SEM" } else { "SD" },
+                if a["spread"] == "range" {
+                    "Separate with commas, smallest to largest"
                 } else {
-                    "If known, per group or complete pairs"
+                    "In measurement units"
                 },
             ));
+            if a["spread"] != "range" {
+                page = page.child(input(
+                    "pilot_n",
+                    "Pilot size",
+                    if sem {
+                        "Required independent count"
+                    } else {
+                        "If known, per group or complete pairs"
+                    },
+                ));
+            }
         }
     }
     page = page
         .child(input("source", "Source", "Study or pilot behind the SD"))
-        .child(prose(
-            "Power is the chance of detecting the difference if it is real. Use a two-sided test.",
-        ))
+        .child(prose(if multi && a["comparison"] != "interaction" {
+            "Use two-sided comparisons."
+        } else {
+            "Power is the chance of detecting the difference if it is real. Use a two-sided test."
+        }))
         .child(input("power", "Power (%)", "Above 50 and below 100"))
         .child(input("alpha", "False positive (%)", "Two-sided alpha"))
         .child(input(
             "loss",
-            if paired { "Pair loss (%)" } else { "Loss (%)" },
-            "Expected loss, including exclusions",
+            if a["batch"] == "block" {
+                "Block loss (%)"
+            } else if paired {
+                "Pair loss (%)"
+            } else {
+                "Loss (%)"
+            },
+            if multi && a["batch"] != "block" {
+                "One rate or comma-separated rates in group order"
+            } else {
+                "Expected loss, including exclusions"
+            },
         ))
         .child(input(
             "fixed",
-            if paired {
+            if multi {
+                "Available units/group"
+            } else if paired {
                 "Available pairs"
             } else {
                 "Available per group"
@@ -207,29 +440,63 @@ fn results(step: &GuidedStep, stale: bool, width: f32) -> View {
         Some(QuickRequest::SampleSize { plan }) => plan,
         _ => &Value::Null,
     };
-    let paired = original["design"] != "independent";
-    let units = if paired { "pairs" } else { "per group" };
+    let multi = f["family"] == true;
+    let paired = !multi && original["design"] != "independent";
+    let units = if multi {
+        "units per full group"
+    } else if paired {
+        "pairs"
+    } else {
+        "per group"
+    };
     let fixed = original["fixed"].as_str().unwrap_or_default();
-    let mut panel=column().child(bold(format!("Analyse {} {units}  ·  {:.1}% power",f["n"],100.*value("power"))))
+    let mut panel = if multi {
+        column().gap(px(look::GAP_8))
+        .child(bold(format!("Prepare {} animals in total",f["total"])))
+        .child(prose(string("test")))
+        .child(bold(format!("Analyse → prepare ({})",string("units"))))
+        .child(prose(string("allocation")))
+        .child(prose(format!("Chance of retaining enough with independent losses: {:.1}%. Power assumes evaluable counts.",100.*value("enough"))))
+        .child(bold(format!("{} · {:.2}% power",string("criterion"),100.*value("power"))))
+        .child(prose(format!("Power at planned counts / {fixed} units per full group. {}",string("comparisons"))))
+    } else {
+        column().child(bold(format!("Analyse {} {units}  ·  {:.1}% power",f["n"],100.*value("power"))))
  .child(bold(format!("Prepare {} {units}  ·  {} animals in total",f["prepare"],f["total"])))
  .child(prose(format!("With independent losses, the chance of retaining enough is {:.1}%. Power assumes the full evaluable number.",100.*value("enough"))))
- .child(t(format!("SD → evaluable units    {}. Using the largest SD.",string("range"))));
-    if f["small"] == true {
-        panel = panel.child(line(
-            "A small pilot gives an uncertain SD. Try a range before deciding.",
-            gp().warn,
-        ));
+ .child(t(format!("SD → evaluable units    {}. Using the largest SD.",string("range"))))
+    };
+    if multi {
+        for key in [
+            "alternative",
+            "neighbor",
+            "reverse",
+            "extra",
+            "balance",
+            "schedule",
+            "uncertainty",
+        ] {
+            if !string(key).is_empty() {
+                panel = panel.child(prose(string(key)));
+            }
+        }
+    } else {
+        if f["small"] == true {
+            panel = panel.child(line(
+                "A small pilot gives an uncertain SD. Try a range before deciding.",
+                gp().warn,
+            ));
+        }
+        panel = panel
+            .child(prose(string("pilot")))
+            .child(bold(format!(
+                "With {fixed} {units}  ·  {:.1}% power",
+                100. * value("fixed_power")
+            )))
+            .child(t(format!(
+                "Detectable difference at the target power: {:.3}",
+                value("mde")
+            )));
     }
-    panel = panel
-        .child(prose(string("pilot")))
-        .child(bold(format!(
-            "With {fixed} {units}  ·  {:.1}% power",
-            100. * value("fixed_power")
-        )))
-        .child(t(format!(
-            "Detectable difference at the target power: {:.3}",
-            value("mde")
-        )));
     if let Some(points) = f["curve"].as_array().filter(|v| v.len() > 1) {
         let height = look::row() * 3.;
         let width = (width - 2. * look::PANE_PAD_X).clamp(look::row(), look::reading_measure());
@@ -366,5 +633,32 @@ mod tests {
         a["purpose"] = json!("next");
         a["unit"] = json!("well");
         assert!(!allowed(&a));
+    }
+
+    #[test]
+    fn sample_size_switches_do_not_reuse_a_block_loss_or_cluster_sd() {
+        let mut s = GuidedStep::new(GuidedStepId::Quality);
+        for (key, value) in [
+            ("purpose", "next"),
+            ("design", "groups"),
+            ("unit", "cage"),
+            ("sd", "5"),
+            ("loss", "10"),
+            ("sham", "half"),
+            ("batch", "block"),
+        ] {
+            change(&mut s, key, value);
+        }
+        assert_eq!(draft(&s)["sham"], "equal");
+        assert_eq!(draft(&s)["loss"], "");
+        assert!(allowed(&draft(&s)));
+        change(&mut s, "batch", "confounded");
+        assert!(!allowed(&draft(&s)));
+        change(&mut s, "design", "factor");
+        assert_eq!(draft(&s)["comparison"], "interaction");
+        change(&mut s, "unit", "animal");
+        assert_eq!(draft(&s)["sd"], "");
+        change(&mut s, "design", "independent");
+        assert!(!family(&draft(&s)));
     }
 }

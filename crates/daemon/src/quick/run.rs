@@ -27,6 +27,8 @@ use super::{guided, scsa};
 /// The templates (`assets/quick/quick.R`, with RT-qPCR's `qpcr.R`, a
 /// Western blot's `blots.R` and the statistics engine's `stats.R`).
 pub const SCRIPT: &str = concat!(
+    include_str!("../../assets/quick/sample-groups.R"),
+    "\n",
     include_str!("../../assets/quick/sample-size.R"),
     "\n",
     include_str!("../../assets/quick/combat_ref.R"),
