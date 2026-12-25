@@ -309,6 +309,9 @@ pub struct Agents {
     compact_note: Signal<String>,
     /// The message box's dragged height, if it was dragged.
     box_height: Signal<Option<f32>>,
+    /// How tall what stands at the pane's foot is: the message box and a
+    /// card over it; 0 for none. The window's notices show above it.
+    pub(crate) foot: Signal<f32>,
     composer: ComponentRef<nsh_base::rich_editor::view::RichEditor>,
     /// The agent's work on the open notebook (`cell_ai`).
     pub(crate) cell_ai: cell_ai::CellAi,
@@ -427,6 +430,7 @@ impl Default for Agents {
             mentions: signal(None),
             mention_request: signal(0),
             command_line: signal(false),
+            foot: signal(0.0),
             switching_view: signal(false),
             effort_sequence: signal(0),
             summary: signal(None),

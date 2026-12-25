@@ -68,16 +68,9 @@ pub fn call(app: &mut Headless, tool: &str, arguments: &Value) {
         &format!("Guide tool {tool} {arguments}"),
     )
     .unwrap();
-    // The step's notice lies over Send for a few seconds, and can come after
-    // the turn that ran the step has ended.
-    app.wait_until("Send, with nothing over it", Duration::from_secs(90), |s| {
-        s.accessibility(Some("id:agent-send"))
-            .ok()
-            .flatten()
-            .and_then(|button| button.label)
-            .as_deref()
-            == Some("Send")
-            && !s.matches("text:/ finished in /").unwrap()
+    app.wait_until("Send", Duration::from_secs(90), |s| {
+        let button = s.accessibility(Some("id:agent-send")).ok().flatten();
+        button.and_then(|button| button.label).as_deref() == Some("Send")
     })
     .unwrap_or_else(|err| panic!("{err}\n{}", texts(app)));
     app.press("id:agent-send").unwrap();

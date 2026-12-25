@@ -54,6 +54,8 @@ pub fn pane(wb: &Workbench) -> AnyElement {
                 let guide = body.clone();
                 let agents = agents.clone();
                 let trust_wb = trust_wb.clone();
+                let foot = agents.foot;
+                cleanup(move || foot.set(0.0));
                 view()
                     .flex_1()
                     .min_h(px(0.0))
@@ -67,57 +69,65 @@ pub fn pane(wb: &Workbench) -> AnyElement {
                         }
                         transcript(&wb)
                     }))
-                    .child(dynamic(move || {
-                        if trust_wb.agents.menu.get() == Some(Menu::History)
-                            || trust_wb.agents.command_line.get()
-                        {
-                            return None;
-                        }
-                        trust_card(&trust_wb).map(over_the_box)
-                    }))
-                    .child(dynamic(move || {
-                        if guide.agents.menu.get() == Some(Menu::History)
-                            || guide.agents.command_line.get()
-                        {
-                            return None;
-                        }
-                        let conversation = guide.agents.current()?;
-                        crate::quick::guided::ai_work::card(
-                            &guide,
-                            None,
-                            Some(&conversation.info.id),
-                        )
-                        .map(over_the_box)
-                    }))
-                    .child(when(move || composer.project.with(Option::is_some), {
-                        let wb = box_wb.clone();
-                        move || {
-                            let state = wb.agents.clone();
-                            let workbench = wb.clone();
-                            when(
-                                move || {
-                                    !state.command_line.get()
-                                        && !state.switching_view.get()
-                                        && !state.current_read_only()
-                                        && state.menu.get() != Some(Menu::History)
-                                },
-                                move || message_box(&workbench),
-                            )
-                        }
-                    }))
-                    .child(dynamic(move || {
-                        agents
-                            .problem
-                            .get()
-                            .or_else(|| agents.not_stopped().map(str::to_owned))
-                            .map(|problem| {
-                                view()
-                                    .px(px(look::AI_PAD_X))
-                                    .py(px(look::GAP_8))
-                                    .test_id("agent-problem")
-                                    .child(widgets::small(problem, palette().err))
+                    .child(
+                        view()
+                            .flex_none()
+                            .test_id("agent-foot")
+                            .on_layout(move |frame: &Bounds<Points>| {
+                                foot.set(frame.size.height.0);
                             })
-                    }))
+                            .child(dynamic(move || {
+                                if trust_wb.agents.menu.get() == Some(Menu::History)
+                                    || trust_wb.agents.command_line.get()
+                                {
+                                    return None;
+                                }
+                                trust_card(&trust_wb).map(over_the_box)
+                            }))
+                            .child(dynamic(move || {
+                                if guide.agents.menu.get() == Some(Menu::History)
+                                    || guide.agents.command_line.get()
+                                {
+                                    return None;
+                                }
+                                let conversation = guide.agents.current()?;
+                                crate::quick::guided::ai_work::card(
+                                    &guide,
+                                    None,
+                                    Some(&conversation.info.id),
+                                )
+                                .map(over_the_box)
+                            }))
+                            .child(when(move || composer.project.with(Option::is_some), {
+                                let wb = box_wb.clone();
+                                move || {
+                                    let state = wb.agents.clone();
+                                    let workbench = wb.clone();
+                                    when(
+                                        move || {
+                                            !state.command_line.get()
+                                                && !state.switching_view.get()
+                                                && !state.current_read_only()
+                                                && state.menu.get() != Some(Menu::History)
+                                        },
+                                        move || message_box(&workbench),
+                                    )
+                                }
+                            }))
+                            .child(dynamic(move || {
+                                agents
+                                    .problem
+                                    .get()
+                                    .or_else(|| agents.not_stopped().map(str::to_owned))
+                                    .map(|problem| {
+                                        view()
+                                            .px(px(look::AI_PAD_X))
+                                            .py(px(look::GAP_8))
+                                            .test_id("agent-problem")
+                                            .child(widgets::small(problem, palette().err))
+                                    })
+                            })),
+                    )
                     .into_element()
             },
         ))

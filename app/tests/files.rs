@@ -219,6 +219,30 @@ fn files_actions_the_viewer_and_the_csv_question() {
     assert!((stack.origin.y.0 - problem_card.origin.y.0).abs() <= 2.0);
     let bottom = notice_card.origin.y.0 + notice_card.size.height.0;
     assert!((stack.origin.y.0 + stack.size.height.0 - bottom).abs() <= 2.0);
+    // Above the AI's message box, which goes on taking the pointer (Q1835),
+    // and at the window's bottom while another tab shows.
+    let end =
+        |b: nsh_core::geometry::Bounds<nsh_core::geometry::Points>| b.origin.y.0 + b.size.height.0;
+    let tray = "id:agent-box-tray";
+    let (stack, above) = (end(stack), bounds(&app, tray).origin.y.0);
+    assert!(
+        (above - 12.0..above).contains(&stack),
+        "the notices end at {stack}, the message box starts at {above}"
+    );
+    let window = end(bounds(&app, "id:right-column"));
+    app.press("id:tab-viewer").unwrap();
+    app.wait_until("the notices at the window's bottom", long, |s| {
+        let stack = s.layout("id:notices-scroll").unwrap();
+        stack.is_some_and(|stack| (window - end(stack.bounds) - 12.0).abs() <= 2.0)
+    })
+    .unwrap();
+    app.press("id:tab-ai").unwrap();
+    app.wait_until("the notices above the message box again", long, |s| {
+        let at = |name: &str| s.layout(name).unwrap().map(|n| n.bounds);
+        let there = at("id:notices-scroll").zip(at(tray));
+        there.is_some_and(|(stack, tray)| end(stack) < tray.origin.y.0)
+    })
+    .unwrap();
     // The notice goes by itself; the problem stays until its ×.
     app.wait_for_gone("id:notice-card", Duration::from_secs(15))
         .unwrap();

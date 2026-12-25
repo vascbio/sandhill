@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use nsh_core::prelude::*;
 
+use crate::layout::{Panel, RightTab};
 use crate::look::motion::Moves as _;
 use crate::look::{self, palette};
 use crate::panes::files::archive::{self, ArchiveTask};
@@ -229,10 +230,20 @@ impl Notices {
 }
 
 /// The stack at the window's bottom right, over the panes; nothing while
-/// it is empty. Only its cards take the pointer.
+/// it is empty. Only its cards take the pointer. While the AI shows it is
+/// above the message box and a card over that, so that it covers neither
+/// Send nor Run (Juanjose, 2026-12-25, Q1835).
 pub fn stack(wb: &Workbench) -> AnyElement {
     let items = wb.notice.items;
     let scroller = wb.notice.scroll;
+    let (l, foot) = (wb.layout, wb.agents.foot);
+    let under = computed(move || {
+        let ai = l.visible(Panel::Right) && l.right_tab.get() == RightTab::Ai;
+        match foot.get() {
+            tall if ai && tall > 0.0 => tall + look::GAP_8,
+            _ => look::GAP_12,
+        }
+    });
     let wb = wb.clone();
     when(
         move || items.with(|i| !i.is_empty()),
@@ -241,7 +252,7 @@ pub fn stack(wb: &Workbench) -> AnyElement {
             view()
                 .absolute()
                 .top(px(0.0))
-                .bottom(px(look::GAP_12))
+                .bottom(move || Length::from(px(under.get())))
                 .right(px(look::GAP_12))
                 .w(px(WIDTH))
                 .max_w(relative(0.8))

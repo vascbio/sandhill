@@ -509,7 +509,8 @@ fn run_card_and_notebook(mut w: World, agent: &str) {
     app.type_text("id:agent-composer", "Ask to run Quality check")
         .unwrap();
     send(&mut app);
-    wait_for(&mut app, "id:agents-pane >> id:guide-run-card");
+    // At the pane's foot, which the window's notices leave free.
+    wait_for(&mut app, "id:agent-foot >> id:guide-run-card");
     wait_for(
         &mut app,
         &format!("text:{agent} wants to run Quality check"),
