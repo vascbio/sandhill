@@ -1,6 +1,6 @@
 //! The pictures written in a Quarto page's text (`![Volcano](volcano.png)`),
 //! each shown under the line it is written on
-//! (`docs/design/quarto-page-plan.md`, phase 5; Q601 B): a block like a
+//! (`docs/design/done/quarto-page-plan.md`, phase 5; Q601 B): a block like a
 //! chunk's result, at its own size, at most as wide as a plot and as the
 //! page.
 //!
@@ -342,13 +342,17 @@ impl Pictures {
             }
             Shown::Picture { source, size } => {
                 let at = move || drawn(size, wide.get());
-                // White under it in Dark too, as under a plot: a figure's
-                // empty parts are paper.
+                // White under it in Dark too: a figure's empty parts are
+                // paper. The line shows where a white one ends in Light; it
+                // lies over the picture, which keeps its size.
+                let corners = px(look::CODE_RADIUS);
+                let edge = view().absolute().inset_0().rounded(corners);
                 view()
+                    .relative()
                     .w(move || Length::from(at().width))
                     .h(move || Length::from(at().height))
                     .bg(look::web_page_backing())
-                    .rounded(px(look::RADIUS))
+                    .rounded(corners)
                     .overflow_hidden()
                     .child(
                         image(ImageSrc::from(source).size(size))
@@ -357,6 +361,7 @@ impl Pictures {
                             .label(label.clone())
                             .test_id("page-picture"),
                     )
+                    .child(edge.border(px(1.0)).border_color(palette().line))
                     .into_element()
             }
             Shown::Words(why) => line(why, palette().muted),
@@ -461,8 +466,7 @@ impl Pictures {
         let mut fetch = Vec::new();
         let take = |known: &mut HashMap<String, Known>| {
             for stat in news {
-                let name = stat.path.strip_prefix(&project).unwrap_or(&stat.path);
-                let judged = judged(&stat, name.trim_start_matches('/'));
+                let judged = judged(&stat, name(&stat.path, &project));
                 let known = known.entry(stat.path.clone()).or_default();
                 // Gone at one look: it may be being written again.
                 if stat.mtime_ms.is_none() && known.copy.is_some() && known.stamp.is_some() {
@@ -514,6 +518,7 @@ impl Pictures {
         wb.task(async move {
             let copied = copied(&daemon, path.clone(), before.said).await;
             this.coming.borrow_mut().remove(&path);
+            let project = wb_now.project_path().unwrap_or_default();
             let mut again = false;
             steady(&wb_now, || {
                 this.known.update(|all| {
@@ -538,7 +543,8 @@ impl Pictures {
                             tracing::info!("page picture {path}: {why:#}");
                             known.copy = None;
                             known.size = None;
-                            known.wrong = Some(format!("Could not be read: {}", name(&path)));
+                            let name = name(&path, &project);
+                            known.wrong = Some(format!("Could not be read: {name}"));
                         }
                     }
                 });
@@ -570,9 +576,10 @@ impl Pictures {
     }
 }
 
-/// The last part of `path`.
-fn name(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or(path)
+/// `path` as it is said: from the project's folder.
+fn name<'a>(path: &'a str, project: &str) -> &'a str {
+    let inside = path.strip_prefix(project).unwrap_or(path);
+    inside.trim_start_matches('/')
 }
 
 /// A copy of the file `path`, and its size: `said`, or what the copy says.

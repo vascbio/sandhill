@@ -1,5 +1,5 @@
 //! The pictures written in a Quarto page's text show under their lines
-//! (`docs/design/quarto-page-plan.md`, phase 5; Q601 B):
+//! (`docs/design/done/quarto-page-plan.md`, phase 5; Q601 B):
 //!
 //! - each at its own size, at most as wide as the page, its room there
 //!   before it is drawn, also when the same file is written twice;
@@ -204,7 +204,10 @@ fn pictures_show_under_their_lines() {
             "Too large to show here (30,000 × 20,000 pixels): figures/slide.png",
         ),
         ("paper.pdf", "Not a kind of picture shown here: paper.pdf"),
-        ("figures/broken.png", "Could not be read: broken.png"),
+        (
+            "figures/broken.png",
+            "Could not be read: figures/broken.png",
+        ),
         (WEB, "Loading the picture…"),
     ] {
         let at = TEXT.lines().position(|line| line.contains(address));
