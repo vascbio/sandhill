@@ -160,6 +160,7 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
     if request.method == "read_chunks" || wb.shows_page(file) {
         return on_page_request(wb, &daemon, &request, file);
     }
+    let held = held(wb, &request);
     let result = make_edit(wb, &request.method, &request.params);
     let id = request.id;
     match result {
@@ -176,10 +177,11 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
                 .to_owned();
             wb.clone().autosave_then(move |saved| {
                 let (result, error) = if saved {
-                    (
-                        Some(json!({"cell_id": cell_id, "language": language})),
-                        None,
-                    )
+                    let mut told = json!({"cell_id": cell_id, "language": language});
+                    if let Some(held) = held {
+                        told["held"] = json!(held);
+                    }
+                    (Some(told), None)
                 } else {
                     (None, Some("Sandhill could not save the edit".into()))
                 };
@@ -210,6 +212,21 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
             error: Some(format!("{err:#}")),
         }),
     }
+}
+
+/// What the notebook's cell that an agent deletes holds, unsaved typing
+/// too: the answer says it, and the conversation counts its lines.
+fn held(wb: &Workbench, request: &AppRequest) -> Option<String> {
+    if request.method != "delete_cell" {
+        return None;
+    }
+    let id = request.params["cell_id"].as_str()?;
+    let held = wb.notebook.with_untracked(|nb| {
+        let nb = nb.as_ref().filter(|nb| nb.format == Format::Ipynb)?;
+        let cell = nb.cells.iter().find(|cell| cell.id == id)?;
+        Some(cell.source.clone())
+    })?;
+    Some(wb.source_text(id).unwrap_or(held))
 }
 
 /// The same for a Quarto page: its chunks as they are now, or an edit of

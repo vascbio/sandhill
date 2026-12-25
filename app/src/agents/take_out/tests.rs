@@ -20,6 +20,7 @@ fn change(old: &str, new: &str) -> Change {
         diff,
         earlier: None,
         made: false,
+        gone: false,
     }
 }
 
@@ -35,6 +36,7 @@ fn made(text: &str) -> Change {
         diff,
         earlier: None,
         made: true,
+        gone: false,
     }
 }
 
@@ -134,6 +136,7 @@ fn codexs_hunks_are_undone() {
         diff: diff.into(),
         earlier: None,
         made: false,
+        gone: false,
     };
     assert_eq!(
         undo(P, now, &[codex]),
@@ -221,6 +224,7 @@ fn a_change_is_made_again() {
         diff: diff.into(),
         earlier: None,
         made: false,
+        gone: false,
     };
     assert_eq!(redo(P, Some(before), &[codex]), Ok(after.into()));
 }
@@ -357,7 +361,9 @@ fn the_question_says_what_goes_and_what_stays() {
             diff: "@@ -1 +1,2 @@\n-a\n+b\n+c\n".into(),
             earlier: None,
             made: false,
+            gone: false,
         }],
+        deleted: 0,
     };
     let (title, tick, stays, verb) = words(&asked(1, vec![qmd.clone()]));
     assert_eq!(title, "Take this turn out of the conversation?");
@@ -367,6 +373,23 @@ fn the_question_says_what_goes_and_what_stays() {
     );
     assert!(stays.starts_with("Code it ran in your R or Python session stays"));
     assert_eq!(verb, "Remove");
+    // Cells it deleted stay away, and it says so.
+    let but = |deleted| MadeFile {
+        deleted,
+        ..qmd.clone()
+    };
+    let (_, tick, ..) = words(&asked(1, vec![but(1)]));
+    assert_eq!(
+        tick.as_deref(),
+        Some("Also put back analysis.qmd as it was before (+2 −1), except the deleted cell")
+    );
+    let (_, tick, ..) = words(&asked(2, vec![but(1), but(2)]));
+    assert_eq!(
+        tick.as_deref(),
+        Some(
+            "Also put back 2 files as they were before, except the 3 deleted cells: analysis.qmd, analysis.qmd"
+        )
+    );
     let (_, tick, stays, _) = words(&asked(2, vec![qmd.clone(), qmd]));
     assert_eq!(
         tick.as_deref(),

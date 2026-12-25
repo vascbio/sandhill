@@ -1112,7 +1112,8 @@ async fn agents_read_the_console_plots_tables_help_and_packages() {
         json!({"file": "nb.ipynb", "cell": "a"}),
     )
     .await;
-    assert_eq!(deleted, "Deleted cell a of nb.ipynb.");
+    // With what it held, which the conversation counts.
+    assert_eq!(deleted, "Deleted cell a of nb.ipynb. It held:\n1");
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(&notebook).unwrap()).unwrap();
     assert_eq!(saved["cells"].as_array().unwrap().len(), 1);
     assert_eq!(saved["cells"][0]["id"], "b");

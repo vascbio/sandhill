@@ -195,7 +195,7 @@ pub fn tool_kind(tool: &str, input: &Value) -> Kind {
         "Bash" if looks_up(input) => Kind::Read,
         "Bash" => Kind::Run,
         tool => match tool.strip_prefix("mcp__sandhill__") {
-            Some("add_cell" | "edit_cell") => Kind::Edit,
+            Some("add_cell" | "edit_cell" | "delete_cell") => Kind::Edit,
             Some("run_code" | "run_cell" | "run_file") => Kind::Run,
             _ => Kind::Other,
         },
@@ -380,6 +380,11 @@ fn words(step: &Step, mark: Mark) -> String {
                     .as_deref()
                     .map(base_name)
                     .unwrap_or("the document".into())
+            )),
+            Some("delete_cell") if view.file.is_some() => tense(&format!(
+                "Delete {} from {}",
+                input["cell"].as_str().unwrap_or("a cell"),
+                base_name(view.file.as_deref().unwrap_or_default()),
             )),
             Some(_) if !view.desc.is_empty() => tense(&view.desc),
             // Not one the app can word: the tool's name, and what it says.
@@ -621,6 +626,10 @@ pub struct Change {
     /// added file): taking its turn out sends the file to the Trash
     /// (`agents::take_out`).
     pub made: bool,
+    /// A cell Sandhill's `delete_cell` took away. The turn's card and
+    /// Review show it; taking the turn back doesn't bring it back
+    /// ([`MadeFile::to_put_back`]).
+    pub gone: bool,
 }
 
 /// What a step replaced, to look up in file history: the file (or one of
@@ -646,6 +655,7 @@ impl Change {
             diff: whole(&lines, sign, cell),
             earlier: None,
             made: false,
+            gone: false,
         }
     }
 
@@ -658,6 +668,7 @@ impl Change {
             diff: unified(old, new, cell, 3),
             earlier: None,
             made: false,
+            gone: false,
         }
     }
 
@@ -665,7 +676,10 @@ impl Change {
     /// (`kept`), or as the step alone says when it kept none.
     pub fn known(&self, kept: Option<&str>) -> Change {
         match (&self.earlier, kept) {
-            (Some((earlier, new)), Some(old)) => Change::between(old, new, earlier.cell.as_deref()),
+            (Some((earlier, new)), Some(old)) => Change {
+                gone: self.gone,
+                ..Change::between(old, new, earlier.cell.as_deref())
+            },
             _ => Change {
                 earlier: None,
                 ..self.clone()
@@ -680,6 +694,40 @@ pub struct MadeFile {
     /// As the agent gave it (absolute, or from the project).
     pub path: String,
     pub changes: Vec<Change>,
+    /// The cells Sandhill's `delete_cell` took out of it, once they were
+    /// left out of `changes` ([`MadeFile::to_put_back`]).
+    pub deleted: usize,
+}
+
+impl MadeFile {
+    /// What taking the turn back can put back: all but the cells the agent
+    /// deleted, which only Undo where they were brings back; none when it
+    /// did nothing else to the file.
+    pub fn to_put_back(&self) -> Option<MadeFile> {
+        let kept = self.changes.iter().filter(|change| !change.gone);
+        let changes: Vec<Change> = kept.cloned().collect();
+        (!changes.is_empty()).then(|| MadeFile {
+            path: self.path.clone(),
+            deleted: self.deleted + self.changes.len() - changes.len(),
+            changes,
+        })
+    }
+
+    /// Another turn's changes of it, after these.
+    pub fn join(&mut self, later: &MadeFile) {
+        self.changes.extend(later.changes.iter().cloned());
+        self.deleted += later.deleted;
+    }
+}
+
+/// What a question about putting files back adds when `deleted` cells
+/// stay away.
+pub fn but_deleted(deleted: usize) -> String {
+    match deleted {
+        0 => String::new(),
+        1 => ", except the deleted cell".into(),
+        n => format!(", except the {n} deleted cells"),
+    }
 }
 
 /// Files and their changes as a note keeps them (`put_back`'s `carried`):
@@ -697,6 +745,7 @@ pub fn files_json(files: &[MadeFile]) -> Value {
                         "removed": c.removed,
                         "made": c.made,
                     })).collect::<Vec<_>>(),
+                    "deleted": f.deleted,
                 })
             })
             .collect(),
@@ -722,9 +771,11 @@ pub fn files_of(value: &Value) -> Vec<MadeFile> {
                             removed: c["removed"].as_u64().map(|n| n as usize),
                             earlier: None,
                             made: c["made"].as_bool().unwrap_or_default(),
+                            gone: false,
                         })
                     })
                     .collect(),
+                deleted: f["deleted"].as_u64().unwrap_or_default() as usize,
             })
         })
         .collect()
@@ -764,6 +815,7 @@ pub fn made(parts: &[WorkPart]) -> (Vec<MadePlot>, Vec<MadeFile>) {
                 None => files.push(MadeFile {
                     path,
                     changes: vec![change],
+                    deleted: 0,
                 }),
             }
         }
@@ -793,6 +845,7 @@ pub fn changes(step: &Step) -> Vec<(String, Change)> {
                     diff: String::new(),
                     earlier: None,
                     made: false,
+                    gone: false,
                 };
                 for edit in edits {
                     let one = Change::between(
@@ -835,6 +888,7 @@ pub fn changes(step: &Step) -> Vec<(String, Change)> {
                         diff,
                         earlier: None,
                         made: change["kind"].as_str() == Some("add"),
+                        gone: false,
                     },
                 )
             })
@@ -845,7 +899,12 @@ pub fn changes(step: &Step) -> Vec<(String, Change)> {
             let code = input["code"].as_str().unwrap_or_default();
             match tool.strip_prefix("mcp__sandhill__") {
                 Some("add_cell") => {
-                    vec![(file.unwrap_or_default(), Change::whole(code, '+', None))]
+                    // A Quarto chunk's as the page takes it.
+                    let code = match is_quarto(file.as_deref()) {
+                        true => read_as(code),
+                        false => code.to_string(),
+                    };
+                    vec![(file.unwrap_or_default(), Change::whole(&code, '+', None))]
                 }
                 // Sandhill's tool says only the cell's new code: its earlier
                 // code is the cell in the version file history kept last.
@@ -854,7 +913,7 @@ pub fn changes(step: &Step) -> Vec<(String, Change)> {
                     // Of a Quarto chunk it says the earlier code too.
                     if let (Some(path), Some(cell), Some(old)) =
                         (&file, cell, input["old_code"].as_str())
-                        && crate::notebook::format_of(path) == Some(crate::notebook::Format::Quarto)
+                        && is_quarto(Some(path))
                     {
                         let change = chunk_change(&read_as(old), &read_as(code), cell);
                         return vec![(path.clone(), change)];
@@ -879,9 +938,48 @@ pub fn changes(step: &Step) -> Vec<(String, Change)> {
                     };
                     vec![(file.unwrap_or_default(), change)]
                 }
+                Some("delete_cell") => {
+                    let change = cell_deleted(step, file.as_deref());
+                    vec![(file.unwrap_or_default(), change)]
+                }
                 _ => Vec::new(),
             }
         }
+    }
+}
+
+/// A cell `delete_cell` took away, all its lines removed: a Quarto chunk's
+/// code as the agent named it by, a notebook cell's as the answer gives it.
+/// Of an answer without it (a daemon from before 2026-12-24), the cell as
+/// file history kept it.
+fn cell_deleted(step: &Step, file: Option<&str>) -> Change {
+    let cell = step.input["cell"].as_str();
+    let held = match is_quarto(file) {
+        true => s(&step.input["old_code"]),
+        false => (step.output.as_ref()).and_then(super::step_details::deleted_code),
+    };
+    let change = match held {
+        Some(code) if !shortened(&code) => Change::whole(&read_as(&code), '-', cell),
+        held => {
+            let earlier = file.zip(cell).zip(step.at_ms).map(|((path, cell), at)| {
+                let earlier = Earlier {
+                    path: path.to_string(),
+                    before_ms: at,
+                    cell: Some(cell.to_string()),
+                };
+                (earlier, String::new())
+            });
+            Change {
+                added: None,
+                removed: None,
+                earlier: earlier.filter(|_| held.is_none()),
+                ..Change::whole(&held.unwrap_or_default(), '-', cell)
+            }
+        }
+    };
+    Change {
+        gone: true,
+        ..change
     }
 }
 
@@ -924,6 +1022,7 @@ fn reported(step: &Step) -> Option<Change> {
         diff,
         earlier: None,
         made: false,
+        gone: false,
     })
 }
 
@@ -954,6 +1053,7 @@ fn written(step: &Step, file: &str, content: &str) -> Change {
             diff: String::new(),
             earlier: None,
             made: false,
+            gone: false,
         };
     }
     let all_added = Change::whole(content, '+', None);
@@ -1006,6 +1106,7 @@ fn notebook_edit(step: &Step) -> Change {
             diff: String::new(),
             earlier: None,
             made: false,
+            gone: false,
         },
         (_, Some(old)) => Change::between(old, new, cell),
         // An older Claude Code: the cell as file history kept it.
@@ -1034,6 +1135,10 @@ fn notebook_edit(step: &Step) -> Change {
 fn is_notebook(path: &str) -> bool {
     path.rsplit_once('.')
         .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("ipynb"))
+}
+
+fn is_quarto(path: Option<&str>) -> bool {
+    path.and_then(crate::notebook::format_of) == Some(crate::notebook::Format::Quarto)
 }
 
 /// Whether the log shortened `text` ("… 120 more lines …").
@@ -1511,6 +1616,170 @@ mod tests {
         assert_eq!(total(&[found[0].known(None)]), (None, None));
         let (_, files) = made(&[part(edit)]);
         assert_eq!(files[0].path, "analysis.qmd");
+    }
+
+    fn delete(file: &str, old_code: Option<&str>, answer: &str) -> Step {
+        let mut input = json!({"cell": "load"});
+        if !file.is_empty() {
+            input["file"] = json!(file);
+        }
+        if let Some(code) = old_code {
+            input["old_code"] = json!(code);
+        }
+        let mut step = step("mcp__sandhill__delete_cell", input, StepStatus::Done);
+        step.output = Some(json!({"content": [{"type": "text", "text": answer}]}));
+        step
+    }
+
+    #[test]
+    fn a_deleted_cell_counts_its_lines() {
+        // A Quarto chunk: the code the agent named it by, all of it.
+        let left = "Deleted cell load of my report.qmd; the user sees where it was and can bring it back, and saves the document themselves. Cells below it without a label are numbered one lower now.";
+        let chunk = delete("my report.qmd", Some("x <- 1\r\n\r\ny <- 2\r\n"), left);
+        assert_eq!(counts(&chunk), Some((0, 3)));
+        let (path, change) = changes(&chunk).remove(0);
+        assert_eq!(path, "my report.qmd");
+        assert_eq!(
+            change.diff,
+            "@@ -1,3 +0,0 @@ cell load\n-x <- 1\n-\n-y <- 2\n"
+        );
+        assert_eq!(
+            texts(&lines(&[part(chunk.clone())], 0)),
+            ["Deleted load from my report.qmd"]
+        );
+        assert_eq!(kind(&chunk), Kind::Edit);
+        // The document it was in when the agent named none.
+        let (path, _) = changes(&delete("", Some("x <- 1"), left)).remove(0);
+        assert_eq!(path, "my report.qmd");
+
+        // A notebook's cell: what the answer says it held, whatever the
+        // agent said it was.
+        for how in ["", "; the user sees where it was and can bring it back"] {
+            let held = format!("Deleted cell load of nb.ipynb{how}. It held:\nx = 1\ny = 2");
+            let cell = delete("nb.ipynb", Some("one"), &held);
+            assert_eq!(counts(&cell), Some((0, 2)));
+            assert_eq!(changes(&delete("", None, &held))[0].0, "nb.ipynb");
+            let empty = format!("Deleted cell load of nb.ipynb{how}. It was empty.");
+            assert_eq!(
+                counts(&delete("nb.ipynb", None, &empty)),
+                Some((0, 0)),
+                "{empty}"
+            );
+            assert_eq!(changes(&delete("", None, &empty))[0].0, "nb.ipynb");
+        }
+        // An answer from before it said so: the cell as file history kept
+        // it.
+        let older = delete("nb.ipynb", None, "Deleted cell load of nb.ipynb.");
+        let (path, change) = changes(&older).remove(0);
+        assert_eq!((path.as_str(), counts(&older)), ("nb.ipynb", None));
+        assert_eq!(
+            change.earlier.as_ref().unwrap().0,
+            Earlier {
+                path: "nb.ipynb".into(),
+                before_ms: 1_000,
+                cell: Some("load".into())
+            }
+        );
+        let known = change.known(Some("x = 1\ny = 2"));
+        assert_eq!(
+            total(std::slice::from_ref(&known)),
+            (Some(0), Some(2)),
+            "{known:?}"
+        );
+        assert!(known.gone);
+        assert_eq!(total(&[change.known(None)]), (None, None));
+        assert_eq!(
+            changes(&delete("", None, "Deleted cell load of nb.ipynb."))[0].0,
+            "nb.ipynb"
+        );
+    }
+
+    /// The card shows a deleted cell with the turn's other changes. Taking
+    /// the turn back leaves it away, as before the card showed it.
+    #[test]
+    fn a_deleted_cell_is_not_put_back() {
+        let edit = step(
+            "mcp__sandhill__edit_cell",
+            json!({"file": "a.qmd", "cell": "fit", "old_code": "a", "code": "b\nc"}),
+            StepStatus::Done,
+        );
+        let gone = delete("a.qmd", Some("x\ny\nz"), "Deleted cell load of a.qmd.");
+        let mut refused = gone.clone();
+        refused.status = StepStatus::Fail;
+        let only = delete("b.qmd", Some("x"), "Deleted cell load of b.qmd.");
+        let parts = [edit, gone, refused, only].map(part);
+        let (_, files) = made(&parts);
+        let shown: Vec<_> = (files.iter())
+            .map(|f| (f.path.as_str(), total(&f.changes)))
+            .collect();
+        assert_eq!(
+            shown,
+            [("a.qmd", (Some(2), Some(4))), ("b.qmd", (Some(0), Some(1)))]
+        );
+        let back: Vec<MadeFile> = files.iter().filter_map(MadeFile::to_put_back).collect();
+        let [a] = back.as_slice() else {
+            panic!("{back:?}")
+        };
+        assert_eq!((a.path.as_str(), a.deleted), ("a.qmd", 1));
+        assert_eq!(total(&a.changes), (Some(2), Some(1)));
+        // Read back from the note a version keeps, it says the same.
+        assert_eq!(files_of(&files_json(&back)), back);
+        assert_eq!(a.to_put_back().as_ref(), Some(a));
+    }
+
+    proptest::proptest! {
+        /// However a turn adds, changes and deletes the chunks of a page,
+        /// the card's lines added less those removed are what the page's
+        /// chunks grew by, and only what it deleted is left out of what
+        /// taking it back puts back.
+        #[test]
+        fn a_turns_lines_add_up(
+            start in proptest::collection::vec("([a-c]{0,2}\n){0,3}[a-c]{0,2}", 0..4),
+            asked in proptest::collection::vec(
+                (0..3u8, 0..8usize, "([a-c]{0,2}\n){0,3}[a-c]{0,2}"),
+                0..8,
+            ),
+        ) {
+            let size = |page: &[String]| -> usize { page.iter().map(|c| c.lines().count()).sum() };
+            let mut page: Vec<String> = start.iter().map(|code| read_as(code)).collect();
+            let before = size(&page);
+            let (mut parts, mut deleted, mut taken) = (Vec::new(), 0, 0);
+            for (what, at, code) in asked {
+                let at = at % page.len().max(1);
+                let (tool, input) = if what == 0 || page.is_empty() {
+                    page.insert(at, read_as(&code));
+                    ("add_cell", json!({"file": "a.qmd", "code": code}))
+                } else if what == 1 {
+                    let old = std::mem::replace(&mut page[at], read_as(&code));
+                    let input = json!({"file": "a.qmd", "cell": "c", "old_code": old, "code": code});
+                    ("edit_cell", input)
+                } else {
+                    let old = page.remove(at);
+                    deleted += 1;
+                    taken += old.lines().count();
+                    ("delete_cell", json!({"file": "a.qmd", "cell": "c", "old_code": old}))
+                };
+                let tool = format!("mcp__sandhill__{tool}");
+                parts.push(part(step(&tool, input, StepStatus::Done)));
+            }
+            let (_, files) = made(&parts);
+            let Some(file) = files.first() else {
+                proptest::prop_assert!(parts.is_empty());
+                return Ok(());
+            };
+            let (Some(added), Some(removed)) = total(&file.changes) else {
+                panic!("no counts: {file:?}");
+            };
+            proptest::prop_assert_eq!(before + added, size(&page) + removed);
+            match file.to_put_back() {
+                Some(back) => {
+                    let lines = (Some(added), Some(removed - taken));
+                    proptest::prop_assert_eq!(total(&back.changes), lines);
+                    proptest::prop_assert_eq!(back.deleted, deleted);
+                }
+                None => proptest::prop_assert_eq!(deleted, parts.len()),
+            }
+        }
     }
 
     #[test]

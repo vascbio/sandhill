@@ -205,6 +205,7 @@ pub struct TurnSummary {
     /// The agent said it was stopped (Codex's "interrupted", a step cut
     /// short): only then does Edit and Resend show under it.
     pub stop_said: bool,
+    /// Without the cells it deleted ([`story::MadeFile::to_put_back`]).
     pub files: Vec<story::MadeFile>,
     /// The files a version kept from the conversation it was made from,
     /// changed by that conversation's turns from the message the version
@@ -667,7 +668,9 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
             let files = chat.items[first..]
                 .iter()
                 .find_map(|item| match item {
-                    Item::Made { files, .. } => Some(files.clone()),
+                    Item::Made { files, .. } => {
+                        Some(files.iter().filter_map(|f| f.to_put_back()).collect())
+                    }
                     _ => None,
                 })
                 .unwrap_or_default();

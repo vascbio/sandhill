@@ -26,6 +26,11 @@ pub struct CellEdited {
     /// The window left the document unsaved, for the user to look first.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unsaved: bool,
+    /// A notebook's cell deleted: what it held, so that the conversation
+    /// shows what was taken away. A Quarto chunk's is the `old_code` the
+    /// agent gave.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<String>,
 }
 
 /// A Quarto or R Markdown document's chunks, in order

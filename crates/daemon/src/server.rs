@@ -2090,6 +2090,7 @@ fn on_disk(file: String, edited: cells::Edited) -> CellEdited {
         kernel: edited.kernel,
         after: edited.after,
         unsaved: false,
+        held: edited.held,
     }
 }
 

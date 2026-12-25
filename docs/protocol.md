@@ -3654,7 +3654,9 @@ or code at the end of an `.R`/`.py` script. `edit_cell` replaces a cell's
 code. `delete_cell` removes a notebook cell, or a chunk of a Quarto page a
 window has open (a window can bring
 it back). `by` names the agent asking, for the window to show. The result is `CellEdited`: `{file, cell_id, language, in_window,
-kernel?, after?, unsaved?}`; `after` is the cell a new one was put under.
+kernel?, after?, unsaved?, held?}`; `after` is the cell a new one was put under,
+`held` what a deleted notebook cell held (its window says it too), which the
+tool's answer gives the agent and the conversation counts.
 
 An unlabelled chunk's id is its place in a `.qmd`/`.Rmd` (`chunk-3`), so an id
 can be another chunk's a moment later. There an agent also gives the code it

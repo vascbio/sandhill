@@ -371,8 +371,14 @@ impl Tools {
             (true, false) => "; the user sees where it was and can bring it back",
             (false, _) => "",
         };
+        // The conversation counts these lines (`cell_deleted` in the app).
+        let held = match edited.held.as_deref() {
+            Some("") => " It was empty.".to_owned(),
+            Some(held) => format!(" It held:\n{held}"),
+            None => String::new(),
+        };
         Ok(vec![text_item(&format!(
-            "Deleted cell {} of {}{how}.",
+            "Deleted cell {} of {}{how}.{held}",
             edited.cell_id,
             self.shown(&edited.file)
         ))])

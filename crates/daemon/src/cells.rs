@@ -32,6 +32,8 @@ pub struct Edited {
     pub kernel: Option<String>,
     /// A cell added: the one named, or the user's, that it went under.
     pub after: Option<String>,
+    /// A notebook's cell deleted: what it held.
+    pub held: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -149,6 +151,7 @@ fn write_chunk(
             language: chunk.language,
             kernel: python.then(|| qmd::front_matter_kernel(&after)).flatten(),
             after: new.clone().flatten(),
+            held: None,
         },
         chunks: Some(Renumbered {
             before,
@@ -245,6 +248,7 @@ fn add_cell_to_text(
                 language: own.into(),
                 kernel: None,
                 after: None,
+                held: None,
             };
             (append(text, code), edited)
         }
@@ -290,6 +294,7 @@ fn delete_cell_in_text(
     let index = find_cell(&nb, cell_id, path)?;
     let language = notebook_language(&nb).unwrap_or_else(|| "python".into());
     let kernel = kernel_name(&nb);
+    let held = join_source(&nb["cells"][index]["source"]);
     if let Some(cells) = nb["cells"].as_array_mut() {
         cells.remove(index);
     }
@@ -300,6 +305,7 @@ fn delete_cell_in_text(
             language,
             kernel,
             after: None,
+            held: Some(held),
         },
     ))
 }
@@ -405,6 +411,7 @@ fn add_notebook_cell(
             language,
             kernel,
             after: None,
+            held: None,
         },
     ))
 }
@@ -434,6 +441,7 @@ fn edit_notebook_cell(
             language,
             kernel,
             after: None,
+            held: None,
         },
     ))
 }

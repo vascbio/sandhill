@@ -607,7 +607,13 @@ differs, this wins.
   from file history: the version kept last before the step began, for a
   whole file written by an agent that doesn't say and
   for a cell changed with Sandhill's `edit_cell` (a Quarto or R Markdown
-  chunk's is the code the agent named it by: 2026-12-24). A file never opened or
+  chunk's is the code the agent named it by: 2026-12-24). A cell or chunk
+  the agent deleted (`delete_cell`) counts too, all its lines taken away,
+  also in a turn that did nothing else (Juanjose, 2026-12-24): a notebook
+  cell's lines are in the tool's answer. Taking a turn back still leaves
+  what it deleted away, and its question says so ("as it was before
+  (+2 −1), except the deleted cell"); Undo where the cell was brings it
+  back. A file never opened or
   saved in Sandhill has no such version: a written file then counts as all
   added, a changed cell shows no counts. No count shows until it is known.
   A cell's changes are numbered from the cell, which the hunk names. The

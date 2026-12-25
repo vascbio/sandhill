@@ -294,6 +294,7 @@ impl Agents {
             .map(|f| MadeFile {
                 path: f.path.clone(),
                 changes: super::super::earlier::known_now(wb, &f.changes),
+                deleted: f.deleted,
             })
             .collect();
         let op = format!("version-{}", crate::workbench::now_ms());

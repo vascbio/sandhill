@@ -74,7 +74,7 @@ pub(crate) fn ask(wb: &Workbench, c: &Conversation, turn: &str) {
     for t in taken {
         for file in &t.files {
             match files.iter_mut().find(|f| f.path == file.path) {
-                Some(kept) => kept.changes.extend(file.changes.iter().cloned()),
+                Some(kept) => kept.join(file),
                 None => files.push(file.clone()),
             }
         }
@@ -289,6 +289,8 @@ pub(crate) struct Shift {
     pub path: String,
     pub back: Vec<Change>,
     pub again: Vec<Change>,
+    /// The cells those turns deleted, which stay as they are.
+    pub deleted: usize,
 }
 
 /// Puts back each file as it was before the turns, from their recorded
@@ -300,6 +302,7 @@ pub(crate) async fn put_back(wb: &Workbench, files: &[MadeFile]) -> Moved {
             path: f.path.clone(),
             back: f.changes.clone(),
             again: Vec::new(),
+            deleted: f.deleted,
         })
         .collect();
     shift(wb, &shifts).await
@@ -312,6 +315,8 @@ pub(crate) struct Planned {
     pub path: String,
     pub added: usize,
     pub removed: usize,
+    /// As its shift's.
+    pub deleted: usize,
     pub how: How,
 }
 
@@ -343,6 +348,7 @@ pub(crate) async fn plan(wb: &Workbench, shifts: &[Shift]) -> Vec<Planned> {
             path: one.path.clone(),
             added,
             removed,
+            deleted: one.deleted,
             how,
         });
     }
@@ -980,6 +986,7 @@ fn find(lines: &[String], block: &[String], hint: Option<usize>) -> Option<usize
 pub(crate) fn words(asked: &TakeOut) -> (String, Option<String>, &'static str, &'static str) {
     let title = "Take this turn out of the conversation?".to_string();
     let changes: usize = asked.files.iter().map(|f| f.changes.len()).sum();
+    let but = chat::story::but_deleted(asked.files.iter().map(|f| f.deleted).sum());
     let tick = match asked.files.as_slice() {
         [] => None,
         [file] => {
@@ -987,17 +994,17 @@ pub(crate) fn words(asked: &TakeOut) -> (String, Option<String>, &'static str, &
             let (added, removed) = chat::story::total(&file.changes);
             Some(match (asked.turns.len(), added, removed) {
                 (1, Some(added), Some(removed)) => {
-                    format!("Also put back {name} as it was before (+{added} −{removed})")
+                    format!("Also put back {name} as it was before (+{added} −{removed}){but}")
                 }
-                (1, ..) => format!("Also put back {name} as it was before"),
+                (1, ..) => format!("Also put back {name} as it was before{but}"),
                 _ if changes > 1 => {
-                    format!("Also put back {name} as it was before them ({changes} changes)")
+                    format!("Also put back {name} as it was before them ({changes} changes){but}")
                 }
-                _ => format!("Also put back {name} as it was before them"),
+                _ => format!("Also put back {name} as it was before them{but}"),
             })
         }
         many => Some(format!(
-            "Also put back {} files as they were before: {}",
+            "Also put back {} files as they were before{but}: {}",
             many.len(),
             many.iter()
                 .map(|f| chat::step_details::base_name(&f.path))

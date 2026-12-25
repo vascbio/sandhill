@@ -16,7 +16,7 @@ use super::super::take_out::{self, How, Planned, Shift};
 use super::super::{Agents, Conversation, surfaces};
 use super::{Asking, Member, Sides, group_key, own_part, parts, pick, sides};
 use crate::{
-    agents::chat::story::MadeFile,
+    agents::chat::story::{MadeFile, but_deleted},
     look::{self, motion::Eases as _, palette},
     welcome::widgets::{self, Kind, Size},
     workbench::Workbench,
@@ -441,10 +441,12 @@ fn shifts_between(wb: &Workbench, s: &Shown, target: usize) -> Vec<Shift> {
                     path: file.path.clone(),
                     back: Vec::new(),
                     again: Vec::new(),
+                    deleted: 0,
                 });
                 shifts.len() - 1
             }
         };
+        shifts[at].deleted += file.deleted;
         if again {
             shifts[at].again.extend(file.changes);
         } else {
@@ -483,6 +485,7 @@ pub(crate) fn confirm_switch(wb: &Workbench) {
                     path: path.clone(),
                     added: 0,
                     removed: 0,
+                    deleted: 0,
                     how,
                 });
             }
@@ -523,15 +526,16 @@ fn say_left(a: &Agents, files: &[Planned]) {
 /// The switch's tick: "Also put fit.R back as version 1 left it (+1 −1)".
 pub(crate) fn switch_words(files: &[Planned], n: usize) -> String {
     let moving: Vec<&Planned> = files.iter().filter(|f| f.how == How::Moves).collect();
+    let but = but_deleted(moving.iter().map(|f| f.deleted).sum());
     match moving.as_slice() {
         [one] => format!(
-            "Also put {} back as version {n} left it (+{} −{})",
+            "Also put {} back as version {n} left it (+{} −{}){but}",
             super::super::chat::step_details::base_name(&one.path),
             one.added,
             one.removed
         ),
         many => format!(
-            "Also put {} files back as version {n} left them: {}",
+            "Also put {} files back as version {n} left them{but}: {}",
             many.len(),
             many.iter()
                 .map(|f| super::super::chat::step_details::base_name(&f.path))
@@ -610,7 +614,7 @@ pub(crate) fn files_from(wb: &Workbench, c: &Conversation, turn: &str) -> Vec<Ma
         // message of its own.
         for file in t.carried.iter().chain(&t.files) {
             match files.iter_mut().find(|f| f.path == file.path) {
-                Some(kept) => kept.changes.extend(file.changes.iter().cloned()),
+                Some(kept) => kept.join(file),
                 None => files.push(file.clone()),
             }
         }
@@ -623,6 +627,7 @@ pub(crate) fn files_from(wb: &Workbench, c: &Conversation, turn: &str) -> Vec<Ma
 /// The edit box's tick: "Also put back fit.R as it was before this message
 /// (+1 −1)", or the files named when there are several.
 pub(crate) fn put_back_words(wb: &Workbench, files: &[MadeFile]) -> String {
+    let but = but_deleted(files.iter().map(|f| f.deleted).sum());
     match files {
         [one] => {
             let name = super::super::chat::step_details::base_name(&one.path);
@@ -630,14 +635,14 @@ pub(crate) fn put_back_words(wb: &Workbench, files: &[MadeFile]) -> String {
             match super::super::chat::story::total(&changes) {
                 (Some(added), Some(removed)) => {
                     format!(
-                        "Also put back {name} as it was before this message (+{added} −{removed})"
+                        "Also put back {name} as it was before this message (+{added} −{removed}){but}"
                     )
                 }
-                _ => format!("Also put back {name} as it was before this message"),
+                _ => format!("Also put back {name} as it was before this message{but}"),
             }
         }
         many => format!(
-            "Also put back {} files as they were before this message: {}",
+            "Also put back {} files as they were before this message{but}: {}",
             many.len(),
             many.iter()
                 .map(|f| super::super::chat::step_details::base_name(&f.path))

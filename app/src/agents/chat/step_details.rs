@@ -215,8 +215,9 @@ pub fn step_view(
             }
             "delete_cell" => {
                 view.desc = format!("Delete {}", input["cell"].as_str().unwrap_or("a cell"));
-                view.file = s(&input["file"]);
-                view.output = Some(text.clone());
+                view.file = s(&input["file"]).or(deleted_from(head));
+                // What the cell held shows as the lines taken away.
+                view.output = Some(head.to_string());
             }
             "read_job_log" => {
                 view.desc = match input["job"].as_str() {
@@ -580,6 +581,25 @@ fn sandhill_run(head: &str) -> Ran {
         language: language.map(|l| l.to_lowercase()),
         detail: (!parts.is_empty()).then(|| parts.join(" · ")),
         file,
+    }
+}
+
+/// "Deleted cell load of FILE; the user sees …": the document.
+fn deleted_from(head: &str) -> Option<String> {
+    let (_, rest) = head.strip_prefix("Deleted cell ")?.split_once(" of ")?;
+    let after = ["; the user sees", ". It held:", ". It was empty."];
+    let end = after.iter().filter_map(|after| rest.find(after)).min();
+    let name = &rest[..end.unwrap_or(rest.len())];
+    Some(name.trim_end_matches('.').to_string())
+}
+
+/// What the cell held that an answer of `delete_cell` says it deleted.
+pub(super) fn deleted_code(output: &Value) -> Option<String> {
+    let text = content_text(output);
+    let (head, held) = text.split_once('\n').unwrap_or((&text, ""));
+    match head.ends_with(" It held:") {
+        true => Some(held.to_string()),
+        false => head.ends_with(" It was empty.").then(String::new),
     }
 }
 
