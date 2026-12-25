@@ -1,4 +1,5 @@
 //! Prospective two-group and paired planning (Q1831, Q1832).
+mod bench;
 use super::*;
 use crate::look::FieldLook as _;
 use serde_json::{Value, json};
@@ -38,6 +39,27 @@ fn measures(a: &Value) -> &'static [[&'static str; 6]] {
 }
 
 fn allowed(a: &Value) -> bool {
+    if a["import_error"].as_str().is_some_and(|v| !v.is_empty()) {
+        return false;
+    }
+    if bench::assay(a) {
+        return a["purpose"] == "next"
+            && matches!(
+                a["unit"].as_str(),
+                Some("animal" | "patient" | "experiment")
+            )
+            && a["confirm"] == "samples"
+            && a["mode"] != "fixed";
+    }
+    if a["design"] == "batch"
+        && a["goal"] == "all"
+        && bench::ATTACH
+            .iter()
+            .take(measures(a).len())
+            .any(|k| a[*k].is_object())
+    {
+        return false;
+    }
     a["purpose"] == "next"
         && (a["unit"] == "animal"
             || family(a) && matches!(a["unit"].as_str(), Some("cage" | "litter")))
@@ -68,7 +90,35 @@ fn change(step: &mut GuidedStep, key: &str, value: &str) {
     if key == "goal" && plan["design"] == "batch" {
         plan["rho"] = json!("");
     }
-    if key == "design" || key == "spread" {
+    if key == "design" || key == "reset_pilot" {
+        for k in bench::ATTACH.into_iter().chain([
+            "imported",
+            "import_error",
+            "notes",
+            "levels",
+            "block_kind",
+            "pair_unit",
+            "confirm",
+            "fold",
+            "rho",
+            "reset_pilot",
+        ]) {
+            plan[k] = json!("");
+        }
+        if bench::assay(&plan) {
+            plan["unit"] = json!("");
+            plan["mode"] = json!("automatic");
+            plan["across"] = json!("holm");
+            plan["pairs"] = json!("");
+        }
+    }
+    if key == "unit" && bench::assay(&plan) {
+        plan["confirm"] = json!("");
+    }
+    if bench::ATTACH.contains(&key) {
+        plan["import_error"] = json!("");
+    }
+    if key == "design" || key == "reset_pilot" || (key == "spread" && !bench::assay(&plan)) {
         for k in ["sd", "pilot", "pilot_n", "source"] {
             plan[k] = json!("");
         }
@@ -91,7 +141,11 @@ fn change(step: &mut GuidedStep, key: &str, value: &str) {
             plan["focus"] = json!("pace");
             plan["count"] = json!("2");
         }
-        plan["spread"] = json!("sd");
+        plan["spread"] = if bench::assay(&plan) {
+            json!("estimate")
+        } else {
+            json!("sd")
+        };
         for (k, v) in [
             (
                 "comparison",
@@ -272,15 +326,31 @@ pub(super) fn body(s: &Shown, step: &GuidedStep) -> View {
                 ("batch", "Several measurements on one batch"),
             ],
         ));
-    page = page
-        .child(bold("What counts as one observation?"))
-        .child(options(
-            "unit",
-            &[
-                ("animal", "One animal"),
-                ("well", "A section, well or reading"),
-            ],
-        ));
+    page = page.child(options(
+        "design",
+        &[("qpcr", "RT-qPCR"), ("blot", "Western blot")],
+    ));
+    let assay = bench::assay(&a);
+    if assay {
+        page=page.child(bold("What is one independent sample?"))
+            .child(options("unit",&[("animal","Animal"),("patient","Patient"),("experiment","Independent experiment"),("well","Well or lane")]))
+            .child(prose("Three wells from one sample count as one. Two lanes from that sample still count as one."));
+        if a["unit"] == "well" {
+            return page.child(prose(
+                "Combine technical repeats in the original analysis first.",
+            ));
+        }
+    } else {
+        page = page
+            .child(bold("What counts as one observation?"))
+            .child(options(
+                "unit",
+                &[
+                    ("animal", "One animal"),
+                    ("well", "A section, well or reading"),
+                ],
+            ));
+    }
     if family(&a) {
         page = page.child(options(
             "unit",
@@ -306,8 +376,122 @@ pub(super) fn body(s: &Shown, step: &GuidedStep) -> View {
     let visits = a["design"] == "visits";
     let batch = a["design"] == "batch";
     let joint = batch && a["goal"] == "all";
-    let paired = !visits && !batch && !event && !multi && a["design"] != "independent";
-    if visits {
+    if let Some(message) = a["import_error"].as_str().filter(|m| !m.is_empty()) {
+        page = page
+            .child(line(message.to_string(), gp().err))
+            .child(options("import_error", &[("", "Dismiss")]));
+    }
+    let paired = if assay {
+        a["mode"] == "paired"
+    } else {
+        !visits && !batch && !event && !multi && a["design"] != "independent"
+    };
+    if assay {
+        let blot = a["design"] == "blot";
+        let get = |key: &str| a[key].as_str().unwrap_or_default();
+        page = page.child(bench::choose(s, "pilot"));
+        if a["imported"] == true {
+            page = page
+                .child(prose(format!(
+                    "Read-only snapshot from {}. Test: {}. Across targets: {}. Pairs: {}.",
+                    get("source"),
+                    get("mode"),
+                    get("across"),
+                    if get("pairs").is_empty() {
+                        "each against the first"
+                    } else {
+                        get("pairs")
+                    }
+                )))
+                .child(options(
+                    "reset_pilot",
+                    &[("paste", "Use a pasted table instead")],
+                ));
+            if !get("notes").is_empty() {
+                page = page.child(prose(get("notes").to_owned()));
+            }
+        } else {
+            page=page.child(prose("Or paste a tab-separated table with headers sample, group, target and relative_log2. Use relative for positive linear values. Include block for pairs or blocks. Use distinct sample IDs."))
+            .child(input("pilot","Sample rows","One normalised value per sample and target"))
+            .child(options("mode",&[("automatic","Automatic"),("paired","Paired"),("blocked","Blocked")]));
+            if blot {
+                page = page.child(prose(
+                    "Fixed point uses a shared reference. Its one-sample test is not supported.",
+                ));
+            }
+            page = page.child(options(
+                "across",
+                &[
+                    ("holm", "Holm across comparisons"),
+                    ("none", "No extra adjustment"),
+                ],
+            ));
+        }
+        let (g, t) = bench::order(&a);
+        if g.len() >= 2 {
+            page = page.child(prose(format!(
+                "Groups in order: {}. Targets: {}.",
+                g.join(", "),
+                t.join(", ")
+            )));
+            if g.len() > 2 && a["imported"] != true {
+                page = page.child(input(
+                    "pairs",
+                    "Pairs",
+                    "Blank for Dunnett vs first, or 1-2, 2-3 for Tukey",
+                ));
+            }
+        }
+        page = page.child(options(
+            "confirm",
+            &[
+                ("samples", "These are independent samples"),
+                ("technical", "Technical repeats"),
+            ],
+        ));
+        if a["confirm"] == "technical" {
+            return page.child(prose("Use one value per independent sample and target."));
+        }
+        if paired {
+            page = page
+                .child(bold("Where does each pair come from?"))
+                .child(options(
+                    "pair_unit",
+                    &[
+                        ("same", "One unit measured twice"),
+                        ("different", "Two matched units"),
+                    ],
+                ));
+        } else if a["mode"] == "blocked" {
+            page = page.child(prose(
+                "Every block needs every group. Allow for loss before arranging complete blocks.",
+            ));
+            if blot {
+                page = page.child(input(
+                    "capacity",
+                    if a["block_kind"] == "experiment" {
+                        "Per group/experiment"
+                    } else {
+                        "Per group/membrane"
+                    },
+                    "Independent samples, equal across groups",
+                ));
+            } else {
+                page=page.child(prose("Use at least three groups, one sample per group per experiment. For two groups choose Welch or paired."));
+            }
+        }
+        page=page.child(prose("SD measures how much normalised log2 values vary. A few samples give an uncertain SD. Try the upper limit too."))
+        .child(options("spread",&[("estimate","Pilot SD"),("upper","95% upper limit")]))
+        .child(prose("What change matters in a new study? For each target, give each later group’s fold relative to the first. Use 2 for double or 0.5 for half."))
+        .child(input("fold","Fold change","In target order, separated by commas"));
+        if t.len() > 1 && a["across"] == "holm" {
+            page = page.child(input(
+                "rho",
+                "Target correlation",
+                "Within groups, 0 to below 1, same for all targets",
+            ));
+        }
+    } else if visits {
         page=page.child(prose("Two independent groups, with the same animals followed over time. For one group measured twice, choose Before and after."))
           .child(input("outcome","Measurement","What will you measure, and in which units?"))
           .child(input("days","Days","Two to eight days, e.g. 0, 7, 14"))
@@ -353,9 +537,27 @@ pub(super) fn body(s: &Shown, step: &GuidedStep) -> View {
         }
         page=page.child(prose("Share tissue only if there is enough for both measurements. Different collection days and incompatible samples need separate batches."));
         for (i, &[name, day, diff, sd, fail, tissue]) in measures(&a).iter().enumerate() {
+            page = page.child(bold(format!("Measurement {}", i + 1)));
+            let key = bench::ATTACH[i];
+            let attached = &a[key];
+            if attached.is_object() {
+                page = page
+                    .child(prose(format!(
+                        "{} · {}×. Recalculate for this batch with the same groups.",
+                        attached["source"].as_str().unwrap_or_default(),
+                        attached["fold"].as_str().unwrap_or_default()
+                    )))
+                    .child(options(key, &[("", "Remove sample plan")]));
+                if joint {
+                    page=page.child(prose("For RT-qPCR or blots, choose Each on its own. Joint power is not supported."));
+                }
+            } else {
+                if !joint {
+                    page = page.child(bench::choose(s, key));
+                }
+                page = page.child(input(name, "Name", "Measurement and units"));
+            }
             page = page
-                .child(bold(format!("Measurement {}", i + 1)))
-                .child(input(name, "Name", "Measurement and units"))
                 .child(input(day, "Collection day", "Day of tissue collection"))
                 .child(options(
                     tissue,
@@ -363,18 +565,21 @@ pub(super) fn body(s: &Shown, step: &GuidedStep) -> View {
                         ("share", "Can share on this day"),
                         ("separate", "Needs its own animals"),
                     ],
-                ))
-                .child(input(
-                    diff,
-                    "Difference",
-                    "Smallest meaningful change, including its sign",
-                ))
-                .child(input(sd, "SD", "Same units as the difference"))
-                .child(input(
-                    fail,
-                    "Assay loss (%)",
-                    "Extra loss after shared losses",
                 ));
+            if !attached.is_object() {
+                page = page
+                    .child(input(
+                        diff,
+                        "Difference",
+                        "Smallest meaningful change, including its sign",
+                    ))
+                    .child(input(sd, "SD", "Same units as the difference"));
+            }
+            page = page.child(input(
+                fail,
+                "Assay loss (%)",
+                "Extra loss after shared losses",
+            ));
         }
     } else if event {
         page = page
@@ -583,8 +788,8 @@ pub(super) fn body(s: &Shown, step: &GuidedStep) -> View {
             }
         }
     }
-    page = page
-        .child(input(
+    if !assay || a["imported"] != true {
+        page = page.child(input(
             "source",
             "Source",
             if visits || batch {
@@ -594,7 +799,9 @@ pub(super) fn body(s: &Shown, step: &GuidedStep) -> View {
             } else {
                 "Study or pilot behind the SD"
             },
-        ))
+        ));
+    }
+    page = page
         .child(prose(if multi && a["comparison"] != "interaction" {
             "Use two-sided comparisons."
         } else {
@@ -677,7 +884,11 @@ fn results(step: &GuidedStep, stale: bool, width: f32) -> View {
     let multi = f["family"] == true;
     let event = f["endpoint"] == true;
     let multiple = f["multi_measure"] == true;
-    let paired = !multiple && !event && !multi && original["design"] != "independent";
+    let paired = if f["assay"] == true {
+        original["mode"] == "paired"
+    } else {
+        !multiple && !event && !multi && original["design"] != "independent"
+    };
     let units = if multi {
         "units per full group"
     } else if paired {
@@ -686,7 +897,19 @@ fn results(step: &GuidedStep, stale: bool, width: f32) -> View {
         "per group"
     };
     let fixed = original["fixed"].as_str().unwrap_or_default();
-    let mut panel = if multiple {
+    let mut panel = if f["assay"] == true {
+        let mut result = column()
+            .gap(px(look::GAP_8))
+            .child(bold(string("allocation")))
+            .child(prose(string("test")))
+            .child(prose(string("summary")))
+            .child(prose(string("assumptions")))
+            .child(bold(string("reverse")));
+        if !string("evidence").is_empty() {
+            result = result.child(prose(string("evidence")));
+        }
+        result
+    } else if multiple {
         let mut result = column()
             .gap(px(look::GAP_8))
             .child(bold(format!(
@@ -756,7 +979,7 @@ fn results(step: &GuidedStep, stale: bool, width: f32) -> View {
                 panel = panel.child(prose(string(key)));
             }
         }
-    } else if !event && !multiple {
+    } else if !event && !multiple && f["assay"] != true {
         if f["small"] == true {
             panel = panel.child(line(
                 "A small pilot gives an uncertain SD. Try a range before deciding.",
@@ -872,7 +1095,15 @@ pub(crate) fn check(
 ) -> Result<Option<String>, String> {
     if cmd == "size" {
         let (key, value) = arg.split_once(' ').ok_or("Give a field and value.")?;
-        edit(wb, key, value);
+        if key == "load" || bench::ATTACH.contains(&key) {
+            wb.guided_update(|a| {
+                if let Some(step) = a.steps.first_mut() {
+                    bench::checked(step, if key == "load" { "pilot" } else { key }, value)
+                }
+            });
+        } else {
+            edit(wb, key, value);
+        }
     } else {
         let plan = draft(step);
         if !allowed(&plan) {
@@ -972,6 +1203,27 @@ mod tests {
         assert!(allowed(&draft(&s)));
     }
 
+    #[test]
+    fn sample_size_bench_units_and_pilots_cannot_cross_designs() {
+        let mut s = GuidedStep::new(GuidedStepId::Quality);
+        for (key, value) in [("purpose", "next"), ("design", "qpcr"), ("unit", "patient")] {
+            change(&mut s, key, value);
+        }
+        assert!(!allowed(&draft(&s)));
+        change(&mut s, "confirm", "samples");
+        assert!(allowed(&draft(&s)));
+        change(&mut s, "pilot", "old");
+        change(&mut s, "design", "blot");
+        assert_eq!(draft(&s)["pilot"], "");
+        assert!(!allowed(&draft(&s)));
+        change(&mut s, "unit", "experiment");
+        change(&mut s, "confirm", "samples");
+        assert!(allowed(&draft(&s)));
+        change(&mut s, "mode", "fixed");
+        assert!(!allowed(&draft(&s)));
+        change(&mut s, "design", "independent");
+        assert!(!allowed(&draft(&s)));
+    }
     #[test]
     fn sample_size_switches_do_not_reuse_a_block_loss_or_cluster_sd() {
         let mut s = GuidedStep::new(GuidedStepId::Quality);

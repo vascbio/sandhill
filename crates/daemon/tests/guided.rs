@@ -6253,6 +6253,33 @@ async fn sample_size_real_r() {
     .await;
     assert_eq!(project.read().await.steps[0].facts["total"], 38);
     assert_eq!(project.read().await.steps[0].facts["n"], 17);
+    for (design, mode, total) in [("qpcr", "automatic", 38), ("blot", "blocked", 24)] {
+        let pilot = if design == "qpcr" {
+            "a A X 1 0;b A X 2 1;c A X 3 2;d B X 1 0;e B X 2 1;f B X 3 2"
+        } else {
+            "a A X 1 1;b A X 2 2;c A X 3 3;d B X 1 1;e B X 2 3;f B X 3 5"
+        };
+        let table = format!(
+            "sample\tgroup\ttarget\tblock\trelative_log2\n{}",
+            pilot.replace(' ', "\t").replace(';', "\n")
+        );
+        let plan = serde_json::json!({"design":design,"mode":mode,"across":"holm","purpose":"next","unit":"animal","confirm":"samples","pilot":table,"source":"Synthetic","power":"80","alpha":"5","loss":"10","fixed":"17","spread":"estimate","fold":"2","capacity":"1","pairs":""});
+        common::steps::carried(
+            &client,
+            &project.folder,
+            StepRunStart {
+                session: project.session.clone(),
+                step: Some(GuidedStepId::Quality),
+                words: "Calculating sample size…".into(),
+                requests: vec![QuickRequest::SampleSize { plan }],
+                ..Default::default()
+            },
+        )
+        .await;
+        let facts = &project.read().await.steps[0].facts;
+        assert_eq!(facts["total"], total);
+        assert_eq!(facts["small"], true);
+    }
     for (design, package) in [("visits", "nlme"), ("batch", "mvtnorm")] {
         if !r.missing(&[package]).await.is_empty() {
             skips::part(design, skips::r_packages(package));
@@ -6360,7 +6387,7 @@ async fn sample_size_helpers_stay_private() {
     let code = format!(
         r#"
 helpers <- c("size_groups", "size_family", "size_number", "size_prepare",
-             "size_sd", "sandhill_size", "sandhill_size_core","size_events","event_time","event_binary","event_rank","size_visits","visit_fit","batch_core")
+             "size_sd", "sandhill_size", "sandhill_size_core","size_events","event_time","event_binary","event_rank","size_visits","visit_fit","batch_core","size_assay","assay_core")
 size_groups <- function() "mine"
 size_sd <- 42
 check_names <- function() {{

@@ -197,7 +197,7 @@ The plans are history: where they differ from this file or
 - `docs/design/done/look-shadcn-compare-2-plan.md`: the same at v0.20.0: three changes picked, glass menus turned down.
 - `docs/design/chip-cut-plan.md`: ChIP-seq, CUT&RUN and CUT&Tag as one Guide, on nf-core/chipseq and nf-core/cutandrun.
 - `docs/design/western-qpcr-plan.md`: the Western blot and RT-qPCR Guides, which run on This Mac. Open: the linear range's check on public data (Q1143).
-- `docs/design/animal-numbers-plan.md`: planning animal surgery numbers, then independent samples for RT-qPCR and Western blot. Start an Analysis → Plan sample size.
+- `docs/design/done/animal-numbers-plan.md`: planning animal surgery numbers and independent samples for RT-qPCR and Western blot. Start an Analysis → Plan sample size.
 - `docs/design/stats-graphs-plan.md`: statistics and graphs for bench data, as in GraphPad Prism, and an Explore session saved as one file. Open: Juanjose's try of phase 5 (Q1226).
 - `docs/design/metro-map-plan.md`: the pipeline as a metro map with the run's progress, on the run page and in a tab.
 - `docs/design/performance-plan.md`: where Sandhill's time goes, what was made faster, and what was tried or turned down. Timing scripts: `tools/perf/`.

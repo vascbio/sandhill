@@ -39,6 +39,8 @@ pub const SCRIPT: &str = concat!(
     // Keep the planner's helpers in the enclosing environment of the
     // dispatcher, even without define_code's private kernel environment.
     "sandhill_quick <- local({\n",
+    include_str!("../../assets/quick/sample-assay.R"),
+    "\n",
     include_str!("../../assets/quick/sample-visits.R"),
     "\n",
     include_str!("../../assets/quick/sample-events.R"),

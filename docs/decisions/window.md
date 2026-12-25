@@ -2281,7 +2281,7 @@ test chosen from the design, a figure with its marks).
   if tables inside ordinary projects turn out to matter. After groups
   come two things varied and the same subjects again (Q1066).
 - Sample size (Juanjose, 2026-12-24, Q1831 B, Q1832 A,
-  [five steps](../design/animal-numbers-plan.md)). Start an Analysis has
+  [five steps](../design/done/animal-numbers-plan.md)). Start an Analysis has
   a separate Plan sample size row on This Mac. No input file is required.
   Begin with independent groups and pairs, then groups and factors,
   proportions and time to event, repeated measurements, then RT-qPCR and
@@ -2321,6 +2321,14 @@ test chosen from the design, a figure with its marks).
   days or mutually exclusive tissue need separate batches. A claim that
   all differences will be detected needs a joint model of outcomes and
   shared losses. Use the existing Statistics kit notices (Q1072).
+- Sample size, step 5 (Juanjose, 2026-12-25, Q1832 A). Read only the
+  selected completed bench analysis. Use normalised log2 values per
+  independent sample and target. Never count wells or lanes. Preserve
+  Compare groups' reference, pairs, test, blocks, within-target adjustment
+  and Holm across tested rows. Refuse unsupported designs including fixed
+  point. Show pilot uncertainty and prospective detectable folds. A shared
+  animal batch can combine independent two-group assays for individual
+  goals only. Recalculate with shared loss once.
 - The ways in: Start an Analysis ▸ "a table someone gave me" gains New
   Table… (its new line, "A table of numbers: someone's results, or my
   own measurements", is a proposal); Images, blots and qPCR gains a last

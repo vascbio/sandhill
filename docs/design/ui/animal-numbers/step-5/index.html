@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>手术前准备多少只？第五步 · RT-qPCR 和 Western blot</title>
+<style>
+.snap{margin:1em 0;max-width:100%}.snap img{width:100%;height:auto;display:block}
+.snap .day,[data-gx-theme=light] .snap .night{display:none}
+[data-gx-theme=light] .snap .day{display:block}
+</style>
+</head>
+<body>
+<gx-page>
+<header>
+<span class="gx-eyebrow">Sandhill · 第 5 步，共 5 步</span>
+<h1>想看出两倍的差别，每组需要几份？</h1>
+<p class="gx-lede">假设术后要取组织做 RT-qPCR。以前两组各有 3 份独立样品，每份做了 3 个复孔。每组仍然只有 3 份。按下面这组虚构的数字，如果希望有八成把握看出两倍差别，每组要测到 17 份。预计损失 10%，每组准备 19 只，两组合计 38 只。</p>
+</header>
+<h2>先选以前的分析</h2>
+<p>打开 Start an Analysis → Plan sample size，选 RT-qPCR。这里每只动物提供一份样品，所以选 Animal。点 Choose finished analysis，选一个已经完成 Compare groups 的分析文件夹。Sandhill 只读一份副本，保留原来的比较方式。也可以粘贴旧表，按每个样品、每个目标一行填归一化的数值。</p>
+<figure class="snap"><img class="night" src="pilot-dark.png" alt="选择独立样品，Fold change 填 2。若想看出降到一半，就填 0.5。"><img class="day" src="pilot-light.png" alt="选择独立样品，Fold change 填 2。若想看出降到一半，就填 0.5。"><figcaption>选择独立样品，Fold change 填 2。若想看出降到一半，就填 0.5。</figcaption></figure>
+<h2>如果每组只能测到 12 份</h2>
+<p>在 Available per group 填 12。这个数字指最后能分析的份数。看出两倍差别的把握只有约 65%。若想达到八成把握，差别要达到约 2.30 倍。</p>
+<figure class="snap"><img class="night" src="qpcr-dark.png" alt="图中横线是想达到的八成把握，竖线是每组需要测到的份数。"><img class="day" src="qpcr-light.png" alt="图中横线是想达到的八成把握，竖线是每组需要测到的份数。"><figcaption>图中横线是想达到的八成把握，竖线是每组需要测到的份数。</figcaption></figure>
+<h2>每组只有 3 份，估计有多不稳？</h2>
+<p>SD 表示样品间的波动。这里在 log₂ 尺度上估出来是 1，九成区间约为 0.65 到 2.37。换成 95% upper limit，用区间上端重算，每组就要测到 90 份。两次相差这么大，值得先找更多可比的独立样品核实波动。</p>
+<figure class="snap"><img class="night" src="upper-dark.png" alt="这是用较大波动做的试算。不能据此断定要准备 200 只。"><img class="day" src="upper-light.png" alt="这是用较大波动做的试算。不能据此断定要准备 200 只。"><figcaption>这是用较大波动做的试算。不能据此断定要准备 200 只。</figcaption></figure>
+<h2>Western blot 按膜安排</h2>
+<p>另一个虚构例子里，每张膜上两组各放一份，原分析按膜比较。需要 10 张完整的膜，每组测到 10 份。按同样的损失率，每组准备 12 只，共 24 只。同一样品多跑一条泳道仍算一份。</p>
+<figure class="snap"><img class="night" src="blot-dark.png" alt="两组都得出现在每张膜上。按膜比较时，计算会扣除膜之间的整体差异。"><img class="day" src="blot-light.png" alt="两组都得出现在每张膜上。按膜比较时，计算会扣除膜之间的整体差异。"><figcaption>两组都得出现在每张膜上。按膜比较时，计算会扣除膜之间的整体差异。</figcaption></figure>
+<h2>同一批组织够不够？</h2>
+<p>分别算好两项后，新建计划，选 Several measurements on one batch 和 Each on its own。每一项点 Use saved sample plan，选算好的计划。组别和顺序要相同。这里假定检测没有额外损失，同日取材且组织够分，每组取 19 和 12 中较大的数，共 38 只。若要分两天终末取材，就要分批，共 62 只。</p>
+<p>每项分别有八成把握，不能保证两项一起成功。混合检测的联合把握、固定参照点和不完整区组暂时不支持。病人或独立实验也可以单独规划，只能把独立动物的两组计划放进手术批次。</p>
+</gx-page></body></html>

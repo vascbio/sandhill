@@ -1,5 +1,5 @@
 # Prospective planning. Keep the numerical core self-contained for export.
-sandhill_size_core <- function(d, s, paired, alpha, target, fixed) {
+sandhill_size_core <- function(d, s, paired, alpha, target, fixed, only_power=FALSE) {
   # Condition on the ratio of the independent sample variances. Their
   # sum is independent of this beta variate (animal-numbers-plan §5).
   power_at <- function(n, delta=d) {
@@ -14,6 +14,7 @@ sandhill_size_core <- function(d, s, paired, alpha, target, fixed) {
       pt(-q,2*v,k)+pt(q,2*v,k,lower.tail=FALSE)
     },0,1,rel.tol=1e-8)$value
   }
+  if(only_power) return(power_at(fixed))
   lo <- 1
   hi <- 2
   while (power_at(hi)<target) {
@@ -44,6 +45,8 @@ size_number <- function(x, name, limit=Inf, zero=FALSE) {
 }
 
 sandhill_size <- function(a) {
+  if (identical(a$design,"batch") && isTRUE(a$count %in% 2:4) && any(vapply(a[paste0("attached",seq_len(as.integer(a$count)))],is.list,FALSE))) return(assay_batch(a))
+  if (isTRUE(a$design %in% c("qpcr","blot"))) return(size_assay(a))
   if (isTRUE(a$design %in% c("visits","batch"))) return(size_visits(a))
   if (a$design %in% c("binary","time")) return(size_events(a))
   if (identical(a$purpose,"next") && a$unit %in% c("animal","cage","litter") && a$design %in% c("groups","factor")) return(size_groups(a))
