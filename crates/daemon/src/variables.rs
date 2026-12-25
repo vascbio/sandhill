@@ -590,8 +590,6 @@ pub struct Printed {
     pub stdout: String,
     /// The error it raised, as "Name: message".
     pub error: Option<String>,
-    /// The kernel let go of it before it ran.
-    pub aborted: bool,
 }
 
 /// Runs `code` quietly in a session and waits up to `timeout` for it to
@@ -616,21 +614,13 @@ pub(crate) async fn read_map_quietly(
     journal: &Journal,
     code: String,
 ) -> Result<Printed> {
-    // IRkernel lets go of all that is queued behind a quiet run that fails
-    // (another pane's, of an object that is gone): it is asked again.
-    for _ in 0..10 {
-        let read = handle.execute_quiet_read(code.clone());
-        let printed = quiet_output(handle, journal, MAP_TIMEOUT, read)
-            .await
-            .map_err(|error| match error.downcast_ref::<TookTooLong>() {
-                Some(_) => anyhow::anyhow!(sandhill_proto::CELLMAP_SLOW),
-                None => error,
-            })?;
-        if !printed.aborted {
-            return Ok(printed);
-        }
-    }
-    bail!(sandhill_proto::CELLMAP_BUSY)
+    let read = handle.execute_quiet_read(code);
+    quiet_output(handle, journal, MAP_TIMEOUT, read)
+        .await
+        .map_err(|error| match error.downcast_ref::<TookTooLong>() {
+            Some(_) => anyhow::anyhow!(sandhill_proto::CELLMAP_SLOW),
+            None => error,
+        })
 }
 
 async fn quiet_output(
@@ -655,15 +645,19 @@ async fn quiet_output(
             }
         }
     };
-    let aborted = match tokio::time::timeout(timeout, finished).await {
+    let dropped = match tokio::time::timeout(timeout, finished).await {
         Ok(result) => result?,
         Err(_) => return Err(TookTooLong.into()),
     };
+    if dropped {
+        // Asked again in vain, or the user's code went first: it never ran.
+        journal.forget_run(&run)?;
+        bail!(sandhill_proto::CELLMAP_BUSY);
+    }
     // The journal has every event of the run by the time it finishes.
     let mut printed = Printed {
         stdout: String::new(),
         error: None,
-        aborted,
     };
     for (msg_type, content) in journal.run_events(&run, i64::MAX)? {
         match msg_type.as_str() {

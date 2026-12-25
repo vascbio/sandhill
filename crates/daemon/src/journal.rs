@@ -743,6 +743,16 @@ impl Journal {
         Ok(())
     }
 
+    /// The request a run goes by from now on: the kernel dropped the one it
+    /// had, and it is asked again.
+    pub fn set_run_request(&self, id: &str, msg_id: &str) -> Result<()> {
+        self.conn
+            .lock()
+            .unwrap()
+            .execute("UPDATE runs SET msg_id = ?2 WHERE id = ?1", [id, msg_id])?;
+        Ok(())
+    }
+
     /// The latest run of a session whose code holds `token`, and when it
     /// finished.
     pub fn run_with(&self, session_id: &str, token: &str) -> Result<Option<(String, Option<i64>)>> {

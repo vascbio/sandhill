@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use anyhow::ensure;
 use sandhill_proto::{
-    EVENT_RUN_FINISHED, FigureExport, GuidedFigure, GuidedLanguage, GuidedStepId, QuickRequest,
-    QuickResult,
+    CELLMAP_BUSY, EVENT_RUN_FINISHED, FigureExport, GuidedFigure, GuidedLanguage, GuidedStepId,
+    QuickRequest, QuickResult,
 };
 use tokio::sync::broadcast::error::RecvError;
 
@@ -51,6 +51,7 @@ impl Daemon {
                 match events.recv().await {
                     Ok(event) if event.run.as_deref() == Some(started.run.as_str()) => {
                         if event.msg_type == EVENT_RUN_FINISHED {
+                            ensure!(event.content["status"] != "aborted", CELLMAP_BUSY);
                             return Ok(());
                         }
                     }

@@ -64,6 +64,11 @@ const IS_COMPLETE_TIMEOUT: Duration = Duration::from_secs(1);
 const CHECKED_TIMEOUT: Duration = Duration::from_secs(20);
 const ARK_LSP_TIMEOUT: Duration = Duration::from_secs(5);
 const LANGUAGE_SEND_TIMEOUT: Duration = Duration::from_millis(100);
+/// How long after a kernel dropped a quiet run it is asked again, and after
+/// each further time as much longer: the kernel may still be dropping.
+const ASK_AGAIN: Duration = Duration::from_millis(20);
+/// How often it is asked again before it ends as dropped.
+const ASKED_AGAIN: u32 = 10;
 
 /// When code sent to a session may run.
 enum When {
@@ -409,13 +414,9 @@ impl SessionHandle {
                     runs.insert(
                         run.msg_id.clone(),
                         RunState {
-                            run_id: run.id.clone(),
-                            order: 0,
-                            reply: None,
-                            idle: false,
                             recovered: true,
-                            quiet: false,
                             stop,
+                            ..RunState::new(run.id.clone(), 0)
                         },
                     );
                 }
@@ -513,10 +514,11 @@ impl SessionHandle {
     }
 
     /// Queues code. A `quiet` run stays out of the kernel's history and
-    /// execution count, and an error in it doesn't cancel the runs queued
-    /// after it: it is a tool looking around, not the user's code. `by`
-    /// names the agent that ran the code, if one did. `document` is the
-    /// Quarto document `cell` is a chunk of, as its editor holds it.
+    /// execution count: it is a tool looking around, not the user's code. An
+    /// error in it doesn't cancel the runs queued after it, and when one in
+    /// the user's code cancels it, it is asked again. `by` names the agent
+    /// that ran the code, if one did. `document` is the Quarto document
+    /// `cell` is a chunk of, as its editor holds it.
     pub async fn execute(
         &self,
         code: String,
@@ -769,7 +771,33 @@ struct RunState {
     recovered: bool,
     /// A tool's run: a question from it is answered by interrupting it.
     quiet: bool,
+    /// A tool's code, to ask it again.
+    code: String,
+    /// It may not wait behind the user's code ([`When::Idle`]).
+    idle_only: bool,
+    /// How often the kernel dropped it before it ran, and when it is asked
+    /// again.
+    dropped: u32,
+    again: Option<tokio::time::Instant>,
     stop: Stopping,
+}
+
+impl RunState {
+    fn new(run_id: String, order: u64) -> Self {
+        Self {
+            run_id,
+            order,
+            reply: None,
+            idle: false,
+            recovered: false,
+            quiet: false,
+            code: String::new(),
+            idle_only: false,
+            dropped: 0,
+            again: None,
+            stop: Stopping::default(),
+        }
+    }
 }
 
 /// What stopping a run (`SessionHandle::stop_run`) goes by.
@@ -977,6 +1005,7 @@ impl Actor {
                 .min()
                 .unwrap_or_else(|| tokio::time::Instant::now() + STARTUP_TIMEOUT);
             let stop_due = self.stop_due();
+            let again_due = self.runs.values().filter_map(|run| run.again).min();
             tokio::select! {
                 Some(msg) = self.kernel_rx.recv() => self.on_kernel_message(msg).await,
                 command = self.command_rx.recv() => match command {
@@ -1007,6 +1036,12 @@ impl Actor {
                         None => std::future::pending().await,
                     }
                 } => self.stop_runs().await,
+                () = async {
+                    match again_due {
+                        Some(due) => tokio::time::sleep_until(due).await,
+                        None => std::future::pending().await,
+                    }
+                } => self.ask_again().await,
                 _ = liveness.tick() => {
                     if !self.kernel_alive() {
                         self.finish("kernel process exited");
@@ -1045,10 +1080,12 @@ impl Actor {
                     let _ = reply.send(Err(anyhow!(CELLMAP_BUSY)));
                     return;
                 }
-                if !matches!(when, When::Idle) {
+                let idle_only = matches!(when, When::Idle);
+                if !idle_only {
                     self.taken.fetch_add(1, Ordering::AcqRel);
                 }
-                let _ = reply.send(self.execute(code, cell, quiet, by, document).await);
+                let run = self.execute(code, cell, quiet, idle_only, by, document);
+                let _ = reply.send(run.await);
             }
             Command::Complete {
                 code,
@@ -1192,8 +1229,13 @@ impl Actor {
                 let _ = reply.send(self.interrupt().await);
             }
             Command::Stop { run, reply } => {
-                if let Some(run) = self.runs.values_mut().find(|r| r.run_id == run) {
+                let run = self.runs.iter_mut().find(|(_, r)| r.run_id == run);
+                if let Some((id, run)) = run {
                     run.stop.asked = true;
+                    if run.again.is_some() {
+                        let id = id.clone();
+                        self.end_dropped(&id);
+                    }
                 }
                 let _ = reply.send(());
             }
@@ -1296,19 +1338,11 @@ impl Actor {
         code: String,
         cell: Option<CellRef>,
         quiet: bool,
+        idle_only: bool,
         by: Option<String>,
         document: Option<QuartoRun>,
     ) -> Result<RunStarted> {
-        let request = ExecuteRequest {
-            code: code.clone(),
-            silent: false,
-            store_history: !quiet,
-            user_expressions: None,
-            // A tool must never leave the session waiting for an answer.
-            allow_stdin: !quiet,
-            stop_on_error: !quiet,
-        };
-        let msg = JupyterMessage::new(request, None);
+        let msg = run_request(code.clone(), quiet);
         let msg_id = msg.header.msg_id.clone();
         let run_id = uuid::Uuid::new_v4().simple().to_string();
         let cell = cell.map(|cell| CellRef {
@@ -1336,13 +1370,10 @@ impl Actor {
         self.runs.insert(
             msg_id.clone(),
             RunState {
-                run_id: run_id.clone(),
-                order,
-                reply: None,
-                idle: false,
-                recovered: false,
                 quiet,
-                stop: Stopping::default(),
+                code: if quiet { code.clone() } else { String::new() },
+                idle_only,
+                ..RunState::new(run_id.clone(), order)
             },
         );
         let mut started = json!({ "code": code, "cell": cell });
@@ -1403,6 +1434,74 @@ impl Actor {
             if let Err(err) = self.interrupt().await {
                 tracing::warn!("cannot interrupt the run to stop: {err:#}");
             }
+        }
+    }
+
+    /// Holds a run that the kernel dropped behind an error, before it ran any
+    /// of it, to be asked again, if it is one of Sandhill's own, which has
+    /// nothing to do with that error. The user's code stays dropped.
+    fn held_to_ask_again(&mut self, msg_id: &str) -> bool {
+        let Some(run) = self.runs.get_mut(msg_id) else {
+            return false;
+        };
+        if !run.quiet || run.stop.asked || run.dropped == ASKED_AGAIN {
+            return false;
+        }
+        run.dropped += 1;
+        run.again = Some(tokio::time::Instant::now() + ASK_AGAIN * run.dropped);
+        // Out of the kernel's order until it is sent.
+        run.order = u64::MAX;
+        true
+    }
+
+    /// Sends the dropped runs whose time has come again, each as the same
+    /// run by another request.
+    async fn ask_again(&mut self) {
+        let now = tokio::time::Instant::now();
+        let mut due: Vec<(tokio::time::Instant, String)> = self
+            .runs
+            .iter()
+            .filter_map(|(id, run)| Some((run.again.filter(|due| *due <= now)?, id.clone())))
+            .collect();
+        due.sort();
+        for (_, id) in due {
+            let run = &self.runs[&id];
+            if run.idle_only && self.runs.values().any(|run| !run.quiet) {
+                self.end_dropped(&id);
+                continue;
+            }
+            let msg = run_request(run.code.clone(), true);
+            let msg_id = msg.header.msg_id.clone();
+            let sent = match self.journal.set_run_request(&run.run_id, &msg_id) {
+                Ok(()) => self.conn.shell.send(msg).await.map_err(anyhow::Error::from),
+                Err(err) => Err(err.into()),
+            };
+            if let Err(err) = sent {
+                tracing::warn!("cannot ask a dropped run again: {err:#}");
+                self.end_dropped(&id);
+                continue;
+            }
+            let mut run = self.runs.remove(&id).unwrap();
+            run.again = None;
+            // What the kernel said of the dropped request (ipykernel also
+            // says busy and idle for it) says nothing of this one.
+            run.idle = false;
+            run.stop = Stopping::default();
+            run.order = self.next_order;
+            self.next_order += 1;
+            if !run.idle_only {
+                self.taken.fetch_add(1, Ordering::AcqRel);
+            }
+            self.runs.insert(msg_id, run);
+        }
+    }
+
+    /// Ends a run that the kernel dropped, and that isn't asked again.
+    fn end_dropped(&mut self, id: &str) {
+        if let Some(run) = self.runs.get_mut(id) {
+            run.reply = Some(("aborted".into(), None));
+            run.idle = true;
+            self.maybe_finish_run(id);
         }
     }
 
@@ -1742,6 +1841,14 @@ impl Actor {
         let Some(parent) = msg.parent_header.as_ref().map(|h| h.msg_id.clone()) else {
             return;
         };
+        // Any answer says that the runs before it are over: IRkernel drops
+        // this question too when one of them failed, and says so in a reply
+        // of another name (`kernel_reply`).
+        if self.probe_id.as_ref() == Some(&parent) {
+            self.probe_id = None;
+            self.finish_recovered_runs();
+            return;
+        }
         match msg.content {
             JupyterMessageContent::CompleteReply(reply) => {
                 if let Some(pending) = self.completions.remove(&parent) {
@@ -1822,6 +1929,9 @@ impl Actor {
                         self.last_count = count;
                     }
                 }
+                if status == "aborted" && self.held_to_ask_again(&parent) {
+                    return;
+                }
                 if let Some(run) = self.runs.get_mut(&parent) {
                     // An aborted request (queued behind an error) runs no
                     // code, and IRkernel sends no idle status for it, so
@@ -1832,12 +1942,6 @@ impl Actor {
                     run.reply = Some((status, count));
                     self.maybe_finish_run(&parent);
                 }
-            }
-            JupyterMessageContent::KernelInfoReply(_)
-                if self.probe_id.as_deref() == Some(parent.as_str()) =>
-            {
-                self.probe_id = None;
-                self.finish_recovered_runs();
             }
             _ => {}
         }
@@ -1960,6 +2064,20 @@ impl Actor {
         }
         let _ = std::fs::remove_file(&self.record.connection_file);
     }
+}
+
+/// The execute request of a run. A tool's `quiet` one must never leave the
+/// session waiting for an answer, nor cancel the user's code when it fails.
+fn run_request(code: String, quiet: bool) -> JupyterMessage {
+    let request = ExecuteRequest {
+        code,
+        silent: false,
+        store_history: !quiet,
+        user_expressions: None,
+        allow_stdin: !quiet,
+        stop_on_error: !quiet,
+    };
+    JupyterMessage::new(request, None)
 }
 
 /// An execute request that runs `code` out of sight: no history, no

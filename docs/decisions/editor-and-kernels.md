@@ -450,6 +450,20 @@ by sentence); where an older plan differs, this wins.
   (Juanjose, 2026-12-16), asked of the session that ran it; once they
   are in, it says "Installed. Run it again." It runs only in R, so it
   never names missing Python packages.
+- **Sandhill's own reads and the user's code don't stop each other**
+  (Juanjose, 2026-12-24). A read is what Sandhill asks a session by itself
+  (`quiet`): a table's page, Variables, Help, packages, a cell map, a figure
+  drawn again.
+  - An error in a read drops nothing that waits behind it. IRkernel would
+    drop all of it, so its sessions are told at their start to go by the
+    request's `stop_on_error`, as Python does.
+  - A read that the kernel drops behind an error in the user's code is asked
+    again by the session (`session.rs`), as the same run. It had not begun,
+    so nothing runs twice. Only one that is being stopped isn't asked again,
+    nor a cell map's read when the user's code now runs or waits.
+  - The user's own code, an agent's and a Guide step's that shows in the
+    Console stay as each kernel has them: IRkernel and Python drop the runs
+    that wait behind an error in them, and Ark runs them.
 
 ## Plots
 - There is no Plots pane (Juanjose, 2026-12-06, question 818, and
@@ -888,9 +902,9 @@ by sentence); where an older plan differs, this wins.
     else ran since that reading. A run that changes the cells or their positions
     clears the pick and says so. A session that is busy or has ended is
     said, and nothing is copied or sent.
-  - **A map's read never raises an error in the session.** After an error
-    a kernel drops what waits behind it, which may be the user's own code
-    (2026-12-24).
+  - **A map's read never raises an error in the session**: it prints it
+    (2026-12-24). For every read, see "Sandhill's own reads" under Kernels
+    and the Console.
   - **Figures.** Save as Figure asks R or Python to draw the same view;
     it shows in the Console like any run and opens in the plot window
     (Juanjose, 2026-12-07, question 847). The map itself is not saved as a

@@ -275,7 +275,9 @@ new daemon reattaches to them.
 connection pop-up shows it, with `user` and how long ago `started_ms` was.
 
 A `quiet` execute stores no history and doesn't stop the queue on an error,
-for code the user didn't write (the variable listing). `by` names an agent
+for code the user didn't write (the variable listing). One that the kernel
+drops behind an error in the user's code, before it ran, is asked again as the
+same run, which then has another request than `msg_id`. `by` names an agent
 that ran the code ("Claude", "Codex"), for the Console to mark it.
 
 `session_runs` returns a session's latest runs that weren't quiet, oldest
@@ -880,8 +882,9 @@ the diagnostic bubble over a symbol hover at the same squiggle.
   - `sandhill.run_started` `{code, cell, quiet?, by?}`: always the first
     event of a run. `quiet` and `by` are as given to `execute`.
   - `sandhill.run_finished` `{status, execution_count?}`: `status` is the
-    kernel's `ok`, `error` or `aborted`, or `unknown` if the run ended while
-    no daemon was connected to hear the reply.
+    kernel's `ok`, `error` or `aborted` (dropped behind an error, before it
+    ran), or `unknown` if the run ended while no daemon was connected to hear
+    the reply.
   - `sandhill.session_ended` `{reason}`.
   - `sandhill.view` `{title}`: the run called `View(x)` (R) or `%view x`
     (Python), and `title` is what it was given, as typed (`seu@meta.data`).

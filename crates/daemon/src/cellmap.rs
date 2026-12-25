@@ -147,9 +147,9 @@ fn matrix_fields(matrix: Option<&CellMapMatrix>) -> Vec<(&'static str, &str)> {
     }
 }
 
-/// The code of a read. What goes wrong in it is printed, not raised: after
-/// an error a kernel lets go of what is queued behind it, which may be the
-/// user's own code.
+/// The code of a read. What goes wrong in it is printed, not raised: a
+/// kernel that an older Sandhill started may drop what waits behind an error
+/// (`startup`), which may be the user's own code.
 pub(crate) fn code(language: &str, path: &[String], file: &str, read: &Read<'_>) -> Option<String> {
     let args = read.args();
     let (mode, [x, y], nth) = (args.mode, args.components, args.nth);
