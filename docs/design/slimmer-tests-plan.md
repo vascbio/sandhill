@@ -4,7 +4,7 @@ Written on 2026-12-25 for Juanjose, who asked that day to slim down the 800 or
 so big tests ("把那约 800 项大的测试精简一下") and then all of them
 ("将所有测试都精简一下"). **His answer (Q1836, 2026-12-25): B**, the way of
 running, the waste and the repeats: steps 1 to 5 of section 7, each merged
-alone. Status: steps 1 and 4 are built (sections 11 and 12); steps 2, 3 and 5
+alone. Status: steps 1, 2 and 4 are built (sections 11 to 13); steps 3 and 5
 are open.
 
 The page for him, in Chinese:
@@ -737,3 +737,70 @@ tests in 10.5 minutes, 150.1 added up; 3,848 passed, 6 failed, 147 were skipped.
 Then main moved to c4ad6adb (Quarto phase 5). On that, every small test passed
 again (1,606 in the app, 1,235 in the daemon), and clippy is clean in both
 workspaces.
+
+## 13. Step 2 as built (2026-12-25)
+
+The waste of section 3.1 is out, a commit for each row. No test went or came,
+and Sandhill itself is unchanged. The property tests that save files had been
+dealt with in step 1, by the disk in memory.
+
+"Before" is step 4's full run and "after" the first full run with this step,
+unless it says otherwise. Both ran 16 tests at once.
+
+| Row | Before, added up | After |
+| --- | ---: | ---: |
+| R's packages, `step_runs::figures` (15 tests) | 1,004 s | 374 s |
+| Three tests that gave R the Guide's script line by line | 283 s | 3 s |
+| The tests' own look for packages: the rest of `guided` (19), `geo` (31) | 566 s | 482 s |
+| The stand-in for Nextflow and the two property tests: the daemon's small tests, which run as one program | 52 s | 25 s |
+| Pauses after the start of a held step (78 tests) | 1,333 s | 1,295 s, run by themselves |
+| Pauses on the bench Guides' pages (25 tests) | 222 s | 203 s |
+
+**What each does now:**
+- **R's packages.** The stand-in comparison tells the daemon's check that the
+  packages are there. It uses none, nor PubOmixR's style, so it answers that
+  check as well.
+- **The look for packages** uses `system.file()`. One that is there but broken
+  fails its test. `imaging_anova_pools_fields_and_adjusts_across_measures` gave
+  R the script line by line too. It is skipped without `SANDHILL_TEST_RSCRIPT`;
+  named the Mac's own R once, it passed in 10 s.
+- **The stand-in for Nextflow** still takes its time in the `slow` list, which
+  the two tests that stop a run use.
+- **A held step** (`guide_held::start_step`): R makes a file once it is at the
+  step, and the test waits for that. For most steps that is where R is held, at
+  their first file. Single-cell's Quality check works for ten seconds before
+  its first file, so there it is the loading of scop, about a second in. Waiting
+  for its first file made seven tests 10 to 23 s slower each.
+- **The bench Guides' pages**: a test that closes the project asks the daemon
+  whether it has the run. Opened again, it waits until Run is on, which comes in
+  the same change of the page that once took the reason away.
+
+**The pauses gave less than planned**, about 60 s and not 110: most of these
+tests' time is R's own work, some of which went on during the pause. The held
+tests' seconds after are from a run by themselves, which is a fair comparison:
+the code before the last change took `guide_closing` 386 s by itself and 382 s
+in a full run, and `step_runs_figures` 169 and 168.
+
+**How the last one was tried.** The fault of 23 December (the reason went once
+the project's new R was ready) was put back. With the 3 s (tried once) and with
+the wait as it is now (twice), the same four of the eight tests notice it: a
+figure not drawn and a table not saved, for RT-qPCR and for Western blot. The
+other four, R stopped and the project stopped, pass either way: their words are
+kept elsewhere.
+
+**Runs:**
+- **The first full run** (`tools/test.sh --both`): 3,868 tests in 9.1 minutes,
+  130.9 added up; step 4's took 10.5 and 150.1, with 14 tests fewer (main has
+  Quarto's since). The start of single-cell's held step was still the slow one.
+- **The final code**: 3,868 tests, 3,864 passed, 4 failed, 147 skipped, the same
+  ones as in step 4's run. It took 10.9 minutes, 155.9 added up, while another
+  thread was building on this Mac, so its times say nothing.
+- **The four** are those known from step 4: `own_lock` and `own_environment`
+  inside the lock that this run was itself in, `no_figure_has_bold_text`, and
+  PubOmixR's version.
+- **Once only**, in the first full run:
+  `cell_map::figures::a_figure_from_seurat_has_the_maps_own_dots`. The test lets
+  one warning of Seurat's through by its words, and here R's "Warning message:"
+  came as a piece of its own. It passed alone and in the final run. Not mended.
+- **The held tests** ran twice with nothing else in their final form, and in
+  the final run beside the other thread's build: all passed.
