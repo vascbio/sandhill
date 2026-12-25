@@ -10,11 +10,13 @@ use std::time::Duration;
 
 use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
-use sandhill_proto::{PipelineRunState, PipelineStationDetail, PipelineStationState as State};
+use sandhill_proto::{
+    PipelineMap, PipelineRunState, PipelineStationDetail, PipelineStationState as State,
+};
 
 use super::*;
-use crate::quick::guided::reads::metro::RNASEQ;
-use crate::quick::guided::reads::metro::tests::map;
+use crate::quick::guided::reads::metro::tests::{atac_map, chip_map, cut_map, map};
+use crate::quick::guided::reads::metro::{ATACSEQ, CHIPSEQ, CUTANDRUN, MapData, RNASEQ};
 use crate::quick::guided::reads::pipeline::words::tests::running_state;
 
 const LIMIT: Duration = Duration::from_secs(10);
@@ -62,8 +64,16 @@ fn Tab() -> impl IntoElement {
         .child(stations::popup(run, acts, Where::Tab))
 }
 
+/// The window's room for the tab at each width: the title bar, the
+/// Console's strip and the side columns' share taken off.
+const SIZES: [(f32, f32); 2] = [(1512.0, 860.0), (2560.0, 1340.0)];
+
 fn headless(width: f32, height: f32) -> Headless {
-    let mut config = EngineConfig::new(nsh_testing::windowed_root::<Tab>());
+    opened(nsh_testing::windowed_root::<Tab>(), width, height)
+}
+
+fn opened(root: nsh_core::element::Root, width: f32, height: f32) -> Headless {
+    let mut config = EngineConfig::new(root);
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(width), px(height));
     Headless::start(config).unwrap()
@@ -89,37 +99,32 @@ fn apart(screen: &nsh_testing::Screen) -> Option<f32> {
     Some((b.0 - a.0).hypot(b.1 - a.1))
 }
 
+/// At Fit, every station is whole inside the map's area.
+fn every_station_is_whole(app: &Headless, map: &MapData, what: &str) {
+    let bounds = |id: &str| app.screen().layout(&format!("id:{id}")).unwrap();
+    let area = bounds("pipeline-map-area").unwrap().bounds;
+    for st in &map.stations {
+        let at =
+            bounds(&format!("station-{}", st.id)).unwrap_or_else(|| panic!("{what}: no {}", st.id));
+        assert!(!at.clipped, "{what}: {} is cut off", st.id);
+        let b = at.bounds;
+        assert!(
+            b.origin.x.0 >= area.origin.x.0
+                && b.origin.y.0 >= area.origin.y.0
+                && b.origin.x.0 + b.size.width.0 <= area.origin.x.0 + area.size.width.0
+                && b.origin.y.0 + b.size.height.0 <= area.origin.y.0 + area.size.height.0,
+            "{what}: {} outside the area: {b:?} in {area:?}",
+            st.id
+        );
+    }
+}
+
 #[test]
 fn the_tab_fits_the_whole_map_at_1512_and_2560_points() {
-    // The window's room for the tab at each width: the title bar, the
-    // Console's strip and the side columns' share taken off.
-    for (width, height) in [(1512.0, 860.0), (2560.0, 1340.0)] {
+    for (width, height) in SIZES {
         let mut app = headless(width, height);
         app.wait_for_within("id:station-star", LIMIT).unwrap();
-        let area = app
-            .screen()
-            .layout("id:pipeline-map-area")
-            .unwrap()
-            .unwrap()
-            .bounds;
-        // At Fit, every station is whole inside the map's area.
-        for st in &RNASEQ.stations {
-            let at = app
-                .screen()
-                .layout(&format!("id:station-{}", st.id))
-                .unwrap()
-                .unwrap_or_else(|| panic!("{} at {width}", st.id));
-            assert!(!at.clipped, "{} is cut off at {width}", st.id);
-            let b = at.bounds;
-            assert!(
-                b.origin.x.0 >= area.origin.x.0
-                    && b.origin.y.0 >= area.origin.y.0
-                    && b.origin.x.0 + b.size.width.0 <= area.origin.x.0 + area.size.width.0
-                    && b.origin.y.0 + b.size.height.0 <= area.origin.y.0 + area.size.height.0,
-                "{} outside the area at {width}: {b:?} in {area:?}",
-                st.id
-            );
-        }
+        every_station_is_whole(&app, &RNASEQ, &width.to_string());
         // The bar: the pipeline, its route and settings, the top line.
         for words in [
             "nf-core/rnaseq 3.28.0",
@@ -158,191 +163,71 @@ fn the_tab_fits_the_whole_map_at_1512_and_2560_points() {
     }
 }
 
-/// The Bulk ATAC-seq map in the tab (phase 3): its own shape.
+/// `map` in the tab.
+fn tab_of(map: PipelineMap) -> View {
+    let tab = MapTab::new();
+    let ui = tab.ui;
+    let acts = MapActs {
+        ui,
+        open: None,
+        ask: Rc::new(|_| {}),
+        log: Rc::new(|_| {}),
+    };
+    let now = PipelineRunState {
+        map: Some(map),
+        ..running_state()
+    };
+    view()
+        .size_full()
+        .child(tab_body(tab, Rc::new(move || Some(now.clone())), acts))
+}
+
 #[component]
 fn AtacTab() -> impl IntoElement {
-    let tab = MapTab::new();
-    let ui = tab.ui;
-    let acts = MapActs {
-        ui,
-        open: None,
-        ask: Rc::new(|_| {}),
-        log: Rc::new(|_| {}),
-    };
-    let now = PipelineRunState {
-        map: Some(crate::quick::guided::reads::metro::tests::atac_map(&[(
-            "macs3",
-            State::Running,
-            4,
-            6,
-        )])),
-        ..running_state()
-    };
-    view()
-        .size_full()
-        .child(tab_body(tab, Rc::new(move || Some(now.clone())), acts))
+    tab_of(atac_map(&[("macs3", State::Running, 4, 6)]))
 }
 
-#[test]
-fn the_atac_tab_fits_its_whole_map_at_1512_and_2560_points() {
-    for (width, height) in [(1512.0, 860.0), (2560.0, 1340.0)] {
-        let mut config = EngineConfig::new(nsh_testing::windowed_root::<AtacTab>());
-        config.environment.os = nsh_core::platform::Os::MacOs;
-        config.viewport = nsh_core::geometry::size(px(width), px(height));
-        let mut app = Headless::start(config).unwrap();
-        app.wait_for_within("id:station-merge_groups", LIMIT)
-            .unwrap();
-        let area = app
-            .screen()
-            .layout("id:pipeline-map-area")
-            .unwrap()
-            .unwrap()
-            .bounds;
-        for st in &crate::quick::guided::reads::metro::ATACSEQ.stations {
-            let at = app
-                .screen()
-                .layout(&format!("id:station-{}", st.id))
-                .unwrap()
-                .unwrap_or_else(|| panic!("{} at {width}", st.id));
-            assert!(!at.clipped, "{} is cut off at {width}", st.id);
-            let b = at.bounds;
-            assert!(
-                b.origin.x.0 >= area.origin.x.0
-                    && b.origin.x.0 + b.size.width.0 <= area.origin.x.0 + area.size.width.0
-                    && b.origin.y.0 + b.size.height.0 <= area.origin.y.0 + area.size.height.0,
-                "{} outside the area at {width}",
-                st.id
-            );
-        }
-        assert!(has(
-            &app,
-            "id:pipeline-map-bar >> text:nf-core/atacseq 2.2.0dev"
-        ));
-    }
-}
-
-/// The ChIP-seq map in the tab (phase 4): its own shape.
 #[component]
 fn ChipTab() -> impl IntoElement {
-    let tab = MapTab::new();
-    let ui = tab.ui;
-    let acts = MapActs {
-        ui,
-        open: None,
-        ask: Rc::new(|_| {}),
-        log: Rc::new(|_| {}),
-    };
-    let now = PipelineRunState {
-        map: Some(crate::quick::guided::reads::metro::tests::chip_map(&[(
-            "macs3",
-            State::Running,
-            2,
-            4,
-        )])),
-        ..running_state()
-    };
-    view()
-        .size_full()
-        .child(tab_body(tab, Rc::new(move || Some(now.clone())), acts))
+    tab_of(chip_map(&[("macs3", State::Running, 2, 4)]))
 }
 
-#[test]
-fn the_chip_tab_fits_its_whole_map_at_1512_and_2560_points() {
-    for (width, height) in [(1512.0, 860.0), (2560.0, 1340.0)] {
-        let mut config = EngineConfig::new(nsh_testing::windowed_root::<ChipTab>());
-        config.environment.os = nsh_core::platform::Os::MacOs;
-        config.viewport = nsh_core::geometry::size(px(width), px(height));
-        let mut app = Headless::start(config).unwrap();
-        app.wait_for_within("id:station-crosscorrelation", LIMIT)
-            .unwrap();
-        let area = app
-            .screen()
-            .layout("id:pipeline-map-area")
-            .unwrap()
-            .unwrap()
-            .bounds;
-        for st in &crate::quick::guided::reads::metro::CHIPSEQ.stations {
-            let at = app
-                .screen()
-                .layout(&format!("id:station-{}", st.id))
-                .unwrap()
-                .unwrap_or_else(|| panic!("{} at {width}", st.id));
-            assert!(!at.clipped, "{} is cut off at {width}", st.id);
-            let b = at.bounds;
-            assert!(
-                b.origin.x.0 >= area.origin.x.0
-                    && b.origin.x.0 + b.size.width.0 <= area.origin.x.0 + area.size.width.0
-                    && b.origin.y.0 + b.size.height.0 <= area.origin.y.0 + area.size.height.0,
-                "{} outside the area at {width}",
-                st.id
-            );
-        }
-        assert!(has(
-            &app,
-            "id:pipeline-map-bar >> text:nf-core/chipseq 2.2.0dev"
-        ));
-    }
-}
-
-/// The CUT&RUN and CUT&Tag map in the tab (phase 5): its own shape.
 #[component]
 fn CutTab() -> impl IntoElement {
-    let tab = MapTab::new();
-    let ui = tab.ui;
-    let acts = MapActs {
-        ui,
-        open: None,
-        ask: Rc::new(|_| {}),
-        log: Rc::new(|_| {}),
-    };
-    let now = PipelineRunState {
-        map: Some(crate::quick::guided::reads::metro::tests::cut_map(&[(
-            "seacr",
-            State::Running,
-            1,
-            2,
-        )])),
-        ..running_state()
-    };
-    view()
-        .size_full()
-        .child(tab_body(tab, Rc::new(move || Some(now.clone())), acts))
+    tab_of(cut_map(&[("seacr", State::Running, 1, 2)]))
 }
 
+/// Each of Sandhill's own maps has its own shape.
 #[test]
-fn the_cut_tab_fits_its_whole_map_at_1512_and_2560_points() {
-    for (width, height) in [(1512.0, 860.0), (2560.0, 1340.0)] {
-        let mut config = EngineConfig::new(nsh_testing::windowed_root::<CutTab>());
-        config.environment.os = nsh_core::platform::Os::MacOs;
-        config.viewport = nsh_core::geometry::size(px(width), px(height));
-        let mut app = Headless::start(config).unwrap();
-        app.wait_for_within("id:station-seacr", LIMIT).unwrap();
-        let area = app
-            .screen()
-            .layout("id:pipeline-map-area")
-            .unwrap()
-            .unwrap()
-            .bounds;
-        for st in &crate::quick::guided::reads::metro::CUTANDRUN.stations {
-            let at = app
-                .screen()
-                .layout(&format!("id:station-{}", st.id))
-                .unwrap()
-                .unwrap_or_else(|| panic!("{} at {width}", st.id));
-            assert!(!at.clipped, "{} is cut off at {width}", st.id);
-            let b = at.bounds;
-            assert!(
-                b.origin.x.0 >= area.origin.x.0
-                    && b.origin.x.0 + b.size.width.0 <= area.origin.x.0 + area.size.width.0
-                    && b.origin.y.0 + b.size.height.0 <= area.origin.y.0 + area.size.height.0,
-                "{} outside the area at {width}",
-                st.id
-            );
+fn each_other_tab_fits_its_whole_map_at_1512_and_2560_points() {
+    for (root, map, name, own) in [
+        (
+            nsh_testing::windowed_root::<AtacTab> as fn() -> nsh_core::element::Root,
+            &ATACSEQ,
+            "nf-core/atacseq 2.2.0dev",
+            "merge_groups",
+        ),
+        (
+            nsh_testing::windowed_root::<ChipTab>,
+            &CHIPSEQ,
+            "nf-core/chipseq 2.2.0dev",
+            "crosscorrelation",
+        ),
+        (
+            nsh_testing::windowed_root::<CutTab>,
+            &CUTANDRUN,
+            "nf-core/cutandrun 3.3.0dev",
+            "seacr",
+        ),
+    ] {
+        for (width, height) in SIZES {
+            let mut app = opened(root(), width, height);
+            app.wait_for_within(&format!("id:station-{own}"), LIMIT)
+                .unwrap_or_else(|err| panic!("{name} at {width}: {err}"));
+            every_station_is_whole(&app, map, &format!("{name} at {width}"));
+            let bar = format!("id:pipeline-map-bar >> text:{name}");
+            assert!(has(&app, &bar), "{name} at {width}: the bar");
         }
-        assert!(has(
-            &app,
-            "id:pipeline-map-bar >> text:nf-core/cutandrun 3.3.0dev"
-        ));
     }
 }
 

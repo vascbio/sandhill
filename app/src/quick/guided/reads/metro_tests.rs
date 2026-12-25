@@ -42,66 +42,170 @@ const ROUTE: &[(&str, bool)] = &[
     ("report_final", true),
 ];
 
-/// A run's map with these stations' states; the others of the route
-/// waiting, or passed and not in this run (8 samples).
-pub(crate) fn map(states: &[(&str, State, u32, u32)]) -> PipelineMap {
+/// A run's map on `route`, with these stations' states; the others of the
+/// route waiting, or passed and not in this run (each of `units`).
+fn map_on(
+    data: &MapData,
+    pipeline: &str,
+    [line, second]: [&str; 2],
+    (route, units): (&[(&str, bool)], u32),
+    states: &[(&str, State, u32, u32)],
+) -> PipelineMap {
+    let (pipeline, release) = pipeline.split_once(' ').unwrap();
+    let station = |(id, stop): &(&str, bool)| {
+        let unnamed = if *stop {
+            State::Waiting
+        } else {
+            State::NotInRun
+        };
+        let named = states.iter().find(|(s, ..)| s == id);
+        let (state, done, total) = named.map_or((unnamed, 0, units), |(_, s, d, t)| (*s, *d, *t));
+        let failed = (state == State::Failed).then(|| "A".to_owned());
+        PipelineStation {
+            id: (*id).into(),
+            route: if *stop { Route::Stop } else { Route::Pass },
+            state,
+            done,
+            total,
+            running: u32::from(state == State::Running),
+            reused: if state == State::Reused { done } else { 0 },
+            failed: failed.into_iter().collect(),
+            retrying: false,
+        }
+    };
+    let second = (!second.is_empty()).then(|| second.to_owned());
     PipelineMap {
         method: None,
-        more_lines: Vec::new(),
-        pipeline: "nf-core/rnaseq".into(),
-        release: "3.28.0".into(),
-        commit: RNASEQ.commit.clone(),
-        line: "star_salmon".into(),
-        stations: ROUTE
-            .iter()
-            .map(|(id, stop)| {
-                let (state, done, total) = states
-                    .iter()
-                    .find(|(s, ..)| s == id)
-                    .map(|(_, st, d, t)| (*st, *d, *t))
-                    .unwrap_or((
-                        if *stop {
-                            State::Waiting
-                        } else {
-                            State::NotInRun
-                        },
-                        0,
-                        8,
-                    ));
-                PipelineStation {
-                    id: (*id).into(),
-                    route: if *stop { Route::Stop } else { Route::Pass },
-                    state,
-                    done,
-                    total,
-                    running: u32::from(state == State::Running),
-                    reused: if state == State::Reused { done } else { 0 },
-                    failed: if state == State::Failed {
-                        vec!["A".into()]
-                    } else {
-                        Vec::new()
-                    },
-                    retrying: false,
-                }
-            })
-            .collect(),
+        more_lines: second.into_iter().collect(),
+        pipeline: pipeline.into(),
+        release: release.into(),
+        commit: data.commit.clone(),
+        line: line.into(),
+        stations: route.iter().map(station).collect(),
         unplaced: Vec::new(),
     }
 }
 
+/// A Bulk RNA-seq run's map (8 samples).
+pub(crate) fn map(states: &[(&str, State, u32, u32)]) -> PipelineMap {
+    let line = ["star_salmon", ""];
+    map_on(&RNASEQ, "nf-core/rnaseq 3.28.0", line, (ROUTE, 8), states)
+}
+
 #[test]
-fn the_app_carries_the_daemons_map_file_of_the_pinned_commit() {
-    let pin: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../crates/daemon/assets/quick/nf-core-rnaseq.json"
-    ))
-    .unwrap();
-    assert_eq!(RNASEQ.commit, pin["commit"].as_str().unwrap());
+fn the_app_carries_the_daemons_maps_of_the_pinned_commits() {
+    for (data, pin, map, lines, caption) in [
+        (
+            &RNASEQ,
+            include_str!("../../../../../crates/daemon/assets/quick/nf-core-rnaseq.json"),
+            map(&[]),
+            &["star_salmon"][..],
+            "nf-core/rnaseq 3.28.0 · STAR and Salmon",
+        ),
+        (
+            &ATACSEQ,
+            include_str!("../../../../../crates/daemon/assets/quick/nf-core-atacseq.json"),
+            atac_map(&[]),
+            &["samples", "groups"],
+            "nf-core/atacseq 2.2.0dev · BWA and MACS3, narrow peaks",
+        ),
+        // The legend line names the controls' line.
+        (
+            &CHIPSEQ,
+            include_str!("../../../../../crates/daemon/assets/quick/nf-core-chipseq.json"),
+            chip_map(&[]),
+            &["samples", "controls"],
+            "nf-core/chipseq 2.2.0dev · BWA and MACS3 · controls in blue",
+        ),
+        // nf-core runs CUT&RUN and CUT&Tag alike: the legend line names the
+        // method, the peak finder and what the blue line's controls are.
+        (
+            &CUTANDRUN,
+            include_str!("../../../../../crates/daemon/assets/quick/nf-core-cutandrun.json"),
+            cut_map(&[]),
+            &["samples", "controls"],
+            "nf-core/cutandrun 3.3.0dev · CUT&Tag · Bowtie2 and SEACR · IgG in blue",
+        ),
+    ] {
+        let pin: serde_json::Value = serde_json::from_str(pin).unwrap();
+        assert_eq!(data.commit, pin["commit"].as_str().unwrap(), "{caption}");
+        // Every station the route names is on the map.
+        for st in &map.stations {
+            let id = &st.id;
+            assert!(data.stations.iter().any(|s| s.id == *id), "{caption}: {id}");
+        }
+        let run = MapRun::pipeline(&map, true).unwrap_or_else(|| panic!("{caption}: not drawn"));
+        assert!(std::ptr::eq(run.data, &**data), "{caption}");
+        assert_eq!(run.caption, caption);
+        assert_eq!(run.lines, lines, "{caption}");
+    }
     assert_eq!(RNASEQ.sections.len(), 5);
     assert_eq!(RNASEQ.stations.len(), 43);
     assert_eq!(RNASEQ.stretches.len(), 164);
-    // Every station the route names is on the map.
-    for (id, _) in ROUTE {
-        assert!(RNASEQ.stations.iter().any(|s| s.id == *id), "{id}");
+}
+
+/// The second line of a run, the merged groups' or the controls', beside the
+/// samples'.
+#[test]
+fn a_runs_second_line_is_drawn_as_far_as_it_goes() {
+    for (map, second, both, second_alone, samples_alone) in [
+        // From Filtering into Merge replicates, then into the groups'
+        // tracks, peaks and shared regions.
+        (
+            atac_map(&[]),
+            "groups",
+            &["bigwig", "macs3", "homer", "consensus"][..],
+            &["merge_groups"][..],
+            &["picard_metrics"][..],
+        ),
+        // After MACS3 the samples' line goes on alone.
+        (
+            chip_map(&[]),
+            "controls",
+            &[
+                "fastqc",
+                "bwa",
+                "picard",
+                "filtering",
+                "picard_metrics",
+                "bigwig",
+                "crosscorrelation",
+                "macs3",
+            ],
+            &[],
+            &["homer", "consensus", "featurecounts", "deseq2", "igv"],
+        ),
+        // As far as the peak finder.
+        (
+            cut_map(&[]),
+            "controls",
+            &[
+                "trimgalore",
+                "bowtie2",
+                "spikein",
+                "filtering",
+                "preseq",
+                "picard",
+                "dedup",
+                "bigwig",
+                "deeptools",
+                "seacr",
+            ],
+            &[],
+            &["peak_checks", "fraglen", "consensus", "igv", "multiqc"],
+        ),
+    ] {
+        let run = MapRun::pipeline(&map, true).unwrap();
+        let into = |id: &str| ["samples", second].map(|l| !run.stretches_on(l, id).is_empty());
+        for (ids, want) in [
+            (both, [true, true]),
+            (second_alone, [false, true]),
+            (samples_alone, [true, false]),
+        ] {
+            for id in ids {
+                assert_eq!(into(id), want, "{}: {id}", map.pipeline);
+            }
+        }
     }
 }
 
@@ -113,8 +217,6 @@ fn a_map_of_another_commit_or_pipeline_is_not_drawn() {
     let mut atac = map(&[]);
     atac.pipeline = "nf-core/atacseq".into();
     assert!(MapRun::pipeline(&atac, true).is_none());
-    let run = MapRun::pipeline(&map(&[]), true).unwrap();
-    assert_eq!(run.caption, "nf-core/rnaseq 3.28.0 · STAR and Salmon");
 }
 
 #[test]
@@ -374,82 +476,18 @@ const ATAC_ROUTE: &[(&str, bool)] = &[
     ("report_final", true),
 ];
 
-/// An ATAC run's map with these stations' states, the others waiting.
+/// An ATAC run's map.
 pub(crate) fn atac_map(states: &[(&str, State, u32, u32)]) -> PipelineMap {
-    PipelineMap {
-        method: None,
-        more_lines: vec!["groups".into()],
-        pipeline: "nf-core/atacseq".into(),
-        release: "2.2.0dev".into(),
-        commit: ATACSEQ.commit.clone(),
-        line: "samples".into(),
-        stations: ATAC_ROUTE
-            .iter()
-            .map(|(id, stop)| {
-                let (state, done, total) = states
-                    .iter()
-                    .find(|(s, ..)| s == id)
-                    .map(|(_, st, d, t)| (*st, *d, *t))
-                    .unwrap_or((
-                        if *stop {
-                            State::Waiting
-                        } else {
-                            State::NotInRun
-                        },
-                        0,
-                        6,
-                    ));
-                PipelineStation {
-                    id: (*id).into(),
-                    route: if *stop { Route::Stop } else { Route::Pass },
-                    state,
-                    done,
-                    total,
-                    running: u32::from(state == State::Running),
-                    reused: 0,
-                    failed: Vec::new(),
-                    retrying: false,
-                }
-            })
-            .collect(),
-        unplaced: Vec::new(),
-    }
+    let lines = ["samples", "groups"];
+    let route = (ATAC_ROUTE, 6);
+    map_on(&ATACSEQ, "nf-core/atacseq 2.2.0dev", lines, route, states)
 }
 
 #[test]
-fn the_app_carries_the_daemons_atac_map_of_the_pinned_commit() {
-    let pin: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../crates/daemon/assets/quick/nf-core-atacseq.json"
-    ))
-    .unwrap();
-    assert_eq!(ATACSEQ.commit, pin["commit"].as_str().unwrap());
-    let run = MapRun::pipeline(&atac_map(&[]), true).expect("an ATAC run's map is drawn");
-    assert!(std::ptr::eq(run.data, &*ATACSEQ));
-    assert_eq!(
-        run.caption,
-        "nf-core/atacseq 2.2.0dev · BWA and MACS3, narrow peaks"
-    );
-    assert_eq!(run.lines, ["samples", "groups"]);
-}
-
-#[test]
-fn an_atac_run_draws_its_groups_line_beside_the_samples() {
-    let run = MapRun::pipeline(&atac_map(&[]), true).unwrap();
-    // The groups' line runs from Filtering into Merge replicates, then into
-    // the groups' tracks, peaks and shared regions.
-    for id in ["merge_groups", "bigwig", "macs3", "homer", "consensus"] {
-        assert!(
-            !run.stretches_on("groups", id).is_empty(),
-            "groups into {id}"
-        );
-    }
-    assert!(run.stretches_on("samples", "merge_groups").is_empty());
-    assert!(!run.stretches_on("samples", "picard_metrics").is_empty());
-    // A run without merged groups draws the samples' line alone.
+fn a_run_without_merged_groups_draws_the_samples_line_alone() {
     let mut one = atac_map(&[]);
     one.more_lines.clear();
     let run = MapRun::pipeline(&one, true).unwrap();
-    assert!(run.stretches_on("groups", "macs3").is_empty() || run.lines == ["samples"]);
     assert_eq!(run.lines, ["samples"]);
 }
 
@@ -480,88 +518,11 @@ const CHIP_ROUTE: &[(&str, bool)] = &[
     ("report_final", true),
 ];
 
-/// A ChIP-seq run's map with these stations' states, the others waiting.
+/// A ChIP-seq run's map.
 pub(crate) fn chip_map(states: &[(&str, State, u32, u32)]) -> PipelineMap {
-    let mut map = atac_map(states);
-    map.pipeline = "nf-core/chipseq".into();
-    map.commit = CHIPSEQ.commit.clone();
-    map.more_lines = vec!["controls".into()];
-    map.stations = CHIP_ROUTE
-        .iter()
-        .map(|(id, stop)| {
-            let (state, done, total) = states
-                .iter()
-                .find(|(s, ..)| s == id)
-                .map(|(_, st, d, t)| (*st, *d, *t))
-                .unwrap_or((
-                    if *stop {
-                        State::Waiting
-                    } else {
-                        State::NotInRun
-                    },
-                    0,
-                    6,
-                ));
-            PipelineStation {
-                id: (*id).into(),
-                route: if *stop { Route::Stop } else { Route::Pass },
-                state,
-                done,
-                total,
-                running: u32::from(state == State::Running),
-                reused: 0,
-                failed: Vec::new(),
-                retrying: false,
-            }
-        })
-        .collect();
-    map
-}
-
-#[test]
-fn the_app_carries_the_daemons_chip_map_of_the_pinned_commit() {
-    let pin: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../crates/daemon/assets/quick/nf-core-chipseq.json"
-    ))
-    .unwrap();
-    assert_eq!(CHIPSEQ.commit, pin["commit"].as_str().unwrap());
-    let run = MapRun::pipeline(&chip_map(&[]), true).expect("a ChIP-seq run's map is drawn");
-    assert!(std::ptr::eq(run.data, &*CHIPSEQ));
-    // The legend line names the controls' line.
-    assert_eq!(
-        run.caption,
-        "nf-core/chipseq 2.2.0dev · BWA and MACS3 · controls in blue"
-    );
-    assert_eq!(run.lines, ["samples", "controls"]);
-}
-
-#[test]
-fn a_chip_run_draws_its_controls_line_as_far_as_macs3() {
-    let run = MapRun::pipeline(&chip_map(&[]), true).unwrap();
-    for id in [
-        "fastqc",
-        "bwa",
-        "picard",
-        "filtering",
-        "picard_metrics",
-        "bigwig",
-        "crosscorrelation",
-        "macs3",
-    ] {
-        assert!(
-            !run.stretches_on("controls", id).is_empty(),
-            "controls into {id}"
-        );
-        assert!(
-            !run.stretches_on("samples", id).is_empty(),
-            "samples into {id}"
-        );
-    }
-    // After MACS3 the samples' line goes on alone.
-    for id in ["homer", "consensus", "featurecounts", "deseq2", "igv"] {
-        assert!(run.stretches_on("controls", id).is_empty(), "{id}");
-        assert!(!run.stretches_on("samples", id).is_empty(), "{id}");
-    }
+    let lines = ["samples", "controls"];
+    let route = (CHIP_ROUTE, 6);
+    map_on(&CHIPSEQ, "nf-core/chipseq 2.2.0dev", lines, route, states)
 }
 
 /// The CUT&RUN and CUT&Tag route as the daemon's table has it for the
@@ -593,43 +554,21 @@ const CUT_ROUTE: &[(&str, bool)] = &[
     ("report_final", true),
 ];
 
-/// A CUT&Tag run's map with these stations' states, the others waiting.
+/// A CUT&Tag run's map.
 pub(crate) fn cut_map(states: &[(&str, State, u32, u32)]) -> PipelineMap {
-    let mut map = chip_map(states);
-    map.pipeline = "nf-core/cutandrun".into();
-    map.release = "3.3.0dev".into();
-    map.commit = CUTANDRUN.commit.clone();
-    map.method = Some(sandhill_proto::ChipMethod::CutTag);
-    map.stations = CUT_ROUTE
-        .iter()
-        .map(|(id, stop)| {
-            let (state, done, total) = states
-                .iter()
-                .find(|(s, ..)| s == id)
-                .map(|(_, st, d, t)| (*st, *d, *t))
-                .unwrap_or((
-                    if *stop {
-                        State::Waiting
-                    } else {
-                        State::NotInRun
-                    },
-                    0,
-                    4,
-                ));
-            PipelineStation {
-                id: (*id).into(),
-                route: if *stop { Route::Stop } else { Route::Pass },
-                state,
-                done,
-                total,
-                running: u32::from(state == State::Running),
-                reused: 0,
-                failed: Vec::new(),
-                retrying: false,
-            }
-        })
-        .collect();
-    map
+    let lines = ["samples", "controls"];
+    let route = (CUT_ROUTE, 4);
+    let map = map_on(
+        &CUTANDRUN,
+        "nf-core/cutandrun 3.3.0dev",
+        lines,
+        route,
+        states,
+    );
+    PipelineMap {
+        method: Some(sandhill_proto::ChipMethod::CutTag),
+        ..map
+    }
 }
 
 /// The same map with input DNA as the controls: MACS2 stops, SEACR passed.
@@ -645,21 +584,7 @@ fn with_macs2(mut map: PipelineMap) -> PipelineMap {
 }
 
 #[test]
-fn the_app_carries_the_daemons_cut_map_of_the_pinned_commit() {
-    let pin: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../crates/daemon/assets/quick/nf-core-cutandrun.json"
-    ))
-    .unwrap();
-    assert_eq!(CUTANDRUN.commit, pin["commit"].as_str().unwrap());
-    let run = MapRun::pipeline(&cut_map(&[]), true).expect("a CUT&Tag run's map is drawn");
-    assert!(std::ptr::eq(run.data, &*CUTANDRUN));
-    assert_eq!(run.lines, ["samples", "controls"]);
-    // nf-core runs CUT&RUN and CUT&Tag alike: the legend line names the
-    // method, the peak finder and what the blue line's controls are.
-    assert_eq!(
-        run.caption,
-        "nf-core/cutandrun 3.3.0dev · CUT&Tag · Bowtie2 and SEACR · IgG in blue"
-    );
+fn a_cut_runs_caption_names_its_method_peak_finder_and_controls() {
     let mut cut_run = with_macs2(cut_map(&[]));
     cut_run.method = Some(sandhill_proto::ChipMethod::CutRun);
     assert_eq!(
@@ -675,35 +600,9 @@ fn the_app_carries_the_daemons_cut_map_of_the_pinned_commit() {
     );
 }
 
+/// Against input DNA the controls' line runs on, past SEACR, to MACS2.
 #[test]
-fn a_cut_run_draws_its_controls_line_as_far_as_its_peak_finder() {
-    let run = MapRun::pipeline(&cut_map(&[]), true).unwrap();
-    for id in [
-        "trimgalore",
-        "bowtie2",
-        "spikein",
-        "filtering",
-        "preseq",
-        "picard",
-        "dedup",
-        "bigwig",
-        "deeptools",
-        "seacr",
-    ] {
-        assert!(
-            !run.stretches_on("controls", id).is_empty(),
-            "controls into {id}"
-        );
-        assert!(
-            !run.stretches_on("samples", id).is_empty(),
-            "samples into {id}"
-        );
-    }
-    for id in ["peak_checks", "fraglen", "consensus", "igv", "multiqc"] {
-        assert!(run.stretches_on("controls", id).is_empty(), "{id}");
-        assert!(!run.stretches_on("samples", id).is_empty(), "{id}");
-    }
-    // Against input DNA the controls' line runs on, past SEACR, to MACS2.
+fn against_input_dna_the_controls_line_runs_on_to_macs2() {
     let macs2 = MapRun::pipeline(&with_macs2(cut_map(&[])), true).unwrap();
     let into = macs2.stretches_on("controls", "macs2");
     assert_eq!(
