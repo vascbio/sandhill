@@ -337,6 +337,7 @@ pub(crate) fn work_for(
             made_from: None,
             stopped_ms: None,
             unsaved: None,
+            applied: None,
         });
     }
     super::guided::save_record(project, &analysis)

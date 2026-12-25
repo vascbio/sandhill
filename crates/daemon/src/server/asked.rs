@@ -324,6 +324,17 @@ impl Daemon {
         }
     }
 
+    /// None of them waits any more, for `why`.
+    pub(super) async fn clear_asked(&self, why: &str) {
+        let mut cards = self.approvals.cards.lock().await;
+        for (project, mut card) in std::mem::take(&mut cards.asked) {
+            card.gone(why);
+            self.asked_over(card).await;
+            self.tell_asked(&project, None).await;
+            self.tell_outside(&cards, &project);
+        }
+    }
+
     /// The cards that waited when an earlier daemon ended.
     pub(super) async fn resume_asked(&self) {
         let dir = self.state.step_runs_dir();

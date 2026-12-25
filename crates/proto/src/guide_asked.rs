@@ -92,8 +92,11 @@ pub struct GuideHolds {
 impl GuideHolds {
     pub fn of(analysis: &GuidedAnalysis, card: &QuickCard) -> Self {
         let steps = analysis.steps.iter().map(|step| {
-            // A stopped run changed no results of its own.
-            let ran = step.history.iter().rfind(|run| run.stopped_ms.is_none());
+            // A stopped run changed no results of its own, and an applied
+            // suggestion ran nothing.
+            let ran =
+                |line: &&crate::GuideHistory| line.elapsed_ms.is_some() || line.made_from.is_some();
+            let ran = step.history.iter().rfind(ran);
             (step.id, step.status, ran.map(|run| run.at_ms))
         });
         let steps = steps.filter(|step| (step.1, step.2) != (GuidedStatus::NotRun, None));
@@ -286,11 +289,17 @@ mod tests {
         }
     }
 
+    fn applied(at_ms: i64) -> crate::GuideHistory {
+        let changes = json!([{"label": "Method", "from": "DESeq2", "to": "edgeR"}]);
+        let line = json!({"at_ms": at_ms, "changes": changes, "applied": {"method": "edger"}});
+        serde_json::from_value(line).unwrap()
+    }
+
     type Change = fn(&mut GuidedAnalysis, &mut QuickCard);
 
     /// What can change while a card waits, the Guide it is in, and what the
     /// card then says.
-    const CHANGES: [(GuidedKind, Change, &str); 13] = [
+    const CHANGES: [(GuidedKind, Change, &str); 14] = [
         (
             GuidedKind::BulkRnaseq,
             |a, _| {
@@ -311,6 +320,15 @@ mod tests {
         (
             GuidedKind::BulkRnaseq,
             |a, _| a.steps[0].status = GuidedStatus::OutOfDate,
+            "Quality check is out of date",
+        ),
+        // It ran nothing.
+        (
+            GuidedKind::BulkAtacseq,
+            |a, _| {
+                a.steps[0].status = GuidedStatus::OutOfDate;
+                a.steps[0].history.push(applied(9));
+            },
             "Quality check is out of date",
         ),
         (
@@ -397,6 +415,8 @@ mod tests {
         let mut stopped = a.steps[0].history[0].clone();
         (stopped.at_ms, stopped.elapsed_ms, stopped.stopped_ms) = (9, None, Some(3));
         a.steps[0].history.push(stopped);
+        // A suggestion applied to a step that is out of date already.
+        a.steps[1].history.push(applied(9));
         // An older analysis gets the steps that came since.
         let mut added = a.steps[1].clone();
         added.id = GuidedStepId::Report;

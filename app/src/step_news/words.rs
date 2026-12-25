@@ -122,7 +122,7 @@ pub fn asks(card: &GuideCardWaits, project: &str, on: &str, away: bool) -> (Stri
     };
     (
         format!("{project}: {} asks to run {step}", card.author.agent),
-        format!("Open the project{on} to answer. Nothing runs before you press Run."),
+        format!("Open the project{on} to press Run or Don’t Run."),
     )
 }
 

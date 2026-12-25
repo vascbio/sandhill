@@ -36,6 +36,7 @@ pub(crate) struct Work {
     /// lost: they are made again from the record, which has neither.
     before_lost: Option<(Settled, Vec<GuideStepForm>)>,
     takes: Takes,
+    halted: Option<Halted>,
     /// How often the background program has told of each.
     heard: (u32, u32),
     notebooks: HashMap<String, GuideNotebookState>,
@@ -58,6 +59,16 @@ struct Settled {
     at: u32,
     /// Those that this Sandhill can't read: they don't run.
     unread: Vec<GuidedStepId>,
+}
+
+/// A step of an approved card that couldn't begin: the card is over.
+#[derive(Clone, PartialEq)]
+struct Halted {
+    step: GuidedStepId,
+    agent: String,
+    why: String,
+    /// How long the step's History was: it says more once it is longer.
+    history: usize,
 }
 
 /// The waiting card, as this window shows it.
@@ -765,21 +776,21 @@ fn start(wb: &Workbench, step: GuidedStepId) {
     // What the footer would say in place of Run: the request was checked
     // when it came, and the Guide may have changed since.
     let Some(analysis) = wb.guided_analysis() else {
-        return failed(wb, step, "The Guide was closed.");
+        return couldnt_begin(wb, step, "The Guide was closed.");
     };
     if let Some(problem) = analysis
         .agent_problem(step)
         .or_else(|| window_problem(wb, step))
         .or_else(|| wb.guided_groups_problem(step))
     {
-        return failed(wb, step, problem);
+        return couldnt_begin(wb, step, problem);
     }
     let unread = wb.guide.ai_work.with_untracked(|work| {
         let settled = work.settled.as_ref();
         settled.is_some_and(|settled| settled.unread.contains(&step))
     });
     if unread {
-        return failed(wb, step, UNREAD);
+        return couldnt_begin(wb, step, UNREAD);
     }
     // The card's choices, which its Run approved: in the form now, whichever
     // window starts the step.
@@ -795,7 +806,7 @@ fn start(wb: &Workbench, step: GuidedStepId) {
     let cells = analysis.kind == GuidedKind::SingleCell;
     if cells {
         if let Some(problem) = untracked(|| cells_problem(wb, step)) {
-            return failed(wb, step, &problem);
+            return couldnt_begin(wb, step, &problem);
         }
         // Right after Compare conditions, its gene sets aren't listed yet:
         // whether they are here decides if Pathways can run.
@@ -865,7 +876,7 @@ fn not_started(wb: &Workbench, step: GuidedStepId) {
         // Nothing runs later for a request that was answered.
         wb.update_quick(|q| q.rerun = None);
     }
-    failed(wb, step, &error);
+    couldnt_begin(wb, step, &error);
 }
 
 /// R is ready, or didn't start, for what waited for it (`stopped`): an
@@ -1004,16 +1015,16 @@ pub(super) fn goes_on_after(wb: &Workbench) -> bool {
     alone.is_some_and(|(kind, next)| kind.goes_on_alone(next))
 }
 
-/// Stop Kernels and Close: an approved step that this window has and that
-/// hasn't begun doesn't begin later.
+/// Stop Kernels and Close: the approved step that would begin next doesn't
+/// begin later. While the one before it runs, that one's stop ends the card;
+/// it may have ended by now, which this window hasn't heard.
 pub(super) fn stopped_on_leaving(wb: &Workbench) {
-    let taken = wb.guide.ai_work.with_untracked(|work| {
-        let ours = matches!(work.takes, Takes::Asks | Takes::Starts(_));
-        let card = work.approved.as_ref().filter(|_| ours)?;
-        Some((card.id.clone(), card.next()?))
+    let next = wb.guide.ai_work.with_untracked(|work| {
+        let card = work.approved.as_ref()?;
+        Some((card.id.clone(), card.waits.first().copied()?))
     });
     if let (Some((approved, step)), Some(daemon), Some(project)) =
-        (taken, wb.daemon(), wb.project_path())
+        (next, wb.daemon(), wb.project_path())
     {
         let _sent = daemon.call_in_order::<Value>(Call::ApprovedStepEnded {
             project,
@@ -1053,6 +1064,26 @@ pub(super) fn finished(wb: &Workbench, id: GuidedStepId) {
     ended(wb, id, None);
 }
 
+/// An approved step that this window was to start doesn't begin, for `why`:
+/// its page says that a request waited for it, and the agent is told.
+pub(super) fn couldnt_begin(wb: &Workbench, id: GuidedStepId, why: &str) {
+    let history = wb.guided_analysis().and_then(|analysis| {
+        let step = super::step(&analysis, id)?;
+        Some(step.history.len())
+    });
+    wb.guide.ai_work.update(|work| {
+        if let Some(card) = work.starts(id) {
+            work.halted = Some(Halted {
+                step: id,
+                agent: card.card.author.agent.clone(),
+                why: why.into(),
+                history: history.unwrap_or_default(),
+            });
+        }
+    });
+    failed(wb, id, why);
+}
+
 pub(super) fn failed(wb: &Workbench, id: GuidedStepId, error: &str) {
     ended(wb, id, Some(error));
 }
@@ -1089,6 +1120,7 @@ pub(crate) fn closing(wb: &Workbench) {
         work.approved = None;
         work.settled = None;
         work.before_lost = None;
+        work.halted = None;
         work.takes = Takes::Nothing;
     });
 }
@@ -1488,6 +1520,64 @@ fn says(row: &GuideChangeRow) -> String {
     }
 }
 
+/// What an agent's request has to say above a step's page: its card, or
+/// that the step begins by itself in its turn, or couldn't.
+pub(crate) fn above(wb: &Workbench, step: &sandhill_proto::GuidedStep) -> Option<View> {
+    if let Some(card) = card(wb, Some(step.id), None) {
+        return Some(card);
+    }
+    let words = halted(wb, step).or_else(|| turn(wb, step.id))?;
+    let words = line(words, gp().muted).max_w(|| px(look::reading_measure()));
+    Some(view().test_id("guide-run-turn").child(words))
+}
+
+fn turn(wb: &Workbench, id: GuidedStepId) -> Option<String> {
+    let kind = wb.with_quick(|q| q.analysis.as_ref().map(|analysis| analysis.kind));
+    let kind = kind.flatten()?;
+    wb.guide.ai_work.with(|work| {
+        let card = work.approved.as_ref()?;
+        let at = card.waits.iter().position(|step| *step == id)?;
+        let before = at.checked_sub(1).map(|at| card.waits[at]).or(card.runs);
+        let after = before.map(|step| format!(" after {}", step.label_in(kind)));
+        Some(format!(
+            "{} asked for this step too. It begins by itself{}, with the last choices on this \
+             page.",
+            card.card.author.agent,
+            after.unwrap_or_default(),
+        ))
+    })
+}
+
+fn halted(wb: &Workbench, step: &sandhill_proto::GuidedStep) -> Option<String> {
+    let halted = wb.guide.ai_work.with(|work| work.halted.clone())?;
+    if halted.step != step.id || halted.history != step.history.len() {
+        return None;
+    }
+    // The page says why by itself, where the step's own Run would have.
+    let shown = wb.with_quick(|q| {
+        let said = q.error.as_ref() == Some(&halted.why) || q.not_ready;
+        (q.running.is_some() || q.busy.is_some(), said)
+    });
+    let (busy, said) = shown?;
+    let said = said
+        || wb
+            .guide
+            .images
+            .with(|g| g.error.as_ref() == Some(&halted.why));
+    let why = if said {
+        String::new()
+    } else {
+        format!(" {}", halted.why)
+    };
+    (!busy).then(|| {
+        format!(
+            "This is the step that {}’s request was waiting for. It couldn’t begin, so nothing \
+             more of the request runs.{why}",
+            halted.agent
+        )
+    })
+}
+
 pub(crate) fn card(
     wb: &Workbench,
     step: Option<GuidedStepId>,
@@ -1522,6 +1612,12 @@ pub(crate) fn card(
             .collect::<Vec<_>>()
             .join(", ");
         body = body.child(line(format!("Then runs {then}."), p.muted));
+        let begins = if req.then.len() == 1 {
+            "It begins by itself, with the last choices on its page."
+        } else {
+            "They begin by themselves, with the last choices on their pages."
+        };
+        body = body.child(line(begins, p.muted));
     }
     if let Some(analysis) = wb.guided_analysis() {
         body = body.children(needs_window(&analysis, &req.then).map(|words| line(words, p.muted)));

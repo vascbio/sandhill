@@ -392,11 +392,11 @@ fn a_waiting_card_is_said_as_it_is() {
         asks(&asked, "PBMC", "This Mac", false),
         (
             "PBMC: Codex asks to run quality check".into(),
-            "Open the project to answer. Nothing runs before you press Run.".into()
+            "Open the project to press Run or Don’t Run.".into()
         )
     );
     let (_, body) = asks(&asked, "PBMC", "lab-server", true);
-    assert!(body.starts_with("Open the project on lab-server to answer."));
+    assert!(body.starts_with("Open the project on lab-server to press Run"));
     let approved = GuideCardWaits {
         approved: true,
         ..card(1)

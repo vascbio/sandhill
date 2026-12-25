@@ -183,6 +183,7 @@ pub fn ran(analysis: &mut GuidedAnalysis, id: GuidedStepId, line: Line) {
             made_from: None,
             stopped_ms: None,
             unsaved: None,
+            applied: None,
         });
     }
 }
@@ -205,6 +206,7 @@ pub fn stopped_line(
             made_from: None,
             stopped_ms: Some(after_ms.max(0) as u64),
             unsaved: None,
+            applied: None,
         });
     }
 }
@@ -225,6 +227,7 @@ pub fn unsaved_line(analysis: &mut GuidedAnalysis, id: GuidedStepId, line: Line,
             made_from: None,
             stopped_ms: Some(line.took_ms.max(0) as u64),
             unsaved: Some(why.to_owned()),
+            applied: None,
         });
     }
 }

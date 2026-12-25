@@ -1238,14 +1238,18 @@ only when all of this holds: the project's approved card has that step next, the
 card is that agent's, and the window that took the step sends it
 (`server/approvals.rs`).
 
+Through the tools that Sandhill gives an agent, and on any connection that has
+spoken for one. An agent with a command line of its own can open another, which
+says nothing of it: see "Known and left".
+
 | What an agent tries | What comes of it |
 |---|---|
 | Asks with the project closed | Told at once that the card waits for the analyst |
 | Asks the same again, also after the daemon was restarted or updated | The same card, once |
 | Asks for something else while it waits | Refused, until its card is answered or can't run any more |
 | Sends Run itself, with the right number, a made-up or an old one | Refused: only the analyst answers it, in a window |
-| Opens the project first, as a window does, then sends Run | Refused: it spoke for an agent once |
-| Starts the step itself, in its own name or in nobody's, as if by hand | Refused: nobody pressed Run |
+| Opens the project first, as a window does, then sends Run | Refused on a connection that spoke for an agent once; on another it passes for a window |
+| Starts the step itself, in its own name or in nobody's, as if by hand | Refused in the same way: nobody pressed Run |
 | Sends other choices for the steps of an approved card | Not taken |
 | Asks in one analysis and sends Run for another | Refused |
 
@@ -1256,7 +1260,12 @@ another at Run, nothing runs and the card says which ("the cutoffs changed"). Th
 choices on the page of a step that never ran are in the window alone, so the
 window compares those, for every step on the card ("Find changed genes’ choices
 changed"). What is typed there and never run still goes as the project closes:
-opened again, the card stands for what the page shows then.
+opened again, the card stands for what the page shows then. A suggestion that was
+applied and not run is there again since the second reading (2026-12-25), because
+History says that it was made: its line there keeps the choices
+(`GuideHistory.applied`), and the page starts on them until a run has used them.
+Until then it went too, and Run Again would have used the older ones. Applying one
+is no run, so the card says that the step "is out of date", not that it "ran".
 
 **What a card says is what runs.** The card names every choice that the agent
 named, also one that the page has already ("Method  edgeR"; "Method  DESeq2 →
@@ -1289,9 +1298,16 @@ the project open, and the others put it on their pages: a step comes out the sam
 with the window open, closed, crashed or cut off, and whichever window starts
 it. What is changed while the connection is lost can't reach the daemon. It is
 kept and sent when the project is open again, if the step still waits; one that
-began meanwhile is shown with the choices it ran with. A step waits until you open the project
-only when the record holds something that the window which spoke last didn't
-know, as after a change in a second window.
+began meanwhile is shown with the choices it ran with. A step waits until you
+open the project only when the record holds something that the window which spoke
+last didn't know, as after a change in a second window.
+
+Since the second reading the pages say all this. The card: "Then runs Find changed
+genes. It begins by itself, with the last choices on its page." That step's page,
+until its turn: "Codex asked for this step too. It begins by itself after Quality
+check, with the last choices on this page." When it can't begin, as with a
+formula half written: "This is the step that Codex's request was waiting for. It
+couldn't begin, so nothing more of the request runs.", with the reason.
 
 | Guide | Go on with the project closed | Wait until it is open |
 |---|---|---|
@@ -1310,13 +1326,18 @@ through the same code: the folder's trust, the project's folders, the kernel's
 settings, a session the Guide owns. It stays between steps that go on, and ends
 when the next one waits or after the last (Q1802 B). An R that can't start ends
 the card, and the agent hears why. Stop All, and Stop Kernels and Close, also end
-a step that was about to begin.
+what was still to begin: since the second reading (2026-12-25) also a step that
+waits for a window, which began at the next opening after Stop All, and one whose
+turn came between two steps as the project closed.
 
 **Outside the project.** Recent says "Codex asks to run Quality check" with the
 waiting mark, and "Motifs waits until you open it" of an approved step that needs
 the project. A card that comes while its project is closed gives one
 notification. One found as Sandhill opens is in Recent only. A waiting card
-holds up neither an update nor Clean Up, which takes it away.
+holds up neither an update nor Clean Up, which takes it away and tells its agent
+so (2026-12-25), if the conversation is still there. The notification says "Open
+the project to press Run or Don't Run."; it said "Nothing runs before you press
+Run.", which Sandhill can't promise of an agent with a command line of its own.
 
 **Tests.** `crates/daemon/src/server/approvals/tests.rs` is a property: two
 agents, two windows, restarts and changes in any order, over the daemon's own

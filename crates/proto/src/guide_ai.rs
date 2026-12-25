@@ -93,6 +93,11 @@ pub struct GuideHistory {
     /// after `stopped_ms`: what an older Sandhill calls stopped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unsaved: Option<String>,
+    /// What an applied suggestion chose ([`GuideChanges`]), which the page
+    /// shows again until a run has used it. As it came: one that this
+    /// Sandhill can't read must not keep it from reading the record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied: Option<serde_json::Value>,
 }
 
 /// What a report's Methods say of an AI, each sentence `None` where it had

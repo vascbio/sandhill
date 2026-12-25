@@ -999,6 +999,7 @@ mod tests {
                 made_from: None,
                 stopped_ms: None,
                 unsaved: None,
+                applied: None,
             });
             fs::write(
                 root.join(sandhill_proto::GUIDED_RECORD),

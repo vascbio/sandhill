@@ -337,7 +337,7 @@ impl Workbench {
             if let Some(id) = own {
                 let why = refused.as_deref();
                 let why = why.unwrap_or("The Guide needs its input files before it can run.");
-                ai_work::failed(&wb, id, why);
+                ai_work::couldnt_begin(&wb, id, why);
             }
         });
     }

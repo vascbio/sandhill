@@ -639,6 +639,7 @@ mod tests {
             .history
             .push(sandhill_proto::GuideHistory {
                 unsaved: Some("the folder was renamed".into()),
+                applied: None,
                 ..stopped
             });
         assert_eq!(says(&analysis, &[]), None);

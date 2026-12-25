@@ -243,10 +243,7 @@ fn a_card_that_waits_is_told_outside_its_project() {
     let [id, title, body] = told(&w).remove(0);
     let name = name(&w);
     assert_eq!(title, format!("{name}: Codex asks to run compare groups"));
-    assert_eq!(
-        body,
-        "Open the project to answer. Nothing runs before you press Run."
-    );
+    assert_eq!(body, "Open the project to press Run or Don’t Run.");
     let kept = || {
         let shown = |act: &Act| matches!(act, Act::Close(closed) if *closed == id);
         !recorded().iter().any(shown)
@@ -651,6 +648,110 @@ fn a_card_whose_later_steps_choices_changed_cant_run() {
     wait_outside_on(&mut app, "Run to be ready", enabled);
     app.press("id:guide >> id:guide-run-no").unwrap();
     assert_eq!(answer.join().unwrap()["status"], "declined");
+    close(app, w);
+}
+
+/// The steps after the first begin by themselves: the card says so before
+/// Run, and so does each one's page until its turn. One whose choices are
+/// half made by then can't, and its page says whose step it is.
+#[test]
+fn a_later_step_says_that_it_begins_by_itself() {
+    let _alone = begin();
+    let Some(w) = unchanged_world() else {
+        return;
+    };
+    let changed = GuidedStepId::Changed;
+    slow_steps(&w);
+    let mut app = open(&w);
+    let answer = asks_here(&w, &codex(&w), &[QUALITY, changed]);
+    open_step(&mut app, &w.project, QUALITY, CARD);
+    says(&mut app, "Then runs Find changed genes.");
+    says(
+        &mut app,
+        "It begins by itself, with the last choices on its page.",
+    );
+    let turn = |words: &str| format!("id:guide >> id:guide-run-turn >> text:/{words}/");
+    let waits = "^Codex asked for this step too\\. It begins by itself after Quality check, with the \
+                 last choices on this page\\.$";
+    // Not before Run.
+    let formula = "id:guide >> text:Write my own formula";
+    open_step(&mut app, &w.project, changed, formula);
+    assert!(!app.screen().matches("id:guide-run-turn").unwrap());
+    open_step(&mut app, &w.project, QUALITY, CARD);
+    start_step(&mut app, &w, QUALITY, RUN);
+    open_step(&mut app, &w.project, changed, &turn(waits));
+    app.press(formula).unwrap();
+    std::fs::remove_file(hold(&w)).unwrap();
+    // The page has the reason already, so this line leaves it out.
+    let halted = "^This is the step that Codex’s request was waiting for\\. It couldn’t begin, so \
+                  nothing more of the request runs\\.$";
+    wait_for(&mut app, &turn(halted));
+    wait_for(&mut app, "text:Choose at least one comparison first.");
+    assert_eq!(stands(&w, changed).1, 0);
+    let told = answer.join().unwrap();
+    assert_eq!(told["status"], "stopped", "{told}");
+    close(app, w);
+}
+
+/// Applied and not run, a suggestion is still what the page has when the
+/// project opens again: History says that it was made. The card beside it
+/// doesn't take it for a run.
+#[test]
+fn an_applied_suggestion_is_there_when_the_project_opens_again() {
+    let _alone = begin();
+    let Some(w) = changed_world() else {
+        return;
+    };
+    let changed = GuidedStepId::Changed;
+    let ran = method(&step(&record(&w.project), changed).requests);
+    assert_eq!(ran, QuickDeMethod::Deseq2);
+    slow_steps(&w);
+    let mut app = open(&w);
+    let codex = codex(&w);
+    let answer = asks_here(&w, &codex, &[changed]);
+    open_step(&mut app, &w.project, changed, CARD);
+    wait_outside_on(&mut app, "Run to be ready", enabled);
+    let suggests = Call::GuideAgent {
+        project: w.project.clone(),
+        tool: GuideAgentTool::Suggest,
+        params: json!({
+            "step": "changed", "title": "Use another", "reason": "The groups are small.",
+            "changes": {"method": "limma"},
+        }),
+        agent: Some(codex.author.agent.clone()),
+        conversation: Some(codex.author.conversation.clone()),
+    };
+    try_call(&w.socket, suggests).unwrap();
+    wait_for(&mut app, "id:guide-suggestion-s1");
+    app.press("id:guide-suggestion-apply-s1").unwrap();
+    says(&mut app, "/Find changed genes is out of date/");
+    // Only limma-voom has this.
+    let limma = "id:guide >> text:Estimate sample quality weights";
+    wait_for(&mut app, limma);
+    close_project(&mut app, &w);
+    assert_eq!(answer.join().unwrap()["status"], "waiting");
+    let before = stands(&w, changed);
+    assert_eq!(before.0, GuidedStatus::OutOfDate);
+    open_again(&mut app, &w);
+    open_step(&mut app, &w.project, changed, limma);
+    assert_eq!(stands(&w, changed), before);
+    app.press("id:guide >> id:guide-run-no").unwrap();
+    app.wait_for_gone(CARD, LONG).unwrap();
+    start_step(&mut app, &w, changed, "id:guided-run");
+    let requests = asked_for(&mut app, &w, changed);
+    assert_eq!(method(&requests), QuickDeMethod::Limma);
+    // Opened again while it runs, the page has what it runs with, and
+    // still does once it is done.
+    close_project(&mut app, &w);
+    open_again(&mut app, &w);
+    open_step(&mut app, &w.project, changed, "id:guided-stop");
+    std::fs::remove_file(hold(&w)).unwrap();
+    wait_outside(&mut app, "its result", LONG, || {
+        stands(&w, changed).1 == before.1 + 1
+    });
+    wait_for(&mut app, "id:guided-change");
+    app.press("id:guided-change").unwrap();
+    wait_for(&mut app, limma);
     close(app, w);
 }
 

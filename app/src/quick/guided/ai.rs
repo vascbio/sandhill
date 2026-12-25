@@ -170,6 +170,24 @@ pub fn restore(form: &mut DeForm, ran: &QuickDeSettings, analysis: &GuidedAnalys
     form.normalise = ran.normalise.filter(|ran| *ran != own);
 }
 
+/// What suggestions chose for Find changed genes since it last ran, in
+/// their order: applied, and not used by a run yet.
+pub fn applied(analysis: &GuidedAnalysis) -> Vec<GuideChanges> {
+    // Stop gives the older results back, and the choices they came with.
+    let step = step(analysis, GuidedStepId::Changed).filter(|step| !finished(step.status));
+    let Some(step) = step else {
+        return Vec::new();
+    };
+    let ran = step
+        .history
+        .iter()
+        .rposition(|line| line.elapsed_ms.is_some());
+    let since = &step.history[ran.map_or(0, |ran| ran + 1)..];
+    let chosen = since.iter().filter_map(|line| line.applied.clone());
+    let chosen = chosen.filter_map(|chosen| serde_json::from_value(chosen).ok());
+    chosen.collect()
+}
+
 /// The settings Find changed genes last ran with.
 pub fn ran_with(analysis: &GuidedAnalysis) -> Option<&QuickDeSettings> {
     step(analysis, GuidedStepId::Changed)?
@@ -359,6 +377,7 @@ impl Workbench {
                     made_from: None,
                     stopped_ms: None,
                     unsaved: None,
+                    applied: serde_json::to_value(&suggestion.changes).ok(),
                 });
             }
         });

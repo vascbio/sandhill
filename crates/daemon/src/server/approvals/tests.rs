@@ -81,6 +81,10 @@ enum Op {
     CantBegin(Who),
     /// The analyst runs a step by hand.
     ByHand,
+    /// The analyst stops everything.
+    StopAll,
+    /// Clean Up takes the history away, and the cards with it.
+    CleanUp,
 }
 
 fn who() -> impl Strategy<Value = Who> {
@@ -117,8 +121,10 @@ fn op() -> impl Strategy<Value = Op> {
         4 => (who(), any::<bool>(), any::<bool>())
             .prop_map(|(who, plans, before)| Op::Chooses(who, plans, before)),
         8 => prop::bool::weighted(0.8).prop_map(Op::Ends),
-        1 => who().prop_map(Op::CantBegin),
+        3 => who().prop_map(Op::CantBegin),
         1 => Just(Op::ByHand),
+        1 => Just(Op::StopAll),
+        1 => Just(Op::CleanUp),
     ]
 }
 
@@ -728,8 +734,9 @@ impl World {
             why: Some("Something is open on the page.".into()),
         };
         side.client.call::<Value>(says).await.unwrap();
-        let theirs = self.window(who).is_some() && runs.taken == self.window(who);
-        if theirs && runs.next().is_some() {
+        let window = self.window(who);
+        let free = runs.taken.is_none() || runs.taken == window;
+        if window.is_some() && free && runs.next().is_some() {
             self.approved_over();
         }
     }
@@ -840,6 +847,22 @@ impl World {
             Op::Ends(well) => self.ends(well).await,
             Op::CantBegin(who) => self.cant_begin(who).await,
             Op::ByHand => self.by_hand().await,
+            Op::StopAll => {
+                self.daemon.stop_what_goes_alone().await;
+                if self.approved.as_ref().is_some_and(|runs| !runs.running) {
+                    self.approved_over();
+                }
+            }
+            Op::CleanUp => {
+                self.daemon.clear_cards().await;
+                if let Some(card) = self.asked.take() {
+                    self.ended(&card);
+                    self.old.push(card.id);
+                }
+                if self.approved.as_ref().is_some_and(|runs| !runs.running) {
+                    self.approved_over();
+                }
+            }
         }
     }
 
@@ -1010,5 +1033,21 @@ fn the_step_that_runs_keeps_its_own_choices() {
         Op::Run(Who::Theirs, Which::Now, false),
         Op::Start(Who::Theirs, None),
         Op::Chooses(Who::Theirs, false, false),
+    ]);
+}
+
+/// Stop Kernels and Close between two steps, when no window has taken the
+/// next one yet: it doesn't begin, by itself or in another window.
+#[test]
+fn a_step_that_no_window_has_taken_can_be_left_out() {
+    let agents = WANTS.iter().position(|steps| steps.len() > 1);
+    plays(vec![
+        Op::Open(0),
+        Op::Ask(0, agents.expect("two steps are asked for")),
+        Op::Run(Who::Theirs, Which::Now, true),
+        Op::Start(Who::Theirs, None),
+        Op::Ends(true),
+        Op::CantBegin(Who::Window(0)),
+        Op::Close(0),
     ]);
 }

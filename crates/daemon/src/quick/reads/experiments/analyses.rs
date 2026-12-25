@@ -1388,6 +1388,7 @@ fn reads_steps(
                     made_from: Some(run_name.clone()),
                     stopped_ms: None,
                     unsaved: None,
+                    applied: None,
                 });
             }
             _ => {}

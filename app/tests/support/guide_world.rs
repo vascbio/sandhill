@@ -542,6 +542,7 @@ fn cells_analysis(
                     made_from: None,
                     stopped_ms: None,
                     unsaved: None,
+                    applied: None,
                 }];
             }
         }

@@ -41,7 +41,7 @@ pub fn step_body(s: &Shown, step: &GuidedStep) -> View {
     let mut page = column().child(step_title(s, id));
     // A step an agent asked to run waits here for the analyst's Run, on the
     // card its conversation shows too, as in R.
-    page = page.children(ai_work::card(&s.wb, Some(id), None));
+    page = page.children(ai_work::above(&s.wb, step));
     page = page.children(stopped(s, id, doublets));
     // The Report keeps what it is for once written (drawn).
     if !ran || id == GuidedStepId::Report {

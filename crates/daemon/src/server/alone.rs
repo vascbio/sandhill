@@ -62,24 +62,10 @@ impl Daemon {
         held.is_some_and(|held| held.card.plan().is_some())
     }
 
-    /// The analyst stopped everything: nothing begins by itself after it.
+    /// The analyst stopped everything: nothing begins by itself after it,
+    /// here or once a window opens the project.
     pub(crate) async fn stop_what_goes_alone(&self) {
-        let projects: Vec<String> = {
-            let cards = self.approvals.cards.lock().await;
-            let goes = cards
-                .approved
-                .iter()
-                .filter(|(_, held)| held.card.plan().is_some());
-            goes.map(|(project, _)| project.clone()).collect()
-        };
-        for project in projects {
-            self.change_approved(&project, |held| {
-                if held.card.plan().is_some() {
-                    held.card.ended(Err(STOPPED.into()));
-                }
-            })
-            .await;
-        }
+        self.end_what_waits(STOPPED).await;
     }
 
     async fn step_alone(self: &Arc<Self>, (project, card, plan): Next) {

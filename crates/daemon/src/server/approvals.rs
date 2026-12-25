@@ -27,6 +27,10 @@ const LINES: usize = 6;
 const NOT_APPROVED: &str =
     "Nobody pressed Run on this request’s card in the Guide, so the step didn’t start.";
 
+/// Clean Up took the history that the cards are part of.
+const CLEANED: &str = "The analyst cleared Sandhill’s history on this device with Clean Up, and \
+                       this request with it. Nothing more of it runs.";
+
 pub(super) const TAKEN: &str = "The Guide already has a run or a Run card waiting.";
 
 /// The agent that a step begins for, and the connection that begins it.
@@ -82,12 +86,27 @@ impl Drop for Approvals {
 }
 
 impl Daemon {
-    /// Their files are gone (Clean Up).
+    /// Their files are gone (Clean Up). Their agents are told, where the
+    /// conversation is still there.
     pub(crate) async fn clear_cards(&self) {
-        let mut cards = self.approvals.cards.lock().await;
-        let gone = std::mem::take(&mut *cards);
-        for project in gone.asked.keys().chain(gone.approved.keys()) {
-            self.tell_outside(&cards, project);
+        self.clear_asked(CLEANED).await;
+        self.end_what_waits(CLEANED).await;
+    }
+
+    /// Nothing more of the approved cards begins, for `why`. A step that
+    /// runs has its own end.
+    pub(super) async fn end_what_waits(&self, why: &str) {
+        let projects: Vec<String> = {
+            let cards = self.approvals.cards.lock().await;
+            cards.approved.keys().cloned().collect()
+        };
+        for project in projects {
+            self.change_approved(&project, |held| {
+                if held.card.next().is_some() {
+                    held.card.ended(Err(why.into()));
+                }
+            })
+            .await;
         }
     }
 
@@ -148,7 +167,8 @@ impl Daemon {
         Ok(json!(number))
     }
 
-    /// The window on `connection` says that the step it took can't begin.
+    /// The window on `connection` says that the next step can't begin, or
+    /// isn't to: it took it, or no window has.
     pub(super) async fn approved_step_over(
         &self,
         project: &str,
@@ -162,10 +182,11 @@ impl Daemon {
             Some(why) => Err(why),
             None => self.step_result(&project, step).await,
         };
+        let theirs = self.windows.decides(connection, &project);
         self.change_approved(&project, |held| {
             let next = held.card.by().is_none() && held.card.next() == Some(step);
-            let its_own = held.card.id == approved && held.window == Some(connection);
-            if next && its_own && how.is_err() {
+            let free = held.window.is_none_or(|window| window == connection);
+            if theirs && next && free && held.card.id == approved && how.is_err() {
                 held.card.ended(how);
             }
         })

@@ -6,6 +6,7 @@
 use super::compare::{CompareEditor, CompareForm, condition_factor, condition_levels, design};
 use super::pathways::{PathwaysForm, recorded_settings, source};
 use super::*;
+use crate::quick::guided::ai as guided_ai;
 use crate::quick::guided::run::Asks;
 use sandhill_proto::ScCompareSettings;
 
@@ -137,13 +138,26 @@ impl Workbench {
                     // Find changed genes' form shows what it last ran
                     // with, so a suggestion's card says the change from
                     // there (`guided::ai`).
-                    if let Some(ran) = crate::quick::guided::ai::ran_with(&analysis) {
-                        crate::quick::guided::ai::restore(&mut q.de, ran, &analysis);
+                    let ran =
+                        guided_ai::ran_with(&shown).or_else(|| guided_ai::ran_with(&analysis));
+                    if let Some(ran) = ran {
+                        guided_ai::restore(&mut q.de, ran, &analysis);
                         if let (Some(inputs), Some(filter)) = (q.inputs, ran.low_expression) {
                             inputs.filter_min_count.set(filter.min_count.to_string());
                             inputs
                                 .filter_min_samples
                                 .set(filter.min_samples.to_string());
+                        }
+                    }
+                    // An applied suggestion is in History, so the page has
+                    // it until it has run.
+                    let runs = run.is_some_and(|run| {
+                        run.kind == sandhill_proto::StepRunKind::Step
+                            && run.step == Some(GuidedStepId::Changed)
+                    });
+                    if !runs {
+                        for chosen in guided_ai::applied(&analysis) {
+                            guided_ai::apply(&mut q.de, &chosen);
                         }
                     }
                     q.analysis = Some(analysis);

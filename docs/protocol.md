@@ -3647,7 +3647,7 @@ of it also when the project is closed.
 | `approved_guide_run` | `project` | `GuideApproved` or null, for a window that opens the project |
 | `approved_choices` | `project`, `approved`, `holds`, `plans?`, `forms?` | a window says the choices made in it since Run, for the steps left, as each is made: `GuideApproved.chosen` with them, or null when they weren't taken. The last ones count, from whichever window. `holds` is what that window knows of the Guide: with anything else in the record the next step waits |
 | `take_approved_step` | `project`, `approved`, `step` | true for the one window that may start the next step, until it closes the project |
-| `approved_step_ended` | `project`, `approved`, `step`, `why?` | null; the step that this window may start can't, for `why`. The agent is told, and the steps after it are left out |
+| `approved_step_ended` | `project`, `approved`, `step`, `why?` | null; the next step can't begin, or isn't to (Stop Kernels and Close), for `why`: from the window that took it, or from any with the project open while none has. The agent is told, and the steps after it are left out |
 
 `GuideApproved` is `{id, card, changes?, runs?, waits?, settled?, forms?,
 chosen}`: the step that runs, those after it, whether the first of those goes on

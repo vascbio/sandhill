@@ -752,8 +752,8 @@ differs, this wins.
   Quality check" with the waiting mark, before anything else about that
   project, and of a step that needs the project "Motifs waits until you open
   it". A card that comes while the project is closed gives one notification
-  ("PBMC: Codex asks to run quality check", "Open the project to answer.
-  Nothing runs before you press Run."), under the same switch in General. A
+  ("PBMC: Codex asks to run quality check", "Open the project
+  to press Run or Don't Run."), under the same switch in General. A
   click opens the project; the answer is given only there.
   Where the work can be counted, a thin bar counts one named phase
   ("Choosing a resolution", the bar, "9 of 14") and goes when that

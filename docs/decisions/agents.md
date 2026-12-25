@@ -222,7 +222,9 @@ differs, this wins.
     step's choices changed says so and offers only Dismiss. A newer
     suggestion for the same choice from the same conversation takes the
     older one's place. The step list says "1 suggestion" on its step,
-    and the Guide never moves there by itself; the conversation's step
+    and the Guide never moves there by itself. Applied and not run yet, it
+    is still what the page shows when the analysis is opened again, as
+    History says that it was made (2026-12-25); the conversation's step
     reads "Suggested a change to Find changed genes" with Show in Guide.
     The cutoffs are not suggested: changing them draws the figures
     again at once, and Apply runs nothing.
@@ -274,7 +276,13 @@ differs, this wins.
     The later steps use the choices that their pages had at Run, or the
     last ones the user made since in any window that has the analysis open.
     Each reaches the background program as it is made (2026-12-25), so
-    neither a closed window, a crash nor a lost connection undoes it.
+    neither a closed window, a crash nor a lost connection undoes it. The
+    card says that they begin by themselves with the last choices on their
+    pages, and so does each one's page until its turn; when one can't
+    begin, its page says that the agent's request was waiting for it
+    (2026-12-25). Stop All, and Stop Kernels and Close, end what is still
+    to begin, also a step that waits for the analysis to be opened. Clean
+    Up takes the cards away and tells their agents.
     Sandhill gives an agent no tool that starts a step or answers a
     card. An agent with a command line of its own could still pass for a
     window, as before.

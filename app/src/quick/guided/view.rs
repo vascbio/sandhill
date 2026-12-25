@@ -1942,11 +1942,11 @@ fn with_missing_r(s: &Shown, id: GuidedStepId, page: View) -> View {
     )
 }
 
-/// A step's page with the card of a run an agent asks for above it, in
-/// the Guides whose pages are their own.
-fn with_run_card(s: &Shown, id: GuidedStepId, page: View) -> View {
-    match super::ai_work::card(&s.wb, Some(id), None) {
-        Some(card) => column().child(card).child(page),
+/// A step's page with what an agent's request says of it above, in the
+/// Guides whose pages are their own.
+fn with_run_card(s: &Shown, step: &GuidedStep, page: View) -> View {
+    match super::ai_work::above(&s.wb, step) {
+        Some(above) => column().child(above).child(page),
         None => page,
     }
 }
@@ -1959,17 +1959,17 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     if images::is_images(&s.analysis)
         && let Some(page) = images::guide::body(s, step)
     {
-        return with_run_card(s, step.id, page);
+        return with_run_card(s, step, page);
     }
     if super::qpcr::is_qpcr(&s.analysis)
         && let Some(page) = super::qpcr::guide::body(s, step)
     {
-        return with_run_card(s, step.id, with_missing_r(s, step.id, page));
+        return with_run_card(s, step, with_missing_r(s, step.id, page));
     }
     if super::blots::is_blots(&s.analysis)
         && let Some(page) = super::blots::guide::body(s, step)
     {
-        return with_run_card(s, step.id, with_missing_r(s, step.id, page));
+        return with_run_card(s, step, with_missing_r(s, step.id, page));
     }
     if step.id == GuidedStepId::Design {
         return super::design::view::body(s, step);
@@ -2092,7 +2092,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     let mut body = column().child(step_title(s, id));
     // A change an agent suggested to this step, as a card at its top.
     body = body.children(super::ai::cards(s, step));
-    body = body.children(super::ai_work::card(&s.wb, Some(id), None));
+    body = body.children(super::ai_work::above(&s.wb, step));
     let explained = atac
         .then(|| super::atac_steps::explanation(s.analysis.kind, id))
         .flatten()
