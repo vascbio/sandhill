@@ -1,6 +1,7 @@
 //! Runs of more than one result (`super::super::parts`): whatever stops
 //! them, what the record shows is what the files hold, at any moment.
 
+use std::collections::HashSet;
 use std::fs;
 use std::process::Command;
 use std::sync::OnceLock;
@@ -571,12 +572,15 @@ proptest! {
                 }
             } else if asks == Asks::Missing {
                 prop_assert_eq!(&now.requests, &was.requests);
-                let tables = |step: &GuidedStep| {
-                    let all = step.outputs.iter().filter(|file| file.ends_with(".csv"));
-                    all.cloned().collect::<Vec<_>>()
+                // The figures it drew, all of them or some, and no table.
+                let files = |step: &GuidedStep| {
+                    let files = step.figures.iter().map(|figure| figure.file.clone());
+                    files.collect::<HashSet<_>>()
                 };
-                prop_assert_eq!(tables(&now), tables(&was));
-                prop_assert_eq!(now.outputs.len() > was.outputs.len(), whole);
+                let mut outputs: HashSet<_> = was.outputs.iter().cloned().collect();
+                prop_assert!(!whole || files(&now).len() > files(&was).len());
+                outputs.extend(files(&now));
+                prop_assert_eq!(now.outputs.iter().cloned().collect::<HashSet<_>>(), outputs);
                 prop_assert_eq!(now.status == GuidedStatus::Done, whole);
                 prop_assert!(now.figures.len() >= was.figures.len());
             } else {
