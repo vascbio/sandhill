@@ -796,16 +796,17 @@ Pictures: `docs/design/ui/quarto-page/phase-4/`.
   | A site that doesn't answer | Could not be loaded: … |
   | From the web, in Restricted Mode | Restricted Mode: trust this folder to load pictures from the web. |
 
-  In Restricted Mode nothing is asked of the web, and the project's own pictures still show, as in Files. A
-  web address that failed is asked again when the document is opened again.
+  In Restricted Mode nothing is asked of the web, and the project's own
+  pictures still show, as in Files. A web address that failed is asked again
+  when the document is opened again.
 - **Not followed**: what Quarto reads after a picture, such as
   `{width=50%}`. It counts when Quarto exports the document.
 - **Not the same everywhere, left as it is**: rendered Markdown (`.md`, text
   cells of notebooks) loads pictures from the web in Restricted Mode too.
 
-Typing in the text and scrolling are as quick as before; in a chunk a key
-costs about 4 ms more, in work done partly beside the window's own
-(`quarto_typing.rs`, `typing_in_a_long_report`: 300 chunks, 123 KB, now
+Typing in the text and scrolling are as quick as before. In a chunk the
+test shows about 4 ms more for each key, which the real report below does
+not (`quarto_typing.rs`, `typing_in_a_long_report`: 300 chunks, 123 KB, now
 also with 60 pictures written in the text; release builds, milliseconds of
 work, the middle of 43 keys at 8 a second or of 150 turns of the wheel; the
 mean of two rounds taken in turn, 2026-12-25):
@@ -821,12 +822,16 @@ mean of two rounds taken in turn, 2026-12-25):
 | Opening it | 266 | 252 |
 
 Both sides are higher than in phase 4's table, most likely as other tests
-ran on the Mac at the time, so only the difference counts. The extra in a
-chunk is the headings going to the editor again with each new colouring; a
-profile showed no single step worth removing.
+ran on the Mac at the time, so only the difference counts. Where the extra
+in a chunk goes was not found: a profile showed no step that stands out.
 
-Seen in a real window (release build, the main display) on the PBMC 3k
-report of 320 chunks with 20 figures written in its text, and on a short
+The real report of 320 chunks, with its plotly pages and 20 figures written
+in its text, in a real window (release builds, taken in turn, twice each;
+the app's processor time): a letter in the text 71 and 73 ms before, 73 and
+70 after; a letter in a chunk 81 and 82 before, 84 and 73 after; a turn of
+300 points 49 and 50 before, 51 and 44 after.
+
+Seen in a real window (on the main display) on that report and on a short
 one: light and dark, a page 640 points wide, a chunk writing the figure its
 text shows, a figure above written again at another height (the lines below
 stayed the same to the pixel), and one picture from the web. The Mac's
