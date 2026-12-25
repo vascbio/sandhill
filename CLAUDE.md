@@ -167,6 +167,12 @@ its date.
   script waits for its turn by itself, and a run of a few named tests
   doesn't wait (Juanjose, 2026-12-25). If main moves after it, run again
   only the tests that the new commits or your changes to meet them touch.
+- Before a merge, when anything under `crates/` changed, check the final
+  code for Linux too, on this Mac, in about a minute (Juanjose, 2026-12-25):
+  `cargo-zigbuild clippy --target x86_64-unknown-linux-musl --workspace
+  --all-targets -- -D warnings`. It finds what only Linux refuses, such as
+  a parameter that only a Mac uses, before a push does. It runs no tests,
+  and the app isn't part of it.
 - Which test a change gets (Juanjose, 2026-12-25,
   `docs/design/done/slimmer-tests-plan.md`):
   - What code alone decides gets a small test beside it. A sentence or a
