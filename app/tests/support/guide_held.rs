@@ -314,6 +314,8 @@ pub fn told(w: &World) -> Vec<Value> {
             if path.is_dir() {
                 folders.push(path);
             } else if folder.ends_with("guide-results")
+                // Not one that is still being written.
+                && path.extension().is_some_and(|ending| ending == "json")
                 && let Ok(result) = serde_json::from_slice(&std::fs::read(&path).unwrap())
             {
                 kept.push((entry.metadata().unwrap().modified().unwrap(), result));

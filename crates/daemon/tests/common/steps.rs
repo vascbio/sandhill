@@ -138,6 +138,8 @@ impl Agent {
             .into_iter()
             .flatten()
             .map(|file| file.unwrap().path())
+            // Not one that is still being written.
+            .filter(|path| path.extension().is_some_and(|ending| ending == "json"))
             .collect();
         files.sort();
         let read = |path: &PathBuf| serde_json::from_slice(&std::fs::read(path).ok()?).ok();
