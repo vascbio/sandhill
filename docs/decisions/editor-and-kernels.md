@@ -503,6 +503,15 @@ by sentence); where an older plan differs, this wins.
   again each time it does. One that doesn't within 10 seconds is left alone:
   it is putting its things away (`onStop`), or is at a long page, and Stop
   can be pressed again.
+- **Stop never ends R or Python itself** (Juanjose, 2026-12-25: "小毛病也一起
+  修"). It is meant for the code that runs.
+  - Pressed right after Run, before the kernel is in the code, it waits and
+    stops the code as it begins. It was lost, or it stopped Sandhill's own code
+    at the start of a session.
+  - IRkernel heeds an interrupt only in the user's code. One just before it, or
+    after it while the last figure was drawn, ended R with all it held. IRkernel
+    is now told at its start to keep the first for the code, and to finish the
+    figure and drop the second (`startup.rs`).
 - **Sandhill's own reads and the user's code don't stop each other**
   (Juanjose, 2026-12-24). A read is what Sandhill asks a session by itself
   (`quiet`): a table's page, Variables, Help, packages, a cell map, a figure

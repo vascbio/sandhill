@@ -3,8 +3,9 @@
 //! language the computer sets and a viewer for web pages (see `viewer`),
 //! keeping the plots IRkernel and Python show so they can be drawn again at
 //! another size (see `redraw`), IRkernel's dropping of what waits behind an
-//! error, Python's debugger and orderly ipykernel shutdown, and moving R
-//! from the project folder to the session's working directory.
+//! error and its way with an interrupt, Python's debugger and orderly
+//! ipykernel shutdown, and moving R from the project folder to the session's
+//! working directory.
 
 use std::path::Path;
 
@@ -14,7 +15,8 @@ pub fn code(language: &str, chdir: Option<&Path>) -> Option<String> {
     match crate::cells::normalize_language(language).as_str() {
         "r" => {
             let (view, viewer, keep) = (view::R, viewer::R, redraw::R_KEEP);
-            let start = format!("{R_CHARACTERS}\n{view}\n{viewer}\n{keep}\n{R_DROP}");
+            let start =
+                format!("{R_CHARACTERS}\n{view}\n{viewer}\n{keep}\n{R_DROP}\n{R_INTERRUPT}");
             Some(match chdir {
                 Some(dir) => format!("{start}\nsetwd({})", r_ascii(&dir.to_string_lossy())),
                 None => start,
@@ -73,6 +75,34 @@ const R_DROP: &str = r#"if (isNamespaceLoaded("IRkernel")) tryCatch(local({
   invisible()
 }), error = function(e) invisible())"#;
 
+/// IRkernel heeds an interrupt in the code it runs and while it waits for
+/// some. Any other ended R itself: one that came before the code, or after
+/// it, while the last figure was drawn. With this such an interrupt waits
+/// for the code, which it then stops, and one that comes after the code is
+/// dropped. The first `evaluate` of a run is IRkernel's own, without
+/// `envir`; both have as many calls around them, as it counts them to leave
+/// its own out of an error's traceback.
+const R_INTERRUPT: &str = r#"if (isNamespaceLoaded("IRkernel")) tryCatch(local({
+  .executor <- environment(getOption("jupyter.base_display_func"))
+  .kernel <- environment(.executor$send_response)
+  .shell <- .kernel$handle_shell
+  .evaluate <- get("evaluate", envir = .executor)
+  if (isTRUE(attr(.shell, "sandhill"))) return(invisible())
+  suspendInterrupts(NULL)
+  shell <- function() suspendInterrupts({
+    .shell()
+    tryCatch(allowInterrupts(Sys.sleep(0)), interrupt = function(e) NULL)
+  })
+  attr(shell, "sandhill") <- TRUE
+  evaluate <- function(..., envir) {
+    if (missing(envir)) suspendInterrupts(.evaluate(...))
+    else allowInterrupts(.evaluate(..., envir = envir))
+  }
+  assign("evaluate", evaluate, envir = .executor)
+  assign("handle_shell", shell, envir = .kernel)
+  invisible()
+}), error = function(e) invisible())"#;
+
 /// ipykernel 6+ hands `breakpoint()` to debugpy, which does nothing unless a
 /// visual debugger is attached, and Sandhill has none: Python's own hook
 /// stops in pdb, answered in the Console (and still follows
@@ -89,6 +119,7 @@ mod tests {
         let r = super::code("R", None).unwrap();
         assert!(r.contains("tools:sandhill") && r.contains("shiny.launch.browser"));
         assert!(r.contains(".sandhill_plots") && r.contains("abort_queued_messages"));
+        assert!(r.contains("handle_shell"));
         let python = super::code("python3", None).unwrap();
         assert!(python.contains("%view") && python.contains("_sandhill_figures"));
         assert!(super::code("julia", None).is_none());

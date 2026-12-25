@@ -1,8 +1,9 @@
 //! Stop on a Guide step's run in R's and Python's real kernels
-//! (`SessionHandle::stop_run`, Juanjose, 2026-12-22). A kernel that hasn't
-//! taken the run up yet drops an interrupt, so the start is held still
-//! here: Stop is sure to come first. `app/tests/guide_stop.rs` presses the
-//! Guide's own Stop. Missing kernels skip with a message.
+//! (`SessionHandle::stop_run`, Juanjose, 2026-12-22), and the Console's Stop
+//! outside the code it is meant for (`SessionHandle::interrupt`). A kernel
+//! that hasn't taken the run up yet drops an interrupt, so the start is held
+//! still here: Stop is sure to come first. `app/tests/guide_stop.rs` presses
+//! the Guide's own Stop. Missing kernels skip with a message.
 
 use crate::common;
 
@@ -65,7 +66,13 @@ impl Kernel {
     /// Runs `code`, which must work.
     async fn works(&self, code: &str) {
         let (run, mut events) = self.execute(code).await;
-        assert_eq!(ended(&run, &mut events).await, "ok");
+        let status = ended(&run, &mut events).await;
+        assert_eq!(
+            status,
+            "ok",
+            "{code}: {:?}",
+            self.journal.run_events(&run, i64::MAX)
+        );
     }
 }
 
@@ -161,6 +168,108 @@ async fn stop_ends_a_run_in_python_at_any_moment() {
         let long = "import time; time.sleep(60)";
         stops(&name, long, stubborn, "time.sleep(3)").await;
     }
+}
+
+/// The Console's Stop (`SessionHandle::interrupt`) as a new session is still
+/// at Sandhill's own code, which goes first: the run ends, the session stays,
+/// and so does what that code set up.
+async fn stops_from_the_start(name: &str, long: &str, set_up: &str) {
+    eprintln!("testing {name}");
+    let kernel = Kernel::start(name).await;
+    kernel.signal("-STOP");
+    let (run, mut events) = kernel.execute(long).await;
+    kernel.session.interrupt().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    kernel.signal("-CONT");
+    ended(&run, &mut events).await;
+    kernel.works(set_up).await;
+}
+
+#[tokio::test]
+async fn stop_right_after_a_start_leaves_the_session_as_it_was() {
+    for name in kernels("r").await {
+        let set_up = r#"stopifnot(is.function(getOption("shiny.launch.browser")))"#;
+        stops_from_the_start(&name, "Sys.sleep(60)", set_up).await;
+    }
+    for name in kernels("python").await {
+        let long = "import time; time.sleep(60)";
+        let set_up = "import sys; assert sys.breakpointhook is sys.__breakpointhook__";
+        stops_from_the_start(&name, long, set_up).await;
+    }
+}
+
+/// Waits for the file that says a kernel is held at its moment.
+async fn there(file: &Path) {
+    let started = Instant::now();
+    while !file.exists() {
+        assert!(started.elapsed() < SOON, "{} never came", file.display());
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// IRkernel heeds an interrupt only in the user's code. One that came before
+/// it, or after it while the last figure was drawn, ended R itself.
+#[tokio::test]
+async fn stop_outside_the_code_leaves_r_alive() {
+    let mut found = kernels("r").await;
+    let mut irkernels = Vec::new();
+    for name in found.drain(..) {
+        let spec = common::find_kernel(&name, None).await.unwrap().kernelspec;
+        if spec.argv.iter().any(|arg| arg.contains("IRkernel")) {
+            irkernels.push(name);
+        }
+    }
+    let Some(name) = irkernels.first() else {
+        skips::test("IRkernel isn't installed");
+        return;
+    };
+    let kernel = Kernel::start(name).await;
+    let held = kernel._dir.path().join("held");
+    // At work, as with a figure: in `Sys.sleep` R always heeds an interrupt.
+    let hold = format!(
+        "hold <- function() {{ file.create({held}); while (file.exists({held})) sum(rnorm(1e4)) }}",
+        held = serde_json::json!(held)
+    );
+    kernel.works(&hold).await;
+    kernel.works("kept <- 42").await;
+
+    // Before the code: IRkernel first puts its own `readline` in place.
+    kernel
+        .works(
+            r#"local({
+  executor <- environment(getOption("jupyter.base_display_func"))
+  put <- get("replace_in_package", envir = executor)
+  assign("replace_in_package", function(...) {
+    rm("replace_in_package", envir = executor)
+    hold()
+    put(...)
+  }, envir = executor)
+})"#,
+        )
+        .await;
+    let (run, mut events) = kernel.execute("Sys.sleep(60)").await;
+    there(&held).await;
+    kernel.session.interrupt().await.unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    std::fs::remove_file(&held).unwrap();
+    ended(&run, &mut events).await;
+    kernel.works("stopifnot(kept == 42)").await;
+
+    // After it: IRkernel draws the last figure once the code is over.
+    let figure = "drawDetails.held <- function(x, recording) hold()\n\
+                  registerS3method(\"drawDetails\", \"held\", drawDetails.held, \
+                  envir = asNamespace(\"grid\"))\n\
+                  grid::grid.newpage(); grid::grid.draw(grid::grob(cl = \"held\"))";
+    let (run, mut events) = kernel.execute(figure).await;
+    there(&held).await;
+    std::fs::remove_file(&held).unwrap();
+    // Drawn on the screen's own device; now again for the picture.
+    there(&held).await;
+    kernel.session.interrupt().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    std::fs::remove_file(&held).unwrap();
+    ended(&run, &mut events).await;
+    kernel.works("stopifnot(kept == 42)").await;
 }
 
 /// Has IRkernel stop at the file `held`, until it is gone, once it has dropped

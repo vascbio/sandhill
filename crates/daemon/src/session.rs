@@ -53,8 +53,8 @@ const SHUTDOWN_EXIT_GRACE: Duration = Duration::from_secs(15);
 /// How long a kernel has to stop of itself before a run in it is interrupted.
 const SHUTDOWN_INTERRUPT: Duration = Duration::from_secs(1);
 const LIVENESS_INTERVAL: Duration = Duration::from_secs(2);
-/// How long after the kernel took a run up its Stop interrupts it: an
-/// interrupt between the two ends IRkernel instead of the run.
+/// How long after the kernel took a run up its Stop interrupts it: Python and
+/// Ark drop an interrupt that comes between the two.
 const STOP_AFTER: Duration = Duration::from_millis(500);
 /// How long a stopped run has to end before it is interrupted again: R
 /// drops an interrupt while a program it started runs.
@@ -683,8 +683,9 @@ impl SessionHandle {
         .context("Ark language server startup timed out")?
     }
 
-    /// Interrupts what runs. An app that drops the interrupt is interrupted
-    /// again, after this returns (`shown_app`).
+    /// Interrupts what runs, or what was sent to run as soon as the kernel is
+    /// in its code. An app that drops the interrupt is interrupted again,
+    /// after this returns (`shown_app`).
     pub async fn interrupt(&self) -> Result<()> {
         let (reply, rx) = oneshot::channel();
         let again = None;
@@ -831,10 +832,14 @@ impl RunState {
     }
 }
 
-/// What stopping a run (`SessionHandle::stop_run`) goes by.
+/// What stopping a run goes by.
 #[derive(Default)]
 struct Stopping {
+    /// It is interrupted until it ends (`SessionHandle::stop_run`).
     asked: bool,
+    /// It is interrupted once, as soon as the kernel is in its code
+    /// (`SessionHandle::interrupt`).
+    once: bool,
     /// When the kernel took the run up (`status: busy`), and when it was
     /// done with it (`status: idle`).
     busy: Option<tokio::time::Instant>,
@@ -848,14 +853,18 @@ impl Stopping {
     /// run's end, as ipykernel gives no answer to a run whose interrupt
     /// came right before or after its code.
     fn due(&self) -> Option<tokio::time::Instant> {
-        if !self.asked {
-            return None;
-        }
         match (self.idle, self.interrupted) {
-            (Some(idle), _) => Some(idle + STOP_AGAIN),
-            (None, Some(last)) => Some(last + STOP_AGAIN),
-            (None, None) => Some(self.busy? + STOP_AFTER),
+            (Some(idle), _) if self.asked => Some(idle + STOP_AGAIN),
+            (None, Some(last)) if self.asked => Some(last + STOP_AGAIN),
+            (None, None) if self.asked || self.once => Some(self.busy? + STOP_AFTER),
+            _ => None,
         }
+    }
+
+    /// The kernel is in the run's code, as far as its Stop goes.
+    fn in_code(&self) -> bool {
+        let taken_up = |busy: tokio::time::Instant| busy.elapsed() >= STOP_AFTER;
+        self.idle.is_none() && self.busy.is_some_and(taken_up)
     }
 }
 
@@ -1274,7 +1283,7 @@ impl Actor {
                     .filter(|run| run.reply.is_none())
                     .find_map(|run| run.app.clone())
                     .filter(|app| again.as_ref().is_none_or(|asked| Arc::ptr_eq(app, asked)));
-                let answer = if again.is_some() && app.is_none() {
+                let answer = if again.is_some() && app.is_none() || !self.interrupts_now() {
                     Ok(None)
                 } else {
                     self.interrupt().await.map(|()| app)
@@ -1576,7 +1585,28 @@ impl Actor {
         }
     }
 
+    /// Whether an interrupt reaches code now. The user's run that the kernel
+    /// isn't in yet gets it once it is; the code run at start is left to end.
+    fn interrupts_now(&mut self) -> bool {
+        let waits = |run: &&mut RunState| run.reply.is_none() && run.again.is_none();
+        let next = self
+            .runs
+            .values_mut()
+            .filter(waits)
+            .min_by_key(|run| (run.quiet, run.order));
+        let Some(next) = next else {
+            return self.prelude.is_none();
+        };
+        if !next.stop.in_code() {
+            next.stop.once = true;
+        }
+        self.runs.values().any(|run| run.stop.in_code())
+    }
+
     async fn interrupt(&mut self) -> Result<()> {
+        for run in self.runs.values_mut() {
+            run.stop.once &= !run.stop.in_code();
+        }
         if self.record.interrupt_mode == "message" {
             let msg = JupyterMessage::new(InterruptRequest {}, None);
             self.conn.control.send(msg).await?;
