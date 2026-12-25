@@ -9,7 +9,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use nsh_testing::Headless;
-use sandhill_proto::{GuidedStatus, GuidedStepId, ImageComparison, QuickRequest};
+use sandhill_proto::{Call, GuidedStatus, GuidedStepId, ImageComparison, QuickRequest, StepRun};
 
 use super::guide_bench::alone;
 use super::guide_held::{LONG, answers, ends_soon, open_again, press_close, running, sessions};
@@ -149,8 +149,14 @@ impl End {
     /// Ends the run, at which R is held, with the project closed.
     pub fn away(self, app: &mut Headless, w: &World) {
         wait_for(app, "id:guided-stop");
-        // The background program has the run.
-        app.wait(Duration::from_secs(1)).unwrap();
+        let current = || Call::CurrentStepRun {
+            project: w.project.clone(),
+        };
+        // R is held still, so its session doesn't say so.
+        wait_outside(app, "the background program having the run", LONG, || {
+            recovery::call::<Option<StepRun>>(&w.socket, current())
+                .is_some_and(|run| run.end.is_none())
+        });
         let own = sessions(w)[0].id.clone();
         let button = match self {
             End::Halted => "Stop Kernels and Close",
@@ -288,13 +294,17 @@ fn compare_ends(bench: &Bench, end: End, closed: bool) {
         end.away(&mut app, &w);
         open_again(&mut app, &w);
         // On the step that ended, with why, also once the project's new R
-        // is there; another step opened ends that.
-        wait_for(&mut app, end.said_later());
-        wait_outside(&mut app, "the new R", LONG, || {
-            sessions(&w).iter().any(|s| s.pending_runs == 0)
-        });
-        app.wait(Duration::from_secs(3)).unwrap();
-        wait_for(&mut app, end.said_later());
+        // is there; another step opened ends that. Run is on again in the
+        // same change of the page that once took the reason away.
+        let why = end.said_later();
+        wait_for(&mut app, why);
+        wait_outside(&mut app, "the new R", LONG, || !sessions(&w).is_empty());
+        app.wait_until("the page to know of the new R", LONG, |screen| {
+            screen.enabled("id:guided-run").unwrap_or(false) || !screen.matches(why).unwrap()
+        })
+        .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+        let said = app.screen().matches(why).unwrap();
+        assert!(said, "the reason went: {}", texts(&app));
         wait_for(&mut app, bench.stays);
     } else {
         end.before(&w);

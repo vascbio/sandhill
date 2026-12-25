@@ -368,22 +368,18 @@ fn missing_figures_arent_offered_for_what_has_changed() {
 fn a_finished_step_stopped_before_its_tables_stays_done() {
     let _alone = alone();
     let Some(w) = changed_world() else { return };
-    let at_it = w.dir.path().canonicalize().unwrap().join("at-it");
     r_holds(
         &w,
-        &format!(
-            "held <- bquote(if (grepl(\"_vs_\", file)) {{ file.create({at_it:?}); .(held) }})\n  \
-             library(methods)\n  \
-             invisible(suppressMessages(trace(\"write.table\", held, print = FALSE, \
-             where = asNamespace(\"utils\"))))"
-        ),
+        "held <- bquote(if (grepl(\"_vs_\", file)) .(held))\n  \
+         library(methods)\n  \
+         invisible(suppressMessages(trace(\"write.table\", held, print = FALSE, \
+         where = asNamespace(\"utils\"))))",
     );
     let mut app = open(&w);
     open_step(&mut app, &w.project, CHANGED, RUN);
     let before = stands(&w, CHANGED).1 + 1;
     run_again(&mut app, &w, before);
     let project = Path::new(&w.project);
-    std::fs::remove_file(&at_it).unwrap();
     let (ran, files) = (step(&record(&w.project), CHANGED).clone(), saved(project));
 
     app.press("id:guided-change").unwrap();
@@ -392,9 +388,6 @@ fn a_finished_step_stopped_before_its_tables_stays_done() {
     wait_for(&mut app, "id:de-filter-count");
     app.type_text("id:de-filter-count", "300").unwrap();
     start_step(&mut app, &w, CHANGED, RUN);
-    wait_outside(&mut app, "R writing its new tables", LONG, || {
-        at_it.exists()
-    });
     app.press("id:guided-stop").unwrap();
     wait_for(
         &mut app,

@@ -36,12 +36,20 @@ pub fn hold(w: &World) -> PathBuf {
     w.dir.path().canonicalize().unwrap().join("hold")
 }
 
-/// Made before the app opens: R reads it as it starts.
+/// R makes it once it is at the step.
+fn at_step(w: &World) -> PathBuf {
+    hold(w).with_file_name("at-step")
+}
+
+/// Made before the app opens: R reads it as it starts. Single-cell's Quality
+/// check works for ten seconds before its first file, so R is at that step
+/// once it has loaded scop, which it does first.
 pub fn slow_steps(w: &World) {
     r_holds(
         w,
         "library(methods)\n  invisible(suppressMessages(trace(\"file.rename\", held, \
-         print = FALSE, where = baseenv())))",
+         print = FALSE, where = baseenv())))\n  \
+         setHook(packageEvent(\"scop\", \"onLoad\"), function(...) file.create(at_step))",
     );
 }
 
@@ -65,13 +73,16 @@ pub fn r_waits_to_start(w: &World) {
     r_holds(w, "eval(held)");
 }
 
-/// `at` runs as R starts, with `held` to wait while the hold is there.
+/// `at` runs as R starts, with `held` to wait while the hold is there, and
+/// the file `at_step` to make before that.
 pub fn r_holds(w: &World, at: &str) {
     let hold = hold(w);
     std::fs::write(
         w.home.join(".Rprofile"),
         format!(
-            "local({{\n  held <- bquote(while (file.exists(.({:?}))) Sys.sleep(0.1))\n  {at}\n}})\n",
+            "local({{\n  at_step <- {:?}\n  held <- bquote(while (file.exists(.({:?}))) {{\n    \
+             file.create(.(at_step))\n    Sys.sleep(0.1)\n  }})\n  {at}\n}})\n",
+            at_step(w).to_string_lossy(),
             hold.to_string_lossy()
         ),
     )
@@ -141,6 +152,7 @@ pub fn start_step(app: &mut Headless, w: &World, id: GuidedStepId, button: &str)
         screen.enabled(button).unwrap_or(false)
     })
     .unwrap_or_else(|err| panic!("{id:?}: {err}\n{}", texts(app)));
+    let _ = std::fs::remove_file(at_step(w));
     app.press(button).unwrap();
     let mut found = None;
     wait_outside(app, "the step's code running", LONG, || {
@@ -155,8 +167,7 @@ pub fn start_step(app: &mut Headless, w: &World, id: GuidedStepId, button: &str)
             });
         found.is_some()
     });
-    // Into its files, where it waits.
-    app.wait(Duration::from_secs(2)).unwrap();
+    wait_outside(app, "R at the step", LONG, || at_step(w).exists());
     wait_for(app, "id:guided-stop");
     found.unwrap()
 }
