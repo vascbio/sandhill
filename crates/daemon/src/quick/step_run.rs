@@ -1129,7 +1129,7 @@ fn runs(step: &GuidedStep) -> usize {
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
-    use sandhill_proto::{QuickPlot, StepRunLeft};
+    use sandhill_proto::{BLOTS_COMPARE, QPCR_FOLD_CHANGES, QuickPlot, StepRunLeft};
     use serde_json::json;
 
     use super::super::staged;
@@ -1149,12 +1149,14 @@ mod tests {
     const SAMPLES: &str = "results/qpcr/samples.tsv";
 
     /// A step of each family: one request, one with figures before its
-    /// checks, and one that puts its old results away whatever ends it.
+    /// checks, and two (RT-qPCR's and a Western blot's) that put their old
+    /// results away whatever ends them.
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Of {
         Cells,
         Bulk,
         Bench,
+        Blots,
         /// Runs of more than one result: what each is asked for is said as
         /// it starts (`parts`).
         Parts,
@@ -1167,6 +1169,7 @@ mod tests {
                 Of::Bulk => GuidedKind::BulkRnaseq,
                 Of::Parts => GuidedKind::BulkAtacseq,
                 Of::Bench => GuidedKind::Rtqpcr,
+                Of::Blots => GuidedKind::WesternBlot,
             }
         }
 
@@ -1174,7 +1177,7 @@ mod tests {
             match self {
                 Of::Cells => GuidedStepId::Markers,
                 Of::Bulk => GuidedStepId::Quality,
-                Of::Bench => GuidedStepId::CompareGroups,
+                Of::Bench | Of::Blots => GuidedStepId::CompareGroups,
                 Of::Parts => GuidedStepId::Changed,
             }
         }
@@ -1183,7 +1186,7 @@ mod tests {
             match self {
                 Of::Cells => GuidedStepId::Names,
                 Of::Bulk => GuidedStepId::Changed,
-                Of::Bench | Of::Parts => GuidedStepId::Report,
+                Of::Bench | Of::Blots | Of::Parts => GuidedStepId::Report,
             }
         }
 
@@ -1200,6 +1203,13 @@ mod tests {
                 settings: Default::default(),
                 output: None,
             };
+            // Each Guide's own file, whatever it is asked to write.
+            let blots = self == Of::Blots;
+            let compared = if blots {
+                BLOTS_COMPARE
+            } else {
+                QPCR_FOLD_CHANGES
+            };
             match self {
                 Of::Cells => vec![QuickRequest::ScMarkers {
                     input: format!("results/{table}"),
@@ -1214,16 +1224,16 @@ mod tests {
                         settings: Default::default(),
                     },
                 ],
-                Of::Bench => vec![
+                Of::Bench | Of::Blots => vec![
                     load(SAMPLES),
                     QuickRequest::QpcrCompare {
                         table: table.clone(),
                         settings: Box::new(sandhill_proto::QpcrCompareSettings {
                             output: "fold_changes".into(),
-                            file: "results/qpcr/fold-changes.tsv".into(),
+                            file: compared.into(),
                             comparison: Default::default(),
                             group_levels: Vec::new(),
-                            blots: false,
+                            blots,
                         }),
                     },
                     plot(QuickPlot::Pca),
@@ -1248,7 +1258,7 @@ mod tests {
                 std::fs::write(&counts, "gene\ta\tb\nTP53\t3\t4\n").unwrap();
                 Some(counts)
             }
-            Of::Bench | Of::Parts => None,
+            Of::Bench | Of::Blots | Of::Parts => None,
         };
         let parent = dir.to_string_lossy();
         let project = match project {
@@ -1264,6 +1274,7 @@ mod tests {
         }
         .unwrap();
         std::fs::create_dir_all(project.join("results/qpcr")).unwrap();
+        std::fs::create_dir_all(project.join("results/blots")).unwrap();
         std::fs::create_dir_all(project.join("results/figures")).unwrap();
         for request in of.requests(0) {
             if let Some(file) = made(&request) {
@@ -1276,7 +1287,7 @@ mod tests {
                 assert!(step_result::step(analysis, id).is_some(), "{id:?}");
             }
             for step in &mut analysis.steps {
-                if of == Of::Bench || step.id != GuidedStepId::Report {
+                if of.kind().bench() || step.id != GuidedStepId::Report {
                     step.status = GuidedStatus::Done;
                 }
             }
@@ -1623,7 +1634,9 @@ mod tests {
         /// one way, and the project has that once.
         #[test]
         fn a_run_leaves_one_outcome_once(
-            of in prop_oneof![Just(Of::Cells), Just(Of::Bulk), Just(Of::Bench)],
+            of in prop_oneof![
+                Just(Of::Cells), Just(Of::Bulk), Just(Of::Bench), Just(Of::Blots),
+            ],
             runs in prop::collection::vec(
                 (any::<bool>(), prop::collection::vec(happens(), 0..16)),
                 1..3,
@@ -1727,7 +1740,7 @@ mod tests {
                     StepRunHow::Stopped => {
                         lines.push(true);
                         // What was there before goes on showing (Q1807).
-                        if of == Of::Bench {
+                        if of.kind().bench() {
                             (stands, later_stands) = (false, false);
                         }
                     }
@@ -1747,14 +1760,14 @@ mod tests {
                         let away = match of {
                             Of::Cells | Of::Parts => false,
                             Of::Bulk => lacks || !undrawn.is_empty(),
-                            Of::Bench => true,
+                            Of::Bench | Of::Blots => true,
                         };
                         if away {
                             (stands, later_stands) = (false, false);
                         }
                     }
                     StepRunHow::KernelEnded | StepRunHow::Unfinished => {
-                        if of == Of::Bench {
+                        if of.kind().bench() {
                             (stands, later_stands) = (false, false);
                         }
                     }
@@ -1940,19 +1953,21 @@ mod tests {
     /// it compared isn't what the project holds.
     #[test]
     fn a_result_from_changed_answers_is_out_of_date_at_once() {
-        for (table, stands) in [
-            ("sample\tvalue\n1\t2\n", true),
-            ("sample\tvalue\n1\t9\n", false),
+        for (of, table, stands) in [
+            (Of::Bench, "sample\tvalue\n1\t2\n", true),
+            (Of::Bench, "sample\tvalue\n1\t9\n", false),
+            (Of::Blots, "sample\tvalue\n1\t2\n", true),
+            (Of::Blots, "sample\tvalue\n1\t9\n", false),
         ] {
-            let mut sim = Sim::new(Of::Bench);
+            let mut sim = Sim::new(of);
             sim.next(Killed::No);
             std::fs::write(sim.root().join(SAMPLES), table).unwrap();
             while sim.next(Killed::No) {
                 sim.happens(Happens::Answers);
             }
             let record = guided::read(sim.root()).unwrap();
-            let step = step_result::step(&record, Of::Bench.step()).unwrap();
-            assert_eq!(step.status == GuidedStatus::Done, stands, "{table}");
+            let step = step_result::step(&record, of.step()).unwrap();
+            assert_eq!(step.status == GuidedStatus::Done, stands, "{of:?} {table}");
             assert_eq!((step.history.len(), step.figures.len()), (1, 1));
         }
     }
