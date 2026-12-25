@@ -161,6 +161,8 @@ fn a_save_keeps_a_question_open_in_an_agents_row() {
     app.press(switch).unwrap();
     app.wait_for_gone("id:agent-account-name", LONG).unwrap();
     app.wait_for_gone(add, LONG).unwrap();
+    // The page reads the agents again: "Reading…" for a moment.
+    app.wait_for_within(switch, LONG).unwrap();
     app.press(switch).unwrap();
     app.wait_for_within(add, LONG)
         .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));

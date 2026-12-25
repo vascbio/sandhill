@@ -65,6 +65,7 @@ fn send(app: &mut Headless, text: &str) {
     app.wait_until("Send", Duration::from_secs(90), |screen| {
         let button = screen.accessibility(Some("id:agent-send")).ok().flatten();
         button.and_then(|b| b.label).as_deref() == Some("Send")
+            && screen.enabled("id:agent-send").unwrap_or(false)
     })
     .unwrap_or_else(|err| panic!("{err}\n{}", texts(app)));
     app.press("id:agent-send").unwrap();
@@ -106,10 +107,13 @@ fn hears(app: &mut Headless, log: &Path, text: &str) -> String {
 /// The agent stops waiting, as `how` says.
 fn gives_up(app: &mut Headless, w: &World, how: &str) {
     let file = w.messages.with_file_name("give-up");
-    std::fs::write(&file, how).unwrap();
+    std::fs::write(file.with_extension("new"), how).unwrap();
+    std::fs::rename(file.with_extension("new"), &file).unwrap();
     until(app, "the agent to stop waiting", || !file.exists());
-    // Its line to Sandhill closes a moment later.
-    app.wait(Duration::from_secs(1)).unwrap();
+    if how != "silent" {
+        // Its line to Sandhill closes a moment later, and its card says so.
+        wait_for(app, "id:guide >> text:/ asked .* ago\\. It hears/");
+    }
 }
 
 fn press_run(app: &mut Headless) {
@@ -150,6 +154,11 @@ fn both_arrive_once(
         .unwrap();
     let other = hears(app, log, "Another conversation");
     assert!(!other.contains("the analyst\""), "{other}");
+    // The new conversation is shown once it has begun, which closes the list.
+    wait_for(
+        app,
+        "id:agents-pane >> text:/^(Ready|Local agent reply)\\.$/",
+    );
 
     app.press("id:agent-history").unwrap();
     let item = "id:agent-history-item >> text:/Guide tool guide_run/";

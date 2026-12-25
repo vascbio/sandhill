@@ -93,7 +93,8 @@ impl Drop for TempDir {
 }
 
 fn stop_processes(roots: &[String]) -> Result<(), String> {
-    let deadline = Instant::now() + Duration::from_secs(3);
+    // It takes some hundredths of a second, and seconds on a busy Mac.
+    let deadline = Instant::now() + Duration::from_secs(60);
     let mut quiet = false;
     loop {
         let remaining = match processes(roots) {

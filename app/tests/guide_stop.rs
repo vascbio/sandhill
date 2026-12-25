@@ -240,6 +240,9 @@ fn stop_after_a_changed_choice_shows_the_older_cells_again() {
     wait_record(shown, &w, "the stop that ended R", |_| {
         stands(&w, QUALITY) == (Done, 3) && stands(&w, clusters) == (Done, 1)
     });
+    // Sandhill looks every two seconds whether R is still there. Run pressed
+    // before that says that R stopped, and to run the step again.
+    wait_for(shown, "text:Kernel stopped");
     runs(shown, &w, QUALITY, 4);
     assert_eq!(stands(&w, clusters), (OutOfDate, 1));
     close(app, w);

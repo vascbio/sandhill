@@ -373,8 +373,21 @@ fn options_open_in_the_step_cancel_changes_nothing_and_keep_saves_the_figure() {
 
     // The plot window's Save draws the Guide figure again, with its options,
     // at the size and in the format picked (phase 4).
-    app.press(&format!("id:guide-figure-{FIGURE}")).unwrap();
-    app.wait_for_within("id:plot-zoom-card", wait).unwrap();
+    // Until the page has read the new picture, the old one opens, and its
+    // 1 × 1 point is too small to be drawn again.
+    let start = std::time::Instant::now();
+    loop {
+        app.press(&format!("id:guide-figure-{FIGURE}")).unwrap();
+        app.wait_for_within("id:plot-zoom-card", wait).unwrap();
+        let width = app.screen().input_text("id:plot-width").unwrap();
+        if width.unwrap().parse::<f64>().unwrap() >= 1.0 {
+            break;
+        }
+        assert!(start.elapsed() < wait, "the new picture never opened");
+        app.press("id:plot-zoom-close").unwrap();
+        app.wait_for_gone("id:plot-zoom-card", wait).unwrap();
+        app.wait(Duration::from_millis(100)).unwrap();
+    }
     app.wait_for_within(
         "text:Drawn again by Find changed genes with this figure's options.",
         wait,

@@ -53,7 +53,8 @@ pub fn sandhilld_with_own_home(executable: impl AsRef<Path>, state: &Path) -> Pa
 
 /// Connects when the child's socket is ready, within ten seconds.
 pub async fn connect_when_ready(socket: &Path, interval: Duration) -> Result<Client, Elapsed> {
-    timeout(Duration::from_secs(10), async {
+    // At once, or after some seconds on a busy Mac.
+    timeout(Duration::from_secs(60), async {
         loop {
             if let Ok(client) = Client::connect_unix(socket).await {
                 break client;

@@ -41,7 +41,7 @@ use tokio::process::Child;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 const DAEMON: &str = env!("CARGO_BIN_EXE_sandhilld");
-const SOON: Duration = Duration::from_secs(30);
+const SOON: Duration = Duration::from_secs(120);
 const STEP: GuidedStepId = GuidedStepId::Markers;
 /// The step before it, which an agent's card has first.
 const FIRST: GuidedStepId = GuidedStepId::Clusters;

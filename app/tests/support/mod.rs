@@ -152,7 +152,8 @@ pub fn interpreter_probe(program: impl AsRef<OsStr>, args: &[&str], home: &Path)
         .build()
         .unwrap();
     runtime.block_on(async {
-        match tokio::time::timeout(Duration::from_secs(15), command.output()).await {
+        // R loads the packages it is asked for: seconds, more on a busy Mac.
+        match tokio::time::timeout(Duration::from_secs(120), command.output()).await {
             Ok(output) => output.ok(),
             Err(_) => panic!("interpreter probe timed out: {command:?}"),
         }

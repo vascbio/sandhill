@@ -158,6 +158,9 @@ fn the_console_continues_unfinished_python_while_the_kernel_is_busy() {
     app.type_text("id:console-input", &format!("del slow; {}", until(&ran)))
         .unwrap();
     app.press_key("enter").unwrap();
+    // Enter asks Python first when the run before is still being read.
+    app.wait_until("the code to be sent", wait, |s| draft(s).is_empty())
+        .unwrap();
     app.wait_for_within("id:console-input-box >> id:console-busy", wait)
         .unwrap();
     app.type_text("id:console-input", "for k in range(2):")
