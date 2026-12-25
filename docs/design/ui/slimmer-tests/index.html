@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>所有测试精简一下：先看计划</title>
+<style>
+  /* The picture of the whole: bars from one baseline, 20px thick, a 2px gap between two parts. */
+  .whole { display: grid; gap: 26px; padding: 18px 20px 16px; min-width: 0; }
+  .whole h3 { margin: 0 0 2px; font-size: 15px; }
+  .whole .sub { margin: 0 0 10px; font-size: 13px; opacity: .75; }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; margin-top: 9px; }
+  .row .name { font-size: 13px; }
+  .line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .bar { display: flex; gap: 2px; height: 20px; flex: 0 1 auto; min-width: 3px; }
+  .bar i { display: block; height: 100%; min-width: 2px; }
+  .bar i:last-child { border-radius: 0 4px 4px 0; }
+  .big { background: var(--chart-1); }
+  .small { background: var(--chart-2); }
+  .val { font-size: 13px; font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+  .key { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; margin: 2px 0 0; }
+  .key span { display: inline-flex; align-items: center; gap: 6px; }
+  .key b { width: 12px; height: 12px; border-radius: 3px; display: inline-block; flex: none; }
+  .two { --gx-grid-min: 280px; margin-top: 12px; align-items: start; }
+  .two .gx-card h3 { margin-top: 0; }
+  .two .gx-card ul { margin-bottom: 0; }
+</style>
+</head>
+<body>
+<gx-questions submit="发给代理">
+  <header>
+    <span class="gx-eyebrow">计划 · 测试</span>
+    <h1>所有测试精简一下：先看计划</h1>
+    <p class="gx-lede">你说把测试精简一下。3,820 项全部数过、分过类，最慢的 386 项一项一项量过时间。结论：多余的测试很少；慢，是因为一个接一个地跑，还有一部分在白等。改掉这两样，整套约 10.5 分钟跑完，一项测试都不用删。现在什么都还没改，有 1 个问题请你选。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>1</b> 个问题</span>
+      <span class="gx-chip">数过 <b>3,820</b> 项</span>
+      <span class="gx-chip">量过最慢的 <b>386</b> 项</span>
+      <span class="gx-chip">还没动手做</span>
+    </div>
+  </header>
+
+  <h2>先认几个词</h2>
+  <ul>
+    <li><b>测试</b>：每次改完 Sandhill，电脑自动检查一遍，原来好的地方有没有被弄坏。整套都过了，改动才能合并。</li>
+    <li><b>小测试</b>：只检查一小段程序，多数不到百分之一秒。</li>
+    <li><b>大测试</b>：真的打开后台程序、R、Python 或者一个看不见的 Sandhill 窗口，像人一样走一遍，要几秒到几分钟。</li>
+    <li><b>编译</b>：把写好的代码变成能运行的程序。改了代码，要先编译才能跑测试。</li>
+  </ul>
+
+  <h2>一张图看全部</h2>
+  <figure class="gx-figure">
+    <div class="gx-card whole" role="img" aria-label="测试有多少项，整套要等多久：大测试和小测试，现在和之后">
+      <p class="key"><span><b class="big"></b>大测试</span><span><b class="small"></b>小测试</span></p>
+      <div>
+        <h3>有多少项</h3>
+        <div class="row"><span class="name">现在</span><div class="line"><div class="bar" style="width:70%"><i class="big" style="flex:840" title="现在：大测试约 840 项"></i><i class="small" style="flex:2980" title="现在：小测试约 2,980 项"></i></div><span class="val">3,820 项（大的 840）</span></div></div>
+        <div class="row"><span class="name">做法 B 之后</span><div class="line"><div class="bar" style="width:66.7%"><i class="big" style="flex:828" title="做法 B 之后：大测试约 830 项"></i><i class="small" style="flex:2810" title="做法 B 之后：小测试约 2,810 项"></i></div><span class="val">约 3,640 项（大的 830）</span></div></div>
+      </div>
+      <div>
+        <h3>整套要等多久</h3>
+        <p class="sub">在你的 Mac 上，不算编译。颜色是大小测试各占的时间。</p>
+        <div class="row"><span class="name">现在，一个接一个跑（项目自带的办法）</span><div class="line"><div class="bar" style="width:70.0%"><i class="big" style="flex:102.3" title="现在，一个接一个跑（项目自带的办法）：大测试约 102.3 分钟"></i><i class="small" style="flex:5.7" title="现在，一个接一个跑（项目自带的办法）：小测试约 5.7 分钟"></i></div><span class="val">约 108 分钟</span></div></div>
+        <div class="row"><span class="name">现在，几个一起跑（有的线自己写的办法）</span><div class="line"><div class="bar" style="width:17.5%"><i class="big" style="flex:25.6" title="现在，几个一起跑（有的线自己写的办法）：大测试约 25.6 分钟"></i><i class="small" style="flex:1.4" title="现在，几个一起跑（有的线自己写的办法）：小测试约 1.4 分钟"></i></div><span class="val">22–49 分钟</span></div></div>
+        <div class="row"><span class="name">做法 A 之后</span><div class="line"><div class="bar" style="width:6.7%"><i class="big" style="flex:10.1" title="做法 A 之后：大测试约 10.1 分钟"></i><i class="small" style="flex:0.3" title="做法 A 之后：小测试约 0.3 分钟"></i></div><span class="val">约 10.5 分钟</span></div></div>
+        <div class="row"><span class="name">做法 B 之后</span><div class="line"><div class="bar" style="width:6.1%"><i class="big" style="flex:9.1" title="做法 B 之后：大测试约 9.1 分钟"></i><i class="small" style="flex:0.3" title="做法 B 之后：小测试约 0.3 分钟"></i></div><span class="val">约 9.5 分钟</span></div></div>
+      </div>
+    </div>
+    <figcaption>小测试占四分之三的项数，只占 5% 的时间。108 分钟是把 12 月 24 日那次整套里每个程序的时间加起来算的；有一条线真的这样跑过，等了一个多小时。几个一起跑量过三次：22、27、49 分钟，看怎么排，图里画的是 27。做法 A、B 的时间，是按 386 项实测的时间推算的。</figcaption>
+  </figure>
+
+  <h2>哪些省时间，哪些只让项目变小</h2>
+  <div class="gx-grid two">
+    <div class="gx-card">
+      <h3>省时间的</h3>
+      <ul>
+        <li><b>一起跑。</b>现在一个测试程序跑完才轮到下一个，可是测试大部分时间在等：等 R 启动，等画面出来。试过 20 项一起跑，也只用到这台 Mac 一半的力气。以后固定 16 项一起跑，给别的线留点余地。</li>
+        <li><b>不白等。</b>最慢的那组测试，每开一个 R 就把整套分析包载入一遍，只为看看包在不在，后来根本没用到：加起来白花 10 分钟。连同别处的白等，一共少跑约 30 分钟（把每项测试的时间加起来算）。</li>
+        <li><b>排队也短。</b>整套一次只能跑一份，25 日有一条线排了 48 分钟才轮到。</li>
+      </ul>
+    </div>
+    <div class="gx-card">
+      <h3>只让项目变小的</h3>
+      <ul>
+        <li><b>重复的大测试：</b>16 项。和别的测试查的是同一件事。</li>
+        <li><b>很像的小测试：</b>约 100–250 项，合并成一张张表来查，每种情况都留着。少 2,000–4,000 行。</li>
+        <li><b>两百多个测试程序合成两个：</b>每条线的工作文件夹少占约 50 GB 硬盘；推到 GitHub 以后的自动检查，估计每项少 5–10 分钟。</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>做到哪一步</h2>
+  <gx-wide><div class="gx-options" style="--gx-option-min:300px">
+    <section data-question="how-far" data-choice="A">
+      <h3>A. 只改跑法，去掉白等</h3>
+      <p>一项测试都不删。</p>
+      <div class="gx-stats">
+        <div class="gx-stat"><small>整套要等</small><b>约 10.5 分钟</b></div>
+        <div class="gx-stat"><small>测试</small><b>3,820 项</b></div>
+        <div class="gx-stat"><small>硬盘</small><b>不变</b></div>
+      </div>
+      <ul class="gx-pc">
+        <li class="gx-pro">时间几乎全省下来了。</li>
+        <li class="gx-pro">什么检查都没少，最稳。</li>
+        <li class="gx-con">项目一点没变小；重复的测试以后改规矩时还得一起改。</li>
+      </ul>
+    </section>
+    <section data-question="how-far" data-choice="B">
+      <span class="gx-ribbon">推荐</span>
+      <h3>B. A，再去掉重复的</h3>
+      <p>去掉重复的大测试，合并很像的小测试，两百多个测试程序合成两个。</p>
+      <div class="gx-stats">
+        <div class="gx-stat"><small>整套要等</small><b>约 9.5 分钟</b></div>
+        <div class="gx-stat"><small>测试</small><b>约 3,640 项</b></div>
+        <div class="gx-stat"><small>硬盘</small><b>少约 50 GB</b></div>
+      </div>
+      <ul class="gx-pc">
+        <li class="gx-pro">要去掉的大测试，每一组都故意弄坏规矩试过，规矩仍有测试看着。</li>
+        <li class="gx-pro">以后要读、要改的少了，每次跑也少占你的 Mac。</li>
+        <li class="gx-con">比 A 只再快约 1 分钟，要做的事却多得多。</li>
+        <li class="gx-con">放掉一点：同一件事不再把两种 R 内核、两家 AI、两个很像的 Guide 全都搭配着各查一遍。只在某一种搭配里才出的毛病，可能没有测试看见。</li>
+        <li class="gx-con">只改一个测试文件时，编译从约 7 秒变成 14 秒。</li>
+      </ul>
+    </section>
+    <section data-question="how-far" data-choice="C">
+      <h3>C. B，再砍深一层</h3>
+      <p>各个 Guide 共用的规矩只在一个 Guide 里走一遍；只查一句话写得对不对的测试也去掉。</p>
+      <div class="gx-stats">
+        <div class="gx-stat"><small>整套要等</small><b>约 9 分钟</b></div>
+        <div class="gx-stat"><small>测试</small><b>约 3,180 项</b></div>
+        <div class="gx-stat"><small>硬盘</small><b>少约 50 GB</b></div>
+      </div>
+      <ul class="gx-pc">
+        <li class="gx-pro">测试最少。</li>
+        <li class="gx-con">只在一个 Guide 里出的毛病（比如 Western blot 那一页在 R 停了以后说错话），要靠你自己碰到。</li>
+        <li class="gx-con">页面上的话被改错了，没有测试会发现。</li>
+        <li class="gx-con">只比 B 再快约半分钟。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question name="how-far" tag="auto" title="测试精简到哪一步？">
+    <p>推荐 B。时间差不多在 A 就省完了；B 多做的是把重复的收拾掉：要去掉的大测试每一组都试过，小测试合并时每种情况都留着。C 省不了多少时间，却会放过你会碰到的毛病。</p>
+    <gx-choice value="A">A. 只改跑法，去掉白等</gx-choice>
+    <gx-choice value="B" recommended>B. A，再去掉重复的</gx-choice>
+    <gx-choice value="C">C. B，再砍深一层</gx-choice>
+  </gx-question>
+
+  <h2>一定留着的</h2>
+  <ul>
+    <li>每个修过的毛病、每条你定过的规矩，都至少留一项测试看着。</li>
+    <li>会丢数据的地方、停止、关闭和退出、AI 要你批准才能动手、结果里的数字：继续用真的 R 和真的窗口来查。</li>
+    <li>拿公开数据对标准答案的测试，一项不动。</li>
+  </ul>
+  <p><b>怎么知道没删错：</b>大测试，在副本里把 24 条规矩一条一条故意弄坏，比如让 Western blot 那一页在 R 停了以后什么都不说，然后只跑留下的测试。23 条都有测试抓到。剩下的一条，打算去掉的测试原来也抓不到，是现在就有的空缺：给一项小测试多加一种情况就补上了，也试过。小测试是合并，原来查的每种情况都留着。</p>
+
+  <h2>怎么不再长回去</h2>
+  <p>12 月 4 日到现在，测试从约 1,670 项涨到 3,820 项，多了一倍多；大测试的时间有三分之二是 22 到 24 日这三天新加的。所以同时在项目规矩里加一条：</p>
+  <ul>
+    <li>小测试说得清的，不写大测试。</li>
+    <li>一条规矩一项大测试；别的 Guide 只有自己不一样的地方才另写。</li>
+    <li>等东西出现，不死等几秒。</li>
+    <li>每次跑完列出最慢的十项；新来的要说明为什么非这么慢不可。</li>
+  </ul>
+
+  <h2>顺序</h2>
+  <ol>
+    <li><b>换跑法，加规矩</b>：不用等别的线，做完就从 22–49 分钟降到约 12.5 分钟。但有几项测试在电脑忙的时候不稳，会让整套偶尔不通过：有的要等两条线合并才能修，有一处原因还没找到。</li>
+    <li><b>去掉白等</b>：降到约 10.5 分钟。其中一处要等做 Guide 后台运行的那条线先合并。</li>
+    <li><b>去掉重复的大测试</b>：降到约 9.5 分钟。要等两条线先合并：做 Guide 后台运行的，和做 AI、RT-qPCR 的。它们正在改同样的地方。</li>
+    <li><b>合并很像的小测试</b>：时间不变，随时可以一块一块做。</li>
+    <li><b>两百多个测试程序合成两个</b>：最后做，等别的线都合并以后。</li>
+  </ol>
+  <p>每一步都单独合并，做完一步给你看一次时间。</p>
+
+  <h2>还没量过的</h2>
+  <ul>
+    <li>没有用新跑法真的跑过一次整套：最慢的 386 项量过，其余的按以前的时间算。</li>
+    <li>量的时候别的线也在编译，所以这是 Mac 忙的时候的时间。</li>
+    <li>别的线正在加的新测试没算进去，估计多不到半分钟。</li>
+    <li>很像的小测试还没有真的合并过，做的时候一组一组核对。</li>
+    <li>GitHub 上省多少是估的，没有在那里试。</li>
+  </ul>
+</gx-questions>
+</body>
+</html>

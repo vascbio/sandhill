@@ -184,6 +184,7 @@ The plans are history: where they differ from this file or
 - `docs/design/done/cell-map-plan.md`: the cell map, a UMAP drawn by the Mac's graphics card in a tab: colours by a column or a gene, picking cells, saving a figure.
 - `docs/design/less-code-plan.md`: removing code and files that Sandhill does not use. Open: phase 5, which waits on nsh.
 - `docs/design/property-tests-plan.md`: property tests for past bugs and the rules the code relies on.
+- `docs/design/slimmer-tests-plan.md`: slimmer tests: the full run side by side, waste and repeats out, and when a change needs a big test. Open: all of it, which waits on Juanjose's answer.
 - `docs/design/report-slides-plan.md`: the Bulk Guides' Report step: slides and scripts, and figures placed as the steps saved them.
 - `docs/design/done/remove-plots-pane-plan.md`: no Plots pane: a plot stays where it was drawn and opens in the plot window.
 - `docs/design/done/experiment-design-plan.md`: Experiment design, the Bulk Guides' first step before sequencing, and the facility's sheet.
