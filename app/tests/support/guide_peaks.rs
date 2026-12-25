@@ -61,21 +61,21 @@ pub fn write_caption(app: &mut Headless, words: &str) {
 
 /// Has the stand-in call one of its Guide tools, once its last turn ended.
 pub fn call(app: &mut Headless, tool: &str, arguments: &Value) {
-    // A finished step's notice lies over Send for a moment.
-    app.wait_for_gone("text:/ finished in /", Duration::from_secs(30))
-        .unwrap();
     app.type_text(
         "id:agent-composer",
         &format!("Guide tool {tool} {arguments}"),
     )
     .unwrap();
-    app.wait_until("the agent's turn to end", Duration::from_secs(90), |s| {
+    // The step's notice lies over Send for a few seconds, and can come after
+    // the turn that ran the step has ended.
+    app.wait_until("Send, with nothing over it", Duration::from_secs(90), |s| {
         s.accessibility(Some("id:agent-send"))
             .ok()
             .flatten()
             .and_then(|button| button.label)
             .as_deref()
             == Some("Send")
+            && !s.matches("text:/ finished in /").unwrap()
     })
     .unwrap_or_else(|err| panic!("{err}\n{}", texts(app)));
     app.press("id:agent-send").unwrap();

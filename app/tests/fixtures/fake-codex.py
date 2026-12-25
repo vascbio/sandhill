@@ -80,8 +80,21 @@ def wait_for_test_file(path):
 def stream_reports(stop):
     """Token reports a few milliseconds apart, as a busy Codex sends
     them, until `stop` (or a minute) passes: each changes how full the
-    conversation is."""
+    conversation is. Each waits until Sandhill has the one before: where
+    files are slow to write, hundreds would wait in the pipe, and the answer
+    to Stop behind them."""
     n = 0
+    prefix = "mcp_servers.sandhill.env.SANDHILL_TERMINAL="
+    folder = next(arg for arg in sys.argv if arg.startswith(prefix))
+    kept = Path(json.loads(folder[len(prefix):])) / "agent.json"
+
+    def taken(used):
+        """Whether Sandhill's record of the conversation has this report."""
+        try:
+            return json.loads(kept.read_text())["status"]["last"]["input"] == used
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+
     end = time.time() + float(os.environ.get("FAKE_CODEX_STREAM_SECONDS", "60"))
     while not stop.is_set() and time.time() < end:
         n += 1
@@ -93,6 +106,8 @@ def stream_reports(stop):
             "threadId": CURRENT[0], "turnId": "stream",
             "tokenUsage": {"modelContextWindow": 8000, "last": tokens, "total": tokens}}})
         time.sleep(0.004)
+        while not taken(used) and not stop.is_set() and time.time() < end:
+            time.sleep(0.001)
 
 
 def counted(name):
