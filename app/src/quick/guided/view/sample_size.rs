@@ -21,12 +21,34 @@ fn endpoint(a: &Value) -> bool {
     matches!(a["design"].as_str(), Some("binary" | "time"))
 }
 
+// Keep field IDs stable when a saved plan changes its measurement count.
+const MEASURES: [[&str; 6]; 4] = [
+    ["name1", "day1", "diff1", "spread1", "fail1", "use1"],
+    ["name2", "day2", "diff2", "spread2", "fail2", "use2"],
+    ["name3", "day3", "diff3", "spread3", "fail3", "use3"],
+    ["name4", "day4", "diff4", "spread4", "fail4", "use4"],
+];
+
+fn measures(a: &Value) -> &'static [[&'static str; 6]] {
+    &MEASURES[..match a["count"].as_str() {
+        Some("3") => 3,
+        Some("4") => 4,
+        _ => 2,
+    }]
+}
+
 fn allowed(a: &Value) -> bool {
     a["purpose"] == "next"
         && (a["unit"] == "animal"
             || family(a) && matches!(a["unit"].as_str(), Some("cage" | "litter")))
         && a["batch"] != "confounded"
         && (!endpoint(a) || matches!(a["cause"].as_str(), Some("death" | "other")))
+        && (a["design"] != "visits"
+            || matches!(a["gaps"].as_str(), Some("none" | "single" | "drop")))
+        && (a["design"] != "batch"
+            || measures(a)
+                .iter()
+                .all(|row| matches!(a[row[5]].as_str(), Some("share" | "separate"))))
         && (a["design"] != "time" || a["hazards"] == "constant")
 }
 
@@ -35,15 +57,39 @@ fn change(step: &mut GuidedStep, key: &str, value: &str) {
     if plan[key] == value {
         return;
     }
+    let old_design = plan["design"].clone();
     plan[key] = json!(value);
+    if key == "gaps" {
+        plan["miss"] = json!("");
+    }
+    if key == "focus" {
+        plan["key_day"] = json!("");
+    }
+    if key == "goal" && plan["design"] == "batch" {
+        plan["rho"] = json!("");
+    }
     if key == "design" || key == "spread" {
         for k in ["sd", "pilot", "pilot_n", "source"] {
             plan[k] = json!("");
         }
     }
     if key == "design" {
-        if endpoint(&plan) || !plan["cause"].is_null() && plan["cause"] != "" {
+        if endpoint(&plan)
+            || !plan["cause"].is_null() && plan["cause"] != ""
+            || matches!(old_design.as_str(), Some("visits" | "batch"))
+            || matches!(value, "visits" | "batch")
+        {
             plan["outcome"] = json!("");
+        }
+        if matches!(value, "visits" | "batch") {
+            for id in MEASURES.iter().flatten() {
+                plan[*id] = json!("");
+            }
+            for key in ["first", "second", "key_day", "rho", "miss", "gaps"] {
+                plan[key] = json!("");
+            }
+            plan["focus"] = json!("pace");
+            plan["count"] = json!("2");
         }
         plan["spread"] = json!("sd");
         for (k, v) in [
@@ -171,7 +217,11 @@ pub(super) fn body(s: &Shown, step: &GuidedStep) -> View {
             r = r.child(
                 crate::quick::view::pill(label, a[key] == value, move || edit(&wb, key, value))
                     .disabled(busy)
-                    .test_id(&format!("size-{value}")),
+                    .test_id(&if key.starts_with("use") {
+                        format!("size-{key}-{value}")
+                    } else {
+                        format!("size-{value}")
+                    }),
             );
         }
         r
@@ -214,6 +264,13 @@ pub(super) fn body(s: &Shown, step: &GuidedStep) -> View {
                 ("binary", "Yes or no by a set day"),
                 ("time", "Time to an event"),
             ],
+        ))
+        .child(options(
+            "design",
+            &[
+                ("visits", "Several visits per animal"),
+                ("batch", "Several measurements on one batch"),
+            ],
         ));
     page = page
         .child(bold("What counts as one observation?"))
@@ -246,8 +303,80 @@ pub(super) fn body(s: &Shown, step: &GuidedStep) -> View {
     let multi = family(&a);
     let event = endpoint(&a);
     let time = a["design"] == "time";
-    let paired = !event && !multi && a["design"] != "independent";
-    if event {
+    let visits = a["design"] == "visits";
+    let batch = a["design"] == "batch";
+    let joint = batch && a["goal"] == "all";
+    let paired = !visits && !batch && !event && !multi && a["design"] != "independent";
+    if visits {
+        page=page.child(prose("Two independent groups, with the same animals followed over time. For one group measured twice, choose Before and after."))
+          .child(input("outcome","Measurement","What will you measure, and in which units?"))
+          .child(input("days","Days","Two to eight days, e.g. 0, 7, 14"))
+          .child(input("first","Group 1 means","One expected mean per day"))
+          .child(input("second","Group 2 means","Use the same day order"))
+          .child(bold("Which difference matters?"))
+          .child(options("focus",&[("pace","Different recovery paths"),("day","One day matters most")]));
+        if a["focus"] == "day" {
+            page = page
+                .child(input("key_day", "Main day", "Choose a day listed above"))
+                .child(prose(
+                    "Compare groups on this day, with Holm correction across all measured days.",
+                ));
+        } else {
+            page = page.child(prose(
+                "Do the groups change differently over time? A steady gap alone does not count.",
+            ));
+        }
+        page=page.child(prose("SD describes how much animals vary within a group on a single day. Use a common SD and a similar correlation between any two days."))
+        .child(input("sd","SD","Within each group and day"))
+        .child(prose("If one animal starts above its group average, does it tend to stay above it? Estimate the correlation from paired visits in a pilot. Try several plans if unsure."))
+        .child(input("rho","Correlation","0 for no link, closer to 1 for a stronger link"))
+        .child(bold("Could later visits be missing?"))
+        .child(options("gaps",&[("none","Complete visits"),("single","Occasional gaps"),("drop","Leaves follow-up")]))
+        .child(options("gaps",&[("related","Death or illness affects follow-up")]));
+        if a["gaps"] == "related" {
+            return page.child(prose("When health affects who returns, treating missing readings as random can bias the comparison. Plan the event and follow-up together before choosing a count."));
+        }
+        if matches!(a["gaps"].as_str(), Some("single" | "drop")) {
+            page=page.child(input("miss",if a["gaps"]=="drop"{"Withdrawal (%)"}else{"Missed visit (%)"},"Chance at each later visit among those still followed"))
+            .child(prose("Keep the first reading. Gaps must be unrelated to the outcome. Fitting a mixed model to each simulated study may take several minutes."));
+        }
+    } else if batch {
+        page=page.child(prose("Two independent groups. Each measurement gives one number per animal. SD describes the spread within a group. Enter signed differences as group 2 minus group 1."))
+        .child(options("count",&[("2","Two measurements"),("3","Three"),("4","Four")]))
+        .child(bold("What should reach the target power?"))
+        .child(options("goal",&[("each","Each on its own"),("all","All in the same study")]));
+        if joint {
+            page=page.child(prose("Every test must detect its difference. Use a single shared batch. How closely do measurements on the same animal vary together within a group?"))
+              .child(input("rho","Correlation","Common correlation from 0 to less than 1"));
+        } else {
+            page=page.child(prose("The largest requirement in each batch sets its size. This does not guarantee detecting all differences together."));
+        }
+        page=page.child(prose("Share tissue only if there is enough for both measurements. Different collection days and incompatible samples need separate batches."));
+        for (i, &[name, day, diff, sd, fail, tissue]) in measures(&a).iter().enumerate() {
+            page = page
+                .child(bold(format!("Measurement {}", i + 1)))
+                .child(input(name, "Name", "Measurement and units"))
+                .child(input(day, "Collection day", "Day of tissue collection"))
+                .child(options(
+                    tissue,
+                    &[
+                        ("share", "Can share on this day"),
+                        ("separate", "Needs its own animals"),
+                    ],
+                ))
+                .child(input(
+                    diff,
+                    "Difference",
+                    "Smallest meaningful change, including its sign",
+                ))
+                .child(input(sd, "SD", "Same units as the difference"))
+                .child(input(
+                    fail,
+                    "Assay loss (%)",
+                    "Extra loss after shared losses",
+                ));
+        }
+    } else if event {
         page = page
             .child(input("outcome", "Event", "What will count as an event?"))
             .child(input(
@@ -458,7 +587,9 @@ pub(super) fn body(s: &Shown, step: &GuidedStep) -> View {
         .child(input(
             "source",
             "Source",
-            if event {
+            if visits || batch {
+                "Sources for means, variation, correlations and losses"
+            } else if event {
                 "Study or pilot behind the percentages"
             } else {
                 "Study or pilot behind the SD"
@@ -473,7 +604,11 @@ pub(super) fn body(s: &Shown, step: &GuidedStep) -> View {
         .child(input("alpha", "False positive (%)", "Two-sided alpha"))
         .child(input(
             "loss",
-            if time {
+            if visits {
+                "Before visits (%)"
+            } else if batch {
+                "Shared loss (%)"
+            } else if time {
                 "Dropout (%)"
             } else if event {
                 "Unknown (%)"
@@ -484,7 +619,11 @@ pub(super) fn body(s: &Shown, step: &GuidedStep) -> View {
             } else {
                 "Loss (%)"
             },
-            if time {
+            if visits {
+                "Lost before the first reading, excluding later gaps"
+            } else if batch {
+                "Common to all measurements, counted once"
+            } else if time {
                 "By the longest follow-up if no event occurred"
             } else if event {
                 "Expected share without a known outcome"
@@ -503,7 +642,9 @@ pub(super) fn body(s: &Shown, step: &GuidedStep) -> View {
             } else {
                 "Available per group"
             },
-            if time {
+            if visits {
+                "Entering follow-up per group"
+            } else if time || joint {
                 "Starting count for the reverse calculation"
             } else {
                 "Evaluable units for the reverse calculation"
@@ -535,7 +676,8 @@ fn results(step: &GuidedStep, stale: bool, width: f32) -> View {
     };
     let multi = f["family"] == true;
     let event = f["endpoint"] == true;
-    let paired = !event && !multi && original["design"] != "independent";
+    let multiple = f["multi_measure"] == true;
+    let paired = !multiple && !event && !multi && original["design"] != "independent";
     let units = if multi {
         "units per full group"
     } else if paired {
@@ -544,7 +686,23 @@ fn results(step: &GuidedStep, stale: bool, width: f32) -> View {
         "per group"
     };
     let fixed = original["fixed"].as_str().unwrap_or_default();
-    let mut panel = if event {
+    let mut panel = if multiple {
+        let mut result = column()
+            .gap(px(look::GAP_8))
+            .child(bold(format!(
+                "Prepare {} per group · {} animals in total",
+                f["prepare"], f["total"]
+            )))
+            .child(prose(string("test")))
+            .child(bold(string("allocation")))
+            .child(prose(string("summary")));
+        for key in ["assumptions", "evidence", "neighbours", "reverse"] {
+            if !string(key).is_empty() {
+                result = result.child(prose(string(key)));
+            }
+        }
+        result
+    } else if event {
         let mut result = column()
             .gap(px(look::GAP_8))
             .child(prose(string("test")))
@@ -598,7 +756,7 @@ fn results(step: &GuidedStep, stale: bool, width: f32) -> View {
                 panel = panel.child(prose(string(key)));
             }
         }
-    } else if !event {
+    } else if !event && !multiple {
         if f["small"] == true {
             panel = panel.child(line(
                 "A small pilot gives an uncertain SD. Try a range before deciding.",
@@ -620,7 +778,12 @@ fn results(step: &GuidedStep, stale: bool, width: f32) -> View {
         let height = look::row() * 3.;
         let width = (width - 2. * look::PANE_PAD_X).clamp(look::row(), look::reading_measure());
         let end = points[points.len() - 1]["n"].as_f64().unwrap_or(3.).max(3.);
-        let x = move |n: f64| width * ((n - 2.) / (end - 2.)) as f32;
+        let start = if multiple {
+            points[0]["n"].as_f64().unwrap_or(2.)
+        } else {
+            2.
+        };
+        let x = move |n: f64| width * ((n - start) / (end - start).max(1.)) as f32;
         let y = move |p: f64| height * (1. - p as f32);
         let path: Vec<_> = points
             .iter()
@@ -674,7 +837,7 @@ fn results(step: &GuidedStep, stale: bool, width: f32) -> View {
                 row()
                     .w(px(width))
                     .justify_between()
-                    .child(t("2"))
+                    .child(t(format!("{start}")))
                     .child(t(units))
                     .child(t(format!("{end}"))),
             );
@@ -777,6 +940,36 @@ mod tests {
         assert!(allowed(&draft(&s)));
         change(&mut s, "hazards", "cross");
         assert!(!allowed(&draft(&s)));
+    }
+
+    #[test]
+    fn sample_size_follow_up_and_shared_tissue_are_explicit() {
+        let mut s = GuidedStep::new(GuidedStepId::Quality);
+        for (key, value) in [
+            ("purpose", "next"),
+            ("unit", "animal"),
+            ("design", "visits"),
+            ("gaps", "related"),
+        ] {
+            change(&mut s, key, value);
+        }
+        assert!(!allowed(&draft(&s)));
+        change(&mut s, "gaps", "single");
+        change(&mut s, "miss", "5");
+        assert!(allowed(&draft(&s)));
+        change(&mut s, "gaps", "drop");
+        assert_eq!(draft(&s)["miss"], "");
+        change(&mut s, "rho", "0.8");
+        change(&mut s, "design", "batch");
+        assert_eq!(draft(&s)["rho"], "");
+        assert!(!allowed(&draft(&s)));
+        change(&mut s, "use1", "share");
+        change(&mut s, "use2", "separate");
+        assert!(allowed(&draft(&s)));
+        change(&mut s, "count", "3");
+        assert!(!allowed(&draft(&s)));
+        change(&mut s, "design", "independent");
+        assert!(allowed(&draft(&s)));
     }
 
     #[test]

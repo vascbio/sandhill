@@ -42,3 +42,4 @@ for (i in 1:256) {
 source("crates/daemon/assets/quick/sample-groups.R")
 source("tools/animal-numbers/groups-answers.R")
 source("tools/animal-numbers/event-answers.R")
+source("tools/animal-numbers/visit-answers.R")

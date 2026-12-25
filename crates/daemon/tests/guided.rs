@@ -6244,6 +6244,33 @@ async fn sample_size_real_r() {
     .await;
     assert_eq!(project.read().await.steps[0].facts["total"], 38);
     assert_eq!(project.read().await.steps[0].facts["n"], 17);
+    for (design, package) in [("visits", "nlme"), ("batch", "mvtnorm")] {
+        if !r.missing(&[package]).await.is_empty() {
+            skips::part(design, skips::r_packages(package));
+            continue;
+        }
+        let plan = serde_json::json!({"design":design,"purpose":"next","unit":"animal","outcome":"Flow","source":"Synthetic","power":"80","alpha":"5","loss":"10","fixed":"20","sd":"10","rho":"0.5","days":"0,7,14","first":"10,20,30","second":"10,25,40","focus":"pace","gaps":"none","goal":"all","count":"2","name1":"Area","name2":"Weight","day1":"14","day2":"14","use1":"share","use2":"share","diff1":"10","diff2":"12.1","spread1":"10","spread2":"10","fail1":"0","fail2":"0"});
+        common::steps::carried(
+            &client,
+            &project.folder,
+            StepRunStart {
+                session: project.session.clone(),
+                step: Some(GuidedStepId::Quality),
+                words: "Calculating sample size…".into(),
+                requests: vec![QuickRequest::SampleSize { plan }],
+                ..Default::default()
+            },
+        )
+        .await;
+        let facts = &project.read().await.steps[0].facts;
+        if design == "batch" {
+            assert!(facts["total"].as_i64().unwrap() >= 38);
+            assert!(facts["power"].as_f64().unwrap() >= 0.8);
+        } else {
+            assert!(facts["power"].as_f64().unwrap() >= 0.8);
+            assert!(facts["test"].as_str().unwrap().contains("interaction"));
+        }
+    }
     for (design, rates, total) in [("binary", "20,80", 28), ("time", "40,75", 62)] {
         if design == "time" && !r.missing(&["survival"]).await.is_empty() {
             skips::part("time to event", skips::r_packages("survival"));
@@ -6291,6 +6318,11 @@ async fn sample_size_known_answers_and_random_inputs() {
     let Some(r) = TestR::find(dir.path(), "sample size known answers").await else {
         return;
     };
+    for package in ["nlme", "mvtnorm"] {
+        if !r.missing(&[package]).await.is_empty() {
+            skips::part("dependent measurement checks", skips::r_packages(package));
+        }
+    }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let out = r
         .script()
@@ -6319,7 +6351,7 @@ async fn sample_size_helpers_stay_private() {
     let code = format!(
         r#"
 helpers <- c("size_groups", "size_family", "size_number", "size_prepare",
-             "size_sd", "sandhill_size", "sandhill_size_core","size_events","event_time","event_binary","event_rank")
+             "size_sd", "sandhill_size", "sandhill_size_core","size_events","event_time","event_binary","event_rank","size_visits","visit_fit","batch_core")
 size_groups <- function() "mine"
 size_sd <- 42
 check_names <- function() {{
@@ -6336,10 +6368,15 @@ plan <- list(purpose="next",unit="animal",design="groups",names="A,B,C",
 answer <- sandhill_quick(list(action="sample_size",plan=plan))
 stopifnot(answer$facts$n==22, !is.null(answer$facts$n))
 check_names()
-requireNamespace <- function(package, ...) if (package=="survival") FALSE else base::requireNamespace(package,...)
+requireNamespace <- function(package, ...) if (package %in% c("survival","nlme","mvtnorm")) FALSE else base::requireNamespace(package,...)
 missing <- tryCatch(sandhill_quick(list(action="sample_size",plan=list(design="time"))),
                     sandhill_missing_packages=function(e) e$packages)
 stopifnot(identical(missing,"survival"))
+for (design in c("visits","batch")) {{
+  missing <- tryCatch(sandhill_quick(list(action="sample_size",plan=list(design=design,goal="all"))),
+                      sandhill_missing_packages=function(e) e$packages)
+  stopifnot(identical(missing,if(design=="visits") "nlme" else "mvtnorm"))
+}}
 "#,
         define_code()
     );

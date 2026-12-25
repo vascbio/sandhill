@@ -6198,6 +6198,8 @@ sandhill_quick <- local({
 
   run <- function(request, render) {
     if (request$action == "sample_size") {
+      if (identical(request$plan$design,"visits")) need_packages("nlme")
+      if (identical(request$plan$design,"batch") && identical(request$plan$goal,"all")) need_packages("mvtnorm")
       if (identical(request$plan$design,"time")) need_packages("survival")
       return(sandhill_size(request$plan))
     }

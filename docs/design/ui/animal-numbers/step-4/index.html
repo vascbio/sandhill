@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>手术前准备多少只？第四步 · 多次测量和同批取材</title>
+<style>
+.snap{margin:1em 0;max-width:100%}.snap img{width:100%;height:auto;display:block}
+.snap .day,[data-gx-theme=light] .snap .night{display:none}
+[data-gx-theme=light] .snap .day{display:block}
+</style>
+</head>
+<body>
+<gx-page>
+<header>
+<span class="gx-eyebrow">Sandhill · 第 4 步，共 5 步</span>
+<h1>同一只测三次，要多准备几只？</h1>
+<p class="gx-lede">假设两组都在手术当天、第 7 天和第 14 天测血流。要看两组的恢复过程有没有差别，这个例子共准备 46 只。如果最关心的是第 14 天，算出来是 50 只。下面的数字都是为演示编的。</p>
+</header>
+<h2>同一只从头跟到最后</h2>
+<p>从 Start an Analysis 打开 Plan sample size，选 Several visits per animal。Days 填 0, 7, 14。两组的预计均值按日期依次填 10, 20, 30 和 10, 25, 40。同一天组内的标准差填 10。</p>
+<figure class="snap"><img class="night" src="visits-dark.png" alt="同一只动物占一个编号。每只测三次，仍然只算一只。"><img class="day" src="visits-light.png" alt="同一只动物占一个编号。每只测三次，仍然只算一只。"><figcaption>同一只动物占一个编号。每只测三次，仍然只算一只。</figcaption></figure>
+<p>如果一只动物今天高于本组平均，以后也常常偏高，前后读数就有关联。用以前同一批、同一编号的读数估计这种相关。这里假设是 0.5。若不确定，换几个有依据的值，分别算一遍。</p>
+<h2>看整个恢复过程</h2>
+<p>选 Different recovery paths。第一组增加了 20，第二组增加了 30。它问的是两组随时间的变化有没有差别。假如两组从头到尾始终相差 10，这个问题就看不出不同的恢复过程。</p>
+<p>假设开始随访前有 10% 的无关损失，随后每次都能测到。把握填 80%，误报率填 5%。每组要有 20 只开始随访，每组提前准备 23 只，共 46 只。</p>
+<figure class="snap"><img class="night" src="pace-dark.png" alt="模拟 2 万次，约 80.3% 看出恢复过程的差别。这个数接近目标，相邻只数要一起看。"><img class="day" src="pace-light.png" alt="模拟 2 万次，约 80.3% 看出恢复过程的差别。这个数接近目标，相邻只数要一起看。"><figcaption>模拟 2 万次，约 80.3% 看出恢复过程的差别。这个数接近目标，相邻只数要一起看。</figcaption></figure>
+<h2>如果最关心的是第 14 天</h2>
+<p>选 One day matters most，填 14。后面做分析时，每天都比较两组，按 Holm 方法一起控制几次比较的误报。每组只有 20 只时，检出第 14 天差别的把握约为 75%。算到每组 22 只时约为 80%，提前准备 25 只，两组共 50 只。</p>
+<figure class="snap"><img class="night" src="day-dark.png" alt="事先选定最关心的一天。结果出来后再挑差别最大的一天，会增加误报。"><img class="day" src="day-light.png" alt="事先选定最关心的一天。结果出来后再挑差别最大的一天，会增加误报。"><figcaption>事先选定最关心的一天。结果出来后再挑差别最大的一天，会增加误报。</figcaption></figure>
+<h2>漏一次，还是从此不再随访？</h2>
+<p>Occasional gaps 表示偶尔一次没测到，以后还会回来。Leaves follow-up 表示退出后余下都缺。都保留已有记录。若恢复过程仍是主要问题，每次有 10% 的机会独立漏读，例子里就要从每组 20 只增加到 22 只开始随访。</p>
+<figure class="snap"><img class="night" src="gap-dark.png" alt="Missed visit 填每次漏读的比例。Before visits 只填第一次读数之前的损失。"><img class="day" src="gap-light.png" alt="Missed visit 填每次漏读的比例。Before visits 只填第一次读数之前的损失。"><figcaption>Missed visit 填每次漏读的比例。Before visits 只填第一次读数之前的损失。</figcaption></figure>
+<figure class="snap"><img class="night" src="blocked-dark.png" alt="如果病情影响能否继续测量，或者动物死亡，向导会停下来。不能把这类情况当作随机漏读。"><img class="day" src="blocked-light.png" alt="如果病情影响能否继续测量，或者动物死亡，向导会停下来。不能把这类情况当作随机漏读。"><figcaption>如果病情影响能否继续测量，或者动物死亡，向导会停下来。不能把这类情况当作随机漏读。</figcaption></figure>
+<h2>同一天取组织，能做三项测量吗？</h2>
+<p>换一个例子。选 Several measurements on one batch，填面积、重量和厚度。每项用自己的单位，预计差别分别为 10、12.1、10.8，各自的标准差都是 10。都在第 14 天取材，组织够用，选 Can share on this day。共同损失 10%，各项额外失败都填 0。</p>
+<figure class="snap"><img class="night" src="batch-dark.png" alt="每一项都写明哪天取、能不能共用。不能共用时选 Needs its own animals。"><img class="day" src="batch-light.png" alt="每一项都写明哪天取、能不能共用。不能共用时选 Needs its own animals。"><figcaption>每一项都写明哪天取、能不能共用。不能共用时选 Needs its own animals。</figcaption></figure>
+<h2>每项各有八成把握</h2>
+<p>选 Each on its own。三项分别需要测到 17、12、15 只。算进损失后每组分别准备 19、14、17 只。同批能共用，取最大的 19，两组共 38 只。</p>
+<figure class="snap"><img class="night" src="each-dark.png" alt="共同损失只算一次。三项共用动物时，不能把三项只数相加。"><img class="day" src="each-light.png" alt="共同损失只算一次。三项共用动物时，不能把三项只数相加。"><figcaption>共同损失只算一次。三项共用动物时，不能把三项只数相加。</figcaption></figure>
+<p>如果重量必须在第 7 天终末取材，那一批就不能留到第 14 天。早的一批每组准备 14 只，晚的一批每组准备 19 只，合起来共 66 只。</p>
+<figure class="snap"><img class="night" src="apart-dark.png" alt="即使其他数都一样，终末取材日不同就要分批。"><img class="day" src="apart-light.png" alt="即使其他数都一样，终末取材日不同就要分批。"><figcaption>即使其他数都一样，终末取材日不同就要分批。</figcaption></figure>
+<h2>三项必须在一次实验里都看出来</h2>
+<p>把取材日改回同一天，选 All in the same study。假设同一只的三项测量之间相关为 0.5。每组准备 20 只时，三项都看出差别的把握约为 73%。每组准备 23 只时约为 81%，合计 46 只。</p>
+<figure class="snap"><img class="night" src="joint-dark.png" alt="只有三项都通过各自的检验，这次模拟才算成功。这个目标比每项分别达到八成更难。"><img class="day" src="joint-light.png" alt="只有三项都通过各自的检验，这次模拟才算成功。这个目标比每项分别达到八成更难。"><figcaption>只有三项都通过各自的检验，这次模拟才算成功。这个目标比每项分别达到八成更难。</figcaption></figure>
+<p>目前只算两个等大的独立组。同批可以填 2 至 4 个数值测量。联合计算要求同一批能共用，暂不支持跨批联合、不同类型检验混用或病情相关的缺测。</p>
+</gx-page>
+</body>
+</html>

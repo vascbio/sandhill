@@ -2291,6 +2291,16 @@ test chosen from the design, a figure with its marks).
   for three groups. Count deaths under study as events. Stop for
   competing deaths, crossing risks or related dropout. Use the existing
   Statistics package notice for missing survival (Q1072).
+- Sample size, step 4 (Juanjose, 2026-12-25, Q1832 A). With repeated
+  visits, distinguish the group by day interaction from a prespecified
+  day with Holm across visits. Match the Statistics random-intercept
+  model and its degrees of freedom. Keep observed readings after an
+  unrelated missed visit. Stop for death or outcome-related dropout.
+  For individual measurement goals, take the largest preparation count
+  per compatible batch, allowing for common loss once. Separate terminal
+  days or mutually exclusive tissue need separate batches. A claim that
+  all differences will be detected needs a joint model of outcomes and
+  shared losses. Use the existing Statistics kit notices (Q1072).
 - The ways in: Start an Analysis ▸ "a table someone gave me" gains New
   Table… (its new line, "A table of numbers: someone's results, or my
   own measurements", is a proposal); Images, blots and qPCR gains a last
