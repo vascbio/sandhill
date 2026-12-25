@@ -272,6 +272,42 @@ async fn stop_outside_the_code_leaves_r_alive() {
     kernel.works("stopifnot(kept == 42)").await;
 }
 
+/// ipykernel gives a run no answer when the interrupt comes as its code is
+/// over and the answer isn't sent yet: the run said "running" for ever.
+#[tokio::test]
+async fn stop_as_a_run_ends_in_python_ends_it() {
+    for name in kernels("python").await {
+        eprintln!("testing {name}");
+        let kernel = Kernel::start(&name).await;
+        let held = kernel._dir.path().join("held");
+        let hold = format!(
+            r#"
+def hold():
+    import os, time
+    session = get_ipython().kernel.session
+    send = session.send
+    def held(stream, msg, *args, **kwargs):
+        if msg == "execute_reply":
+            session.send = send
+            open({held}, "w").close()
+            while os.path.exists({held}):
+                time.sleep(0.05)
+        return send(stream, msg, *args, **kwargs)
+    session.send = held
+"#,
+            held = serde_json::json!(held)
+        );
+        kernel.works(&hold).await;
+        let (run, mut events) = kernel.execute("hold(); kept = 42").await;
+        there(&held).await;
+        // Past the moment in which a Stop waits for the code.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        kernel.session.interrupt().await.unwrap();
+        ended(&run, &mut events).await;
+        kernel.works("assert kept == 42").await;
+    }
+}
+
 /// Has IRkernel stop at the file `held`, until it is gone, once it has dropped
 /// the first of what waits behind a stopped run. It drops what comes in then
 /// too, which on a busy computer was the user's next run.

@@ -512,6 +512,8 @@ by sentence); where an older plan differs, this wins.
     after it while the last figure was drawn, ended R with all it held. IRkernel
     is now told at its start to keep the first for the code, and to finish the
     figure and drop the second (`startup.rs`).
+  - Python gives a run no answer when the Stop comes as its code is over. The
+    run said "running" for ever; now it ends as stopped after 2 seconds.
 - **Sandhill's own reads and the user's code don't stop each other**
   (Juanjose, 2026-12-24). A read is what Sandhill asks a session by itself
   (`quiet`): a table's page, Variables, Help, packages, a cell map, a figure

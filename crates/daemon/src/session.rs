@@ -840,6 +840,9 @@ struct Stopping {
     /// It is interrupted once, as soon as the kernel is in its code
     /// (`SessionHandle::interrupt`).
     once: bool,
+    /// The kernel got an interrupt while the run was with it, which can cost
+    /// the run its answer.
+    hit: bool,
     /// When the kernel took the run up (`status: busy`), and when it was
     /// done with it (`status: idle`).
     busy: Option<tokio::time::Instant>,
@@ -854,7 +857,7 @@ impl Stopping {
     /// came right before or after its code.
     fn due(&self) -> Option<tokio::time::Instant> {
         match (self.idle, self.interrupted) {
-            (Some(idle), _) if self.asked => Some(idle + STOP_AGAIN),
+            (Some(idle), _) if self.asked || self.hit => Some(idle + STOP_AGAIN),
             (None, Some(last)) if self.asked => Some(last + STOP_AGAIN),
             (None, None) if self.asked || self.once => Some(self.busy? + STOP_AFTER),
             _ => None,
@@ -1606,6 +1609,7 @@ impl Actor {
     async fn interrupt(&mut self) -> Result<()> {
         for run in self.runs.values_mut() {
             run.stop.once &= !run.stop.in_code();
+            run.stop.hit = true;
         }
         if self.record.interrupt_mode == "message" {
             let msg = JupyterMessage::new(InterruptRequest {}, None);
