@@ -20,6 +20,7 @@ use super::carried::Handed;
 use super::figure_options::project_colours;
 use super::{finished, report_out_of_date, step, step_mut};
 use crate::guide::figures::{self, Thumbnail};
+use crate::quick::Quick;
 use crate::workbench::Workbench;
 use sandhill_daemon::quick::step_figures::{signal_settings, top_request};
 
@@ -145,6 +146,28 @@ pub enum Saving {
     Failed(String),
 }
 
+/// What a figure drawn on its own does about the analysis's R.
+#[derive(Debug, PartialEq)]
+enum Turn {
+    Draws,
+    /// It waits for R, which is to do this first.
+    Waits(&'static str),
+    /// R has stopped or couldn't start: there is nothing to wait for.
+    Never,
+}
+
+fn turn(q: &Quick) -> Turn {
+    let busy = q.busy.is_some() || q.guide_draft.is_some();
+    match (q.loaded_in.is_some(), busy) {
+        (true, false) => Turn::Draws,
+        (true, true) => Turn::Waits("finish what it is doing"),
+        // Its project was just opened: R starts once the card is read, and
+        // the Signal can be there before it.
+        (false, _) if busy || !q.card_read => Turn::Waits("start"),
+        (false, _) => Turn::Never,
+    }
+}
+
 impl Workbench {
     /// Whether Save as Figure can draw: Find changed regions has run, and
     /// why not when it can't.
@@ -208,31 +231,30 @@ impl Workbench {
     /// Draws one figure of Find changed regions once R is free, keeps it
     /// with the step, and with `open` opens it in the plot window.
     fn guided_draw_one(&self, request: QuickRequest, label: String, open: bool) {
-        let wb = self.clone();
+        let (wb, project) = (self.clone(), self.project_path());
         self.task(async move {
-            // R may be running a step: the figure waits its turn. Without
-            // an R session there is nothing to wait for: it says so, and the
-            // button can be pressed again.
+            // R may be running a step, or starting: the figure waits its
+            // turn. Without an R session there is nothing to wait for: it
+            // says so, and the button can be pressed again.
             loop {
-                let (busy, started) = wb
-                    .with_quick_untracked(|q| {
-                        (
-                            q.busy.is_some() || q.guide_draft.is_some(),
-                            q.loaded_in.is_some(),
-                        )
-                    })
-                    .unwrap_or((false, false));
-                if !started {
-                    wb.signal.inner().saving.set(Some(Saving::Failed(format!(
-                        "{label} needs the analysis's R, which hasn't started. Open the Guide, then save again."
-                    ))));
+                if wb.project_path() != project {
+                    // The words, and the button they dim, are the tab's in
+                    // every project.
+                    wb.signal.inner().saving.set(None);
                     return;
                 }
-                if !busy {
-                    break;
-                }
+                let first = match wb.with_quick_untracked(turn).unwrap_or(Turn::Never) {
+                    Turn::Draws => break,
+                    Turn::Waits(first) => first,
+                    Turn::Never => {
+                        wb.signal.inner().saving.set(Some(Saving::Failed(format!(
+                            "{label} needs the analysis's R, which hasn't started. Open the Guide, then save again."
+                        ))));
+                        return;
+                    }
+                };
                 wb.signal.inner().saving.set(Some(Saving::Waiting(format!(
-                    "{label} waits for R to finish what it is doing…"
+                    "{label} waits for R to {first}…"
                 ))));
                 timer(WAIT).await;
             }
@@ -309,6 +331,25 @@ mod tests {
         GuidedKind, GuidedLanguage, GuidedStatus, GuidedStep, QuickComparison, QuickDeOutput,
         QuickDeSettings,
     };
+
+    #[test]
+    fn a_figure_waits_for_r_to_start_and_says_when_there_is_none() {
+        // Its project was just opened: the card is read, then R starts, and
+        // then it reads the tables.
+        let mut q = Quick::default();
+        assert_eq!(turn(&q), Turn::Waits("start"));
+        q.card_read = true;
+        q.busy = Some("Starting R…".into());
+        assert_eq!(turn(&q), Turn::Waits("start"));
+        q.loaded_in = Some("guide-r".into());
+        q.busy = Some("Reading your tables…".into());
+        assert_eq!(turn(&q), Turn::Waits("finish what it is doing"));
+        q.busy = None;
+        assert_eq!(turn(&q), Turn::Draws);
+        // R didn't start, or stopped.
+        q.loaded_in = None;
+        assert_eq!(turn(&q), Turn::Never);
+    }
 
     fn comparison(higher: &str) -> QuickComparison {
         QuickComparison {
