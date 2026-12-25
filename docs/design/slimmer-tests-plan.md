@@ -4,7 +4,8 @@ Written on 2026-12-25 for Juanjose, who asked that day to slim down the 800 or
 so big tests ("把那约 800 项大的测试精简一下") and then all of them
 ("将所有测试都精简一下"). **His answer (Q1836, 2026-12-25): B**, the way of
 running, the waste and the repeats: steps 1 to 5 of section 7, each merged
-alone. Status: step 1 is built (section 11); steps 2 to 5 are open.
+alone. Status: steps 1 and 4 are built (sections 11 and 12); steps 2, 3 and 5
+are open.
 
 The page for him, in Chinese:
 [`ui/slimmer-tests/index.html`](ui/slimmer-tests/index.html).
@@ -30,7 +31,8 @@ and **estimated** what was worked out from measured numbers.
 
 1. **The tests are sound, and few of them can go.** Of 3,820, 16 of the 840
    big ones and 100 to 250 of the 2,980 small ones check what another test
-   checks as well. Dropping them hardly shortens the wait.
+   checks as well. Dropping them hardly shortens the wait. (Step 4 found
+   fewer: 46 of the small ones, section 12.)
 2. **The wait comes from how they are run.** `cargo test` runs the 240 or so
    programs one after another: more than an hour, 108 minutes added up. Threads
    that start several programs side by side themselves wait 22 to 49 minutes.
@@ -417,7 +419,9 @@ time inside the tests.
 | Rules that a property test holds already | The examples beside a property test are the shrunk input of a past bug, and CLAUDE.md asks for them | read, in the sample |
 
 So about 100 to 250 of them can go, with 2,000 to 4,000 lines. That makes less
-to read and to keep up. It saves hardly any time.
+to read and to keep up. It saves hardly any time. **This was too high**: read
+one by one, most of the groups turned out to check different rules with similar
+words. Step 4 took out 46 tests and 1,010 lines (section 12).
 
 **What to join.** Each group becomes one test with a table of cases, whose
 failure names the case. Every case checked today stays a row, and a test is
@@ -665,3 +669,55 @@ the rule was until now, goes on without waiting for itself.
 
 **Not tried:** GitHub. The runner's test passed with `dash` for `sh` and with
 Python 3.13, as on Ubuntu; the folder in memory on Linux (`/dev/shm`) was not.
+
+## 12. Step 4 as built (2026-12-25)
+
+67 small tests went into 21 new ones and a few that were there, so 46 fewer: 28
+in the app (1,625 to 1,597) and 18 in the daemon (1,257 to 1,239). The files
+are 1,010 lines shorter (1,323 written, 2,333 taken out). Only tests changed:
+the lines outside them name the new test file in `map.rs`.
+
+**Where each went.** Every case is a row that a failure names, or is a check in
+the test named here:
+
+| Was | Is now |
+| --- | --- |
+| The four pipelines' maps in the daemon: the pinned commit, a place for each step, no rule without a step, steps for each stop and each station, the real runs' steps (22 tests) | `map_every_tests.rs`: 6 tests, each for all four maps |
+| ChIP-seq's and CUT&RUN's stations and rows that nf-core skips (4) | `stations_and_rows_nf_core_skips_for_the_sheet_are_passed` in each, and `cat_fastq_joins_only_a_library_in_lanes` |
+| `every_step_of_nextflows_graph_has_a_place` (ATAC-seq) | `every_step_a_pin_can_run_has_one_place` |
+| The app's four maps: what it carries of each, and how far the second line goes (7) | `the_app_carries_the_daemons_maps_of_the_pinned_commits`, `a_runs_second_line_is_drawn_as_far_as_it_goes`, and one test each for no merged groups, the CUT&RUN caption and input DNA |
+| The map's tab at two window sizes, for ATAC-seq, ChIP-seq and CUT&RUN (3) | `each_other_tab_fits_its_whole_map_at_1512_and_2560_points` |
+| The running step's footer (11) | `the_footer_says_what_is_on`, 12 states |
+| The checks of the samples (4) | `the_samples_checks_say_what_stops_or_warns`, 6 cases |
+| Python's line on Welcome (4) | `python_says_what_it_runs_in_or_needs`, 6 cases |
+| The kinds of analysis (4) | `the_kinds_come_in_order_sequencing_first`, `each_kind_goes_straight_to_its_files_in_r` |
+| The end of an agent's turn (3) | `a_turn_of_a_minute_or_more_notifies_as_it_ends`, `a_turn_that_ends_without_saying_how_waits_a_moment` |
+| The line of the Positive cells page (2) | `a_line_is_set_from_the_control_and_a_weak_one_by_eye` |
+| `one_format_for_durations` in `story.rs`, `the_scale_rounds_up_to_a_plain_number` in `place.rs` | The tests of the same names in `units.rs` and in `proto`'s `signal.rs`, which had every one of their checks (the app's `scale_top` only hands its number on to `proto`'s) |
+
+The five tests of `report_bulk.rs` that run R stay five, and start it through one
+function.
+
+**How it was tried.** Each table's rows were made wrong, and each was reported
+by its name. For the daemon's maps, 39 lists and 3 pieces of code were broken
+one at a time: all 42 were noticed. The maps' property tests keep their names,
+their files and what they are given, and no `proptest-regressions` file changed;
+what they check is now written once, in `map_every_tests.rs`.
+
+**Found by the shared check:** Nextflow's graph of the ATAC-seq pipeline has a
+step, `MERGED_LIBRARY_FILTER_BAM:SAMTOOLS_INDEX`, that is missing from the list
+which `tools/metro-map/pin_steps.py` made. It has its place on the map, so
+nothing is wrong on screen. The test names it as the one exception.
+
+**Read and left, since each checks something of its own:** the other pages of
+Immunofluorescence, Statistics and graphs, Plan sample size and the cell map;
+the tables that copy, one test in each Guide with other columns; the times and
+disk that each pipeline is said to need, which are measured answers; pasted
+tables; designs; the qPCR plate's selection; and the study's plots on
+ATAC-seq's and ChIP-seq's maps, whose steps have other names and need other
+tasks before them, so that only about ten lines are the same.
+
+**Still to do once ai-3 is merged:** the small tests beside the Quarto page and
+Take Out (`quarto_page/*`, `agents/take_out/tests.rs`), which weren't read.
+
+**The full run on the final code** is written here once it has ended.
