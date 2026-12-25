@@ -98,9 +98,12 @@ pub(crate) struct Approved {
     /// can't read waits for a window.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     plans: Vec<Value>,
-    /// The choices on their pages then.
+    /// The choices on their pages then, or as a window said them since, and
+    /// how often one has.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     forms: Vec<GuideStepForm>,
+    #[serde(default)]
+    chosen: u32,
     /// What the Guide held then.
     #[serde(default)]
     holds: GuideHolds,
@@ -178,19 +181,20 @@ impl Approved {
             runs: None,
             plans: Vec::new(),
             forms: Vec::new(),
+            chosen: 0,
             holds: GuideHolds::default(),
             waits,
             results: Vec::new(),
             told: 0,
             tells: Vec::new(),
         };
-        card.chosen(chosen, asked.holds.clone());
+        card.choose(chosen, asked.holds.clone());
         card
     }
 
     /// The steps left go on with `chosen`, made while the Guide held
-    /// `holds`.
-    pub fn chosen(&mut self, chosen: Chosen, holds: GuideHolds) {
+    /// `holds`: how often they have been said now.
+    pub fn choose(&mut self, chosen: Chosen, holds: GuideHolds) -> u32 {
         let left = |step| self.waits.contains(&step);
         let plans = chosen.plans.iter().filter(|plan| left(plan.step));
         let plans = plans.filter_map(|plan| serde_json::to_value(plan).ok());
@@ -201,6 +205,8 @@ impl Approved {
         self.forms.retain(|form| !left(form.step));
         self.forms.extend(forms);
         self.holds = holds;
+        self.chosen += 1;
+        self.chosen
     }
 
     /// Those in `dir` that an earlier daemon left. No agent waits with a
@@ -268,6 +274,7 @@ impl Approved {
             waits: self.waits.clone(),
             settled: self.plan().is_some(),
             forms: self.forms.iter().filter(left).cloned().collect(),
+            chosen: self.chosen,
         }
     }
 

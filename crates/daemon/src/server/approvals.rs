@@ -126,9 +126,9 @@ impl Daemon {
         Ok(json!(taken))
     }
 
-    /// The window on `connection` closes with other choices for the steps
-    /// left than those that Run settled. Not from another window than the
-    /// one that would have started the next.
+    /// The analyst has made other choices for the steps left, in the window
+    /// on `connection`. The project's other windows put them on their pages:
+    /// whoever starts the next step does it with the last ones.
     pub(super) async fn approved_choices(
         &self,
         project: &str,
@@ -138,14 +138,14 @@ impl Daemon {
     ) -> Result<Value> {
         let project = projects::normalize(project)?;
         let theirs = self.windows.decides(connection, &project);
+        let mut number = None;
         self.change_approved(&project, |held| {
-            let others = |window| window != connection && window != NO_WINDOW;
-            if theirs && held.card.id == approved && !held.window.is_some_and(others) {
-                held.card.chosen(chosen, holds);
+            if theirs && held.card.id == approved && !held.card.ran_out() {
+                number = Some(held.card.choose(chosen, holds));
             }
         })
         .await;
-        Ok(Value::Null)
+        Ok(json!(number))
     }
 
     /// The window on `connection` says that the step it took can't begin.

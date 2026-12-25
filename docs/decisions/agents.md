@@ -272,8 +272,10 @@ differs, this wins.
     single-cell's Compare conditions. Those wait until the analysis is
     opened, with every step after them, and the page and the agent say so.
     The later steps use the choices that their pages had at Run, or the
-    last ones the user made in the window since, also once it was closed; a
-    window that crashed can't say them. Sandhill gives an agent no tool that starts a step or answers a
+    last ones the user made since in any window that has the analysis open.
+    Each reaches the background program as it is made (2026-12-25), so
+    neither a closed window, a crash nor a lost connection undoes it.
+    Sandhill gives an agent no tool that starts a step or answers a
     card. An agent with a command line of its own could still pass for a
     window, as before.
   - *Phase B in the Bulk ATAC-seq Guide* (Juanjose, 2026-12-22: "让 AI

@@ -34,14 +34,19 @@ pub struct GuideApproved {
     /// the project closed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub settled: bool,
-    /// Those that the steps left were approved with, for a window whose
-    /// page shows others.
+    /// What the pages of the steps left had at Run, or have since
+    /// ([`crate::Call::ApprovedChoices`]), for a window whose pages show
+    /// anything else.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forms: Vec<GuideStepForm>,
+    /// How often they have been said: a window that said the last ones
+    /// takes none of an earlier time.
+    #[serde(default)]
+    pub chosen: u32,
 }
 
-/// The choices on a step's page as Run was pressed. The record has them
-/// only once the step has run, and a window that closes takes them along.
+/// The choices on a step's page, at Run or as they were made since. The
+/// record has them only once the step has run.
 /// `form` is the app's own: nobody else reads it.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct GuideStepForm {

@@ -145,6 +145,8 @@ struct Runs {
     planned: Vec<GuidedStepId>,
     /// What the page of each step held last.
     pages: HashMap<GuidedStepId, u32>,
+    /// Which of them the daemon said it had last.
+    chosen: u32,
 }
 
 impl Runs {
@@ -534,6 +536,7 @@ impl World {
                 self.approved = Some(Runs {
                     planned: card.steps.iter().copied().filter(|_| plans).collect(),
                     pages: pages.collect(),
+                    chosen: 1,
                     card,
                     ended: 0,
                     running: false,
@@ -670,12 +673,15 @@ impl World {
             forms: Self::forms(self.pages),
         };
         let side = self.side(who).unwrap();
-        side.client.call::<Value>(chosen).await.unwrap();
+        let number: Option<u32> = side.client.call(chosen).await.unwrap();
         let window = self.window(who);
+        let theirs = self.approved.is_some() && window.is_some();
+        assert_eq!(number.is_some(), theirs, "from any window, and nobody else");
         if let Some(runs) = &mut self.approved
-            && window.is_some()
-            && (runs.taken.is_none() || runs.taken == window)
+            && theirs
         {
+            assert!(number > Some(runs.chosen), "each has a higher number");
+            runs.chosen = number.unwrap();
             // The step that runs keeps what its page held. Its plan is no
             // longer of use, were it to begin once more.
             let waits = runs.waits();

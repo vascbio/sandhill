@@ -234,9 +234,9 @@ fn holds(world: &World) -> GuideHolds {
     GuideHolds::of(&guided::read(root).unwrap(), &folder::card(root).unwrap())
 }
 
-/// A window that closes with other choices than at Run says them: the steps
-/// left go on with those, as they would have in it. Nobody else says any,
-/// and a window that goes on hears them.
+/// Other choices than at Run, said by any window: the steps left go on with
+/// the last ones, as they would have in it, and the windows that stay hear
+/// them. Nobody else says any.
 #[tokio::test]
 async fn the_steps_go_on_with_what_the_window_closed_with() {
     for stays in [false, true] {
@@ -274,18 +274,31 @@ async fn the_steps_go_on_with_what_the_window_closed_with() {
                 .tool(&tools, GuideAgentTool::State, state)
                 .await
                 .unwrap();
-            for client in [&other.client, &tools, &world.client().await] {
+            for client in [&tools, &world.client().await] {
                 let theirs = says(words("Of somebody else"));
-                client.call::<Value>(theirs).await.unwrap();
+                assert_eq!(client.call::<Option<u32>>(theirs).await.unwrap(), None);
                 assert!(left_of(&world, client).await.unwrap().forms.is_empty());
             }
+            let theirs = says(words("In another window"));
+            assert_eq!(
+                other.client.call::<Option<u32>>(theirs).await.unwrap(),
+                Some(2)
+            );
+            let left = left_of(&world, &window.client).await.unwrap();
+            assert_eq!(
+                (&left.forms[0].form, left.chosen),
+                (&json!("In another window"), 2)
+            );
             // Chosen in the window, which has saved the cutoffs with it.
             let root = Path::new(&world.project);
             let mut saved = folder::card(root).unwrap();
             saved.cutoffs.lfc += 0.5;
             folder::save_card(root, &saved).unwrap();
             let last = says(words("As it closed"));
-            window.client.call::<Value>(last).await.unwrap();
+            assert_eq!(
+                window.client.call::<Option<u32>>(last).await.unwrap(),
+                Some(3)
+            );
             world.close(window).await;
             if stays {
                 let left = left_of(&world, &other.client).await.unwrap();

@@ -430,8 +430,8 @@ fn a_later_step_takes_the_last_choice_in_its_window() {
     chosen_after_run(false);
 }
 
-/// The background program was killed since that choice, and has only those
-/// from Run: the window still shows the last one, and goes on with it.
+/// The background program was killed right after that choice, whether it had
+/// it by then or not: the window still shows it, and goes on with it.
 #[test]
 fn a_lost_connection_undoes_no_choice() {
     chosen_after_run(true);
@@ -455,18 +455,125 @@ fn chosen_after_run(lost: bool) {
         w.serve.wait().unwrap();
         wait_for(&mut app, "text:/^The connection ended/");
         w.serve = recovery::serve(&w.exe, &w.home, &w.state, None);
-        app.press("id:main-menu").unwrap();
-        app.press("id:mm-guided-layout").unwrap();
-        wait_for(&mut app, "id:device-capsule");
-        app.press("id:device-capsule").unwrap();
-        wait_for(&mut app, "id:c-connect");
-        app.press("id:c-connect").unwrap();
+        connects_again(&mut app);
         wait_for(&mut app, "id:guided-stop");
     }
     std::fs::remove_file(hold(&w)).unwrap();
     let requests = asked_for(&mut app, &w, changed);
     assert_eq!(method(&requests), QuickDeMethod::Limma);
     wait_outside(&mut app, "its result", LONG, || stands(&w, changed).1 == 1);
+    close(app, w);
+}
+
+/// The connection drops after a choice, and the step that runs ends before
+/// it is back: the next one begins with that choice all the same, as it had
+/// gone to the background program at once. One made with no connection can
+/// reach only a step that still waits, so the page then shows what the step
+/// ran with.
+#[test]
+fn a_choice_counts_when_the_connection_drops() {
+    let _alone = begin();
+    let Some(w) = unchanged_world() else {
+        return;
+    };
+    let changed = GuidedStepId::Changed;
+    slow_steps(&w);
+    let mut app = open(&w);
+    let _answer = asks_here(&w, &codex(&w), &[QUALITY, changed]);
+    open_step(&mut app, &w.project, QUALITY, CARD);
+    start_step(&mut app, &w, QUALITY, RUN);
+    picks(&mut app, &w, "limma-voom");
+    chosen_so_far(&mut app, &w, 2);
+    // The program that the app speaks to the background one through, which
+    // goes on.
+    let me = std::process::id().to_string();
+    let attached = std::process::Command::new("/usr/bin/pkill")
+        .args(["-P", &me, "-f", "attach"])
+        .status()
+        .unwrap();
+    assert!(attached.success());
+    wait_for(
+        &mut app,
+        "text:/those after it with the choices made so far/",
+    );
+    picks(&mut app, &w, "edgeR");
+    std::fs::remove_file(hold(&w)).unwrap();
+    wait_outside(&mut app, "its result", LONG, || stands(&w, changed).1 == 1);
+    let ran = record(&w.project);
+    let requests = &step(&ran, changed).requests;
+    assert_eq!(method(requests), QuickDeMethod::Limma);
+    connects_again(&mut app);
+    open_step(&mut app, &w.project, changed, "id:guided-change");
+    close(app, w);
+}
+
+/// How often the background program has been told the choices of the steps
+/// left: `times` by now.
+fn chosen_so_far(app: &mut Headless, w: &World, times: u32) {
+    wait_outside_on(app, "the choice to arrive", |_| {
+        let project = w.project.clone();
+        let card: Option<GuideApproved> =
+            recovery::call(&w.socket, Call::ApprovedGuideRun { project });
+        card.expect("the card is there").chosen >= times
+    });
+}
+
+fn connects_again(app: &mut Headless) {
+    app.press("id:main-menu").unwrap();
+    app.press("id:mm-guided-layout").unwrap();
+    wait_for(app, "id:device-capsule");
+    app.press("id:device-capsule").unwrap();
+    wait_for(app, "id:c-connect");
+    app.press("id:c-connect").unwrap();
+    wait_for(app, "id:guide-header");
+}
+
+/// The same project is open on two computers: a choice made on one is on
+/// the page of the other, so the step begins with it whichever starts it.
+#[test]
+fn a_choice_in_another_window_is_on_this_page_too() {
+    let _alone = begin();
+    let Some(w) = unchanged_world() else {
+        return;
+    };
+    let changed = GuidedStepId::Changed;
+    slow_steps(&w);
+    let mut app = open(&w);
+    let codex = codex(&w);
+    let answer = asks_here(&w, &codex, &[QUALITY, changed]);
+    open_step(&mut app, &w.project, QUALITY, CARD);
+    start_step(&mut app, &w, QUALITY, RUN);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let window = Client::connect_unix(&w.socket).await.unwrap();
+        opens(&window, &w.project).await;
+        let project = || w.project.clone();
+        let card = Call::ApprovedGuideRun { project: project() };
+        let card: Option<GuideApproved> = window.call(card).await.unwrap();
+        let mut card = card.unwrap();
+        let mut forms = std::mem::take(&mut card.forms);
+        forms.retain(|form| form.step == changed);
+        forms[0].form["form"]["method"] = json!(QuickDeMethod::Limma);
+        let chosen = Call::ApprovedChoices {
+            project: project(),
+            approved: card.id,
+            holds: GuideHolds::default(),
+            plans: Vec::new(),
+            forms,
+        };
+        let taken: Option<u32> = window.call(chosen).await.unwrap();
+        assert_eq!(taken, Some(2));
+    });
+    let limma = "id:guide >> text:Estimate sample quality weights";
+    open_step(&mut app, &w.project, changed, limma);
+    std::fs::remove_file(hold(&w)).unwrap();
+    let requests = asked_for(&mut app, &w, changed);
+    assert_eq!(method(&requests), QuickDeMethod::Limma);
+    wait_outside(&mut app, "its result", LONG, || stands(&w, changed).1 == 1);
+    assert_eq!(answer.join().unwrap()["status"], "completed");
     close(app, w);
 }
 

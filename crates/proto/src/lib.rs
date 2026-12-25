@@ -3100,10 +3100,11 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         forms: Vec<GuideStepForm>,
     },
-    /// The window that has the approved card's next step closes, and the
-    /// analyst has made other choices in it since Run: the steps left go on
-    /// with those, as they would have there. `holds` is the Guide as that
-    /// window knows it: another may have changed it since.
+    /// The analyst has made other choices in a window since Run: the steps
+    /// left go on with those, wherever they begin. `holds` is the Guide as
+    /// that window knows it: another may have changed it since. Returns
+    /// `Option<u32>`: [`GuideApproved::chosen`] with these, or `None` when
+    /// they weren't taken.
     ApprovedChoices {
         project: String,
         approved: String,

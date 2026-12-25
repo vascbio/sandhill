@@ -30,6 +30,8 @@ pub(crate) struct Work {
     approved: Option<GuideApproved>,
     /// What its steps were approved with.
     settled: Option<Settled>,
+    /// Choices made since are on their way to the background program.
+    sends: bool,
     /// That, and what the pages of its steps held, as the connection was
     /// lost: they are made again from the record, which has neither.
     before_lost: Option<(Settled, Vec<GuideStepForm>)>,
@@ -42,16 +44,18 @@ pub(crate) struct Work {
     notebook_run: Option<(String, Vec<String>, i64)>,
 }
 
-/// What Run settled for the steps, in this window or as it was put back
-/// on its pages.
+/// What the steps left begin with, as the background program has it: from
+/// Run, or from the last choice since, here or in another window.
 #[derive(Clone, PartialEq)]
 struct Settled {
     card: String,
     /// What the Guide held then.
     holds: GuideHolds,
-    /// Only where Run was pressed here.
+    /// Only where that was here.
     plans: Vec<GuideStepPlan>,
     forms: Vec<GuideStepForm>,
+    /// Which of them these are (`GuideApproved::chosen`), once it has said.
+    at: u32,
     /// Those that this Sandhill can't read: they don't run.
     unread: Vec<GuidedStepId>,
 }
@@ -383,6 +387,7 @@ fn decide(wb: &Workbench, id: &str, run_it: bool) {
             holds,
             plans: plans.clone(),
             forms: forms.clone(),
+            at: 0,
             unread: Vec::new(),
         });
     });
@@ -463,17 +468,29 @@ pub(crate) fn on_approved(wb: &Workbench, card: Option<GuideApproved>) {
     wb.guide.ai_work.update(|work| work.hears(card));
 }
 
-/// The pages show what the steps left were approved with, as they did in
-/// the window that has let go of them.
+/// The pages show what the steps left begin with, as they do in the window
+/// where it was chosen.
 fn take_forms(wb: &Workbench, card: &GuideApproved) {
     let state = wb.guide.ai_work;
-    let settled = state.with_untracked(|work| {
+    let (settled, sends) = state.with_untracked(|work| {
         let settled = work.settled.clone();
-        settled.filter(|settled| settled.card == card.id)
+        (
+            settled.filter(|settled| settled.card == card.id),
+            work.sends,
+        )
     });
+    // Those of this window came later, or its next ones are on their way.
+    if settled
+        .as_ref()
+        .is_some_and(|s| sends || s.at >= card.chosen)
+    {
+        return;
+    }
     let here = |form: &&GuideStepForm| {
         let settled = settled.as_ref();
-        settled.is_some_and(|settled| settled.forms.contains(form))
+        // A step that runs has taken its own already.
+        let runs = !card.waits.contains(&form.step);
+        settled.is_some_and(|settled| runs || settled.forms.contains(form))
     };
     let new: Vec<_> = card.forms.iter().filter(|form| !here(form)).collect();
     if settled.is_some() && new.is_empty() {
@@ -486,7 +503,9 @@ fn take_forms(wb: &Workbench, card: &GuideApproved) {
     });
     let mut unread = Vec::new();
     for form in new {
-        let last = before.as_ref().and_then(|(_, forms)| {
+        // A step that has begun meanwhile shows what it runs with.
+        let waits = card.waits.contains(&form.step);
+        let last = before.as_ref().filter(|_| waits).and_then(|(_, forms)| {
             let mut last = forms.iter();
             last.find(|last| last.step == form.step)
         });
@@ -506,22 +525,35 @@ fn take_forms(wb: &Workbench, card: &GuideApproved) {
             holds,
             plans: Vec::new(),
             forms: card.forms.clone(),
+            at: card.chosen,
             unread,
         });
     });
 }
 
-/// What the steps left of an approved card were settled with here, and
-/// what their pages hold now.
+/// What the steps left of an approved card begin with as far as this window
+/// has said it, and what their pages hold now (tracked).
 fn left(wb: &Workbench) -> Option<(GuideApproved, Settled, Vec<GuideStepForm>)> {
-    let (approved, settled) = wb.guide.ai_work.with_untracked(|work| {
+    let (approved, settled) = wb.guide.ai_work.with(|work| {
         let card = work.approved.as_ref()?;
         Some((card.clone(), work.settled.clone()?))
     })?;
+    if approved.waits.is_empty() {
+        return None;
+    }
     let steps = approved.waits.iter().copied();
     let changes = &approved.card.request.changes;
-    let forms = untracked(|| ai_forms::held(wb, changes, steps));
-    (!approved.waits.is_empty()).then_some((approved, settled, forms))
+    let mut forms = ai_forms::held(wb, changes, steps);
+    // A page that couldn't take what was chosen says nothing, nor does one
+    // that isn't there yet.
+    forms.retain(|form| !settled.unread.contains(&form.step));
+    let silent = |form: &&GuideStepForm| {
+        let mut said = forms.iter();
+        approved.waits.contains(&form.step) && said.all(|said| said.step != form.step)
+    };
+    let kept: Vec<_> = settled.forms.iter().filter(silent).cloned().collect();
+    forms.extend(kept);
+    Some((approved, settled, forms))
 }
 
 /// A project opens in the window, another or the same one over a new
@@ -539,7 +571,7 @@ pub(crate) fn opens(wb: &Workbench) {
 /// The project's record is about to be read, for the first time or since
 /// its connection was lost.
 pub(crate) fn reads_again(wb: &Workbench) {
-    let before = left(wb).map(|(_, settled, forms)| (settled, forms));
+    let before = untracked(|| left(wb)).map(|(_, settled, forms)| (settled, forms));
     wb.guide.ai_work.update(|work| {
         // Lost again before it was read.
         if before.is_some() || work.settled.is_some() {
@@ -549,30 +581,80 @@ pub(crate) fn reads_again(wb: &Workbench) {
     });
 }
 
-/// The project closes, or Sandhill quits. Choices made here since Run are
-/// what the steps left would have asked for: they go on with those.
-pub(crate) fn leaves(wb: &Workbench) {
-    let (Some((approved, settled, forms)), Some(daemon), Some(project)) =
-        (left(wb), wb.daemon(), wb.project_path())
-    else {
+/// A choice made on the page of a step that an approved card still has goes
+/// to the background program at once: the step begins with the last one,
+/// whoever starts it, also when the connection is lost or this window is
+/// gone by then. One at a time: what changes meanwhile goes with the next.
+pub(crate) fn tells_choices(wb: &Workbench) {
+    let state = wb.guide.ai_work;
+    let reads = wb.with_quick(|q| q.running.is_none() && q.busy.is_some() || q.sheet.reading());
+    if reads != Some(false) || state.with(|work| work.sends) {
+        return;
+    }
+    let (Some((card, sent)), Some(project)) = (send_choices(wb), wb.project_path()) else {
         return;
     };
-    let Some((now, kind)) = untracked(|| holds(wb)) else {
-        return;
-    };
-    let card = &approved.card;
+    state.update(|work| work.sends = true);
+    let wb = wb.clone();
+    wb.clone().task(async move {
+        let number = sent.await.ok().flatten();
+        if wb.project_path().as_deref() != Some(&project) {
+            return;
+        }
+        state.update(|work| {
+            work.sends = false;
+            let settled = work.settled.as_mut().filter(|settled| settled.card == card);
+            if let (Some(settled), Some(number)) = (settled, number) {
+                settled.at = number;
+            }
+        });
+        // Another window's came after these, and were left aside. With the
+        // connection lost instead, the page keeps what it shows.
+        let heard = state.with_untracked(|work| work.approved.clone());
+        if let Some(heard) = heard.filter(|heard| number.is_some() && heard.id == card) {
+            take_forms(&wb, &heard);
+        }
+    });
+}
+
+/// Sends the choices for the steps left if the background program has
+/// others (tracked): their card, and which ones they are once it has them.
+fn send_choices(wb: &Workbench) -> Option<(String, impl Future<Output = Told> + use<>)> {
+    let (approved, settled, forms) = left(wb)?;
+    let (daemon, project) = (wb.daemon()?, wb.project_path()?);
+    let (now, kind) = holds(wb)?;
     // Checking the images and finding the cells change them by themselves.
     let images = kind == GuidedKind::Immunofluorescence;
     let others = !images && settled.holds.other_choices(&now);
-    if others || ai_forms::other(&settled.forms, &forms).is_some() {
-        let _sent = daemon.call_in_order::<Value>(Call::ApprovedChoices {
-            project,
-            approved: approved.id,
-            holds: now,
-            plans: ai_plans::plans(wb, card),
-            forms,
-        });
+    if !others && forms.iter().all(|form| settled.forms.contains(form)) {
+        return None;
     }
+    let mut plans = untracked(|| ai_plans::plans(wb, &approved.card));
+    plans.retain(|plan| !settled.unread.contains(&plan.step));
+    let card = approved.id.clone();
+    let sent = daemon.call_in_order(Call::ApprovedChoices {
+        project,
+        approved: approved.id,
+        holds: now.clone(),
+        plans: plans.clone(),
+        forms: forms.clone(),
+    });
+    wb.guide.ai_work.update(|work| {
+        work.settled = Some(Settled {
+            holds: now,
+            plans,
+            forms,
+            ..settled
+        });
+    });
+    Some((card, sent))
+}
+
+type Told = anyhow::Result<Option<u32>>;
+
+/// The project closes, or Sandhill quits: what is still to be said is.
+pub(crate) fn leaves(wb: &Workbench) {
+    let _sent = untracked(|| send_choices(wb));
 }
 
 /// Both cards, as the project opens or its connection is back. One that
@@ -909,6 +991,17 @@ pub(super) fn attribution(
 pub(super) fn goes_on(wb: &Workbench, step: GuidedStepId) -> bool {
     let work = wb.guide.ai_work;
     work.with_untracked(|work| work.starts(step).is_some_and(|card| card.settled))
+}
+
+/// Whether an approved step follows the one that runs, and needs no window.
+pub(super) fn goes_on_after(wb: &Workbench) -> bool {
+    let kind = wb.with_quick_untracked(|q| q.analysis.as_ref().map(|analysis| analysis.kind));
+    let next = wb.guide.ai_work.with_untracked(|work| {
+        let card = work.approved.as_ref()?;
+        card.waits.first().copied()
+    });
+    let alone = kind.flatten().zip(next);
+    alone.is_some_and(|(kind, next)| kind.goes_on_alone(next))
 }
 
 /// Stop Kernels and Close: an approved step that this window has and that
@@ -1901,6 +1994,7 @@ mod tests {
             waits: waits.to_vec(),
             settled: false,
             forms: Vec::new(),
+            chosen: 1,
         };
         let mut work = Work::default();
         work.hears(Some(card(Some(quality), &[clusters])));

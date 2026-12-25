@@ -1280,11 +1280,16 @@ its form as you press Run and gives it to the daemon with the card
 (`GuideStepPlan`), and what the forms held besides (`GuideStepForm`). With the
 project closed the daemon starts the next step with it. A window that opens
 meanwhile puts the forms back on their pages, so the steps it starts itself are
-asked for with the same choices. Change one in the window after Run, and the
-steps not yet begun use it, as they always did; a window that closes gives the
-daemon its last choices (`approved_choices`), so a step comes out the same with
-the window open or closed. A lost connection undoes no such choice: the window
-puts back its own, not the one from Run. A step waits until you open the project
+asked for with the same choices. Change one after Run, and the steps not yet
+begun use it, as they always did. Until the second reading (2026-12-25) the
+window gave the daemon its last choices as it closed: a connection lost just
+before the running step ended left the next one with those from Run. Now each
+goes to the daemon as it is made (`approved_choices`), from any window that has
+the project open, and the others put it on their pages: a step comes out the same
+with the window open, closed, crashed or cut off, and whichever window starts
+it. What is changed while the connection is lost can't reach the daemon. It is
+kept and sent when the project is open again, if the step still waits; one that
+began meanwhile is shown with the choices it ran with. A step waits until you open the project
 only when the record holds something that the window which spoke last didn't
 know, as after a change in a second window.
 
@@ -1332,9 +1337,9 @@ every Guide while the project is closed.
   tells an agent from a window only by what a connection has said, and doesn't
   stop that. It was so before this phase, and such an agent can also run R itself,
   without the Guide.
-- A window that is gone without closing (a crash, or its connection lost for
-  good) can't say what was changed in it since Run. The later steps then use the
-  choices from Run.
+- What is changed on a page after its connection was lost reaches only a step that
+  still waits when it is back. The line about the lost connection says that the
+  steps go on with the choices made so far.
 - After an update of Sandhill in between, a form that the new version doesn't
   read whole isn't used: the step doesn't start, and the agent and the page say
   so.

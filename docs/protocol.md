@@ -3645,14 +3645,15 @@ of it also when the project is closed.
 | Method | Params | Result |
 |---|---|---|
 | `approved_guide_run` | `project` | `GuideApproved` or null, for a window that opens the project |
-| `approved_choices` | `project`, `approved`, `holds`, `plans?`, `forms?` | null; a window that closes says the choices made in it since Run, for the steps left. `holds` is what that window knows of the Guide: with anything else in the record the next step waits. Taken only from the window that may start the next step, or from any window while none may |
+| `approved_choices` | `project`, `approved`, `holds`, `plans?`, `forms?` | a window says the choices made in it since Run, for the steps left, as each is made: `GuideApproved.chosen` with them, or null when they weren't taken. The last ones count, from whichever window. `holds` is what that window knows of the Guide: with anything else in the record the next step waits |
 | `take_approved_step` | `project`, `approved`, `step` | true for the one window that may start the next step, until it closes the project |
 | `approved_step_ended` | `project`, `approved`, `step`, `why?` | null; the step that this window may start can't, for `why`. The agent is told, and the steps after it are left out |
 
-`GuideApproved` is `{id, card, changes?, runs?, waits?, settled?, forms?}`: the
-step that runs, those after it, whether the first of those goes on without a
-window, and what the pages of the steps left held, for a window that shows
-others. The project's windows get each change as a
+`GuideApproved` is `{id, card, changes?, runs?, waits?, settled?, forms?,
+chosen}`: the step that runs, those after it, whether the first of those goes on
+without a window, what the pages of the steps left hold, for a window that shows
+others, and how often that has been said, so that a window doesn't take older
+ones for its own last. The project's windows get each change as a
 `guide_approved` request with it, or null once nothing is left; it needs no
 answer.
 
@@ -3665,9 +3666,9 @@ answer.
   by itself.
 - With no window there the daemon starts the next step itself, when Run settled
   what it asks for (`GuidedKind::goes_on_alone`) and the record's choices are
-  still those of that moment, or of the last `approved_choices`. It is the same R or Python, which it starts if need be, and
-  which stays between such steps and ends after the last. Any other step waits
-  for a window.
+  still those of that moment, or of the last `approved_choices`. It is the same
+  R or Python, which it starts if need be, and which stays between such steps
+  and ends after the last. Any other step waits for a window.
 - With the project open, the agent gets one answer once every step has ended.
   With the project closed, it is told as the last step that goes on ends, with
   `status: "waiting"` and the steps that still wait, if any; they have an answer

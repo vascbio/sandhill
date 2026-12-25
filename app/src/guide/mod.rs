@@ -287,6 +287,8 @@ impl Workbench {
         // An approved card's later steps, one after another.
         let approved_wb = self.clone();
         effect(move || crate::quick::guided::ai_work::go_on(&approved_wb));
+        let chosen_wb = self.clone();
+        effect(move || crate::quick::guided::ai_work::tells_choices(&chosen_wb));
         // Whether an AI helper is ready, for the session.
         let ready_wb = self.clone();
         let ready = computed(move || ready_wb.agents.explore_ready(&ready_wb.host));

@@ -811,14 +811,18 @@ impl Workbench {
 
     /// The connection ended under a run that goes on there.
     pub(crate) fn guided_connection_lost(&self) {
+        let more = ai_work::goes_on_after(self);
         self.update_quick(|q| {
             if still_busy(q).is_some() {
                 over(q);
-                q.error = Some(
+                let goes_on = if more {
+                    "The connection ended. The step goes on without it, and those after it with \
+                     the choices made so far: open this project again to follow them."
+                } else {
                     "The connection ended. The step goes on without it: open this project \
                      again to follow it."
-                        .into(),
-                );
+                };
+                q.error = Some(goes_on.into());
             }
         });
     }
