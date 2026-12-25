@@ -497,6 +497,7 @@ impl SessionHandle {
             kernel: begin.kernel,
             runs: begin.runs,
             probe_id: begin.probe_id,
+            probe_dropped: false,
             prelude: begin.prelude,
             busy: None,
             ark: begin.ark,
@@ -987,7 +988,12 @@ struct Actor {
     kernel: Option<crate::lifecycle::ProcessIdentity>,
     /// Keyed by the `msg_id` of the execute request.
     runs: HashMap<String, RunState>,
+    /// The question asked after a daemon restart, until it is answered: by
+    /// then every run from before it is over.
     probe_id: Option<String>,
+    /// The kernel dropped that question behind a run that was stopped or
+    /// failed, so it is to be asked again.
+    probe_dropped: bool,
     /// The `msg_id` of the code run at start (see `startup`), whose
     /// messages stay out of the journal: IRkernel echoes even silent code.
     prelude: Option<String>,
@@ -1076,6 +1082,8 @@ impl Actor {
                 _ = liveness.tick() => {
                     if !self.kernel_alive() {
                         self.finish(EXITED);
+                    } else if self.probe_dropped {
+                        self.probe_again().await;
                     }
                 }
             }
@@ -1829,6 +1837,9 @@ impl Actor {
             if status.execution_state == ExecutionState::Idle && parent == self.prelude {
                 self.prelude = None;
             }
+            if status.execution_state == ExecutionState::Idle && self.probe_dropped {
+                self.probe_again().await;
+            }
             if status.execution_state == ExecutionState::Idle
                 && let Some(run) = parent.as_deref().and_then(|p| self.runs.get_mut(p))
             {
@@ -1920,12 +1931,18 @@ impl Actor {
         let Some(parent) = msg.parent_header.as_ref().map(|h| h.msg_id.clone()) else {
             return;
         };
-        // Any answer says that the runs before it are over: IRkernel drops
-        // this question too when one of them failed, and says so in a reply
-        // of another name (`kernel_reply`).
+        // Its answer says that the runs before it are over. IRkernel drops
+        // this question too when one of them failed or was stopped, and says
+        // so in a reply of another name (`kernel_reply`). It isn't done
+        // dropping then, and would drop the user's next run: that run ends
+        // with its idle status, which comes after.
         if self.probe_id.as_ref() == Some(&parent) {
-            self.probe_id = None;
-            self.finish_recovered_runs();
+            if matches!(msg.content, JupyterMessageContent::KernelInfoReply(_)) {
+                self.probe_id = None;
+                self.finish_recovered_runs();
+            } else {
+                self.probe_dropped = true;
+            }
             return;
         }
         match msg.content {
@@ -2024,6 +2041,14 @@ impl Actor {
             }
             _ => {}
         }
+    }
+
+    /// Asks the dropped question again: once the kernel is idle, or, should
+    /// that status be missed, at the next look at the kernel.
+    async fn probe_again(&mut self) {
+        let probe = JupyterMessage::new(KernelInfoRequest {}, None);
+        self.probe_id = Some(probe.header.msg_id.clone());
+        self.probe_dropped = self.conn.shell.send(probe).await.is_err();
     }
 
     fn finish_recovered_runs(&mut self) {

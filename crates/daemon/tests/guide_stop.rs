@@ -6,6 +6,7 @@
 
 use crate::common;
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -162,14 +163,40 @@ async fn stop_ends_a_run_in_python_at_any_moment() {
     }
 }
 
+/// Has IRkernel stop at the file `held`, until it is gone, once it has dropped
+/// the first of what waits behind a stopped run. It drops what comes in then
+/// too, which on a busy computer was the user's next run.
+fn holds(held: &Path) -> String {
+    format!(
+        r#"local({{
+  drop <- environment(getOption("jupyter.base_display_func"))$abort_queued_messages
+  kernel <- environment(environment(drop)$.drop)
+  one <- get("abort_shell_msg", envir = kernel)
+  first <- function() {{
+    assign("abort_shell_msg", one, envir = kernel)
+    one()
+    file.create({held})
+    while (file.exists({held})) Sys.sleep(0.05)
+  }}
+  assign("abort_shell_msg", first, envir = kernel)
+}})"#,
+        held = serde_json::json!(held)
+    )
+}
+
 /// A daemon that starts again takes the kernel back in the middle of a run
 /// that the one before it sent. Stop ends that run too, though this daemon
 /// never saw it begin, and the kernel hears what comes after it: Ark took
-/// the new connection for a copy of the old one, and never answered again.
+/// the new connection for a copy of the old one, and never answered again,
+/// and IRkernel dropped a run sent before it was done with the stopped one.
 async fn goes_on_after_a_restart(name: &str, code: &str, stop: bool) {
     eprintln!("testing {name}, stopped: {stop}");
     let mut kernel = Kernel::start(name).await;
-    kernel.works("1 + 1").await;
+    let held = kernel._dir.path().join("held");
+    let spec = common::find_kernel(name, None).await.unwrap().kernelspec;
+    let irkernel = spec.argv.iter().any(|arg| arg.contains("IRkernel"));
+    let first = if irkernel { &holds(&held) } else { "1 + 1" };
+    kernel.works(first).await;
     let (run, _) = kernel.execute(code).await;
     tokio::time::sleep(Duration::from_secs(1)).await;
     kernel.session.detach();
@@ -180,6 +207,17 @@ async fn goes_on_after_a_restart(name: &str, code: &str, stop: bool) {
     let mut events = kernel.session.subscribe();
     if stop {
         kernel.session.stop_run(&run).await.unwrap();
+    }
+    if stop && irkernel {
+        let started = Instant::now();
+        while !held.exists() {
+            assert!(started.elapsed() < SOON, "IRkernel dropped nothing");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let early = ended(&run, &mut events);
+        let early = tokio::time::timeout(Duration::from_secs(1), early).await;
+        assert!(early.is_err(), "the run was over before IRkernel was");
+        std::fs::remove_file(&held).unwrap();
     }
     ended(&run, &mut events).await;
     kernel.works("1 + 1").await;
