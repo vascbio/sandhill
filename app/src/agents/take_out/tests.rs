@@ -157,37 +157,37 @@ fn a_repeated_passage_is_found_where_the_hunk_says() {
     );
 }
 
+/// A notebook of a code cell, "first", and a markdown cell under it.
+fn notebook(code: &str, markdown: &str) -> String {
+    let notebook = serde_json::json!({
+        "cells": [
+            {"cell_type": "code", "execution_count": null, "id": "first", "metadata": {},
+             "outputs": [], "source": code},
+            {"cell_type": "markdown", "id": "note", "metadata": {}, "source": markdown}
+        ],
+        "metadata": {}, "nbformat": 4, "nbformat_minor": 5
+    });
+    serde_json::to_string_pretty(&notebook).unwrap() + "\n"
+}
+
+/// A change to its first cell, whose hunks name the cell.
+fn first_cells_change() -> Change {
+    let mut cell = change("x = 1\n", "x = 2\ny = x * 3\n");
+    let named = |line: &str| match line.starts_with("@@") {
+        true => format!("{line} cell first\n"),
+        false => format!("{line}\n"),
+    };
+    cell.diff = cell.diff.lines().map(named).collect();
+    cell
+}
+
 /// Sandhill's own `edit_cell` on a notebook's cell (Codex's way of
 /// editing the open notebook): undone in that cell, the notebook written
 /// back in nbformat's layout.
 #[test]
 fn a_notebook_cells_change_is_undone_in_that_cell() {
-    let notebook = |code: &str| {
-        let mut text = serde_json::to_string_pretty(&serde_json::json!({
-            "cells": [
-                {"cell_type": "code", "execution_count": null, "id": "first", "metadata": {},
-                 "outputs": [], "source": code},
-                {"cell_type": "markdown", "id": "note", "metadata": {}, "source": "x = 2"}
-            ],
-            "metadata": {}, "nbformat": 4, "nbformat_minor": 5
-        }))
-        .unwrap();
-        text.push('\n');
-        text
-    };
-    let mut cell = change("x = 1\n", "x = 2\ny = x * 3\n");
-    cell.diff = cell
-        .diff
-        .lines()
-        .map(|l| {
-            if l.starts_with("@@") {
-                format!("{l} cell first\n")
-            } else {
-                format!("{l}\n")
-            }
-        })
-        .collect();
-    let now = notebook("x = 2\ny = x * 3\n");
+    let cell = first_cells_change();
+    let now = notebook("x = 2\ny = x * 3\n", "x = 2");
     let Ok(Back::Text(back)) = undo("/p/a.ipynb", &now, std::slice::from_ref(&cell)) else {
         panic!("not undone");
     };
@@ -197,7 +197,7 @@ fn a_notebook_cells_change_is_undone_in_that_cell() {
     assert_eq!(nb.cells[1].source, "x = 2");
     // Its cell's text changed since: left.
     assert_eq!(
-        undo("/p/a.ipynb", &notebook("z = 0\n"), &[cell]),
+        undo("/p/a.ipynb", &notebook("z = 0\n", "x = 2"), &[cell]),
         Err(Why::Changed)
     );
 }
@@ -313,32 +313,8 @@ fn a_file_with_windows_line_ends_keeps_them() {
 /// Sandhill's own `edit_cell` made again in that cell.
 #[test]
 fn a_notebook_cells_change_is_made_again_in_that_cell() {
-    let notebook = |code: &str| {
-        let mut text = serde_json::to_string_pretty(&serde_json::json!({
-            "cells": [
-                {"cell_type": "code", "execution_count": null, "id": "first", "metadata": {},
-                 "outputs": [], "source": code},
-                {"cell_type": "markdown", "id": "note", "metadata": {}, "source": "x = 1"}
-            ],
-            "metadata": {}, "nbformat": 4, "nbformat_minor": 5
-        }))
-        .unwrap();
-        text.push('\n');
-        text
-    };
-    let mut cell = change("x = 1\n", "x = 2\ny = x * 3\n");
-    cell.diff = cell
-        .diff
-        .lines()
-        .map(|l| {
-            if l.starts_with("@@") {
-                format!("{l} cell first\n")
-            } else {
-                format!("{l}\n")
-            }
-        })
-        .collect();
-    let now = notebook("x = 1\n");
+    let cell = first_cells_change();
+    let now = notebook("x = 1\n", "x = 1");
     let again = redo("/p/a.ipynb", Some(&now), std::slice::from_ref(&cell)).unwrap();
     let nb = crate::notebook::parse("/p/a.ipynb", &again).unwrap();
     assert_eq!(nb.cells[0].source, "x = 2\ny = x * 3\n");
