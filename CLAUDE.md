@@ -119,6 +119,9 @@ its date.
   what failed and the line that runs only those again, the ten slowest,
   and how many were skipped, which and why, here and on GitHub's summary
   page (Juanjose, 2026-12-24 and 2026-12-25).
+  Each side's big tests are one program, `tests/all.rs`: a new test file
+  gets its `mod` line there, and `tools/test.sh --test all plots::` runs one
+  file's tests (Juanjose, 2026-12-25).
   A test finds only the agents it makes itself, on the `PATH` it gives;
   the few that need a real one skip unless `SANDHILL_TEST_CODEX` or
   `SANDHILL_TEST_CLAUDE` names it (Juanjose, 2026-12-22).
@@ -165,7 +168,7 @@ its date.
   doesn't wait (Juanjose, 2026-12-25). If main moves after it, run again
   only the tests that the new commits or your changes to meet them touch.
 - Which test a change gets (Juanjose, 2026-12-25,
-  `docs/design/slimmer-tests-plan.md`):
+  `docs/design/done/slimmer-tests-plan.md`):
   - What code alone decides gets a small test beside it. A sentence or a
     state of a page is a row in that page's table test.
   - A big test (the daemon, R or Python, a window) is for what a small one
@@ -205,7 +208,7 @@ The plans are history: where they differ from this file or
 - `docs/design/done/cell-map-plan.md`: the cell map, a UMAP drawn by the Mac's graphics card in a tab: colours by a column or a gene, picking cells, saving a figure.
 - `docs/design/less-code-plan.md`: removing code and files that Sandhill does not use. Open: phase 5, which waits on nsh.
 - `docs/design/property-tests-plan.md`: property tests for past bugs and the rules the code relies on.
-- `docs/design/slimmer-tests-plan.md`: slimmer tests: the full run side by side, waste and repeats out, and when a change needs a big test. Open: step 5.
+- `docs/design/done/slimmer-tests-plan.md`: slimmer tests: the full run side by side, waste and repeats out, one test program for each side, and when a change needs a big test.
 - `docs/design/report-slides-plan.md`: the Bulk Guides' Report step: slides and scripts, and figures placed as the steps saved them.
 - `docs/design/done/remove-plots-pane-plan.md`: no Plots pane: a plot stays where it was drawn and opens in the plot window.
 - `docs/design/done/experiment-design-plan.md`: Experiment design, the Bulk Guides' first step before sequencing, and the facility's sheet.

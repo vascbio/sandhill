@@ -37,7 +37,7 @@ jobs:
     runs-on: macos-15
     env:
       # Both Clippy and Cargo's test profile use the dev settings. Omit debug
-      # info to fit all the test programs, and let rust-cache key on this setting.
+      # info to save time and disk, and let rust-cache key on this setting.
       CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@v7

@@ -1,5 +1,5 @@
 """The part of tools/test.sh that runs the tests, given cargo test's arguments
-(docs/design/slimmer-tests-plan.md, section 2.2). Needs Python 3.9 and nothing
+(docs/design/done/slimmer-tests-plan.md, section 2.2). Needs Python 3.9 and nothing
 installed.
 
 Cargo builds the test programs, and each names its tests. A crate's small

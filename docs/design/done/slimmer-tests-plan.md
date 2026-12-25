@@ -4,10 +4,10 @@ Written on 2026-12-25 for Juanjose, who asked that day to slim down the 800 or
 so big tests ("把那约 800 项大的测试精简一下") and then all of them
 ("将所有测试都精简一下"). **His answer (Q1836, 2026-12-25): B**, the way of
 running, the waste and the repeats: steps 1 to 5 of section 7, each merged
-alone. Status: steps 1 to 4 are built (sections 11 to 14); step 5 is open.
+alone. Status: all five are built (sections 11 to 15), on the same day.
 
 The page for him, in Chinese:
-[`ui/slimmer-tests/index.html`](ui/slimmer-tests/index.html).
+[`ui/slimmer-tests/index.html`](../ui/slimmer-tests/index.html).
 
 **Measured** marks what was timed on 2026-12-25 on Juanjose's Mac (20 cores) in
 a copy of main at bf133833, while two or three other threads were compiling:
@@ -875,3 +875,74 @@ final code. The 847 big tests that this step doesn't touch took 6,232 s and
   `no_figure_has_bold_text`, and PubOmixR's version. 147 were skipped and 27
   left out a part, the same ones as before.
 - **clippy** and `cargo fmt` are clean on the final code on both sides.
+
+## 15. Step 5 as built (2026-12-25)
+
+Each side's big tests are one program: `crates/daemon/tests/all.rs` with 90
+files and `app/tests/all.rs` with 154. No file moved, and Sandhill itself is
+unchanged. The eight files of `proto` and the one of `link` are small and stay
+programs of their own.
+
+| | Before | After |
+| --- | ---: | ---: |
+| Test programs, both sides | 260 | 18 |
+| … of them for big tests | 253 | 11 |
+| … on the disk | 51.2 GB | 0.73 GB |
+
+A folder that built the old programs keeps them until someone clears its
+`target` and `app/target`.
+
+**No test is lost.** Every program's own list of its tests was taken before and
+after: 3,875 names, 19 of them run only by hand. All are there after, the same
+19 by hand, and three are new: `every_file_is_named` on each side, and
+`a_joined_programs_tests_are_said_by_their_files` for the runner.
+
+**The guards of section 6:**
+- *A file that nobody names* fails `every_file_is_named`. Tried with a stray
+  file on each side.
+- *The environment.* Not a lock, as section 6 had it, but a process: under a
+  plain `cargo test`, a test that puts something in its environment starts
+  itself again alone (`common::ran_apart`, which `support::sandhilld` asks for
+  the screen tests). A lock would have kept what the app remembers of the first
+  test's home. It also doesn't help the daemon's eight files that change their
+  environment, since the other tests would not take it. `guide_bench::alone` is
+  gone, with its line in 120 places. Under `tools/test.sh` nothing changes: each
+  test had a process of its own and has it still.
+- *A test that starts its own program again by name* was one, in `attach.rs`.
+
+**What a run says stays as it was**: `plots::r_plots_show_up`, without the
+program's name. So the times kept from earlier runs still count, the tests that
+go by the clock still run last, and a skipped test has the name it had.
+
+**A slip on the way.** In the first full run three tests of `blots_control`
+passed, but had skipped themselves: each opens two analyses one after the
+other, and the lock had put the environment back in between. The names of the
+skipped tests, compared with step 3's, showed it. Both analyses are made before
+the app opens now, as in `guide_ai_bench`. No other test took the lock twice.
+
+**GitHub.** Its workflows call `tools/test.sh` with `--workspace`, `--locked`
+and `--no-fail-fast`, and no test by its file, so they stand as they are; one
+comment in `mac-app.yml` spoke of the many programs. The minutes saved there are
+still an estimate: nothing was pushed.
+
+**Runs**, on the final code with `tools/test.sh --both`:
+- 3,859 tests in 8.2 minutes, 116.9 added up; step 3's were 3,856 in 8.2 and
+  116.7. As section 7 said, step 5 changes nothing there.
+- 3,854 passed and 5 failed: the four known from steps 2 to 4, and
+  `documents_on_disk` once: a cell didn't run after Shift+Enter, most likely
+  because the key was lost while the cell was drawn again after a change on
+  disk. The test itself is unchanged; it passed in the first full run of this
+  step, and three times after. Not mended.
+- 147 were skipped and 27 left out a part, by name the same as in step 3's.
+- Under a plain `cargo test`: 32 tests of the daemon, the eight files among
+  them, and 35 of the app, from files that had never shared a program. All
+  passed but `own_lock`, which can't lock inside the lock that I run tests in,
+  and `agent_notes`, once, with 20 at a time: its card stayed after Dismiss,
+  most likely a press lost in the same way. It passed three times after. Not
+  mended.
+- **clippy** and `cargo fmt` are clean on the final code on both sides.
+- **For Linux** the workspace was checked with clippy too, on this Mac
+  (`cargo-zigbuild clippy --target x86_64-unknown-linux-musl --workspace
+  --all-targets -- -D warnings`). It refused one line of step 3, in
+  `step_runs/tables.rs`: a parameter that only a Mac uses. That is mended, and
+  no other step had any. The tests themselves were not run on Linux.

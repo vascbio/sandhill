@@ -6,6 +6,9 @@ other test as a process of its own, 16 at once or as many as the computer has
 cores (`SANDHILL_TESTS_AT_ONCE` or `-- --test-threads` says another number).
 `tools/test.sh --both` runs the daemon's side and the app's together.
 
+- The daemon's big tests are one program, `crates/daemon/tests/all.rs`, and
+  the app's another, `app/tests/all.rs`. A new test file gets a line there.
+  `tools/test.sh --test all plots::` runs one file's tests.
 - All of them run, whatever fails. It ends with the failed ones, the line that
   runs only those again, the ten slowest, and which tests were skipped and
   what was missing. On GitHub the last also goes to the run's summary page.
