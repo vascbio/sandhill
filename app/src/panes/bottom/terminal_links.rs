@@ -31,7 +31,10 @@ pub(super) fn open(wb: &Workbench, initial: &str, link: &Link) {
         return;
     };
     let wb = wb.clone();
-    let stat = daemon.call::<Vec<FileStat>>(Call::StatFiles { paths: vec![path] });
+    let stat = daemon.call::<Vec<FileStat>>(Call::StatFiles {
+        paths: vec![path],
+        pixels: false,
+    });
     wb.clone().task(async move {
         if stat
             .await

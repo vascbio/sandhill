@@ -474,6 +474,7 @@ async fn work_out(
     let stat: Vec<sandhill_proto::FileStat> = daemon
         .call(Call::StatFiles {
             paths: vec![path.clone()],
+            pixels: false,
         })
         .await
         .map_err(|_| Why::Unable)?;

@@ -134,7 +134,7 @@ Responses can arrive out of order; match them by `id`.
 | `read_log` | `bytes?` | `{path, text, size}`: whole lines from the end of the daemon's log, 64 KiB unless `bytes` says |
 | `stop_daemon` | | `null` is flushed before shutdown; app clients require an `attach --confirm-exit` bridge and confirm EOF plus its successful exit, not the reply alone; kernels and terminals remain independent |
 | `prepare_attach` | `build` | `{restart: bool}`; lifecycle-gated reuse/restart decision for `attach --start`, serialized against cleanup/uninstall |
-| `stat_files` | `paths` | `[{path, mtime_ms?, size?}]`; no `mtime_ms` when a file is missing; older daemons omit `size`, so use `read_bytes` metadata when enforcing a byte limit |
+| `stat_files` | `paths`, `pixels?` | `[{path, mtime_ms?, size?, pixels?}]`; no `mtime_ms` when a file is missing; with `pixels: true`, a PNG's, GIF's or JPEG's `[width, height]` as it is shown, read from the start of the file (older daemons leave it out); older daemons omit `size`, so use `read_bytes` metadata when enforcing a byte limit |
 | `list_agents` | | `[{kind, name, path?, version?, install}]` |
 | `agent_models` | `kind` | `[{id, label, default?, effort?, efforts?}]`: Codex's model list before a message, from `model/list`. A live conversation's model list replaces it. Sandhill supplies Claude Code's list. |
 | `agent_accounts` | | Read-only CLI-reported account identity and timestamped quota windows; never starts a conversation or extracts authentication tokens |

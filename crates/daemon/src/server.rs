@@ -1881,8 +1881,8 @@ impl Daemon {
                 self.stopping.store(true, Ordering::Release);
                 Value::Null
             }
-            Call::StatFiles { paths } => {
-                serde_json::to_value(blocking(move || Ok(files::stat(&paths))).await?)?
+            Call::StatFiles { paths, pixels } => {
+                serde_json::to_value(blocking(move || Ok(files::stat(&paths, pixels))).await?)?
             }
             Call::ListAgents => serde_json::to_value(crate::agents::list().await)?,
             Call::AgentModels { kind } => crate::agents::models(&kind).await?,

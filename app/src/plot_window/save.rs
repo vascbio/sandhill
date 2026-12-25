@@ -625,7 +625,10 @@ impl Save {
         if options.recipe {
             paths.push(recipe_path.clone());
         }
-        let stat = daemon.call::<Vec<FileStat>>(Call::StatFiles { paths });
+        let stat = daemon.call::<Vec<FileStat>>(Call::StatFiles {
+            paths,
+            pixels: false,
+        });
         let view = self.clone();
         let host = wb.host.clone();
         let language = wb.bottom.console.language_of(&item.session);

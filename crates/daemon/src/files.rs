@@ -358,12 +358,17 @@ pub(crate) fn save_file_copy(
     })
 }
 
-/// Modification times, for noticing changes made outside the app.
-pub fn stat(paths: &[String]) -> Vec<FileStat> {
+/// Modification times, for noticing changes made outside the app; with
+/// `pixels`, the size of each file that is a picture too.
+pub fn stat(paths: &[String], pixels: bool) -> Vec<FileStat> {
     paths
         .iter()
         .map(|path| {
-            let meta = resolve(path).ok().and_then(|p| std::fs::metadata(p).ok());
+            let at = resolve(path).ok();
+            let meta = at.as_ref().and_then(|p| std::fs::metadata(p).ok());
+            // Nothing but a regular file: opening a pipe would wait.
+            let file = meta.as_ref().filter(|m| pixels && m.is_file());
+            let file = file.and_then(|_| File::open(at?).ok());
             FileStat {
                 path: path.clone(),
                 mtime_ms: meta.as_ref().map(mtime_ms),
@@ -381,6 +386,7 @@ pub fn stat(paths: &[String]) -> Vec<FileStat> {
                         m.ctime_nsec()
                     )
                 }),
+                pixels: file.and_then(crate::pixels::of_file),
             }
         })
         .collect()

@@ -522,6 +522,7 @@ async fn check_search(client: &mut Client, session: &str, language: &str) {
     let times: Vec<sandhill_proto::FileStat> = client
         .call(Call::StatFiles {
             paths: vec![file.to_str().unwrap().into()],
+            pixels: false,
         })
         .await
         .unwrap();

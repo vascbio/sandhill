@@ -72,6 +72,7 @@ pub(crate) fn watch(wb: &Workbench) {
             let Ok(stats) = daemon
                 .call::<Vec<FileStat>>(Call::StatFiles {
                     paths: paths.clone(),
+                    pixels: false,
                 })
                 .await
             else {

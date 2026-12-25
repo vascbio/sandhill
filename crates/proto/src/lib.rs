@@ -3240,9 +3240,12 @@ pub enum Call {
         app_pid: Option<u32>,
     },
     /// Modification times of files, to notice changes made outside the app
-    /// (by an agent, say). Returns `Vec<FileStat>` in the same order.
+    /// (by an agent, say). Returns `Vec<FileStat>` in the same order; with
+    /// `pixels`, each picture's with its size.
     StatFiles {
         paths: Vec<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pixels: bool,
     },
     /// The coding agents this machine can run, and whether their CLIs are
     /// installed. Returns `Vec<AgentInfo>`.

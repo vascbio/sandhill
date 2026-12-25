@@ -288,4 +288,8 @@ pub struct FileStat {
     /// daemons report only its modification time and size.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub directory_revision: Option<String>,
+    /// A picture's width and height as it is shown, when the call asked for
+    /// them: a PNG's, a GIF's or a JPEG's, read from the start of the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pixels: Option<[u32; 2]>,
 }

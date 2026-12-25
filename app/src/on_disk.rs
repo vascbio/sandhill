@@ -94,6 +94,7 @@ pub(crate) fn watch(wb: &Workbench, path: String) {
             let Ok(stats) = daemon
                 .call::<Vec<FileStat>>(Call::StatFiles {
                     paths: vec![path.clone()],
+                    pixels: false,
                 })
                 .await
             else {
@@ -436,6 +437,7 @@ fn save_over(wb: &Workbench, path: String) {
     let load = wb.document_load();
     let stat = daemon.call::<Vec<FileStat>>(Call::StatFiles {
         paths: vec![path.clone()],
+        pixels: false,
     });
     let wb2 = wb.clone();
     wb.task(async move {
