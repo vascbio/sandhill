@@ -36,8 +36,9 @@ const FILE: &str = "run.json";
 /// 2: what a run makes is kept beside the results until its end (`staged`).
 /// An older Sandhill would write the record and leave the files there, so
 /// it must not go on with one. 3: a run can have two parts, and change only
-/// figures (`parts`).
-const VERSION: u32 = 3;
+/// figures (`parts`). 4: a run can draw the figures that a step's tables
+/// lack.
+const VERSION: u32 = 4;
 
 /// R says so before it draws; the figures after it need them too.
 const MISSING: &str = "Missing R packages:";
@@ -390,7 +391,9 @@ impl RunFile {
     /// first.
     fn place(&self) -> GuidedStepId {
         let first = match &self.start.work {
-            StepRunWork::Step | StepRunWork::Cutoffs { .. } => self.start.step,
+            StepRunWork::Step | StepRunWork::Cutoffs { .. } | StepRunWork::Missing => {
+                self.start.step
+            }
             StepRunWork::Redraw { steps } => {
                 let mut all = self.before.iter().map(|step| step.id);
                 all.find(|id| steps.contains(id))
@@ -448,7 +451,8 @@ impl RunFile {
         let again =
             |request: &QuickRequest| start.requests.iter().any(|r| same_request(request, r));
         match (self.work(), start.work.kind()) {
-            (StepRunKind::Step, StepRunKind::Step) => self.start.step == start.step,
+            (StepRunKind::Step, StepRunKind::Step)
+            | (StepRunKind::Missing, StepRunKind::Missing) => self.start.step == start.step,
             (StepRunKind::Cutoffs, StepRunKind::Cutoffs) => true,
             (StepRunKind::Redraw, StepRunKind::Redraw)
             | (StepRunKind::Figure, StepRunKind::Figure) => self.start.requests.iter().all(again),
@@ -466,6 +470,7 @@ impl RunFile {
             StepRunKind::Cutoffs => ("The new cutoffs and their figures".to_owned(), true),
             StepRunKind::Redraw => ("The figures drawn again".to_owned(), true),
             StepRunKind::Figure => ("The figure from the Signal".to_owned(), false),
+            StepRunKind::Missing => ("The missing figures".to_owned(), true),
         };
         if let Some(why) = unwritten {
             let not = if many { "aren't" } else { "isn't" };
@@ -561,14 +566,20 @@ impl RunFile {
         }
         // Said once, above the first of the run's lines.
         let author = self.start.author.as_ref();
-        let adds = Adds::of(
-            Path::new(&self.project),
+        let mut adds = Adds::of(
+            self.root(),
             request,
             whose,
             &mut result,
             author.filter(|_| self.answers.is_empty()),
             at_ms,
         )?;
+        if self.work() == StepRunKind::Missing
+            && let Some(made) = self.itself().and_then(|step| step.undrawn.as_ref())
+        {
+            let own = adds.map(|adds| adds.of_tables(self.root(), made.script));
+            adds = own.transpose()?;
+        }
         self.goes_on(result.clone(), adds, at_ms)?;
         Ok(Some(result))
     }
@@ -601,8 +612,9 @@ impl RunFile {
         let figure = step
             .zip(request)
             .filter(|(_, request)| matches!(request, QuickRequest::Plot { .. }));
-        // Those drawn again are of several steps, and stand by themselves.
-        let missing = missing && self.work() != StepRunKind::Redraw;
+        // Each of those drawn again, or that were missing, stands by itself.
+        let alone = matches!(self.work(), StepRunKind::Redraw | StepRunKind::Missing);
+        let missing = missing && !alone;
         let Some((step, request)) = figure.filter(|_| !missing) else {
             self.ends(StepRunHow::Failed, Some(problem), at_ms);
             return Ok(());
@@ -737,6 +749,7 @@ impl RunFile {
             StepRunHow::Finished if self.work() == StepRunKind::Figure => {
                 unsaved = self.write_figure()?;
             }
+            _ if self.work() == StepRunKind::Missing => unsaved = self.write_missing(end)?,
             _ if !self.work().is_step() => unsaved = self.write_drawn()?,
             StepRunHow::Finished => {
                 let number = self.write_step(end)?;
@@ -836,7 +849,16 @@ impl RunFile {
                     }
                 }
                 StepRunHow::Failed | StepRunHow::KernelEnded | StepRunHow::Unfinished => {
+                    // The tables that lack figures are whole, whether they
+                    // are its own or of the run before it.
+                    let own = step_result::step_mut(analysis, place);
+                    let undrawn = own.and_then(|step| step.undrawn.take());
                     step_result::outdate_stopped(analysis, place);
+                    if self.staged.is_some()
+                        && let Some(step) = step_result::step_mut(analysis, place)
+                    {
+                        step.undrawn = undrawn;
+                    }
                 }
             }
             let now_ms = crate::journal::now_ms();

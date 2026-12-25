@@ -16,7 +16,7 @@ use super::*;
 use crate::quick::geo;
 use crate::quick::{
     archive, design, folder, guided, guided_python, install, own, pathway_libraries, python,
-    record, scsa, session_file, setup,
+    record, scsa, session_file, setup, step_undrawn,
 };
 use crate::quick::{env_actions, env_updates, environments, package_search, python_report};
 use crate::terminal::{Launch, chat, late};
@@ -1297,6 +1297,13 @@ impl Daemon {
         let root = PathBuf::from(projects::normalize(&project)?);
         Ok(serde_json::to_value(
             blocking(move || guided::inputs_status(&root)).await?,
+        )?)
+    }
+
+    pub(super) async fn drawable_figures(&self, project: String) -> Result<Value> {
+        let root = PathBuf::from(projects::normalize(&project)?);
+        Ok(serde_json::to_value(
+            blocking(move || step_undrawn::all_drawable(&root)).await?,
         )?)
     }
 

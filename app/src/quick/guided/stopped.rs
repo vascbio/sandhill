@@ -116,12 +116,14 @@ impl Halted {
     }
 
     /// The footer's line on a step that isn't done: "Stopped after 1m 12s.
-    /// Run it again to continue."
+    /// Run it again to continue." The page says what to do about figures.
     pub fn footer(self) -> String {
-        format!(
-            "Stopped after {}. Run it again to continue.",
-            crate::units::duration(self.after_ms)
-        )
+        let after = crate::units::duration(self.after_ms);
+        if self.tables {
+            format!("Stopped after {after}, before its figures were drawn.")
+        } else {
+            format!("Stopped after {after}. Run it again to continue.")
+        }
     }
 
     /// The page of a step that isn't done: what stopping did to its
@@ -556,6 +558,14 @@ mod tests {
             halted.page(true),
             "You stopped this step after 1m 12s, before it finished. Some of its files may \
              already be new and others not, so run it again before using its results."
+        );
+        let drawing = Halted {
+            tables: true,
+            ..halted
+        };
+        assert_eq!(
+            drawing.footer(),
+            "Stopped after 1m 12s, before its figures were drawn."
         );
         let together = Halted {
             together: true,

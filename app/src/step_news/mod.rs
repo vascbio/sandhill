@@ -66,8 +66,8 @@ pub struct Memory {
 
 /// Whether a run's end is one that notifies: a step's own Run, which the
 /// analyst or an agent asked for. Not the reading of samples, which starts
-/// by itself, nor new cutoffs and figures drawn again, which follow a choice
-/// just made on the page. Recent has all of them.
+/// by itself, nor new cutoffs and figures drawn again or for the first time,
+/// which follow a press on the page. Recent has all of them.
 pub fn notifies(news: &StepRunNews) -> bool {
     let step = news.step.is_some_and(|step| step != GuidedStepId::Samples);
     news.kind == StepRunKind::Step && step

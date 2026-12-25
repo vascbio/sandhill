@@ -60,6 +60,9 @@ pub struct Runs {
     /// Why the background program doesn't say what goes on in the project,
     /// as when a newer Sandhill began its step.
     refused: Option<String>,
+    /// The steps whose missing figures can be drawn from their tables, once
+    /// the background program has said it (`undrawn`).
+    pub(super) drawable: Option<Vec<GuidedStepId>>,
 }
 
 impl Runs {
@@ -322,6 +325,10 @@ impl Workbench {
                 return;
             }
             wb.update_quick(over);
+            if kind == StepRunKind::Missing {
+                // Refused when the tables have changed: the page says so.
+                wb.guided_ask_drawable();
+            }
             if let Some(why) = &refused {
                 wb.guided_undone(why.clone());
             } else {
@@ -597,6 +604,7 @@ impl Workbench {
                     "The new cutoffs and their figures aren't saved yet".into()
                 }
                 (StepRunKind::Figure, _) => "The figure isn't saved yet".into(),
+                (StepRunKind::Missing, _) => "The missing figures aren't saved yet".into(),
                 _ => "The figures drawn again aren't saved yet".to_string(),
             };
             let error = format!("{what}: {why} Sandhill tries again when you open this project.");
@@ -733,6 +741,7 @@ impl Workbench {
             }
         }
         self.guided_load_owed();
+        self.guided_ask_drawable();
         if opened && !self.guide_selected() {
             self.update_quick(|q| q.runs.unseen = Some(run.id.clone()));
         } else {
@@ -816,6 +825,7 @@ impl Workbench {
 
     /// The Guide comes to the front, and shows how the run ended.
     pub(crate) fn guided_now_seen(&self) {
+        self.guided_ask_drawable();
         let unseen = self.with_quick_untracked(|q| q.runs.unseen.clone());
         if let Some(run) = unseen.flatten() {
             self.update_quick(|q| q.runs.unseen = None);
@@ -886,7 +896,7 @@ impl Workbench {
 fn place(run: &StepRun) -> Option<GuidedStepId> {
     match run.kind {
         StepRunKind::Step => Some(run.step.unwrap_or(GuidedStepId::Samples)),
-        StepRunKind::Cutoffs => run.step,
+        StepRunKind::Cutoffs | StepRunKind::Missing => run.step,
         StepRunKind::Redraw | StepRunKind::Figure => None,
     }
 }
@@ -901,12 +911,14 @@ fn undone(kind: StepRunKind, first: bool, what: &str) -> String {
         match kind {
             StepRunKind::Figure => " before the figure was drawn",
             StepRunKind::Cutoffs if !first => " before the new cutoffs were in",
+            StepRunKind::Missing => " while the missing figures were drawn",
             _ => " while the figures were drawn again",
         }
     };
     let stays = match kind {
         StepRunKind::Figure => "The figure wasn’t kept.",
         StepRunKind::Cutoffs if !first => "The cutoffs and the figures stay as they were.",
+        StepRunKind::Missing => "Those drawn by then stay.",
         _ => "The figures not drawn yet stay as they were.",
     };
     format!("{what}{when}. {stays}")
@@ -1052,6 +1064,14 @@ mod tests {
         let again = "Stopped. The figures not drawn yet stay as they were.";
         assert_eq!(says(StepRunKind::Cutoffs, true, "Stopped"), again);
         assert_eq!(says(StepRunKind::Redraw, false, "Stopped"), again);
+        assert_eq!(
+            says(StepRunKind::Missing, false, "Stopped"),
+            "Stopped. Those drawn by then stay."
+        );
+        assert_eq!(
+            says(StepRunKind::Missing, false, "R stopped"),
+            "R stopped while the missing figures were drawn. Those drawn by then stay."
+        );
         assert_eq!(
             says(StepRunKind::Figure, false, "R stopped"),
             "R stopped before the figure was drawn. The figure wasn’t kept."

@@ -88,6 +88,7 @@ fn only_a_steps_own_run_notifies() {
         StepRunKind::Cutoffs,
         StepRunKind::Redraw,
         StepRunKind::Figure,
+        StepRunKind::Missing,
     ] {
         assert!(!notifies(&StepRunNews { kind, ..news("a") }));
     }
@@ -324,7 +325,7 @@ fn a_server_is_named_and_an_older_programs_end_claims_nothing() {
 #[test]
 fn the_shorter_runs_are_said_in_recent() {
     use StepRunHow::{Finished, KernelEnded};
-    use StepRunLeft::{Nothing, Result, Tables};
+    use StepRunLeft::{Lost, Nothing, Result, Tables};
     let of = |kind, step, how, left| {
         let news = StepRunNews {
             kind,
@@ -345,6 +346,9 @@ fn the_shorter_runs_are_said_in_recent() {
         of(StepRunKind::Redraw, None, KernelEnded, Nothing),
         of(StepRunKind::Figure, changed, Finished, Result),
         of(StepRunKind::Figure, changed, KernelEnded, Nothing),
+        of(StepRunKind::Missing, changed, Finished, Result),
+        of(StepRunKind::Missing, changed, KernelEnded, Tables),
+        of(StepRunKind::Missing, changed, Finished, Lost),
         of(StepRunKind::Step, samples, Finished, Result),
         of(StepRunKind::Step, samples, KernelEnded, Nothing),
     ];
@@ -356,6 +360,9 @@ fn the_shorter_runs_are_said_in_recent() {
         "● Figures weren’t all drawn again",
         "Signal figure saved",
         "● Signal figure wasn’t saved",
+        "Find changed genes: figures drawn",
+        "● Find changed genes: figures still to be drawn",
+        "● Find changed genes: figures weren’t saved",
         "Your samples were read",
         "● Your samples weren’t read",
     ];

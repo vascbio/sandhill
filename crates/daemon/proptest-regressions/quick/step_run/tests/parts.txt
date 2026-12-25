@@ -8,3 +8,7 @@ cc 1e1057c7d6191a37a791fc7d32529c89cc19481264ab5bdd22973e1adfed740a # shrinks to
 cc 8ad695f6a98ab73d3b34d78b263ddc967a10db0dfe5bfd598b8ade89fcb007c1 # shrinks to runs = [(Changed, [])]
 cc e61680a7814de486a8bb63b8f988ba2c9a1d2a5b2a0b7a2bccf888f4db8c521e # shrinks to runs = [(Redraw, [Next(No), Answers, Next(No), Next(No), Next(No), Dies])]
 cc 079e533727aba7482a185035f81e7a18b79f1c4a7a8de47ed2af66bf6060568b # shrinks to runs = [(CutoffsAndColours, []), (Cutoffs, [Saves(0)])]
+cc 619eb38a8491ddbad42276119695d547a787d14294472bca126b1e31e6512ef6 # shrinks to runs = [(Changed, false, [Next(After), Answers, Next(No), Next(No), Next(After), Answers, Next(No), Dies]), (Missing, false, [])]
+cc e7db94e2f94dc09584ab7cdba97181525956192df1de09b4ac72d3b2f14457ef # shrinks to runs = [(Changed, false, [Next(After), Answers, Next(No), Next(No), Next(After), Answers, Next(No), Dies]), (Changed, false, [Next(After), Lacks])]
+cc 89fa073e575c3b73c7e0e67c68a7a14cde2df251affe44d8906a09419d074a56 # shrinks to runs = [(Changed, false, [Next(No), Answers, Next(No), Next(No), Next(No), Answers, Dies]), (Missing, false, [])]
+cc 5fa9e9632414d5b15143bcee95ed9c9f8780271ecfb7d69208371d05c7fe3e1b # shrinks to runs = [(Changed, false, [Next(No), Answers, Next(No), Next(No), Next(After), Answers, Dies]), (Changed, false, [Dies, Next(No)])]

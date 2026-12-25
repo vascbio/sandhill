@@ -87,7 +87,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Bumped whenever a change is not backwards compatible.
-pub const PROTOCOL_VERSION: u32 = 7;
+pub const PROTOCOL_VERSION: u32 = 8;
 
 pub const EVENT_RUN_STARTED: &str = "sandhill.run_started";
 pub const EVENT_RUN_FINISHED: &str = "sandhill.run_finished";
@@ -311,6 +311,13 @@ pub enum Call {
     SeenStepRun {
         project: String,
         run: String,
+    },
+    /// The steps of `project` whose saved tables lack figures that can be
+    /// drawn from them now ([`StepRunWork::Missing`]): nothing that the
+    /// tables were made from has changed since, nor the tables themselves.
+    /// Returns `Vec<GuidedStepId>`.
+    DrawableFigures {
+        project: String,
     },
     /// The runs of every project on the device, the ended ones until a
     /// window has shown how they did: `Vec<StepRunNews>`. From now on this

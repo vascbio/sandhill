@@ -33,11 +33,13 @@ pub fn finished(status: GuidedStatus) -> bool {
 
 /// A step that ran is out of date until it runs again, also one that only
 /// a changed choice had put out of date: Stop doesn't bring it back then.
+/// Nor are figures drawn from its tables any more.
 pub fn outdate(step: &mut GuidedStep) {
     if finished(step.status) {
         step.status = GuidedStatus::OutOfDate;
     }
     step.untried = None;
+    step.undrawn = None;
 }
 
 /// Its results are whole, and belong to the steps before it: it is done, or

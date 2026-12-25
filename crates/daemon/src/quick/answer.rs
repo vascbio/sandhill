@@ -172,6 +172,21 @@ impl Adds {
         }))
     }
 
+    /// For a figure of tables that `steps.R` makes itself, whose lines end
+    /// `since` bytes in: its own line, unless the run that made them put it
+    /// there before it ended. The script is then as that run would have
+    /// left it.
+    pub(crate) fn of_tables(mut self, root: &Path, since: u64) -> Result<Self> {
+        let script = std::fs::read(root.join("steps.R")).unwrap_or_default();
+        // Shorter by now: somebody has changed it.
+        if let Some(after) = script.get(since as usize..) {
+            let own = run::step_lines(&self.step, None)?;
+            let after = String::from_utf8_lossy(after);
+            self.lines = own.filter(|own| !after.contains(&**own));
+        }
+        Ok(self)
+    }
+
     /// Written once, however often it is asked for.
     pub(crate) fn write(&self, root: &Path) -> Result<()> {
         if let Some(lines) = &self.lines {

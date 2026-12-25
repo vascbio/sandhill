@@ -1155,6 +1155,33 @@ pub struct GuidedStep {
     /// anything else put it out of date, and in analyses from before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub untried: Option<GuidedUntried>,
+    /// Its tables came without all of their figures, which can still be
+    /// drawn from them. None once anything they were made from has changed,
+    /// and in analyses from before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undrawn: Option<Box<GuidedUndrawn>>,
+}
+
+/// The run that made a step's tables and ended before all of their figures
+/// were there (Juanjose, 2026-12-24): what tells whether they can be drawn
+/// from these tables, and what History says of the run once they are.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GuidedUndrawn {
+    /// The tables, by what they held.
+    pub tables: std::collections::BTreeMap<String, String>,
+    /// The samples' groups then, by their digest.
+    pub groups: String,
+    /// The steps before it that were done then.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on: Vec<GuidedStepId>,
+    /// How long `steps.R` was with the lines of the tables.
+    pub script: u64,
+    /// How long the tables took.
+    pub took_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<crate::GuideAuthor>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<crate::GuideChangeRow>,
 }
 
 /// Choices that no run has used yet, and what they put out of date
@@ -1198,6 +1225,7 @@ impl GuidedStep {
             history: Vec::new(),
             written: None,
             untried: None,
+            undrawn: None,
         }
     }
 

@@ -68,6 +68,7 @@ pub mod step_figures;
 pub mod step_kept;
 pub mod step_result;
 pub mod step_run;
+pub mod step_undrawn;
 mod undo;
 mod upgrades;
 

@@ -1111,6 +1111,7 @@ impl Daemon {
                 self.guided_python_readiness(kernel, project).await?
             }
             Call::GuidedInputs { project } => self.guided_inputs(project).await?,
+            Call::DrawableFigures { project } => self.drawable_figures(project).await?,
             Call::GuidedLocate {
                 project,
                 file,

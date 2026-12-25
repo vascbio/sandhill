@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use sandhill_daemon::quick::{folder, guided, step_result};
+use sandhill_daemon::quick::{folder, guided, step_result, step_undrawn};
 use sandhill_proto::{
     Call, GuidedKind, GuidedStatus, GuidedStepId, QuickCutoffs, QuickRequest, StepRunHow,
     StepRunStart, StepRunWork, draws_figure,
@@ -702,6 +702,252 @@ async fn a_report_written_before_the_figures_is_out_of_date() {
             assert_eq!(how(&window.ended().await), StepRunHow::Finished);
             assert_eq!(report(), GuidedStatus::OutOfDate, "a step's own: {own}");
         }
+    }
+}
+
+/// The steps whose missing figures the daemon offers to draw.
+async fn offered(it: &Tables, window: &Window) -> Vec<GuidedStepId> {
+    let project = it.world.project.clone();
+    let call = Call::DrawableFigures { project };
+    window.client.call(call).await.unwrap()
+}
+
+fn draws_missing(it: &Tables, window: &Window) -> StepRunStart {
+    let lacks = step_undrawn::missing(&it.step())
+        .into_iter()
+        .cloned()
+        .collect();
+    StepRunStart {
+        session: window.session.clone(),
+        step: Some(it.step),
+        words: "Drawing the missing figures…".into(),
+        work: StepRunWork::Missing,
+        requests: lacks,
+        ..Default::default()
+    }
+}
+
+/// The step cut off between its tables and its second figure by Stop, a
+/// lost R or an error, and its missing figures drawn from the tables that
+/// are there: the record, steps.R and every file are as one run would have
+/// left them. On the way, Stop, a lost R, a closed window or a killed
+/// daemon keep what was drawn by then.
+#[tokio::test]
+async fn missing_figures_are_drawn_from_the_tables() {
+    for mut it in tables(KIND).await {
+        let mut window = it.window().await;
+        it.undisturbed(&mut window).await;
+        let mut lines = 1;
+        for (cut, then) in [
+            ("stop", "stop"),
+            ("dies", "dies"),
+            ("fail", "close"),
+            ("stop", "kill"),
+        ] {
+            eprintln!("{cut}, then {then}");
+            assert!(offered(&it, &window).await.is_empty());
+            it.other_numbers();
+            let before = it.script();
+            if cut == "fail" {
+                it.put("fail", THEN[1]);
+                it.run(&window).await;
+            } else {
+                let run = it.held(&window, THEN[1]).await;
+                assert!(
+                    offered(&it, &window).await == [it.step],
+                    "the tables are there"
+                );
+                let why = it.try_start(&window, draws_missing(&it, &window)).await;
+                let why = why.unwrap_err().to_string();
+                assert!(why.contains("A step is running"), "{why}");
+                if cut == "stop" {
+                    it.world.stop(&window.client, &run).await;
+                } else {
+                    signal("-KILL", it.world.pid().await);
+                }
+            }
+            let ended = window.ended().await;
+            assert!(ended.first.is_some() && how(&ended) != StepRunHow::Finished);
+            for file in ["hold", "fail"] {
+                let _ = std::fs::remove_file(it.world.path(file));
+            }
+            lines += usize::from(cut == "stop");
+            assert_eq!(it.history(), (lines, cut == "stop"));
+            assert_eq!(drawn(&all_files(&it)), 0);
+            if cut == "dies" {
+                // Another R, with the project's tables read into it.
+                window = it.window().await;
+                it.reads_results(&window).await;
+            }
+
+            // The second of them waits, and the first is there afterwards.
+            assert_eq!(offered(&it, &window).await, [it.step]);
+            let asked = it.world.asked();
+            it.put("hold", THEN[1]);
+            let start = draws_missing(&it, &window);
+            let run = it.try_start(&window, start).await.unwrap().run.unwrap();
+            until("the second", || it.world.asked() == asked + 2).await;
+            assert_eq!(drawn(&all_files(&it)), 0, "all at the end");
+            match then {
+                "stop" => it.world.stop(&window.client, &run).await,
+                "dies" => signal("-KILL", it.world.pid().await),
+                "kill" => {
+                    it.world.kill().await;
+                    it.remove("hold");
+                    it.world.restart();
+                }
+                _ => {
+                    it.world.close(window).await;
+                    it.remove("hold");
+                    until_gone(&it).await;
+                    window = it.window().await;
+                }
+            }
+            let ended = match then {
+                "stop" | "dies" => window.ended().await,
+                _ => it.world.opened_after().await,
+            };
+            assert_eq!((&*ended.id, ended.step), (&*run.id, Some(it.step)));
+            if ["stop", "dies"].contains(&then) {
+                it.remove("hold");
+                assert_ne!(how(&ended), StepRunHow::Finished);
+                assert_eq!(drawn(&all_files(&it)), 1, "the first stays");
+                assert_eq!(ended.end.unwrap().figures.len(), 1);
+                let step = it.step();
+                assert_eq!(step.status, GuidedStatus::OutOfDate);
+                assert_eq!(it.history(), (lines, cut == "stop"), "no run of the step");
+                if then == "dies" {
+                    window = it.window().await;
+                    it.reads_results(&window).await;
+                }
+                assert_eq!(offered(&it, &window).await, [it.step]);
+                let asked = it.world.asked();
+                let start = draws_missing(&it, &window);
+                it.try_start(&window, start).await.unwrap().run.unwrap();
+                assert_eq!(how(&window.ended().await), StepRunHow::Finished);
+                assert_eq!(it.world.asked(), asked + 2, "only those that are missing");
+            } else {
+                assert_eq!(how(&ended), StepRunHow::Finished);
+                if then == "kill" {
+                    window = it.world.window().await;
+                }
+            }
+            lines += 1;
+            assert_eq!(it.history(), (lines, false));
+            let step = it.step();
+            let line = step.history.last().unwrap();
+            assert_eq!(step.last_run_ms, line.elapsed_ms);
+            assert!(step.last_run_ms.is_some() && !it.leftover());
+            assert!(offered(&it, &window).await.is_empty());
+
+            // Now all of it in one run.
+            let (left, files, script) = (it.left(), all_files(&it), it.script());
+            runs(&it, &mut window).await;
+            lines += 1;
+            assert_eq!(it.left(), left);
+            assert_eq!(all_files(&it), files);
+            let added = |from: &str, to: &str| {
+                let added = to.strip_prefix(from).expect("steps.R only grows");
+                let loads = |line: &&str| !line.contains(r#""action":"load""#);
+                let lines = added.lines().filter(loads).map(str::to_owned);
+                let mut lines: Vec<String> = lines.collect();
+                if cut == "fail" {
+                    // The figure that failed comes after the others.
+                    lines.sort();
+                }
+                lines
+            };
+            let whole = it.script();
+            assert_eq!(added(&before, &script), added(&script, &whole));
+        }
+    }
+}
+
+/// Once a table, a step before, the groups or the cutoffs are others than
+/// the tables were made with, their figures aren't offered, nor drawn when
+/// they are asked for all the same; also when that happens as they are
+/// drawn.
+#[tokio::test]
+async fn missing_figures_need_tables_in_date() {
+    for it in tables(KIND).await {
+        let mut window = it.window().await;
+        it.undisturbed(&mut window).await;
+        let run = it.held(&window, THEN[1]).await;
+        it.world.stop(&window.client, &run).await;
+        window.ended().await;
+        it.remove("hold");
+        let project = Path::new(&it.world.project).to_owned();
+        let table = project.join(&it.step().outputs[0]);
+        let (was, card) = (
+            std::fs::read(&table).unwrap(),
+            folder::card(&project).unwrap(),
+        );
+        let record = guided::read(&project).unwrap();
+        let start = draws_missing(&it, &window);
+        let save = |change: &dyn Fn(&mut sandhill_proto::GuidedAnalysis)| {
+            let mut analysis = record.clone();
+            change(&mut analysis);
+            guided::save(&project, analysis).unwrap();
+        };
+        for what in [
+            "table",
+            "gone",
+            "groups",
+            "cutoffs",
+            "step before",
+            "choice",
+        ] {
+            eprintln!("{what}");
+            match what {
+                "table" => {
+                    std::fs::write(&table, [&was, &b"mine\n"[..]].concat()).unwrap();
+                }
+                "gone" => std::fs::remove_file(&table).unwrap(),
+                "groups" => folder::change_card(&project, |mut card| {
+                    let other = sandhill_proto::QuickFactor::from_pairs(
+                        "group".into(),
+                        SAMPLES.map(|s| (s.into(), "one".into())).to_vec(),
+                    );
+                    card.factors = Some(sandhill_proto::Known::found(vec![other]));
+                    card
+                })
+                .unwrap(),
+                "cutoffs" => folder::change_card(&project, |mut card| {
+                    card.cutoffs = NEW;
+                    card
+                })
+                .unwrap(),
+                "step before" => {
+                    save(&|a| step_result::outdate_after(a, GuidedStepId::Samples));
+                }
+                _ => save(&|a| step_result::outdate_choices(a, GuidedStepId::Quality)),
+            }
+            assert!(offered(&it, &window).await.is_empty(), "{what}");
+            let refused = it.try_start(&window, start.clone()).await;
+            let why = refused.unwrap_err().to_string();
+            assert!(why.contains("Run the step again."), "{why}");
+            std::fs::write(&table, &was).unwrap();
+            folder::change_card(&project, |_| card.clone()).unwrap();
+            save(&|_| ());
+            assert_eq!(offered(&it, &window).await, [it.step], "{what}, back again");
+        }
+
+        // Changed as the last of them is drawn.
+        it.put("hold", THEN[2]);
+        let asked = it.world.asked();
+        it.try_start(&window, start).await.unwrap().run.unwrap();
+        until("the last", || it.world.asked() == asked + THEN.len()).await;
+        std::fs::write(&table, [&was, &b"mine\n"[..]].concat()).unwrap();
+        it.remove("hold");
+        let ended = window.ended().await;
+        assert_eq!(how(&ended), StepRunHow::Failed);
+        let why = ended.end.unwrap().error.unwrap();
+        assert!(why.contains("was not saved: the tables"), "{why}");
+        assert_eq!(drawn(&all_files(&it)), 0);
+        assert!(it.step().figures.is_empty() && !it.leftover());
+        // The step's own run makes it whole.
+        runs(&it, &mut window).await;
+        assert_eq!(it.step().status, GuidedStatus::Done);
     }
 }
 

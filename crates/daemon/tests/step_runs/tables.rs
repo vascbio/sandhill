@@ -438,6 +438,24 @@ impl Tables {
             .await
     }
 
+    /// The step's tables read into the window's R, as a project that opens
+    /// has them read.
+    pub(super) async fn reads_results(&self, window: &Window) {
+        let outputs = self.step().outputs.into_iter();
+        for file in outputs.filter(|file| file.ends_with(".csv")) {
+            let name = Path::new(&file).file_stem().unwrap().to_string_lossy();
+            let request = json!({"action": "load", "file": file, "name": name});
+            let load = Call::QuickRun {
+                session: window.session.clone(),
+                project: self.world.project.clone(),
+                request: serde_json::from_value(request).unwrap(),
+                guided_step: None,
+            };
+            window.client.call::<Value>(load).await.unwrap();
+            self.world.idle(window).await;
+        }
+    }
+
     pub(super) fn put(&self, name: &str, what: &str) {
         std::fs::write(self.world.path(name), format!("{what}\n")).unwrap();
     }

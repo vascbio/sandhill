@@ -443,6 +443,7 @@ impl Workbench {
                 wb.sc_load_asked(analysis, run.as_ref());
                 wb.guided_check_links();
                 wb.guided_join(run);
+                wb.guided_ask_drawable();
                 if let Some(why) = refused {
                     wb.guided_refused(why);
                 }

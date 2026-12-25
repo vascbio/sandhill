@@ -2181,11 +2181,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     // Not while a run is at them.
     if q.work.as_ref().is_none_or(|work| !work.stoppable()) {
         body = body.children(after_stop(s, step));
-        body = body.children(super::undrawn::line(&s.analysis, step).map(|said| {
-            line(said, p.muted)
-                .max_w(|| px(look::reading_measure()))
-                .test_id("figures-left")
-        }));
+        body = body.children(super::undrawn::on_page(s, step));
     }
     // The Install asked for beside it, as it goes and how it ended; it
     // stays once the line has gone ("Installed. Run the step again.").
@@ -2237,7 +2233,9 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
             }
             let running = super::running::running_step(q)
                 .is_some_and(|(running, _)| running == GuidedStepId::Pathways);
-            if running {
+            if let Some(drawing) = super::undrawn::drawing(q, id) {
+                body.child(drawing)
+            } else if running {
                 // Run closes the choices: one line says what runs
                 // (pathways-plan, as Find changed genes' F2).
                 let said =
@@ -2722,6 +2720,9 @@ fn changed_body(s: &Shown, step: &GuidedStep, mut body: View, busy: bool) -> (Vi
     let design = counts
         .as_ref()
         .and_then(|table| crate::quick::differential::summary_title(&q.de, &q.card, table));
+    if let Some(drawing) = super::undrawn::drawing(q, GuidedStepId::Changed) {
+        return (body.child(drawing), None);
+    }
     if super::running::running_step(q).is_some_and(|(id, _)| id == GuidedStepId::Changed) {
         let said = request
             .as_ref()

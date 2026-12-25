@@ -47,6 +47,7 @@ impl Work {
         match self.kind {
             StepRunKind::Redraw => REDRAW,
             StepRunKind::Cutoffs if self.first => REDRAW,
+            StepRunKind::Missing => MISSING,
             _ => plain(&self.words),
         }
     }
@@ -60,9 +61,8 @@ impl Work {
         };
         let leaves = match (self.kind, self.first) {
             (StepRunKind::Step, false) => "It will need to run again.",
-            (StepRunKind::Step, true) => {
-                "Its new tables stay, and it will need to run again for the figures."
-            }
+            (StepRunKind::Step, true) => "Its new tables stay, and its figures can be drawn later.",
+            (StepRunKind::Missing, _) => "Those drawn by then stay.",
             (StepRunKind::Cutoffs, false) => "The cutoffs and the figures stay as they are.",
             (StepRunKind::Cutoffs, true) | (StepRunKind::Redraw, _) => {
                 "Those not drawn yet stay as they are."
@@ -73,8 +73,9 @@ impl Work {
     }
 }
 
-/// What drawing figures again is called.
+/// What drawing figures again is called, and those that a step lacks.
 const REDRAW: &str = "Drawing the figures again";
+pub const MISSING: &str = "Drawing the missing figures";
 
 /// Stop, from the footer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -369,8 +370,7 @@ mod tests {
         assert_eq!(step(""), "Stop this step? It will need to run again.");
         assert_eq!(
             asks(StepRunKind::Step, "Drawing the plots…", true),
-            "Stop drawing the plots? Its new tables stay, and it will need to run again for the \
-             figures."
+            "Stop drawing the plots? Its new tables stay, and its figures can be drawn later."
         );
         assert_eq!(
             asks(
@@ -385,6 +385,14 @@ mod tests {
         let counted = "Drawing the figures again: 2 of 3…";
         assert_eq!(asks(StepRunKind::Cutoffs, counted, true), again);
         assert_eq!(asks(StepRunKind::Redraw, counted, false), again);
+        assert_eq!(
+            asks(
+                StepRunKind::Missing,
+                "Drawing the missing figures: 2 of 3…",
+                false
+            ),
+            "Stop drawing the missing figures? Those drawn by then stay."
+        );
         assert_eq!(
             asks(StepRunKind::Figure, "Drawing Signal at KLK3…", false),
             "Stop drawing Signal at KLK3? It won’t be kept."

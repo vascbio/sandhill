@@ -667,7 +667,7 @@ fn an_agents_card_goes_on_after_closing() {
     open_again(&mut app, &w);
     app.wait(Duration::from_secs(2)).unwrap();
     ran_for_the_agent(&w);
-    assert!(!app.screen().shows("id:guided-stop"));
+    assert!(!app.screen().matches("id:guided-stop").unwrap());
     close(app, w);
 }
 
@@ -716,7 +716,7 @@ fn stop_kernels_and_close_ends_an_agents_card() {
     open_again(&mut app, &w);
     ready(&mut app);
     app.wait(Duration::from_secs(3)).unwrap();
-    assert!(!app.screen().shows("id:guided-stop"));
+    assert!(!app.screen().matches("id:guided-stop").unwrap());
     assert_eq!(stands(&w, GuidedStepId::Clusters).1, 0);
     assert_eq!(told(&w).len(), 1);
     close(app, w);

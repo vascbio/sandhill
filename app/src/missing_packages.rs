@@ -1143,6 +1143,9 @@ fn inline_install(wb: &Workbench, place: &Place, a: &Attempt) -> View {
                 Place::Document(_) => "Installed.",
                 Place::Cell(_) => "Installed. Run the cell again.",
                 Place::Run(_) => "Installed. Run it again.",
+                Place::Guide(_, step) if wb.guided_draws_missing(*step) => {
+                    "Installed. Draw the missing figures now."
+                }
                 Place::Guide(..) => "Installed. Run the step again.",
                 Place::Explore(_) => "Installed. Run it again.",
             },

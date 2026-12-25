@@ -1175,6 +1175,48 @@ there too.** Built the same day; the rule is in `docs/decisions/window.md`.
   single-cell step has: once a run's new tables are in place, the mark is gone,
   and Stop gives nothing back.
 
+### Drawing only the missing figures (after phase 6)
+
+A step with tables and then figures that ended between the two had to run
+again whole, though its tables were good. **Juanjose, 2026-12-24: a button that
+draws just the figures it lacks.** Built the same day, protocol 8; the rule is
+in `docs/decisions/window.md`, and the page for Juanjose is
+[`ui/guide-background/missing-figures/index.html`](../ui/guide-background/missing-figures/index.html)
+(Chinese).
+
+- **Where:** Find changed genes, or regions, and Pathways: the steps that phase 4
+  gave two parts. On the step's page, and on the Report's for the steps before
+  it, which said nothing of missing figures until now.
+- **What it asks R for** is what the step's record says and the project lacks,
+  word for word, so the choices are those of the tables, whatever the page's
+  controls show by then.
+- **When it can't be offered.** As the tables go into the project, the step notes
+  what they were made from: each table's fingerprint, the samples' groups, and
+  which steps before it were done (`GuidedStep::undrawn`, `step_undrawn.rs`).
+  Whatever puts the step out of date takes the note away. The daemon compares
+  before it offers, as Run is pressed, and once more as it saves; the window
+  itself sees new groups and new cutoffs at once.
+- **A newer run of the step that ends before its own tables** leaves the button
+  there: the older tables are as they were.
+- **What it leaves** is what one run would have left: figures in the same order,
+  the same files, and in `steps.R` each figure's line after its tables' lines.
+  The step gets the one line in History that its first run didn't come to, with
+  the time of both; a run of missing figures that is stopped has none. Each
+  figure drawn by then stays.
+- **A figure that R can't draw** doesn't keep the others from being drawn, also
+  when it lacks a package.
+- **R lost between two requests** was told as "failed", with R's raw words once for
+  each figure that was left, because the daemon looks at R's process every two
+  seconds. It now looks at once when a request can't be sent. This was so since
+  phase 4.
+- **Pathways after new cutoffs** no longer comes back to its older result by a Stop:
+  new cutoffs count as a changed table, as they should have since Q1812.
+- **Tests.** `crates/daemon/tests/step_runs/figures.rs` (real R: cut off by Stop,
+  a lost R and an error; the missing figures stopped, lost, closed over, and the
+  daemon killed; the end compared with one whole run, file by file; and six
+  things that change, each refused), two properties in
+  `step_run/tests/parts.rs`, and `app/tests/step_runs_figures.rs` on the screen.
+
 ### Phase 6: the AI without the window (medium to large)
 
 - **Changes:** section 7.

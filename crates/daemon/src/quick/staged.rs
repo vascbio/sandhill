@@ -282,7 +282,7 @@ impl Stage {
     }
 
     /// Where the project's `file` is while it is kept beside.
-    fn file(&self, file: &str) -> PathBuf {
+    pub fn file(&self, file: &str) -> PathBuf {
         found(&self.homes(), file).unwrap_or_else(|| self.dir.join(file))
     }
 

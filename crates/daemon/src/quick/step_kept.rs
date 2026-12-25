@@ -9,7 +9,7 @@ use sandhill_proto::{
     GuidedFigure, GuidedKind, GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId,
     ImageComparison, QPCR_FOLD_CHANGES, QuickComparison, QuickCutoffs, QuickDeSettings,
     QuickDifferentialTable, QuickEnrichSettings, QuickPlot, QuickRequest, QuickResult,
-    qpcr_lasting_warnings,
+    draws_figure, qpcr_lasting_warnings,
 };
 use serde_json::Value;
 
@@ -375,9 +375,42 @@ impl Drawn {
 pub fn keep_drawn(analysis: &mut GuidedAnalysis, id: GuidedStepId, drawn: Drawn) {
     if let Some(step) = step_mut(analysis, id) {
         step.status = GuidedStatus::Done;
+        step.undrawn = None;
         drawn.put(step);
     }
     report_out_of_date(analysis);
+}
+
+/// Figures of `id` that its tables lacked, drawn from them, beside those
+/// that are there: in the order in which its run asked for them, so that
+/// the step is in the end as if that run had drawn them all.
+pub fn add_missing(step: &mut GuidedStep, drawn: &[(&QuickRequest, &QuickResult)]) {
+    let changed = step.id == GuidedStepId::Changed;
+    let (mut figures, mut counts) = (Vec::new(), Vec::new());
+    for request in &step.requests {
+        let QuickRequest::Plot { plot, table, .. } = request else {
+            continue;
+        };
+        let new = drawn.iter().find(|(asked, _)| *asked == request);
+        match new {
+            Some((_, result)) => figures.extend(result.figures.iter().cloned()),
+            None => {
+                let there = step.figures.iter().filter(|f| draws_figure(request, f));
+                figures.extend(there.cloned());
+            }
+        }
+        if changed && *plot == QuickPlot::Volcano {
+            let known = step.facts["comparisons"].as_array().into_iter().flatten();
+            let known = || known.clone().find(|row| row["table"] == **table).cloned();
+            let new =
+                new.map(|(_, result)| serde_json::json!({"table": table, "counts": result.facts}));
+            counts.extend(new.or_else(known));
+        }
+    }
+    step.set_figures(figures);
+    if changed {
+        step.facts["comparisons"] = Value::Array(counts);
+    }
 }
 
 /// New cutoffs of Find changed genes or regions, with its figures drawn
@@ -469,10 +502,9 @@ fn take_cutoffs(analysis: &mut GuidedAnalysis, cutoffs: QuickCutoffs) -> Vec<Qui
         .cloned()
         .collect();
     if let Some(pathways) = step_mut(analysis, GuidedStepId::Pathways)
-        && finished(pathways.status)
         && enrich_runs(&pathways.requests).any(|(_, s)| !s.choices.method.is_gsea())
     {
-        pathways.status = GuidedStatus::OutOfDate;
+        outdate(pathways);
     }
     report_out_of_date(analysis);
     plots

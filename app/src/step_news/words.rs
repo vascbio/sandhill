@@ -66,6 +66,15 @@ pub fn ended(news: &StepRunNews, end: &StepRunEnded) -> (String, bool) {
             () => "Figures weren’t all drawn again",
         }
         .into(),
+        (StepRunKind::Missing, step) => {
+            let name = step.map_or("The step", |step| step.label_in(news.guide));
+            match () {
+                () if unwritten => format!("{name}: figures aren’t saved yet"),
+                () if well => format!("{name}: figures drawn"),
+                () if some => format!("{name}: figures still to be drawn"),
+                () => format!("{name}: figures weren’t saved"),
+            }
+        }
         (StepRunKind::Step, None | Some(GuidedStepId::Samples)) => match () {
             () if unwritten => "What your samples hold isn’t saved yet",
             () if well => "Your samples were read",

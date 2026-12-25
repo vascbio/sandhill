@@ -20,6 +20,8 @@ Version 6 tells of the runs outside their project (`follow_step_runs`).
 Version 7 keeps an agent's card in the daemon until the analyst answers it
 (`asked_guide_run`), and begins no step in an agent's name without its
 approved card.
+Version 8 draws only the figures that a step's saved tables lack
+(`drawable_figures`).
 An app and a daemon of different
 versions don't work together: the app puts its own daemon in place, or says
 which of the two to update.
@@ -3527,6 +3529,7 @@ RT-qPCR and Western blot ask R.
 | `current_step_run` | `project` | `StepRun` or null: the run going on, or the last one until a window has shown how it ended |
 | `stop_step_run` | `project`, `run` | null; one that has ended stays as it is |
 | `seen_step_run` | `project`, `run` | null; the run is forgotten, unless its result still waits to be written |
+| `drawable_figures` | `project` | the steps whose saved tables lack figures that can be drawn from them now |
 | `follow_step_runs` | none | `[StepRunNews]`: every project's run, the ended ones until a window has shown them. From then on this connection is told each change |
 | `close_project` | `project` | the sessions that ended with it |
 
@@ -3541,6 +3544,14 @@ does itself. `end` is there once the result is in the
 project. `unwritten` says why it can't be put there now: the disk is full, or
 the project's drive is gone. The daemon tries again when it starts and when a
 window asks for the project's run.
+
+A run whose `work` is `missing` draws the figures that a step's saved tables
+lack, because the run that made them ended early (protocol 8). `requests` are
+those figures as the step's record has them, and nothing else. It is refused
+once a table's bytes, the steps before it, the samples' groups or the cutoffs
+aren't those the tables were made with: the step has to run again. The step
+keeps what tells this in `undrawn` until the last figure is there, and then has
+its line in History, with the time of both runs.
 
 The project's windows get each change as a `step_run` request with the
 `StepRun` as its parameters, which needs no answer. The one that started a run

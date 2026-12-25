@@ -40,6 +40,9 @@ pub enum StepRunWork {
     Redraw { steps: Vec<GuidedStepId> },
     /// A figure from the Signal, which Find changed regions keeps.
     Figure,
+    /// The figures that the step's saved tables still lack, as the run that
+    /// made the tables asked for them (Juanjose, 2026-12-24).
+    Missing,
 }
 
 impl StepRunWork {
@@ -49,6 +52,7 @@ impl StepRunWork {
             Self::Cutoffs { .. } => StepRunKind::Cutoffs,
             Self::Redraw { .. } => StepRunKind::Redraw,
             Self::Figure => StepRunKind::Figure,
+            Self::Missing => StepRunKind::Missing,
         }
     }
 }
@@ -62,6 +66,7 @@ pub enum StepRunKind {
     Cutoffs,
     Redraw,
     Figure,
+    Missing,
 }
 
 impl StepRunKind {

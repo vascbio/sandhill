@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use sandhill_proto::{
-    GuidedStatus, GuidedStepId, StepRunEnded, StepRunHow, StepRunLeft, StepRunNews,
+    GuidedStatus, GuidedStepId, StepRunEnded, StepRunHow, StepRunKind, StepRunLeft, StepRunNews,
 };
 use serde::{Deserialize, Serialize};
 
@@ -68,8 +68,12 @@ impl RunFile {
             }
             return told_by_the_record(&self.project, place, true);
         }
-        // A bench step's numbers are there before R draws them.
-        if self.first_kept().is_some() || own && step_kept::figures_only(self.kind, place) {
+        // A bench step's numbers are there before R draws them, and so are
+        // the tables whose missing figures were asked for.
+        if self.first_kept().is_some()
+            || self.work() == StepRunKind::Missing
+            || own && step_kept::figures_only(self.kind, place)
+        {
             return told(StepRunLeft::Tables);
         }
         if self.staged.is_none() {

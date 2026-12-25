@@ -12,6 +12,7 @@ use sandhill_proto::{
 };
 
 use super::*;
+use crate::quick::step_undrawn::{self, drawable, missing};
 
 const COUNTS: &str = "data/counts.tsv";
 
@@ -27,6 +28,8 @@ enum Asks {
     CutoffsAndColours,
     Redraw,
     Figure,
+    /// The figures that the first of these steps lacks which can have them.
+    Missing,
 }
 
 impl Asks {
@@ -245,6 +248,18 @@ fn start(asks: Asks, run: usize, root: &Path) -> Option<StepRunStart> {
                 ..start
             }
         }
+        Asks::Missing => {
+            let id = [GuidedStepId::Changed, GuidedStepId::Pathways]
+                .into_iter()
+                .find(|id| drawable(root, &record, &card, *id))?;
+            let lacks = missing(step_result::step(&record, id)?);
+            StepRunStart {
+                step: Some(id),
+                work: StepRunWork::Missing,
+                requests: lacks.into_iter().cloned().collect(),
+                ..start
+            }
+        }
         _ => return None,
     })
 }
@@ -454,6 +469,7 @@ fn asks() -> impl Strategy<Value = Asks> {
         2 => Just(Asks::CutoffsAndColours),
         2 => Just(Asks::Redraw),
         1 => Just(Asks::Figure),
+        3 => Just(Asks::Missing),
     ]
 }
 
@@ -487,6 +503,7 @@ proptest! {
                 continue;
             };
             let asked = start.clone();
+            let id = asked.step.unwrap_or(asks.step());
             let before = guided::read(sim.root()).unwrap();
             sim.starts(run, start);
             for event in events {
@@ -505,7 +522,7 @@ proptest! {
             prop_assert!(!sim.root().join(".sandhill/staged").exists());
             let record = guided::read(sim.root()).unwrap();
             let step = |record: &GuidedAnalysis| {
-                step_result::step(record, asks.step()).unwrap().clone()
+                step_result::step(record, id).unwrap().clone()
             };
             let (was, now) = (step(&before), step(&record));
             let first = sim.file.first.is_some();
@@ -513,14 +530,24 @@ proptest! {
             let left = sim.file.news(end.at_ms, None).end.unwrap().left.unwrap();
             let whole = end.how == StepRunHow::Finished;
             prop_assert_eq!(left == StepRunLeft::Result, whole);
-            prop_assert_eq!(left == StepRunLeft::Tables, first && !whole);
-            // Only a step's own run is in History, once.
+            let tables = first || asks == Asks::Missing;
+            prop_assert_eq!(left == StepRunLeft::Tables, tables && !whole);
+            // Only a step's own run is in History, once: with its tables,
+            // or with the last of its figures.
             let line = asks.is_step()
-                && matches!(end.how, StepRunHow::Finished | StepRunHow::Stopped);
+                && matches!(end.how, StepRunHow::Finished | StepRunHow::Stopped)
+                || asks == Asks::Missing && whole;
             prop_assert_eq!(now.history.len(), was.history.len() + usize::from(line));
-            if !asks.is_step() || end.how != StepRunHow::Finished {
+            if !(asks.is_step() || asks == Asks::Missing) || !whole {
                 prop_assert_eq!(was.last_run_ms, now.last_run_ms);
             }
+            // What a step lacks can be drawn from its tables from then on,
+            // however a later run of it ends that makes no others.
+            let card = folder::card(sim.root()).unwrap();
+            let lacks = !missing(&now).is_empty();
+            let can = lacks && (first || was.undrawn.is_some());
+            prop_assert_eq!(now.undrawn.is_some(), can);
+            prop_assert_eq!(drawable(sim.root(), &record, &card, id), can);
             if asks.is_step() {
                 let own = now.requests.starts_with(&asked.requests);
                 prop_assert_eq!(own, first, "{:?} {:?} {:?}", end, now.requests, asked.requests);
@@ -542,11 +569,20 @@ proptest! {
                     let was = step(&stopped);
                     prop_assert_eq!((now.status, &now.untried), (was.status, &was.untried));
                 }
+            } else if asks == Asks::Missing {
+                prop_assert_eq!(&now.requests, &was.requests);
+                let tables = |step: &GuidedStep| {
+                    let all = step.outputs.iter().filter(|file| file.ends_with(".csv"));
+                    all.cloned().collect::<Vec<_>>()
+                };
+                prop_assert_eq!(tables(&now), tables(&was));
+                prop_assert_eq!(now.outputs.len() > was.outputs.len(), whole);
+                prop_assert_eq!(now.status == GuidedStatus::Done, whole);
+                prop_assert!(now.figures.len() >= was.figures.len());
             } else {
                 // Nothing of them makes a step out of date, or finishes one.
                 prop_assert_eq!(now.status, was.status);
             }
-            let card = folder::card(sim.root()).unwrap();
             let ran = step_kept::ran_with(&step_result::step(&record, GuidedStepId::Changed)
                 .unwrap().requests).unwrap().clone();
             if let StepRunWork::Cutoffs { cutoffs, colours, .. } = &asked.work {
@@ -561,6 +597,233 @@ proptest! {
             let known = card.tables.iter().find(|t| t.name == ran.outputs[0].name);
             let known = known.and_then(|table| table.differential.clone());
             prop_assert_eq!(known.and_then(|d| d.comparison), Some(Known::found(comparison())));
+        }
+    }
+}
+
+/// A step's result, times and names of runs aside, with the script and
+/// every file of the results.
+type Left = (serde_json::Value, Vec<String>, Vec<(String, Vec<u8>)>);
+
+fn result(sim: &Sim, id: GuidedStepId) -> Left {
+    let root = sim.root();
+    let record = guided::read(root).unwrap();
+    let mut step = step_result::step(&record, id).unwrap().clone();
+    assert_eq!(step.last_run_ms.is_some(), !step.history.is_empty());
+    step.last_run_ms = None;
+    step.written = None;
+    step.history.retain(|line| line.stopped_ms.is_none());
+    for line in &mut step.history {
+        (line.at_ms, line.elapsed_ms) = (0, line.elapsed_ms.map(|_| 0));
+    }
+    let mut files = Vec::new();
+    for folder in ["results", "results/figures"] {
+        for file in fs::read_dir(root.join(folder)).unwrap().flatten() {
+            if file.path().is_file() {
+                let name = format!("{folder}/{}", file.file_name().to_string_lossy());
+                files.push((name, fs::read(file.path()).unwrap()));
+            }
+        }
+    }
+    files.sort();
+    let script = fs::read_to_string(root.join("steps.R")).unwrap();
+    let script = script.lines().map(str::to_owned).collect();
+    (serde_json::to_value(step).unwrap(), script, files)
+}
+
+/// What a run of `asks` leaves that nothing disturbs.
+fn whole(asks: Asks) -> &'static Left {
+    static EACH: [OnceLock<Left>; 2] = [const { OnceLock::new() }; 2];
+    EACH[usize::from(asks == Asks::Pathways)].get_or_init(|| {
+        let mut sim = world();
+        let start = start(asks, 2, sim.root()).unwrap();
+        sim.starts(2, start);
+        ends(&mut sim);
+        result(&sim, asks.step())
+    })
+}
+
+/// What the tables of a step were made from, or they themselves, changed.
+#[derive(Clone, Copy, Debug)]
+enum Changes {
+    /// The nth of its tables, and whether that is as it was again.
+    Table(usize, bool),
+    Groups(bool),
+    Cutoffs(bool),
+    /// A choice of the nth step before it, which no run has used, and back.
+    Choice(usize, bool),
+    /// The nth step before it ran again, or its data changed.
+    Before(usize),
+    /// Its own data changed.
+    Itself,
+}
+
+fn changes() -> impl Strategy<Value = Changes> {
+    prop_oneof![
+        3 => (0..3usize, any::<bool>()).prop_map(|(nth, back)| Changes::Table(nth, back)),
+        2 => any::<bool>().prop_map(Changes::Groups),
+        2 => any::<bool>().prop_map(Changes::Cutoffs),
+        3 => (0..3usize, any::<bool>()).prop_map(|(nth, back)| Changes::Choice(nth, back)),
+        1 => (0..3usize).prop_map(Changes::Before),
+        1 => Just(Changes::Itself),
+    ]
+}
+
+/// A run of `asks` that ends at the `figure`th of its figures.
+fn cut(asks: Asks, figure: usize, by: Happens) -> Sim {
+    let mut sim = world();
+    let start = start(asks, 2, sim.root()).unwrap();
+    sim.starts(2, start);
+    while sim.file.first_kept().is_none() {
+        assert!(sim.next(Killed::No));
+        sim.happens(Happens::Answers);
+    }
+    let figures = sim.file.requests().count() - sim.file.start.requests.len();
+    let upto = sim.file.start.requests.len() + figure % figures;
+    while sim.file.answers.len() < upto || sim.file.token.is_none() {
+        sim.happens(Happens::Answers);
+        assert!(sim.next(Killed::No));
+    }
+    sim.happens(by);
+    while sim.next(Killed::No) {
+        sim.happens(Happens::Answers);
+    }
+    sim
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: ProptestConfig::default().cases.div_ceil(4),
+        ..ProptestConfig::default()
+    })]
+
+    /// A run ended between its tables and its last figure, whatever ended
+    /// it, and those that it lacks drawn from the tables in as many runs as
+    /// that takes: in the end the project is as one run would have left it.
+    #[test]
+    fn missing_figures_make_what_one_run_would_have(
+        asks in prop_oneof![Just(Asks::Changed), Just(Asks::Pathways)],
+        figure in 0..3usize,
+        by in prop_oneof![
+            Just(Happens::Stop), Just(Happens::Dies), Just(Happens::Fails), Just(Happens::Lacks),
+        ],
+        runs in prop::collection::vec(prop::collection::vec(happens(), 0..16), 0..3),
+    ) {
+        let mut sim = cut(asks, figure, by);
+        let mut in_order = !matches!(by, Happens::Fails | Happens::Lacks);
+        for events in runs.into_iter().chain([Vec::new()]) {
+            holds(&sim)?;
+            let Some(start) = start(Asks::Missing, 3, sim.root()) else {
+                break;
+            };
+            sim.starts(3, start);
+            in_order &= !events.iter().any(|e| matches!(e, Happens::Fails | Happens::Lacks));
+            for event in events {
+                sim.happens(event);
+                holds(&sim)?;
+            }
+            while sim.next(Killed::No) {
+                sim.happens(Happens::Answers);
+            }
+        }
+        let mut now = result(&sim, asks.step());
+        let mut whole = whole(asks).clone();
+        if !in_order {
+            // One that failed the first time has its line after the others'.
+            now.1.sort();
+            whole.1.sort();
+        }
+        prop_assert_eq!(now, whole);
+    }
+
+    /// The missing figures can be drawn exactly as long as the tables, and
+    /// everything that they were made from, are as they were.
+    #[test]
+    fn missing_figures_are_drawn_only_from_tables_in_date(
+        asks in prop_oneof![Just(Asks::Changed), Just(Asks::Pathways)],
+        all in prop::collection::vec(changes(), 1..12),
+    ) {
+        let sim = cut(asks, 0, Happens::Stop);
+        let (root, id) = (sim.root(), asks.step());
+        let record = guided::read(root).unwrap();
+        let step = step_result::step(&record, id).unwrap();
+        let tables = step.undrawn.as_ref().unwrap().tables.keys();
+        let tables: Vec<_> = tables.map(|file| (root.join(file), fs::read(root.join(file)).unwrap())).collect();
+        prop_assert!(!tables.is_empty());
+        let earlier: Vec<_> = record.steps.iter().take_while(|s| s.id != id).map(|s| s.id).collect();
+        let mut changed = vec![false; tables.len()];
+        let (mut groups, mut cutoffs_changed, mut gone) = (false, false, false);
+        let mut waits = std::collections::BTreeSet::new();
+        for change in all {
+            match change {
+                Changes::Table(nth, back) => {
+                    let nth = nth % tables.len();
+                    let (file, was) = &tables[nth];
+                    let other = [was, &b"more\n"[..]].concat();
+                    fs::write(file, if back { was } else { &other }).unwrap();
+                    changed[nth] = !back;
+                }
+                Changes::Groups(back) => {
+                    groups = !back;
+                    folder::change_card(root, |mut card| {
+                        let pairs = vec![("s1".to_owned(), "a".to_owned())];
+                        let other = sandhill_proto::QuickFactor::from_pairs("group".into(), pairs);
+                        card.factors = groups.then(|| Known::found(vec![other]));
+                        card
+                    }).unwrap();
+                }
+                Changes::Cutoffs(back) => {
+                    cutoffs_changed = !back;
+                    folder::change_card(root, |mut card| {
+                        card.cutoffs = cutoffs(if back { 0 } else { 5 });
+                        card
+                    }).unwrap();
+                }
+                Changes::Choice(..) | Changes::Before(_) | Changes::Itself => {
+                    guided::write_run(root, |analysis| {
+                        match change {
+                            Changes::Choice(nth, back) => {
+                                let before = earlier[nth % earlier.len()];
+                                if back {
+                                    step_result::restore(analysis, before);
+                                    waits.remove(&nth.rem_euclid(earlier.len()));
+                                } else {
+                                    let stands = step_result::step(analysis, before)
+                                        .is_some_and(step_result::stands);
+                                    step_result::outdate_choices(analysis, before);
+                                    if stands {
+                                        waits.insert(nth % earlier.len());
+                                    }
+                                }
+                            }
+                            Changes::Before(nth) => {
+                                step_result::outdate_after(analysis, earlier[nth % earlier.len()]);
+                                gone = true;
+                            }
+                            _ => {
+                                step_result::outdate_stopped(analysis, id);
+                                gone = true;
+                            }
+                        }
+                        Ok(saves())
+                    }).unwrap();
+                }
+            }
+            let record = guided::read(root).unwrap();
+            let card = folder::card(root).unwrap();
+            let cutoffs_count = asks == Asks::Changed && cutoffs_changed;
+            let same = !(gone || groups || cutoffs_count || !waits.is_empty())
+                && !changed.contains(&true);
+            prop_assert_eq!(drawable(root, &record, &card, id), same, "after {:?}", change);
+            // The windows know all but the files.
+            prop_assert!(step_undrawn::in_date(&record, &card, id) || !same);
+            let mut asked = sim.file.start.clone();
+            asked.work = StepRunWork::Missing;
+            asked.author = None;
+            asked.requests = missing(step_result::step(&record, id).unwrap())
+                .into_iter().cloned().collect();
+            let begins = RunFile::new(sim.project.clone(), asked, 9);
+            prop_assert_eq!(begins.is_ok(), same);
         }
     }
 }

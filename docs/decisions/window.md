@@ -712,6 +712,16 @@ differs, this wins.
   changed too waits for its own run. In the Bulk Guides a suggestion of the AI
   that was applied counts like such a change (Juanjose, 2026-12-24): Stop gives
   Find changed genes, or regions, its older results back.
+  A step whose new tables are in place without all their figures (after Stop,
+  a lost R or a figure that failed) offers Draw Missing Figures beside
+  "Figures still to be drawn: Volcano and Heatmap.", on its own page and on the
+  Report's (Juanjose, 2026-12-24, `docs/design/done/guide-background-plan.md`,
+  "Drawing only the missing figures"). It draws those alone, from the tables in
+  place and with the choices they were made with, and is carried like any run:
+  also with the project closed, told in Recent, with Stop. The step is then
+  done, as if one run had made it. Once the tables, an earlier step, the
+  samples' groups or the cutoffs have changed, there is no button, and the line
+  ends with "Run the step again to draw them."
   A step that went on without its window (Juanjose, 2026-12-23, Q1801 A,
   `docs/design/done/guide-background-plan.md`; every step since
   its phase 4, built the same day):

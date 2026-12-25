@@ -305,6 +305,7 @@ impl Workbench {
             q.error = None;
             super::carried::moved_on(q);
         });
+        self.guided_ask_drawable();
         if id == GuidedStepId::Report
             && self
                 .guided_analysis()

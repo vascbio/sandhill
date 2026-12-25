@@ -3,14 +3,16 @@
 //! and Pathways put their tables into the project and then the figures
 //! drawn from them; new cutoffs put the figures that follow them there and
 //! then those that new colours change elsewhere; and figures drawn again,
-//! or one from the Signal, change only themselves. What goes in place at
+//! or one from the Signal, change only themselves. The figures that a
+//! step's tables lack, because its run ended before they were there, are
+//! drawn from these tables later (`step_undrawn`). What goes in place at
 //! one time belongs together, so no figure is ever beside tables that it
 //! wasn't drawn from.
 
 use anyhow::{Context, Result, ensure};
 use sandhill_proto::{
-    GuidedAnalysis, GuidedStatus, GuidedStep, GuidedStepId, QuickRequest, QuickResult,
-    StepRunFirst, StepRunHow, StepRunKind, StepRunPhase, StepRunWork,
+    GuidedAnalysis, GuidedStatus, GuidedStep, GuidedStepId, GuidedUndrawn, QuickRequest,
+    QuickResult, StepRunFirst, StepRunHow, StepRunKind, StepRunPhase, StepRunWork,
 };
 use serde::{Deserialize, Serialize};
 
@@ -19,14 +21,23 @@ use crate::quick::figure_choices::same_request;
 use crate::quick::guided::{self, Change};
 use crate::quick::number::There;
 use crate::quick::staged::Stage;
-use crate::quick::{answer::in_words, card, run, step_figures, step_kept, step_result};
+use crate::quick::{
+    answer::in_words, card, folder, run, step_figures, step_kept, step_result, step_undrawn,
+};
 
 const DRAWING: &str = "Drawing the plots…";
 const DRAWING_AGAIN: &str = "Drawing the figures again";
+const DRAWING_MISSING: &str = "Drawing the missing figures";
 const ENRICHING: &str = "Finding enriched pathways";
 /// Why figures that were drawn again aren't kept: History's words, too.
 const CHANGED_SINCE: &str =
     "the step it was drawn for changed before this ended, and its figures stay as they were";
+
+/// The same for figures that were missing.
+const TABLES_CHANGED: &str =
+    "the tables they were drawn from, or what those were made from, changed before this ended";
+const NOT_DRAWABLE: &str = "These figures can't be drawn from the saved tables any more: the \
+     tables, or what they were made from, have changed since. Run the step again.";
 
 /// The first of a run's two parts, once all of it is there.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -58,7 +69,7 @@ impl RunFile {
         match self.start.work {
             StepRunWork::Step => step_kept::two_parts(self.kind, self.place()),
             StepRunWork::Cutoffs { .. } => true,
-            StepRunWork::Redraw { .. } | StepRunWork::Figure => false,
+            StepRunWork::Redraw { .. } | StepRunWork::Figure | StepRunWork::Missing => false,
         }
     }
 
@@ -88,6 +99,19 @@ impl RunFile {
                 let plot = matches!(&start.requests[..], [QuickRequest::Plot { .. }]);
                 analysis.kind.peaks() && plot
             }
+            StepRunWork::Missing => {
+                let asked: Vec<_> = start.requests.iter().collect();
+                let drawable = start.step.is_some_and(|id| {
+                    let lacks = step_result::step(analysis, id).map(step_undrawn::missing);
+                    let card = folder::card(self.root());
+                    lacks == Some(asked)
+                        && card.is_ok_and(|card| {
+                            step_undrawn::drawable(self.root(), analysis, &card, id)
+                        })
+                });
+                ensure!(drawable, NOT_DRAWABLE);
+                start.author.is_none()
+            }
         };
         ensure!(
             can && !start.requests.is_empty(),
@@ -103,7 +127,7 @@ impl RunFile {
         match self.work() {
             StepRunKind::Step => false,
             StepRunKind::Cutoffs => self.first.is_some(),
-            StepRunKind::Redraw | StepRunKind::Figure => true,
+            StepRunKind::Redraw | StepRunKind::Figure | StepRunKind::Missing => true,
         }
     }
 
@@ -112,7 +136,7 @@ impl RunFile {
         match &self.start.work {
             StepRunWork::Redraw { steps } => steps.clone(),
             StepRunWork::Cutoffs { then, .. } => then.iter().map(|(id, _)| *id).collect(),
-            StepRunWork::Step | StepRunWork::Figure => Vec::new(),
+            StepRunWork::Step | StepRunWork::Figure | StepRunWork::Missing => Vec::new(),
         }
     }
 
@@ -123,7 +147,9 @@ impl RunFile {
             let step = match &self.start.work {
                 StepRunWork::Redraw { steps } => steps.get(at).copied(),
                 StepRunWork::Figure => Some(GuidedStepId::Changed),
-                StepRunWork::Step | StepRunWork::Cutoffs { .. } => self.start.step,
+                StepRunWork::Step | StepRunWork::Cutoffs { .. } | StepRunWork::Missing => {
+                    self.start.step
+                }
             };
             (step, request)
         });
@@ -301,6 +327,7 @@ impl RunFile {
             if self.ran_since(now)? {
                 return Ok(self.gone_by(analysis, &end));
             }
+            let outdated = self.outdated(analysis);
             let requests = self.start.requests.clone();
             let mut results = self.answers.iter().map(|a| a.result.clone());
             let mut takes = Vec::new();
@@ -329,6 +356,12 @@ impl RunFile {
                         .extend(first.then.iter().map(|(_, request)| request.clone()));
                     step.status = GuidedStatus::OutOfDate;
                     step.untried = None;
+                    // Until they are there, whatever ends this run.
+                    let undrawn = (!outdated)
+                        .then(|| self.lacks_figures(analysis, &end))
+                        .flatten();
+                    let step = step_result::step_mut(analysis, place).context("no step")?;
+                    step.undrawn = undrawn;
                     // Drawn from the tables that these replace.
                     takes = (first.then.iter())
                         .filter_map(|(id, request)| {
@@ -349,19 +382,38 @@ impl RunFile {
         })?;
         let Some(number) = written else {
             self.not_kept(end, RAN_SINCE);
-            return crate::quick::folder::mirror(&root);
+            return folder::mirror(&root);
         };
         let made = self.made_first();
-        crate::quick::folder::change_card(&root, |mut card| {
+        folder::change_card(&root, |mut card| {
             card::take_first(&mut card, &made);
             card.written = card.written.max(Some(number));
             card
         })?;
-        crate::quick::folder::mirror(&root)?;
+        folder::mirror(&root)?;
         if let Some(first) = &mut self.first {
             first.kept = true;
         }
         Ok(())
+    }
+
+    /// What its step keeps beside the new tables until their figures are
+    /// there.
+    fn lacks_figures(&self, analysis: &GuidedAnalysis, end: &End) -> Option<Box<GuidedUndrawn>> {
+        let card = self.start.card.as_deref()?;
+        let stage = self.stage();
+        let at = |file: &str| match &stage {
+            Some(stage) => stage.file(file),
+            None => self.root().join(file),
+        };
+        let line = self.line(end);
+        let made = step_undrawn::Made {
+            script: run::steps_length(self.root()),
+            took_ms: line.took_ms.max(0) as u64,
+            author: line.author,
+            changes: line.changes,
+        };
+        Some(step_undrawn::begin(analysis, self.place(), card, at, made))
     }
 
     /// Its end is that its result isn't in the project, for the reason `why`.
@@ -436,10 +488,72 @@ impl RunFile {
         })
     }
 
-    /// The figures drawn again that are there.
+    /// Puts the figures that its step's tables lacked beside them, however
+    /// the run ended. With the last one the step is done, and has the line
+    /// in History that the run which made the tables didn't come to. Why
+    /// they aren't there, if so.
+    pub(super) fn write_missing(&self, end: &End) -> Result<Option<&'static str>> {
+        let drawn = self.drawn();
+        if drawn.is_empty() {
+            return Ok(None);
+        }
+        let place = self.place();
+        let root = self.root();
+        guided::write_run(root, |analysis| {
+            ensure!(self.there() == There::Same, "Its analysis isn't there.");
+            let now = step_result::step(analysis, place).context("The step is gone.")?;
+            if (now.written.as_ref()).is_some_and(|w| w.run.as_ref() == Some(&self.id)) {
+                return Ok(Change::none(None));
+            }
+            let before = self.itself().context("the run file has no step")?;
+            let same = now.undrawn == before.undrawn && now.requests == before.requests;
+            if !same || !step_undrawn::drawable(root, analysis, &folder::card(root)?, place) {
+                return Ok(Change::none(Some(TABLES_CHANGED)));
+            }
+            let stage = self.stage();
+            if let Some(stage) = &stage {
+                // Also what there is of the one that R was at when it ended.
+                let files = drawn.iter().flat_map(|(_, _, result)| &result.figures);
+                stage.keep_only(&files.map(|figure| &*figure.file).collect::<Vec<_>>());
+                for (_, request, result) in &drawn {
+                    stage.check(request, result)?;
+                }
+            }
+            let step = step_result::step_mut(analysis, place).context("The step is gone.")?;
+            let answers = drawn.iter().map(|(_, request, result)| (*request, *result));
+            step_kept::add_missing(step, &answers.collect::<Vec<_>>());
+            let took_ms = self.took_ms(end).max(0) as u64;
+            if let Some(made) = &mut step.undrawn {
+                made.took_ms += took_ms;
+            }
+            if step_undrawn::missing(step).is_empty()
+                && let Some(made) = step.undrawn.take()
+            {
+                step.status = GuidedStatus::Done;
+                step_kept::report_out_of_date(analysis);
+                let line = step_result::Line {
+                    at_ms: end.at_ms,
+                    took_ms: made.took_ms as i64,
+                    author: made.author,
+                    changes: made.changes,
+                };
+                step_result::ran(analysis, place, line);
+            }
+            let now_ms = crate::journal::now_ms();
+            step_result::mark_written(analysis, place, Some(&self.id), now_ms);
+            Ok(Change {
+                made: None,
+                saves: true,
+                files: stage.filter(Stage::begun),
+                takes: Vec::new(),
+            })
+        })
+    }
+
+    /// The figures drawn again, or that were missing, that are there.
     pub(super) fn drawn(&self) -> Vec<(GuidedStepId, &QuickRequest, &QuickResult)> {
         let from = match self.work() {
-            StepRunKind::Redraw => 0,
+            StepRunKind::Redraw | StepRunKind::Missing => 0,
             StepRunKind::Cutoffs if self.first.is_some() => self.start.requests.len(),
             _ => return Vec::new(),
         };
@@ -496,24 +610,28 @@ impl RunFile {
         let asked = self.start.requests.len();
         let done = self.answers.len();
         let again = match (self.work(), &self.first) {
-            (StepRunKind::Redraw, _) => Some((done, asked)),
-            (StepRunKind::Cutoffs, Some(first)) => Some((done - asked, first.then.len())),
+            (StepRunKind::Redraw, _) => Some((DRAWING_AGAIN, done, asked)),
+            (StepRunKind::Missing, _) => Some((DRAWING_MISSING, done, asked)),
+            (StepRunKind::Cutoffs, Some(first)) => {
+                Some((DRAWING_AGAIN, done - asked, first.then.len()))
+            }
             _ => None,
         };
-        let again = again.filter(|(_, total)| *total > 0);
-        let again = again.map(|(done, total)| (done.min(total - 1) as u64, total as u64));
+        let again = again.filter(|(_, _, total)| *total > 0);
+        let again =
+            again.map(|(name, done, total)| (name, done.min(total - 1) as u64, total as u64));
         let phase = |name: &str, done, total| StepRunPhase {
             name: name.to_owned(),
             done,
             total,
         };
         let words = match again {
-            Some((done, total)) => format!("{DRAWING_AGAIN}: {} of {total}…", done + 1),
+            Some((name, done, total)) => format!("{name}: {} of {total}…", done + 1),
             None if self.first.is_some() && self.work().is_step() => DRAWING.to_owned(),
             None => self.start.words.clone(),
         };
         let phase = match again {
-            Some((done, total)) => Some(phase(DRAWING_AGAIN, done, total)),
+            Some((name, done, total)) => Some(phase(name, done, total)),
             None if self.first.is_some() => None,
             None => self.comparisons(),
         };

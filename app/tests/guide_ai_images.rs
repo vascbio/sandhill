@@ -234,7 +234,11 @@ fn the_ai_checks_the_images_and_finds_the_cells() {
     );
     wait_for(&mut app, "id:agents-pane >> text:Then runs Find the cells.");
     // Its card is on Image quality's page, one press away.
-    assert!(!app.screen().shows("id:guide >> id:guide-run-yes"));
+    assert!(
+        !app.screen()
+            .matches("id:guide >> id:guide-run-yes")
+            .unwrap()
+    );
     app.press("id:agents-pane >> text:Show in Guide").unwrap();
     approve(&mut app, "guide");
     wait_record(&mut app, &w, "both steps for the agent", |analysis| {

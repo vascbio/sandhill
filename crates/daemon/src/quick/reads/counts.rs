@@ -14,7 +14,7 @@ use sandhill_proto::{
     GuidedStepId, PIPELINE_COUNTS, READS_COUNTS, ReadsQuality, ReadsRoute, generated_counts,
 };
 
-use crate::quick::guided;
+use crate::quick::{guided, step_result};
 
 /// The table each way hands over, project-relative.
 pub(crate) fn file(route: ReadsRoute) -> &'static str {
@@ -107,9 +107,7 @@ pub(super) fn set_input(project: &Path, analysis: &mut GuidedAnalysis, file: &st
     if previous.is_some_and(|(old, sha)| old != file || sha != checksum) {
         // The counts changed: the steps after them go out of date.
         for step in analysis.steps.iter_mut().skip(3) {
-            if step.status != GuidedStatus::NotRun {
-                step.status = GuidedStatus::OutOfDate;
-            }
+            step_result::outdate(step);
         }
     }
     // One counts input: the table in use. The other stays where it is.

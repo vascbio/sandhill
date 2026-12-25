@@ -6,6 +6,10 @@
 //! - closed, stopped, its R killed or the daemon killed there, the new
 //!   tables stay and no older figure is beside them; the page says which
 //!   figures are still to be drawn, and the next run draws them;
+//! - Draw Missing Figures, on the step's page and the Report's, draws only
+//!   those (Juanjose, 2026-12-24), also closed, in a new R, or stopped and
+//!   asked again. It isn't offered once the tables or the samples' groups
+//!   have changed;
 //! - stopped before its new tables are there, a step that had finished
 //!   stays done and goes on showing its results, with a line that says so
 //!   (Q1807);
@@ -37,13 +41,16 @@ use support::guide_held::{
 };
 use support::guide_peaks::{open_step, saved, step, texts, wait_for};
 use support::guide_world::{VOLCANO, World, atac_world, changed_world, record};
+use support::outside::{begin, recent, told};
 use support::{recovery, wait_outside, welcome_back};
 
 const RUN: &str = "id:guided-run";
 const CHANGED: GuidedStepId = GuidedStepId::Changed;
 const DRAWING: &str = "text:/^Drawing the plots…/";
-const LEFT: &str = "text:Figures still to be drawn: Volcano, MA plot and Heatmap. Run the step \
-                    again to draw them.";
+const LEFT: &str = "text:Figures still to be drawn: Volcano, MA plot and Heatmap.";
+const LEFT_BUT_CHANGED: &str = "text:Figures still to be drawn: Volcano, MA plot and Heatmap. Run \
+                                the step again to draw them.";
+const DRAW: &str = "id:draw-missing";
 
 /// Find changed genes held as it draws the figure with `figure` in its
 /// file's name: its R's session, and how often the step ran before.
@@ -168,8 +175,7 @@ fn stopped_while_its_figures_are_drawn_it_keeps_the_tables() {
     app.press("id:guided-stop").unwrap();
     wait_for(
         &mut app,
-        "text:Stop drawing the plots? Its new tables stay, and it will need to run again for \
-         the figures.",
+        "text:Stop drawing the plots? Its new tables stay, and its figures can be drawn later.",
     );
     app.press("id:guided-stop-confirm").unwrap();
     wait_for(
@@ -186,7 +192,173 @@ fn stopped_while_its_figures_are_drawn_it_keeps_the_tables() {
     open_again(&mut app, &w);
     open_step(&mut app, &w.project, CHANGED, RUN);
     wait_for(&mut app, LEFT);
+    wait_for(&mut app, DRAW);
     run_again(&mut app, &w, before + 2);
+    close(app, w);
+}
+
+/// Stopped between two figures, by the footer.
+fn stops(app: &mut Headless, w: &World) {
+    app.press("id:guided-stop").unwrap();
+    wait_for(app, "id:guided-stop-confirm");
+    app.press("id:guided-stop-confirm").unwrap();
+    wait_for(app, LEFT);
+    wait_for(app, DRAW);
+    only_tables(app, w);
+}
+
+/// The figures that the step has, by the record, with its tables' bytes.
+fn has(w: &World) -> (Vec<QuickPlot>, Vec<Vec<u8>>) {
+    let analysis = record(&w.project);
+    let step = step(&analysis, CHANGED);
+    let figures = step.figures.iter().filter_map(|figure| figure.plot);
+    let tables = step.outputs.iter().filter(|file| file.ends_with(".csv"));
+    let tables = tables.map(|file| std::fs::read(Path::new(&w.project).join(file)).unwrap());
+    (figures.collect(), tables.collect())
+}
+
+/// Draw Missing Figures on the Report's page, stopped at the second, asked
+/// again on the step's page and finished with the project closed: only the
+/// figures that are missing are drawn, from the tables that are there.
+#[test]
+fn missing_figures_are_drawn_from_the_tables() {
+    let _alone = begin();
+    let Some((w, mut app, _, before)) = held_at("-ma-") else {
+        return;
+    };
+    stops(&mut app, &w);
+    let (_, tables) = has(&w);
+    open_step(&mut app, &w.project, GuidedStepId::Report, DRAW);
+    wait_for(
+        &mut app,
+        "text:Find changed genes still has figures to be drawn: Volcano, MA plot and Heatmap.",
+    );
+    app.press(DRAW).unwrap();
+    wait_for(&mut app, "text:Drawing the missing figures");
+    wait_for(&mut app, "text:1 of 3");
+    assert!(!app.screen().matches(DRAW).unwrap(), "{}", texts(&app));
+    app.press("id:guided-stop").unwrap();
+    wait_for(
+        &mut app,
+        "text:Stop drawing the missing figures? Those drawn by then stay.",
+    );
+    app.press("id:guided-stop-confirm").unwrap();
+    wait_for(&mut app, "text:Stopped. Those drawn by then stay.");
+    wait_for(
+        &mut app,
+        "text:Find changed genes still has figures to be drawn: MA plot and Heatmap.",
+    );
+    assert_eq!(has(&w), (vec![QuickPlot::Volcano], tables.clone()));
+    // Neither is a run of the step.
+    assert_eq!(stands(&w, CHANGED), (GuidedStatus::OutOfDate, before + 1));
+
+    open_step(&mut app, &w.project, CHANGED, DRAW);
+    wait_for(
+        &mut app,
+        "text:Figures still to be drawn: MA plot and Heatmap.",
+    );
+    app.press(DRAW).unwrap();
+    wait_for(
+        &mut app,
+        "text:The tables stay as they are while the missing figures are drawn.",
+    );
+    let words = close_project(&mut app, &w);
+    assert_eq!(
+        words,
+        format!(
+            "Sandhill is drawing the missing figures and goes on after you close. Its result \
+             will be here when you open {} again.",
+            name(&w)
+        )
+    );
+    app.press("id:page-projects").unwrap();
+    wait_for(
+        &mut app,
+        &recent(&w, "running", "/^Drawing the missing figures/"),
+    );
+    release(&w);
+    done(&mut app, &w, before + 2);
+    wait_for(
+        &mut app,
+        &recent(&w, "opened-before", "Find changed genes: figures drawn"),
+    );
+    let drawn = has(&w);
+    let order = [QuickPlot::Volcano, QuickPlot::Ma, QuickPlot::ResultsHeatmap];
+    assert_eq!(drawn, (order.to_vec(), tables));
+    open_again(&mut app, &w);
+    open_step(&mut app, &w.project, CHANGED, "id:guided-change");
+    wait_for(&mut app, "text:Ready to continue");
+    let shown = texts(&app);
+    assert!(!shown.contains("to be drawn"), "{shown}");
+    assert!(told(&w).is_empty(), "figures alone don't notify");
+
+    // One run leaves the same.
+    app.press("id:guided-change").unwrap();
+    run_again(&mut app, &w, before + 3);
+    assert_eq!(has(&w), drawn);
+    close(app, w);
+}
+
+/// A table changed by hand, and the samples' groups in another order: the
+/// figures would show something else, so the step has to run again. As they
+/// were, they are offered again.
+#[test]
+fn missing_figures_arent_offered_for_what_has_changed() {
+    let _alone = begin();
+    let Some((w, mut app, _, before)) = held_at("-volcano-") else {
+        return;
+    };
+    stops(&mut app, &w);
+    release(&w);
+    let analysis = record(&w.project);
+    let table = Path::new(&w.project).join(&step(&analysis, CHANGED).outputs[0]);
+    let was = std::fs::read(&table).unwrap();
+    let report = "text:Find changed genes still has figures to be drawn: Volcano, MA plot and \
+                  Heatmap. Run that step again to draw them.";
+
+    // Changed after the page was drawn: refused, and said there.
+    std::fs::write(&table, b"gene\n").unwrap();
+    app.press(DRAW).unwrap();
+    wait_for(&mut app, LEFT_BUT_CHANGED);
+    let shown = texts(&app);
+    assert!(
+        shown.contains("These figures can't be drawn from the saved tables any more"),
+        "{shown}"
+    );
+    assert!(!app.screen().matches(DRAW).unwrap());
+    open_step(&mut app, &w.project, GuidedStepId::Report, report);
+    std::fs::write(&table, &was).unwrap();
+    open_step(&mut app, &w.project, CHANGED, DRAW);
+    wait_for(&mut app, LEFT);
+
+    // The other group as the reference, before Continue takes it over.
+    let second = |app: &mut Headless| {
+        open_step(
+            app,
+            &w.project,
+            GuidedStepId::Samples,
+            "id:quick-factor-menu-group",
+        );
+        // A press on a page that is drawn again just then opens nothing.
+        let level = "id:quick-level-reference-1";
+        for _ in 0..20 {
+            app.press("id:quick-factor-menu-group").unwrap();
+            let _ = app.choose_menu_item("Levels…");
+            app.wait(Duration::from_millis(500)).unwrap();
+            if app.screen().matches(level).unwrap() {
+                break;
+            }
+        }
+        wait_for(app, level);
+        app.press(level).unwrap();
+    };
+    second(&mut app);
+    open_step(&mut app, &w.project, CHANGED, LEFT_BUT_CHANGED);
+    assert!(!app.screen().matches(DRAW).unwrap());
+    second(&mut app);
+    open_step(&mut app, &w.project, CHANGED, DRAW);
+    app.press(DRAW).unwrap();
+    done(&mut app, &w, before + 2);
     close(app, w);
 }
 
@@ -283,8 +455,13 @@ fn an_r_lost_while_figures_are_drawn_leaves_the_tables() {
     only_tables(&mut app, &w);
     assert_eq!(stands(&w, CHANGED).1, before);
     release(&w);
-    // The next run starts R again.
-    run_again(&mut app, &w, before + 1);
+    // R starts again, and reads the tables first.
+    wait_for(&mut app, DRAW);
+    app.press(DRAW).unwrap();
+    done(&mut app, &w, before + 1);
+    wait_for(&mut app, "id:guide-history >> text:/Run by you/");
+    let shown = texts(&app);
+    assert!(!shown.contains("to be drawn"), "{shown}");
     close(app, w);
 }
 
