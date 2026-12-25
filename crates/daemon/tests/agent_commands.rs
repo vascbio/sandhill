@@ -1,5 +1,5 @@
 //! Real request dispatch and metadata scans, with no access to the user's home.
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;

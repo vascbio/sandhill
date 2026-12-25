@@ -5,7 +5,7 @@
 //! stand-ins for both agents, through a real daemon; the source is left as
 //! it was. GEO's GSE52778 (airway smooth muscle cells from four human
 //! donors) is what the messages are about.
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::{Path, PathBuf};

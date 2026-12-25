@@ -4,7 +4,7 @@
 //! here: Stop is sure to come first. `app/tests/guide_stop.rs` presses the
 //! Guide's own Stop. Missing kernels skip with a message.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

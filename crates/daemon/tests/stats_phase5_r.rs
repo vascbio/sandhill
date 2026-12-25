@@ -11,7 +11,7 @@
 //! Skips with a message unless `SANDHILL_TEST_RSCRIPT` names an isolated R
 //! with jsonlite, survival, ggplot2 and patchwork.
 
-mod common;
+use crate::common;
 
 use std::io::Read;
 use std::path::Path;

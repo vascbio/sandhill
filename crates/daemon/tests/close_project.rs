@@ -7,7 +7,7 @@
 //! `app/tests/guide_closing.rs` closes and quits the app. Missing kernels
 //! skip with a message.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

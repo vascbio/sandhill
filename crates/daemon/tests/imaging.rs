@@ -1,5 +1,5 @@
 //! The imaging Guide with isolated readers, cell finders and signed tiles.
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::Path;

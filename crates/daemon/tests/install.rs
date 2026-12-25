@@ -1,6 +1,6 @@
 //! Real R installs, Undo, local package files and Check and Repair.
 
-mod common;
+use crate::common;
 
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};

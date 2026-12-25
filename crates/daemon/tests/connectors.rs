@@ -1,7 +1,8 @@
 //! Real daemon/socket and MCP integration, with local stand-in servers and no kernels.
-mod common;
 #[path = "connectors/oauth.rs"]
 mod connector_oauth;
+
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::fs;

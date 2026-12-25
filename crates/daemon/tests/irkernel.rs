@@ -2,7 +2,7 @@
 //! as a separate process so it has its own home and Jupyter folders. The
 //! install itself downloads from CRAN, so it isn't run here.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;

@@ -7,7 +7,7 @@
 //! GEO's GSE52778: airway smooth muscle cells from four human donors,
 //! treated with dexamethasone.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;

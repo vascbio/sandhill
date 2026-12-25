@@ -3,7 +3,7 @@
 //! a real Python kernel for Sandhill's tools. Skips (and says so) when
 //! Codex or the kernel isn't installed.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

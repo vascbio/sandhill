@@ -2,7 +2,7 @@
 //! Jupyter. The daemon runs as a separate process here so it can be given
 //! its own home folder.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;

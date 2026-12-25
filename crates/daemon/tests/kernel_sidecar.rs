@@ -1,6 +1,6 @@
 //! Saving results from real Quarto chunk runs.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

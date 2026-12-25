@@ -3,7 +3,7 @@
 //! Write it with a stand-in agent. Skips (and says so) when git isn't
 //! installed.
 
-mod common;
+use crate::common;
 
 use common::daemon::TestDaemon;
 
@@ -37,6 +37,9 @@ fn files(status: &GitStatus) -> Vec<(&str, Option<&str>, Option<&str>)> {
 
 #[tokio::test]
 async fn a_repository_is_made_changed_committed_and_pushed() {
+    if common::ran_apart() {
+        return;
+    }
     if std::process::Command::new("git")
         .arg("--version")
         .output()
@@ -50,7 +53,7 @@ async fn a_repository_is_made_changed_committed_and_pushed() {
     std::fs::create_dir(&home).unwrap();
     let global = home.join(".gitconfig");
     std::fs::write(&global, "[init]\n\tdefaultBranch = main\n").unwrap();
-    // SAFETY: this is the file's only test, so no other thread reads the
+    // SAFETY: this is the process's only test, so no other thread reads the
     // environment while it changes.
     unsafe {
         // The user's own git configuration stays out of it, and setting the

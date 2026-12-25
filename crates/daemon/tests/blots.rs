@@ -6,7 +6,7 @@
 //! The pictures are made up by the test, with known bands, and carry no
 //! species.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::Path;

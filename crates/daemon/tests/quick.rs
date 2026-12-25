@@ -4,9 +4,9 @@
 //! and the steps recorded. Skips (and says so) without IRkernel or the R
 //! packages the templates use.
 
-mod common;
-#[path = "quick/differential.rs"]
 mod differential;
+
+use crate::common;
 
 use std::fmt::Write as _;
 use std::io;

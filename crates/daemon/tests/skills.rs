@@ -1,5 +1,5 @@
 //! Device-local skill installation and real socket/MCP discovery, without kernels.
-mod common;
+use crate::common;
 
 use std::fs;
 use std::io::{Cursor, Write};

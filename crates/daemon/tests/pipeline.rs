@@ -1,7 +1,7 @@
 //! The full pipeline's requests, as the Guide's pages call them. The review
 //! itself asks the person's login shell for a container system, so it is
 //! checked in the daemon's own tests with a plain shell instead.
-mod common;
+use crate::common;
 
 use std::path::Path;
 

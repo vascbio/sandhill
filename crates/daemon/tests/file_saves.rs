@@ -2,7 +2,7 @@
 //! (`docs/design/property-tests-plan.md`, section 3.2; phase 1 fixed names
 //! near the 255-byte limit, #11, with an example). Kept in its own file:
 //! other work changes the daemon's save paths.
-mod common;
+use crate::common;
 
 use std::cell::Cell;
 

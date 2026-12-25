@@ -1,7 +1,7 @@
 //! Live-kernel language requests and Ark's TCP LSP handshake. Missing kernels
 //! skip explicitly.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 use std::sync::Arc;

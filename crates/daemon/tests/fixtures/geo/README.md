@@ -35,7 +35,7 @@ annotation mirror and a reCAPTCHA page at GEO's web endpoint. The symbol
 check uses the installed `org.Mm.eg.db` package, when available.
 
 ```sh
-SANDHILL_GEO_MOUSE=1 cargo test --test geo mouse_geo -- --nocapture
+SANDHILL_GEO_MOUSE=1 cargo test --test all geo::mouse_geo -- --nocapture
 ```
 
 ## The authors' own count files

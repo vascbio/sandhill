@@ -4,7 +4,7 @@
 //! no hook on Escape and only writes its interrupt line. The hooks' reports
 //! are sent by the test, as `sandhilld terminal-event hook` sends them.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -139,6 +139,9 @@ fn record(dir: &Path, name: &str, lines: &[String]) -> PathBuf {
 
 #[tokio::test]
 async fn a_stopped_claude_code_turn_ends_when_its_record_says_so() {
+    if common::ran_apart() {
+        return;
+    }
     if ["/bin/sh", "/bin/dd", "/usr/bin/od", "/bin/cat", "/bin/stty"]
         .iter()
         .any(|tool| !Path::new(tool).exists())
@@ -146,7 +149,7 @@ async fn a_stopped_claude_code_turn_ends_when_its_record_says_so() {
         skips::test(skips::program("/bin/sh, dd, od, cat or stty"));
         return;
     }
-    // SAFETY: set before any host starts; this file has one test.
+    // SAFETY: set before any host starts, in this test's own process.
     unsafe {
         std::env::set_var(
             "SANDHILL_TEST_INTERRUPT_WATCH_MS",

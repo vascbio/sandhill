@@ -1,5 +1,5 @@
 //! Capture both instruction paths at the provider process, without a login.
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::Path;

@@ -1,8 +1,8 @@
 //! GEO over local HTTP (real NCBI excerpts), and opt-in real GEO.
 
-mod common;
-#[path = "geo/python_guide.rs"]
 mod python_guide;
+
+use crate::common;
 
 use std::collections::HashMap;
 use std::fs;

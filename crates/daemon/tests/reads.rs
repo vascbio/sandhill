@@ -1,5 +1,5 @@
 //! The same requests the Guide uses to create and review a FASTQ analysis.
-mod common;
+use crate::common;
 
 use std::fmt::Write as _;
 use std::fs;

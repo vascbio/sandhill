@@ -1,7 +1,7 @@
 //! End-to-end tests against real Jupyter kernels. Each test skips (and says
 //! so) when the kernel it needs isn't installed.
 
-mod common;
+use crate::common;
 
 use common::daemon::have_kernel;
 

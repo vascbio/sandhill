@@ -5,7 +5,7 @@
 //! script with Rscript, when they are installed, and the test says when
 //! they aren't.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 use std::sync::Arc;

@@ -4,7 +4,7 @@
 //! serves a page) runs everywhere; the real Quarto runs too when it is
 //! installed, and the test says when it isn't.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -78,6 +78,9 @@ async fn get(url: &str) -> Option<String> {
 
 #[tokio::test]
 async fn documents_are_previewed_with_quarto() {
+    if common::ran_apart() {
+        return;
+    }
     let Some(python) = common::python() else {
         return;
     };
@@ -100,7 +103,7 @@ async fn documents_are_previewed_with_quarto() {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    // SAFETY: this is the only test in this binary, and the daemon reads
+    // SAFETY: this is the only test in this process, and the daemon reads
     // the variable only while answering this test's calls.
     unsafe { std::env::set_var("QUARTO_PATH", &fake) };
     let (_daemon, client) = start(&root.join("state")).await;

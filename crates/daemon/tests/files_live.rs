@@ -1,6 +1,6 @@
 //! The Files pane checks the directory stamps through the daemon.
 
-mod common;
+use crate::common;
 
 use common::daemon::{TestDaemon, have_kernel, run};
 use sandhill_proto::{Call, EntryKind, FileStat, client::Client};

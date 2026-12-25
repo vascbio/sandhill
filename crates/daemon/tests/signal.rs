@@ -3,7 +3,7 @@
 //! `fixtures/signal/README.md`), checked against the columns worked out
 //! base by base from the text the track was written from. Reading files
 //! needs no kernel. The gene file's maker runs on a piece of GENCODE 50.
-mod common;
+use crate::common;
 
 use std::io::Read;
 use std::path::PathBuf;

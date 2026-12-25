@@ -1,20 +1,14 @@
 //! The Python Guide, through a separate daemon and real ipykernel.
 
-#[path = "guided_python/agent_runs.rs"]
 mod agent_runs;
-#[path = "guided_python/background_fixes.rs"]
 mod background_fixes;
-mod common;
-#[path = "guided_python/phase_five.rs"]
 mod phase_five;
-#[path = "guided_python/phase_four.rs"]
 mod phase_four;
-#[path = "guided_python/phase_three.rs"]
 mod phase_three;
-#[path = "guided_python/phase_two.rs"]
 mod phase_two;
-#[path = "guided_python/sccoda.rs"]
 mod sccoda;
+
+use crate::common;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

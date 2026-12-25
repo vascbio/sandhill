@@ -1,7 +1,7 @@
 //! ChIP-seq's requests, as the Guide's pages call them before a review
 //! (`docs/design/chip-cut-plan.md`, phase 1): the guesses from the names,
 //! the analysis with its controls, and the refusals before a run.
-mod common;
+use crate::common;
 
 use std::path::Path;
 

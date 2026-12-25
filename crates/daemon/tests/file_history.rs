@@ -1,6 +1,6 @@
 //! File history over the same daemon protocol the editor uses.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 

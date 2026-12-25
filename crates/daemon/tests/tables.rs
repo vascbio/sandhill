@@ -3,7 +3,7 @@
 //! Each test skips (and says so) when its kernel, or pandas, isn't
 //! installed.
 
-mod common;
+use crate::common;
 
 use common::daemon::{TestDaemon, have_kernel, run};
 

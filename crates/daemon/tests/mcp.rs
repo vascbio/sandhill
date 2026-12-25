@@ -1,7 +1,7 @@
 //! The tools Sandhill gives coding agents (`sandhilld mcp`), against real
 //! kernels. Each test skips (and says so) when its kernel isn't installed.
 
-mod common;
+use crate::common;
 
 use common::daemon::have_kernel;
 

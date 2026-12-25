@@ -10,7 +10,7 @@
 //! unless `SANDHILL_TEST_RSCRIPT` names an isolated R with jsonlite and
 //! survival (ggplot2 for the figures).
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 use std::process::Command;

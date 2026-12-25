@@ -1,6 +1,6 @@
 //! Exact bounded reads over the real daemon protocol and the app’s import code
 //! against real R/Python kernels. No source-string/echo substitutes for imports.
-mod common;
+use crate::common;
 
 use common::daemon::TestDaemon;
 

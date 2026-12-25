@@ -4,7 +4,7 @@
 //! 2026-11-14), so a status line with limits must not run the CLI. A
 //! stand-in `claude` that records every run checks it; no real CLI runs.
 
-mod common;
+use crate::common;
 
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;

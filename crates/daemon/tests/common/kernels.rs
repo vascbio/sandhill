@@ -3,7 +3,7 @@
 use sandhill_daemon::test_runtime::find_kernel;
 use sandhill_proto::skips;
 
-pub async fn has_kernel(name: &str) -> bool {
+async fn has_kernel(name: &str) -> bool {
     find_kernel(name, None).await.is_ok()
 }
 

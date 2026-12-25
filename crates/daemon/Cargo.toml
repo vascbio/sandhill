@@ -5,10 +5,16 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+# Its big tests are one program, tests/all.rs.
+autotests = false
 
 [[bin]]
 name = "sandhilld"
 path = "src/main.rs"
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [dependencies]
 sandhill-proto.workspace = true

@@ -17,7 +17,7 @@
 //! check at 20 places):
 //!
 //! ```text
-//! cargo test -p sandhill-daemon --release --test signal_figure -- --ignored --nocapture
+//! cargo test -p sandhill-daemon --release --test all signal_figure:: -- --ignored --nocapture
 //! ```
 //!
 //! - `SANDHILL_SIGNAL_FIGURE`: an empty folder for what it writes.
@@ -33,7 +33,7 @@
 //! - `SANDHILL_SIGNAL_FIGURE_PLACES` (optional): how many of the most
 //!   changed regions are the places, 20 unless given.
 
-mod common;
+use crate::common;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

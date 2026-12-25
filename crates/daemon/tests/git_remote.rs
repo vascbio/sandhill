@@ -4,7 +4,7 @@
 //! the window for through `sandhilld` as its askpass program. Skips (and
 //! says so) when git isn't installed.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -77,6 +77,9 @@ async fn locked_server() -> (u16, Arc<Mutex<Vec<String>>>) {
 
 #[tokio::test]
 async fn branches_are_rebased_tags_pushed_and_passwords_asked_for() {
+    if common::ran_apart() {
+        return;
+    }
     if std::process::Command::new("git")
         .arg("--version")
         .output()
@@ -92,7 +95,7 @@ async fn branches_are_rebased_tags_pushed_and_passwords_asked_for() {
         "[init]\n\tdefaultBranch = main\n[user]\n\tname = Juanjose\n\temail = juanjose@example.org\n",
     )
     .unwrap();
-    // SAFETY: this is the file's only test, so no other thread reads the
+    // SAFETY: this is the process's only test, so no other thread reads the
     // environment while it changes.
     unsafe {
         std::env::set_var("GIT_CONFIG_GLOBAL", &global);

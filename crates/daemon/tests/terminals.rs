@@ -1,7 +1,7 @@
 //! Terminals: programs in a terminal that keep running without the daemon,
 //! with their output kept for clients that come later.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 use std::sync::Arc;

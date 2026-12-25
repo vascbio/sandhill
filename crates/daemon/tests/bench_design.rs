@@ -6,7 +6,7 @@
 //! this needs R, Python or a server. The PDF is checked when Quarto 1.4 or
 //! later is there, else the line saying why.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::Path;

@@ -1,7 +1,7 @@
 //! Viewer context uses journaled pages, not kernel evaluation or browser code.
 //! Real htmlwidget cases skip with a message when R or its packages are absent.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

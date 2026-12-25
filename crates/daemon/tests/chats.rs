@@ -3,7 +3,7 @@
 //! on with it, or starts afresh with the chat to read. The machines are two
 //! state folders and two homes; no agent runs.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

@@ -7,7 +7,7 @@
 //! test, in a CFX's layout, and carry no species. No kernel runs here:
 //! Compare groups' R is tested in `qpcr_r.rs`.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::Path;

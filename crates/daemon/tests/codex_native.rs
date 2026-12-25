@@ -1,7 +1,7 @@
 //! The real bridge and terminal host, with a fake Codex speaking the documented
 //! app-server protocol and a raw interactive CLI on the same controlling PTY.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 use std::time::Duration;

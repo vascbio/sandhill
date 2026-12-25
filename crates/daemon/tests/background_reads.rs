@@ -5,7 +5,7 @@
 //! drops nothing, and a read dropped by the user's error is asked again.
 //! Each test skips (and says so) when its kernels aren't installed.
 
-mod common;
+use crate::common;
 
 use std::collections::HashMap;
 use std::path::Path;

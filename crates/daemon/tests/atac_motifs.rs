@@ -6,7 +6,7 @@
 //! time, and the Report's script draws the figure again from the table.
 //! Skips (and says so) without R or monaLisa.
 
-mod common;
+use crate::common;
 
 use sandhill_proto::skips;
 use std::path::{Path, PathBuf};

@@ -3,7 +3,7 @@
 //! Reports render when Quarto is available. Single-cell GO uses local
 //! annotations or a saved GMT.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -1,5 +1,5 @@
 //! The executable's actual startup, with a fake home throughout.
-mod common;
+use crate::common;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

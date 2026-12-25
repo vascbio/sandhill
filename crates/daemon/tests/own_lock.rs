@@ -1,10 +1,10 @@
 //! The lock while Sandhill's own R and Python are chosen: a kernel from the
 //! own folder can't write into the user's R library, which Sandhill found
 //! through that R, while writing into the project works. Apple's sandbox,
-//! so a Mac only; skips without a Python that has ipykernel. The only test
-//! here: it sets `HOME` and `PATH` for the whole test binary.
+//! so a Mac only; skips without a Python that has ipykernel. It sets
+//! `HOME` and `PATH` for its whole process.
 
-mod common;
+use crate::common;
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -24,6 +24,9 @@ fn executable(path: &Path, text: &str) {
 
 #[tokio::test]
 async fn a_kernel_cant_write_into_a_locked_library_but_can_into_the_project() {
+    if common::ran_apart() {
+        return;
+    }
     if !cfg!(target_os = "macos") || !Path::new("/usr/bin/sandbox-exec").is_file() {
         skips::test("only a Mac has Apple's sandbox");
         return;
@@ -90,7 +93,7 @@ async fn a_kernel_cant_write_into_a_locked_library_but_can_into_the_project() {
         std::iter::once(r_home.join("bin")).chain(std::env::split_paths(&path)),
     )
     .unwrap();
-    // SAFETY: the only test in this binary, set before anything reads them.
+    // SAFETY: the only test in this process, set before anything reads them.
     unsafe {
         std::env::set_var("HOME", &home);
         std::env::set_var("PATH", path);

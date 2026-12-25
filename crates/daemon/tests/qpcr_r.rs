@@ -10,7 +10,7 @@
 //! private test library named by `R_LIBS`, or from `SANDHILL_TEST_RSCRIPT`'s
 //! own R.
 
-mod common;
+use crate::common;
 
 use sandhill_proto::skips;
 use std::path::{Path, PathBuf};

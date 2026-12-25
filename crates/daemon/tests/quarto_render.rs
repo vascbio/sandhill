@@ -2,7 +2,7 @@
 //! disconnects. No substitute renderer: missing Quarto/R dependencies are skipped
 //! explicitly, while an installed renderer's failures fail the test.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

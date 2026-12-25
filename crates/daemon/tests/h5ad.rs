@@ -1,5 +1,5 @@
 //! The read-only preview works over the daemon protocol without a kernel.
-mod common;
+use crate::common;
 
 use std::path::Path;
 

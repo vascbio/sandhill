@@ -3,7 +3,7 @@
 //! carry its pages (and apps) to another machine. Each test skips (and
 //! says so) when its kernel isn't installed.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

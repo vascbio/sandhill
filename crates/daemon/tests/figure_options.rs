@@ -4,7 +4,7 @@
 //! picture with Sandhill's options the same as with none. Skips (and says
 //! so) without R or the packages the figures use.
 
-mod common;
+use crate::common;
 
 use sandhill_proto::skips;
 use std::io::Read as _;

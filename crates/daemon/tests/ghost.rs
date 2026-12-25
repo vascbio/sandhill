@@ -2,7 +2,7 @@
 //! `claude` on PATH here, suggests the next one from its code and what it
 //! showed. Skips (and says so) when the python3 kernel isn't installed.
 
-mod common;
+use crate::common;
 
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
@@ -17,6 +17,9 @@ const TIMEOUT: Duration = Duration::from_secs(90);
 
 #[tokio::test]
 async fn an_agent_suggests_the_cell_after_a_run() {
+    if common::ran_apart() {
+        return;
+    }
     if !common::have_kernel("python3").await {
         return;
     }
@@ -31,7 +34,7 @@ async fn an_agent_suggests_the_cell_after_a_run() {
     )
     .unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    // Only this test runs in this binary, so nothing else reads PATH.
+    // SAFETY: only this test runs in this process.
     unsafe {
         std::env::set_var(
             "PATH",

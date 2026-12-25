@@ -1,5 +1,5 @@
 //! End-to-end language features with real Python kernels and Astral servers.
-mod common;
+use crate::common;
 
 use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;

@@ -1,6 +1,6 @@
 //! Idle retirement uses real terminal hosts and a separately running daemon.
 
-mod common;
+use crate::common;
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;

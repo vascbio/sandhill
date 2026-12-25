@@ -8,21 +8,15 @@
 //! kernels skip with a message. `step_runs/tables.rs` has the steps of
 //! several requests, which are real here too (phase 3).
 
-#[path = "step_runs/agents_own.rs"]
 mod agents_own;
-#[path = "step_runs/alone.rs"]
 mod alone;
-#[path = "step_runs/asked.rs"]
 mod asked;
-mod common;
-#[path = "step_runs/figures.rs"]
 mod figures;
-#[path = "step_runs/followed.rs"]
 mod followed;
-#[path = "step_runs/places.rs"]
 mod places;
-#[path = "step_runs/tables.rs"]
 mod tables;
+
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;

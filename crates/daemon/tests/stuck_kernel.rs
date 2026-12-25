@@ -1,7 +1,7 @@
 //! Real ipykernels with slow exit cleanup or a shutdown that hangs before
-//! replying. The only test here sets `JUPYTER_PATH` for the whole binary.
+//! replying. It sets `JUPYTER_PATH` for its whole process.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -69,6 +69,9 @@ else:
 
 #[tokio::test]
 async fn acknowledged_shutdown_can_finish_slowly_and_a_stuck_kernel_needs_force() {
+    if common::ran_apart() {
+        return;
+    }
     let Ok(python) = common::find_kernel("python3", None).await else {
         skips::test(skips::kernel("python3"));
         return;
@@ -91,7 +94,7 @@ async fn acknowledged_shutdown_can_finish_slowly_and_a_stuck_kernel_needs_force(
         )
         .unwrap();
     }
-    // SAFETY: the only test in this binary, set before anything reads it.
+    // SAFETY: the only test in this process, set before anything reads it.
     unsafe { std::env::set_var("JUPYTER_PATH", dir.path().join("kernels")) };
 
     let state = dir.path().join("state");

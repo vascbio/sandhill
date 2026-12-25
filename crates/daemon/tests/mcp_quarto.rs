@@ -4,7 +4,7 @@
 //! another chunk than the one it means. A client of the test stands in for
 //! the window that has the page open.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

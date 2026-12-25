@@ -3,7 +3,7 @@
 //! not run by default:
 //!
 //! ```text
-//! cargo test -p sandhill-daemon --release --test signal_trial -- --ignored --nocapture
+//! cargo test -p sandhill-daemon --release --test all signal_trial:: -- --ignored --nocapture
 //! ```
 //!
 //! - `SANDHILL_SIGNAL_TRIAL`: an empty folder for what it writes.

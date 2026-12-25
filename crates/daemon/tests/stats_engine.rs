@@ -7,7 +7,7 @@
 //! jsonlite; the comparison with `compare.R` also needs ggplot2, emmeans
 //! and multcomp. Skips with a message when they are missing.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::Path;

@@ -1,6 +1,6 @@
 //! Resource management uses real task-owned terminals/kernels and isolated
 //! state. No uninstall call targets the real HOME or service manager.
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::sync::Arc;

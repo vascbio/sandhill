@@ -3,7 +3,7 @@
 //! for its Console. Each test skips (and says so) when its kernel isn't
 //! installed.
 
-mod common;
+use crate::common;
 
 use common::daemon::{TestDaemon, have_kernel, run};
 

@@ -3,7 +3,7 @@
 //! not run by default:
 //!
 //! ```text
-//! cargo test -p sandhill-daemon --release --test signal_changed_trial -- --ignored --nocapture
+//! cargo test -p sandhill-daemon --release --test all signal_changed_trial:: -- --ignored --nocapture
 //! ```
 //!
 //! - `SANDHILL_SIGNAL_CHANGED_PROJECT`: a Bulk ATAC-seq analysis whose

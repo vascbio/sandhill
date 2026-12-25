@@ -1,6 +1,6 @@
 //! Old-wire endpoint backed by real daemon file operations and real files.
 //! Its closed request enum deliberately cannot deserialize newer RPCs.
-mod common;
+use crate::common;
 
 use std::io::Write;
 use std::path::Path;

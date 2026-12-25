@@ -5,7 +5,7 @@
 //!
 //! Needs a real Ark: `SANDHILL_TEST_ARK=/path/to/ark`, and R on `PATH`.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::process::Stdio;

@@ -1,7 +1,7 @@
 //! Account RPCs use a real daemon in a disposable home. CLI smoke tests run
 //! installed, unmodified executables without signing in or making model calls.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;

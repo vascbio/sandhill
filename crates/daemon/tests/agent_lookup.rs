@@ -1,7 +1,7 @@
 //! A test reaches only the coding agents it made itself, never the
 //! Claude Code or Codex of the computer it runs on.
 
-mod common;
+use crate::common;
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};

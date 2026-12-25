@@ -3,7 +3,7 @@
 //! them again in the order asked, keeping changes not committed. Skips (and
 //! says so) when git isn't installed.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 
@@ -35,6 +35,9 @@ fn commit(dir: &Path, file: &str, text: &str, message: &str) -> String {
 
 #[tokio::test]
 async fn own_commits_are_squashed_reordered_and_reworded() {
+    if common::ran_apart() {
+        return;
+    }
     if std::process::Command::new("git")
         .arg("--version")
         .output()
@@ -50,7 +53,7 @@ async fn own_commits_are_squashed_reordered_and_reworded() {
         "[init]\n\tdefaultBranch = main\n[user]\n\tname = Juanjose\n\temail = juanjose@example.org\n",
     )
     .unwrap();
-    // SAFETY: this is the file's only test, so no other thread reads the
+    // SAFETY: this is the process's only test, so no other thread reads the
     // environment while it changes.
     unsafe {
         std::env::set_var("GIT_CONFIG_GLOBAL", &global);

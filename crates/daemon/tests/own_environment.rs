@@ -1,6 +1,6 @@
 //! A real micromamba setup through the daemon, using only temporary state.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 use std::process::Stdio;

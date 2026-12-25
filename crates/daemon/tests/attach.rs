@@ -1,6 +1,6 @@
 //! `sandhilld attach`, the stdio bridge the app and ssh use.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 use std::process::Stdio;
@@ -694,7 +694,7 @@ fn lifecycle_wire_fixture() {
 
 fn wire_fixture(root: &Path, mode: &str) -> tokio::process::Child {
     Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "lifecycle_wire_fixture", "--nocapture"])
+        .args(["--exact", "attach::lifecycle_wire_fixture", "--nocapture"])
         .env("SANDHILL_TEST_LIFECYCLE_ROOT", root)
         .env("SANDHILL_TEST_LIFECYCLE_MODE", mode)
         .stdin(Stdio::null())

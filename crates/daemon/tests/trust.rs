@@ -2,7 +2,7 @@
 //! the user trusts it. Uses a real kernel, shell, Git and Codex; each part
 //! skips (and says so) when its program isn't installed.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;

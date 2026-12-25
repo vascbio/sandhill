@@ -1,6 +1,6 @@
 //! Exercise the folder guard while a detached daemon and its kernel are live.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 use std::time::Duration;

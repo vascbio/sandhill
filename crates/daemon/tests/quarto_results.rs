@@ -4,7 +4,7 @@
 //! gone along with a file or folder that is renamed, and pictures with their
 //! size.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::path::Path;
