@@ -2070,6 +2070,7 @@ impl Daemon {
             | Call::FollowStepRuns
             | Call::WaitingGuideCards
             | Call::ApproveGuideRun { .. }
+            | Call::ApprovedChoices { .. }
             | Call::DeclineGuideRun { .. }
             | Call::TakeApprovedStep { .. }
             | Call::ApprovedStepEnded { .. }

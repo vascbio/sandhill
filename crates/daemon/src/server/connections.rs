@@ -1,4 +1,5 @@
 use super::*;
+use crate::quick::approved::Chosen;
 
 impl Daemon {
     /// Serves one client until it disconnects.
@@ -230,6 +231,7 @@ impl Daemon {
             Ok(()) => self.same_analysis(&request.call, connection).await,
             refused => refused,
         };
+        let allowed = allowed.and_then(|()| self.not_an_agents(&request.call, connection));
         if let Err(err) = allowed {
             let _ = out.send(response(id, Err(err)));
             return;
@@ -285,8 +287,21 @@ impl Daemon {
                 asked,
                 rows,
                 plans,
+                forms,
             } => {
-                self.approve_guide_run(project, &asked, rows, &plans, connection)
+                let chosen = Chosen { plans, forms };
+                self.approve_guide_run(project, &asked, rows, chosen, connection)
+                    .await
+            }
+            Call::ApprovedChoices {
+                project,
+                approved,
+                holds,
+                plans,
+                forms,
+            } => {
+                let chosen = (Chosen { plans, forms }, holds);
+                self.approved_choices(&project, &approved, chosen, connection)
                     .await
             }
             Call::DeclineGuideRun { project, asked } => {

@@ -369,7 +369,7 @@ empties the window's own list, so the run file keeps the whole card.
   Only your Run in the window starts it, never the agent's own call.
 - **The steps after it.** Your one Run approved them, so they go on without the
   window where the record alone says what to ask R. Where the window's form is
-  needed, they wait.
+  needed, they wait. (As built, a card keeps what those forms held: section 9.)
 - **The result.** It is kept and told as today; that part is there already.
 
 ### What the phases build on
@@ -1179,13 +1179,18 @@ card is that agent's, and the window that took the step sends it
 | Asks for something else while it waits | Refused, until its card is answered or can't run any more |
 | Sends Run itself, with the right number, a made-up or an old one | Refused: only the analyst answers it, in a window |
 | Opens the project first, as a window does, then sends Run | Refused: it spoke for an agent once |
-| Starts the step itself, in its own name | Refused: nobody pressed Run |
+| Starts the step itself, in its own name or in nobody's, as if by hand | Refused: nobody pressed Run |
+| Sends other choices for the steps of an approved card | Not taken |
 | Asks in one analysis and sends Run for another | Refused |
 
 **A card that no longer fits.** As the agent asks, the daemon notes each step's
 state and last run, the samples, the cutoffs, the counts, Pathways' choices, the
 spike-in, and the plates, blots or images (`GuideHolds`). When any of it is
-another at Run, nothing runs and the card says which ("the cutoffs changed"). An
+another at Run, nothing runs and the card says which ("the cutoffs changed"). The
+choices on the page of a step that never ran are in the window alone, so the
+window compares those, for every step on the card ("Find changed genes’ choices
+changed"). What is typed there and never run still goes as the project closes:
+opened again, the card stands for what the page shows then. An
 analysis deleted and made again under the same name doesn't get the card. One
 fault was found by asking in every Guide with the project closed: opening a
 project reads the organism from the counts, and the card then said "the organism
@@ -1194,9 +1199,16 @@ changed" and couldn't be run. Only another organism counts as a change now.
 **The steps after an approved one.** "Where the record alone says what to ask R"
 was read as: where your Run settled it. The window makes each step's request from
 its form as you press Run and gives it to the daemon with the card
-(`GuideStepPlan`), by the rule in section 11 that the choices are those of that
-moment. With the project closed the daemon starts the next step with it, if the
-choices are still the same.
+(`GuideStepPlan`), and what the forms held besides (`GuideStepForm`). With the
+project closed the daemon starts the next step with it. A window that opens
+meanwhile puts the forms back on their pages, so the steps it starts itself are
+asked for with the same choices. Change one in the window after Run, and the
+steps not yet begun use it, as they always did; a window that closes gives the
+daemon its last choices (`approved_choices`), so a step comes out the same with
+the window open or closed. A lost connection undoes no such choice: the window
+puts back its own, not the one from Run. A step waits until you open the project
+only when the record holds something that the window which spoke last didn't
+know, as after a change in a second window.
 
 | Guide | Go on with the project closed | Wait until it is open |
 |---|---|---|
@@ -1228,16 +1240,26 @@ agents, two windows, restarts and changes in any order, over the daemon's own
 connections, and nothing begins without Run in a window on the card that waits
 now. Each of nine guards taken out by hand makes it fail (the one that keeps an
 agent's connection from counting as a window stands in two places, and was taken
-out in both). `crates/daemon/tests/step_runs/asked.rs` goes through the agents'
+out in both), and so does each of the five put in with the forms.
+`crates/daemon/tests/step_runs/asked.rs` goes through the agents'
 own tool with a daemon that is killed or updated, `alone.rs` there runs the later
 steps in real R and Python with no window, and `app/tests/guide_asked.rs` asks in
 every Guide while the project is closed.
 
 **Known and left:**
-- The daemon tells an agent from a window by what a connection has said. A
-  program of the same user that speaks the daemon's own language, and never says
-  that it is an agent, could pass for a window. That was so before, and the
-  agents' tools offer no such thing.
+- What holds is the way through the tools that Sandhill gives an agent. An agent
+  with a command line of its own, above all in Full Access or Bypass permissions,
+  can run any program as you. It could talk to the daemon itself
+  (`sandhilld attach`), open the project as a window does and send Run. The daemon
+  tells an agent from a window only by what a connection has said, and doesn't
+  stop that. It was so before this phase, and such an agent can also run R itself,
+  without the Guide.
+- A window that is gone without closing (a crash, or its connection lost for
+  good) can't say what was changed in it since Run. The later steps then use the
+  choices from Run.
+- After an update of Sandhill in between, a form that the new version doesn't
+  read whole isn't used: the step doesn't start, and the agent and the page say
+  so.
 - A card of several steps gives a notification for each step of a minute or
   more, as Q1803 A says, at most a few for one card.
 - When an agent's turn ends with its step, both can notify.
@@ -1284,7 +1306,9 @@ holds. A rule that stays as it is has no phase.
 Easy to change later, so not asked:
 - Close stays the button that Return presses, also while a step runs.
 - One run per project, and no queue.
-- The choices are those of the moment you pressed Run.
+- The choices are those of the moment you pressed Run. For the later steps of an
+  agent's card they are the last ones you made in a window before each begins
+  (phase 6).
 - Run files lie with the daemon, not in the project. They go once the result
   is written and you have seen it.
 - Only closing and quitting can end the Guide's R by themselves. It stays while

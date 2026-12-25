@@ -174,7 +174,8 @@ fn number_field(
         .on_change(move |s: &str| {
             value.set(s.to_string());
             changed();
-        });
+        })
+        .test_id(&format!("sc-{}", label.to_lowercase().replace(' ', "-")));
     row().child(t(label)).child(if disabled {
         view().opacity(0.5).disabled(true).child(input)
     } else {

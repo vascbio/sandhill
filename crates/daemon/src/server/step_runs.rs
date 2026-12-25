@@ -60,6 +60,7 @@ impl Starts {
         match call {
             Call::StartStepRun { .. }
             | Call::ApproveGuideRun { .. }
+            | Call::ApprovedChoices { .. }
             | Call::TakeApprovedStep { .. }
             | Call::ApprovedStepEnded { .. }
             | Call::CheckImages { .. }

@@ -164,6 +164,7 @@ pub async fn press_run(
             asked: card.id.clone(),
             rows: Vec::new(),
             plans: Vec::new(),
+            forms: Vec::new(),
         })
         .await
 }

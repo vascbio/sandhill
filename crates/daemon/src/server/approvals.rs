@@ -4,12 +4,14 @@
 //! agent, which this alone gives.
 
 use anyhow::ensure;
-use sandhill_proto::{GUIDE_APPROVED, GuideAuthor, GuidedStepId, StepRun, StepRunHow};
+use sandhill_proto::{GUIDE_APPROVED, GuideAuthor, GuideHolds, GuidedStepId, StepRun, StepRunHow};
 
 use super::places::strayed;
 use super::step_runs::NO_WINDOW;
 use super::*;
-use crate::quick::approved::{Approved, By, CLOSED, Job, SESSION_ENDED, STOPPED, Tell, finished};
+use crate::quick::approved::{
+    Approved, By, CLOSED, Chosen, Job, SESSION_ENDED, STOPPED, Tell, finished,
+};
 use crate::quick::asked::Asked;
 use crate::quick::step_run::MOVED;
 use crate::quick::{guided, step_result};
@@ -124,6 +126,28 @@ impl Daemon {
         Ok(json!(taken))
     }
 
+    /// The window on `connection` closes with other choices for the steps
+    /// left than those that Run settled. Not from another window than the
+    /// one that would have started the next.
+    pub(super) async fn approved_choices(
+        &self,
+        project: &str,
+        approved: &str,
+        (chosen, holds): (Chosen, GuideHolds),
+        connection: u64,
+    ) -> Result<Value> {
+        let project = projects::normalize(project)?;
+        let theirs = self.windows.decides(connection, &project);
+        self.change_approved(&project, |held| {
+            let others = |window| window != connection && window != NO_WINDOW;
+            if theirs && held.card.id == approved && !held.window.is_some_and(others) {
+                held.card.chosen(chosen, holds);
+            }
+        })
+        .await;
+        Ok(Value::Null)
+    }
+
     /// The window on `connection` says that the step it took can't begin.
     pub(super) async fn approved_step_over(
         &self,
@@ -174,6 +198,20 @@ impl Daemon {
             .await;
         }
         self.settle_asked(project, now).await;
+    }
+
+    /// Refuses a step that an agent's own connection starts, in its name or
+    /// in nobody's, which would pass for the analyst's.
+    pub(super) fn not_an_agents(&self, call: &Call, connection: u64) -> Result<()> {
+        let starts = matches!(
+            call,
+            Call::StartStepRun { .. }
+                | Call::CheckImages { .. }
+                | Call::FindImageCells { .. }
+                | Call::CompareImageGroups { .. }
+        );
+        ensure!(!starts || !self.windows.is_agents(connection), NOT_APPROVED);
+        Ok(())
     }
 
     /// Refuses a start with an agent's name that no approved card lets

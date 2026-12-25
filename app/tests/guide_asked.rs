@@ -11,25 +11,30 @@
 
 #![cfg(target_os = "macos")]
 
+use std::cell::RefCell;
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use nsh_testing::Headless;
 use sandhill::notifications::{Act, recorded};
 use sandhill_proto::client::Client;
 use sandhill_proto::{
-    Call, ChipChoice, ChipMethod, ChipSpikeIn, ChipTarget, GuideAgentTool, GuidedLanguage,
-    GuidedStatus, GuidedStepId,
+    Call, ChipChoice, ChipMethod, ChipSpikeIn, ChipTarget, GuideAgentTool, GuideApproved,
+    GuideHolds, GuideStepForm, GuidedLanguage, GuidedStatus, GuidedStep, GuidedStepId,
+    QuickDeMethod, QuickRequest, StepRun,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
 mod support;
 
-use common::steps::Agent;
+use common::steps::{Agent, opens};
 use support::guide_bench::{self, blots_world, qpcr_world};
-use support::guide_held::{LONG, close, name, open, stands};
-use support::guide_peaks::{step, texts, wait_for};
+use support::guide_held::{
+    LONG, close, hold, name, open, open_again, sessions, slow_steps, stands, start_step,
+};
+use support::guide_peaks::{open_step, step, texts, wait_for};
 use support::guide_world::{
     World, atac_world, cells_world, changed_world, chip_world, record, try_call,
 };
@@ -250,9 +255,12 @@ fn a_card_that_waits_is_told_outside_its_project() {
     press_notice(&mut app, &id);
     wait_for(&mut app, &format!("id:project-capsule-{name}"));
     wait_for(&mut app, CARD);
+    wait_outside(&mut app, "its R", LONG, || !sessions(&w).is_empty());
     // Closed unanswered, it still waits, and that is no news. Nor does it
     // go with its agent.
     close_project(&mut app, &w);
+    // As quitting does: the next Sandhill would still find that R.
+    wait_outside(&mut app, "R to end", LONG, || sessions(&w).is_empty());
     wait_for(&mut app, &row(&w, said));
     stops(&w, &codex);
     wait_for(&mut app, &row(&w, said));
@@ -284,5 +292,284 @@ fn a_card_that_waits_is_told_outside_its_project() {
     wait_outside(&mut app, "the notification to go", LONG, || {
         recorded().contains(&Act::Close(id.clone()))
     });
+    close(app, w);
+}
+
+/// It asks for `steps` with the project open, and waits for the answer as
+/// long as it takes.
+fn asks_here(w: &World, codex: &Agent, steps: &[GuidedStepId]) -> JoinHandle<Value> {
+    let socket = w.socket.clone();
+    let call = Call::GuideAgent {
+        project: w.project.clone(),
+        tool: GuideAgentTool::Run,
+        params: json!({"step": steps[0], "then": steps[1..]}),
+        agent: Some(codex.author.agent.clone()),
+        conversation: Some(codex.author.conversation.clone()),
+    };
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let client = Client::connect_unix(&socket).await.unwrap();
+            client.call(call).await.unwrap()
+        })
+    })
+}
+
+/// What `step` is asked for, once it runs.
+fn asked_for(app: &mut Headless, w: &World, step: GuidedStepId) -> Vec<QuickRequest> {
+    let requests = RefCell::default();
+    wait_outside_on(app, "the later step to run", |_| {
+        let project = w.project.clone();
+        let run: Option<StepRun> = recovery::call(&w.socket, Call::CurrentStepRun { project });
+        let run = run.filter(|run| run.step == Some(step));
+        *requests.borrow_mut() = run.map(|run| run.requests).unwrap_or_default();
+        !requests.borrow().is_empty()
+    });
+    requests.into_inner()
+}
+
+/// Bulk RNA-seq whose Find changed genes never ran.
+fn unchanged_world() -> Option<World> {
+    let w = changed_world()?;
+    let mut analysis = record(&w.project);
+    let ids = [GuidedStepId::Changed, GuidedStepId::Pathways];
+    for step in analysis.steps.iter_mut().filter(|s| ids.contains(&s.id)) {
+        *step = GuidedStep::new(step.id);
+    }
+    let project = w.project.clone();
+    let analysis = Box::new(analysis);
+    try_call(&w.socket, Call::GuidedSave { project, analysis }).unwrap();
+    Some(w)
+}
+
+fn method(requests: &[QuickRequest]) -> QuickDeMethod {
+    let method = requests.iter().find_map(|request| match request {
+        QuickRequest::Differential { settings, .. } => Some(settings.method),
+        _ => None,
+    });
+    method.expect("it finds changed genes")
+}
+
+fn picks(app: &mut Headless, w: &World, method: &str) {
+    let pick = format!("id:guide >> text:{method}");
+    open_step(app, &w.project, GuidedStepId::Changed, &pick);
+    app.press(&pick).unwrap();
+}
+
+/// The last thing chosen on a later step's page is what it runs with
+/// (`docs/design/done/guide-background-plan.md`, section 11), though it
+/// never ran before and only the window's form has it: in another window,
+/// and with no window there.
+#[test]
+fn a_later_step_keeps_its_choices_as_the_project_closes() {
+    let _alone = begin();
+    let Some(w) = unchanged_world() else {
+        return;
+    };
+    let changed = GuidedStepId::Changed;
+    slow_steps(&w);
+    let mut app = open(&w);
+    picks(&mut app, &w, "edgeR");
+    let codex = codex(&w);
+    let answer = asks_here(&w, &codex, &[QUALITY, changed]);
+    open_step(&mut app, &w.project, QUALITY, CARD);
+    start_step(&mut app, &w, QUALITY, RUN);
+    // Closed and opened again before it begins.
+    close_project(&mut app, &w);
+    open_again(&mut app, &w);
+    wait_for(&mut app, "id:guided-stop");
+    std::fs::remove_file(hold(&w)).unwrap();
+    let requests = asked_for(&mut app, &w, changed);
+    assert_eq!(method(&requests), QuickDeMethod::Edger);
+    wait_outside(&mut app, "its result", LONG, || stands(&w, changed).1 == 1);
+    assert_eq!(answer.join().unwrap()["status"], "completed");
+    close(app, w);
+}
+
+/// Chosen after Run, before the step begins: with the window open it would
+/// have used that, and it does with the project closed.
+#[test]
+fn a_later_step_takes_the_choices_that_the_window_closed_with() {
+    let _alone = begin();
+    let Some(w) = unchanged_world() else {
+        return;
+    };
+    let changed = GuidedStepId::Changed;
+    slow_steps(&w);
+    let mut app = open(&w);
+    let codex = codex(&w);
+    let answer = asks_here(&w, &codex, &[QUALITY, changed]);
+    open_step(&mut app, &w.project, QUALITY, CARD);
+    start_step(&mut app, &w, QUALITY, RUN);
+    picks(&mut app, &w, "limma-voom");
+    close_project(&mut app, &w);
+    std::fs::remove_file(hold(&w)).unwrap();
+    let requests = asked_for(&mut app, &w, changed);
+    assert_eq!(method(&requests), QuickDeMethod::Limma);
+    wait_outside(&mut app, "its result", LONG, || stands(&w, changed).1 == 1);
+    assert_eq!(answer.join().unwrap()["status"], "completed");
+    close(app, w);
+}
+
+/// The same with the project open all the while.
+#[test]
+fn a_later_step_takes_the_last_choice_in_its_window() {
+    chosen_after_run(false);
+}
+
+/// The background program was killed since that choice, and has only those
+/// from Run: the window still shows the last one, and goes on with it.
+#[test]
+fn a_lost_connection_undoes_no_choice() {
+    chosen_after_run(true);
+}
+
+fn chosen_after_run(lost: bool) {
+    let _alone = begin();
+    let Some(mut w) = unchanged_world() else {
+        return;
+    };
+    let changed = GuidedStepId::Changed;
+    slow_steps(&w);
+    let mut app = open(&w);
+    // It hears nothing once its connection is lost.
+    let _answer = asks_here(&w, &codex(&w), &[QUALITY, changed]);
+    open_step(&mut app, &w.project, QUALITY, CARD);
+    start_step(&mut app, &w, QUALITY, RUN);
+    picks(&mut app, &w, "limma-voom");
+    if lost {
+        w.serve.kill().unwrap();
+        w.serve.wait().unwrap();
+        wait_for(&mut app, "text:/^The connection ended/");
+        w.serve = recovery::serve(&w.exe, &w.home, &w.state, None);
+        app.press("id:main-menu").unwrap();
+        app.press("id:mm-guided-layout").unwrap();
+        wait_for(&mut app, "id:device-capsule");
+        app.press("id:device-capsule").unwrap();
+        wait_for(&mut app, "id:c-connect");
+        app.press("id:c-connect").unwrap();
+        wait_for(&mut app, "id:guided-stop");
+    }
+    std::fs::remove_file(hold(&w)).unwrap();
+    let requests = asked_for(&mut app, &w, changed);
+    assert_eq!(method(&requests), QuickDeMethod::Limma);
+    wait_outside(&mut app, "its result", LONG, || stands(&w, changed).1 == 1);
+    close(app, w);
+}
+
+/// Choices that this Sandhill can't read, as another version has them: the
+/// step doesn't start with others in their place, and the agent hears why.
+#[test]
+fn a_later_step_whose_choices_cant_be_read_doesnt_start() {
+    let _alone = begin();
+    let Some(w) = unchanged_world() else {
+        return;
+    };
+    let changed = GuidedStepId::Changed;
+    let before = stands(&w, changed);
+    slow_steps(&w);
+    let mut app = open(&w);
+    let codex = codex(&w);
+    let answer = asks_here(&w, &codex, &[QUALITY, changed]);
+    open_step(&mut app, &w.project, QUALITY, CARD);
+    start_step(&mut app, &w, QUALITY, RUN);
+    close_project(&mut app, &w);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let window = Client::connect_unix(&w.socket).await.unwrap();
+        opens(&window, &w.project).await;
+        let project = || w.project.clone();
+        let card = Call::ApprovedGuideRun { project: project() };
+        let card: Option<GuideApproved> = window.call(card).await.unwrap();
+        let form = GuideStepForm {
+            step: changed,
+            form: json!({"newer": 1}),
+        };
+        let chosen = Call::ApprovedChoices {
+            project: project(),
+            approved: card.unwrap().id,
+            holds: GuideHolds::default(),
+            plans: Vec::new(),
+            forms: vec![form],
+        };
+        window.call::<Value>(chosen).await.unwrap();
+    });
+    open_again(&mut app, &w);
+    wait_for(&mut app, "id:guided-stop");
+    std::fs::remove_file(hold(&w)).unwrap();
+    let answer = answer.join().unwrap();
+    assert_eq!(answer["status"], "stopped", "{answer}");
+    assert!(answer.to_string().contains("can’t read the choices"));
+    assert_eq!(stands(&w, changed), before);
+    close(app, w);
+}
+
+/// The choices of a step that never ran are in the window's form alone:
+/// changed under a waiting card, they are a change as any other.
+#[test]
+fn a_card_whose_later_steps_choices_changed_cant_run() {
+    let _alone = begin();
+    let Some(w) = unchanged_world() else {
+        return;
+    };
+    let before = stands(&w, QUALITY);
+    let mut app = open(&w);
+    let answer = asks_here(&w, &codex(&w), &[QUALITY, GuidedStepId::Changed]);
+    open_step(&mut app, &w.project, QUALITY, CARD);
+    wait_outside_on(&mut app, "Run to be ready", enabled);
+    picks(&mut app, &w, "edgeR");
+    let said = format!("{CARD} >> text:/Find changed genes’ choices changed/");
+    open_step(&mut app, &w.project, QUALITY, &said);
+    assert!(!enabled(&app));
+    assert_eq!(stands(&w, QUALITY), before);
+    // As it was, the card is what it was.
+    picks(&mut app, &w, "DESeq2");
+    open_step(&mut app, &w.project, QUALITY, CARD);
+    wait_outside_on(&mut app, "Run to be ready", enabled);
+    app.press("id:guide >> id:guide-run-no").unwrap();
+    assert_eq!(answer.join().unwrap()["status"], "declined");
+    close(app, w);
+}
+
+/// The same for single-cell, whose clusters never ran: the resolution that
+/// was typed is the one they are found with.
+#[test]
+fn clusters_keep_the_resolution_that_was_typed() {
+    let _alone = begin();
+    let Some(w) = cells_world("codex", GuidedLanguage::R) else {
+        return;
+    };
+    slow_steps(&w);
+    let clusters = GuidedStepId::Clusters;
+    let mut app = open(&w);
+    wait_for(&mut app, "text:Ready to continue");
+    app.press("id:guided-continue").unwrap();
+    start_step(&mut app, &w, QUALITY, "id:guided-run");
+    std::fs::remove_file(hold(&w)).unwrap();
+    wait_outside(&mut app, "its result", LONG, || stands(&w, QUALITY).1 == 1);
+    open_step(&mut app, &w.project, clusters, "id:sc-resolution");
+    // After the 0.5 that is there.
+    app.type_text("id:sc-resolution", "7").unwrap();
+    let answer = asks_here(&w, &codex(&w), &[QUALITY, clusters]);
+    open_step(&mut app, &w.project, QUALITY, CARD);
+    start_step(&mut app, &w, QUALITY, RUN);
+    close_project(&mut app, &w);
+    open_again(&mut app, &w);
+    wait_for(&mut app, "id:guided-stop");
+    std::fs::remove_file(hold(&w)).unwrap();
+    let requests = asked_for(&mut app, &w, clusters);
+    let resolution = requests.iter().find_map(|request| match request {
+        QuickRequest::ScCluster { settings, .. } => Some(settings.resolution),
+        _ => None,
+    });
+    assert_eq!(resolution, Some(0.57));
+    wait_outside(&mut app, "its result", LONG, || stands(&w, clusters).1 == 1);
+    assert_eq!(answer.join().unwrap()["status"], "completed");
     close(app, w);
 }

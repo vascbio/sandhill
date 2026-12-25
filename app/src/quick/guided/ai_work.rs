@@ -8,12 +8,12 @@ use sandhill_daemon::quick::approved::STOPPED;
 use sandhill_daemon::quick::asked::changed_since;
 use sandhill_proto::{
     AppRequest, Call, GuideApproved, GuideAsked, GuideAuthor, GuideChangeRow, GuideHistory,
-    GuideHolds, GuideNotebook, GuideNotebookState, GuideReportFigure, GuideRunCard, GuideStepPlan,
-    GuidedAnalysis, GuidedKind, GuidedStatus, GuidedStepId,
+    GuideHolds, GuideNotebook, GuideNotebookState, GuideReportFigure, GuideRunCard, GuideStepForm,
+    GuideStepPlan, GuidedAnalysis, GuidedKind, GuidedStatus, GuidedStepId,
 };
 use serde_json::Value;
 
-use super::{ai, ai_plans, atac_steps, images, view::t};
+use super::{ai, ai_forms, ai_plans, atac_steps, images, view::t};
 use crate::look;
 use crate::quick::single_cell;
 use crate::quick::view::{gp, line};
@@ -27,9 +27,11 @@ pub(crate) struct Work {
     waits: Option<Waits>,
     /// The card that the analyst pressed Run on.
     approved: Option<GuideApproved>,
-    /// What Run in this window settled for its steps, and what the Guide
-    /// held then.
-    planned: Option<(GuideHolds, Vec<GuideStepPlan>)>,
+    /// What its steps were approved with.
+    settled: Option<Settled>,
+    /// That, and what the pages of its steps held, as the connection was
+    /// lost: they are made again from the record, which has neither.
+    before_lost: Option<(Settled, Vec<GuideStepForm>)>,
     takes: Takes,
     /// How often the background program has told of each.
     heard: (u32, u32),
@@ -39,19 +41,40 @@ pub(crate) struct Work {
     notebook_run: Option<(String, Vec<String>, i64)>,
 }
 
+/// What Run settled for the steps, in this window or as it was put back
+/// on its pages.
+#[derive(Clone, PartialEq)]
+struct Settled {
+    card: String,
+    /// What the Guide held then.
+    holds: GuideHolds,
+    /// Only where Run was pressed here.
+    plans: Vec<GuideStepPlan>,
+    forms: Vec<GuideStepForm>,
+    /// Those that this Sandhill can't read: they don't run.
+    unread: Vec<GuidedStepId>,
+}
+
 /// The waiting card, as this window shows it.
 #[derive(Clone, PartialEq)]
 struct Waits {
     asked: GuideAsked,
     /// When the agent asked, on this window's clock.
     since_ms: i64,
-    /// What the Guide held when Run could first be pressed here, and the
-    /// choices that the card changes.
-    shown: Option<(GuideHolds, Vec<GuideChangeRow>)>,
+    /// What it stood for when Run could first be pressed here.
+    shown: Option<Stood>,
     /// Run or Don't Run is on its way.
     answered: bool,
     /// Why that did nothing.
     problem: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Stood {
+    holds: GuideHolds,
+    /// The choices that the card changes.
+    rows: Vec<GuideChangeRow>,
+    forms: Vec<GuideStepForm>,
 }
 
 /// Where this window is with the approved card's next step. Only one
@@ -253,24 +276,33 @@ fn holds(wb: &Workbench) -> Option<(GuideHolds, GuidedKind)> {
 /// what changes in the Guide after this, it doesn't show.
 pub(crate) fn shows(wb: &Workbench) {
     let state = wb.guide.ai_work;
-    let step = state.with(|work| {
+    let card = state.with(|work| {
         let waits = work.waits.as_ref().filter(|waits| waits.shown.is_none());
-        waits.map(|waits| waits.asked.card.request.step)
+        waits.map(|waits| waits.asked.card.clone())
     });
-    let Some(step) = step else {
+    let Some(card) = card else {
         return;
     };
-    let Some((holds, _)) = ready(wb, step).then(|| holds(wb)).flatten() else {
+    if !ready(wb, card.request.step) {
+        return;
+    }
+    let Some((holds, _)) = holds(wb) else {
         return;
     };
+    let forms = ai_forms::held(wb, &card, steps(&card));
     state.update(|work| {
         if let Some(waits) = &mut work.waits {
             // Those the agent was shown, where a window was open then.
             let said = waits.asked.rows.clone();
-            let rows = said.or_else(|| rows(wb, &waits.asked.card));
-            waits.shown = Some((holds, rows.unwrap_or_default()));
+            let rows = said.or_else(|| rows(wb, &card)).unwrap_or_default();
+            waits.shown = Some(Stood { holds, rows, forms });
         }
     });
+}
+
+fn steps(card: &GuideRunCard) -> impl Iterator<Item = GuidedStepId> {
+    let request = &card.request;
+    std::iter::once(request.step).chain(request.then.iter().copied())
 }
 
 /// What changed since the agent asked, after which its card can't run
@@ -279,15 +311,24 @@ fn changed(wb: &Workbench, waits: &Waits) -> Option<String> {
     if waits.asked.changed.is_some() {
         return waits.asked.changed.clone();
     }
-    let (was, rows) = waits.shown.as_ref()?;
+    let was = waits.shown.as_ref()?;
+    let card = &waits.asked.card;
     let (now, kind) = holds(wb)?;
-    was.changed(&now, kind).or_else(|| {
+    was.holds.changed(&now, kind).or_else(|| {
         let form = wb.with_quick(|q| {
-            let mut rows = rows.iter();
+            let mut rows = was.rows.iter();
             rows.any(|row| ai::form_says(&q.de, &row.label) != row.from)
         });
-        let step = waits.asked.card.request.step.label_in(kind);
-        (form == Some(true)).then(|| format!("{step}’s choices changed"))
+        let other = if form == Some(true) {
+            Some(card.request.step)
+        } else {
+            ai_forms::other(&was.forms, &ai_forms::held(wb, card, steps(card)))
+        };
+        other.map(|step| {
+            let label = step.label_in(kind);
+            let of = if label.ends_with('s') { "’" } else { "’s" };
+            format!("{label}{of} choices changed")
+        })
     })
 }
 
@@ -320,14 +361,23 @@ fn decide(wb: &Workbench, id: &str, run_it: bool) {
     {
         return;
     }
-    let (Some((_, rows)), Some((holds, _))) = (waits.shown, untracked(|| holds(wb))) else {
+    let (Some(Stood { rows, .. }), Some((holds, _))) = (waits.shown, untracked(|| holds(wb)))
+    else {
         return;
     };
-    let plans = ai_plans::plans(wb, &waits.asked.card);
+    let card = &waits.asked.card;
+    let plans = ai_plans::plans(wb, card);
+    let forms = untracked(|| ai_forms::held(wb, card, steps(card)));
     answered(wb, id, None);
     state.update(|work| {
         work.takes = Takes::Asks;
-        work.planned = Some((holds, plans.clone()));
+        work.settled = Some(Settled {
+            card: asked.clone(),
+            holds,
+            plans: plans.clone(),
+            forms: forms.clone(),
+            unread: Vec::new(),
+        });
     });
     // The background program keeps the card from here on, and tells the
     // agent what came of it (`docs/design/done/guide-background-plan.md`,
@@ -337,6 +387,7 @@ fn decide(wb: &Workbench, id: &str, run_it: bool) {
         asked,
         rows,
         plans,
+        forms,
     });
     let (wb, id) = (wb.clone(), id.to_owned());
     wb.clone().task(async move {
@@ -399,7 +450,121 @@ pub(crate) fn on_asked(wb: &Workbench, asked: Option<GuideAsked>) {
 
 /// The background program says what is left of the project's approved card.
 pub(crate) fn on_approved(wb: &Workbench, card: Option<GuideApproved>) {
+    if let Some(card) = &card {
+        take_forms(wb, card);
+    }
     wb.guide.ai_work.update(|work| work.hears(card));
+}
+
+/// The pages show what the steps left were approved with, as they did in
+/// the window that has let go of them.
+fn take_forms(wb: &Workbench, card: &GuideApproved) {
+    let state = wb.guide.ai_work;
+    let settled = state.with_untracked(|work| {
+        let settled = work.settled.clone();
+        settled.filter(|settled| settled.card == card.id)
+    });
+    let here = |form: &&GuideStepForm| {
+        let settled = settled.as_ref();
+        settled.is_some_and(|settled| settled.forms.contains(form))
+    };
+    let new: Vec<_> = card.forms.iter().filter(|form| !here(form)).collect();
+    if settled.is_some() && new.is_empty() {
+        return;
+    }
+    // A choice made here since Run is the last one.
+    let before = state.with_untracked(|work| {
+        let before = work.before_lost.clone();
+        before.filter(|(settled, _)| settled.card == card.id)
+    });
+    let mut unread = Vec::new();
+    for form in new {
+        let last = before.as_ref().and_then(|(_, forms)| {
+            let mut last = forms.iter();
+            last.find(|last| last.step == form.step)
+        });
+        let form = last.unwrap_or(form);
+        if ai_forms::put_back(wb, form).is_none() {
+            tracing::warn!("cannot read the choices of {:?} on a card", form.step);
+            unread.push(form.step);
+        }
+    }
+    let held = before.map(|(settled, _)| settled.holds);
+    let Some(holds) = held.or_else(|| Some(untracked(|| holds(wb))?.0)) else {
+        return;
+    };
+    state.update(|work| {
+        work.settled = Some(Settled {
+            card: card.id.clone(),
+            holds,
+            plans: Vec::new(),
+            forms: card.forms.clone(),
+            unread,
+        });
+    });
+}
+
+/// What the steps left of an approved card were settled with here, and
+/// what their pages hold now.
+fn left(wb: &Workbench) -> Option<(GuideApproved, Settled, Vec<GuideStepForm>)> {
+    let (approved, settled) = wb.guide.ai_work.with_untracked(|work| {
+        let card = work.approved.as_ref()?;
+        Some((card.clone(), work.settled.clone()?))
+    })?;
+    let steps = approved.waits.iter().copied();
+    let forms = untracked(|| ai_forms::held(wb, &approved.card, steps));
+    (!approved.waits.is_empty()).then_some((approved, settled, forms))
+}
+
+/// A project opens in the window, another or the same one over a new
+/// connection.
+pub(crate) fn opens(wb: &Workbench) {
+    reads_again(wb);
+    wb.guide.ai_work.update(|work| {
+        *work = Work {
+            before_lost: work.before_lost.take(),
+            ..Work::default()
+        };
+    });
+}
+
+/// The project's record is about to be read, for the first time or since
+/// its connection was lost.
+pub(crate) fn reads_again(wb: &Workbench) {
+    let before = left(wb).map(|(_, settled, forms)| (settled, forms));
+    wb.guide.ai_work.update(|work| {
+        // Lost again before it was read.
+        if before.is_some() || work.settled.is_some() {
+            work.before_lost = before;
+        }
+        work.settled = None;
+    });
+}
+
+/// The project closes, or Sandhill quits. Choices made here since Run are
+/// what the steps left would have asked for: they go on with those.
+pub(crate) fn leaves(wb: &Workbench) {
+    let (Some((approved, settled, forms)), Some(daemon), Some(project)) =
+        (left(wb), wb.daemon(), wb.project_path())
+    else {
+        return;
+    };
+    let Some((now, kind)) = untracked(|| holds(wb)) else {
+        return;
+    };
+    let card = &approved.card;
+    // Checking the images and finding the cells change them by themselves.
+    let images = kind == GuidedKind::Immunofluorescence;
+    let others = !images && settled.holds.other_choices(&now);
+    if others || ai_forms::other(&settled.forms, &forms).is_some() {
+        let _sent = daemon.call_in_order::<Value>(Call::ApprovedChoices {
+            project,
+            approved: approved.id,
+            holds: now,
+            plans: ai_plans::plans(wb, card),
+            forms,
+        });
+    }
 }
 
 /// Both cards, as the project opens or its connection is back. One that
@@ -409,6 +574,8 @@ pub(crate) fn read_cards(wb: &Workbench) {
         return;
     };
     let state = wb.guide.ai_work;
+    // The pages have just been made from the record.
+    state.update(|work| work.settled = None);
     let heard = state.with_untracked(|work| work.heard);
     let asked = daemon.call_in_order::<Option<GuideAsked>>(Call::AskedGuideRun {
         project: project.clone(),
@@ -433,15 +600,17 @@ pub(crate) fn read_cards(wb: &Workbench) {
         }
         if let Ok(card) = approved.await
             && here()
-            && state.with_untracked(|work| work.heard.1) == heard.1
         {
-            on_approved(&wb, card);
+            if state.with_untracked(|work| work.heard.1) == heard.1 {
+                on_approved(&wb, card);
+            }
+            state.update(|work| work.before_lost = None);
         }
     });
 }
 
-/// How often a step that waits for the sample sheet looks again.
-const SHEET_AGAIN: Duration = Duration::from_millis(50);
+/// How often a step that waits for what the window reads looks again.
+const LOOK_AGAIN: Duration = Duration::from_millis(50);
 
 /// The approved card's next step starts as soon as the Guide can run it:
 /// the step before it has ended, or the project is open again.
@@ -480,10 +649,11 @@ pub(crate) fn go_on(wb: &Workbench) {
         if !taken {
             return;
         }
-        // The sample sheet may have begun to be read since it asked: the
-        // step takes its groups from it.
-        while wb.with_quick_untracked(|q| q.sheet.reading()) == Some(true) {
-            timer(SHEET_AGAIN).await;
+        // The window may have begun to read since it asked: the sample
+        // sheet, or the tables, which a project opened while a step ran
+        // reads as that ends.
+        while reads(&wb) {
+            timer(LOOK_AGAIN).await;
         }
         if wb.project_path().as_deref() == Some(&project)
             && state.with_untracked(|work| work.takes == Takes::Starts(step))
@@ -491,6 +661,13 @@ pub(crate) fn go_on(wb: &Workbench) {
             start(&wb, step);
         }
     });
+}
+
+/// The Guide is at something short that a step can't start in.
+fn reads(wb: &Workbench) -> bool {
+    let reads = wb
+        .with_quick_untracked(|q| q.busy.is_some() || q.sheet.reading() || q.guide_draft.is_some());
+    reads == Some(true)
 }
 
 /// Starts a step of an approved request, as its own Run button does.
@@ -506,6 +683,13 @@ fn start(wb: &Workbench, step: GuidedStepId) {
         .or_else(|| wb.guided_groups_problem(step))
     {
         return failed(wb, step, problem);
+    }
+    let unread = wb.guide.ai_work.with_untracked(|work| {
+        let settled = work.settled.as_ref();
+        settled.is_some_and(|settled| settled.unread.contains(&step))
+    });
+    if unread {
+        return failed(wb, step, UNREAD);
     }
     // The card's choices, which its Run approved: in the form now, whichever
     // window starts the step.
@@ -573,6 +757,10 @@ fn under_way(wb: &Workbench, step: GuidedStepId) -> bool {
                 || bench(q.analysis.as_ref()) && q.rerun.is_some() && q.busy.is_some()
         }) == Some(true)
 }
+
+/// A step whose approved choices came from another version.
+const UNREAD: &str =
+    "This Sandhill can’t read the choices that the step was approved with. Ask for it again.";
 
 /// A step that needs R on a device without it.
 pub(crate) const NO_R: &str = "Sandhill found no R to run this step in.";
@@ -739,11 +927,17 @@ pub(super) fn stopped_on_leaving(wb: &Workbench) {
 /// settled: the background program starts it with that when no window is
 /// there. Choices changed since are another matter.
 pub(super) fn as_planned(wb: &Workbench, same: impl FnOnce(&[GuideStepPlan]) -> bool) -> bool {
-    let now = untracked(|| holds(wb));
-    wb.guide.ai_work.with_untracked(|work| {
-        let planned = work.planned.as_ref().zip(now);
-        planned.is_none_or(|((was, plans), (now, _))| was.other_choices(&now) || same(plans))
-    })
+    let Some((now, _)) = untracked(|| holds(wb)) else {
+        return true;
+    };
+    let work = wb.guide.ai_work.get_untracked();
+    let Some((settled, card)) = work.settled.zip(work.approved) else {
+        return true;
+    };
+    let forms = untracked(|| ai_forms::held(wb, &card.card, steps(&card.card)));
+    settled.holds.other_choices(&now)
+        || ai_forms::other(&settled.forms, &forms).is_some()
+        || same(&settled.plans)
 }
 
 pub(super) fn finished(wb: &Workbench, id: GuidedStepId) {
@@ -791,7 +985,8 @@ pub(crate) fn closing(wb: &Workbench) {
     wb.guide.ai_work.update(|work| {
         work.waits = None;
         work.approved = None;
-        work.planned = None;
+        work.settled = None;
+        work.before_lost = None;
         work.takes = Takes::Nothing;
     });
 }
@@ -1204,7 +1399,7 @@ pub(crate) fn card(
         .w_full()
         .gap(px(look::GAP_8))
         .child(t(format!("{agent} wants to run {name}")).font_weight(FontWeight::SEMIBOLD));
-    let shown = waits.shown.as_ref().map(|(_, rows)| rows);
+    let shown = waits.shown.as_ref().map(|stood| &stood.rows);
     for row in shown.or(waits.asked.rows.as_ref()).into_iter().flatten() {
         let from = row.from.as_deref().unwrap_or("Not set");
         body = body.child(line(format!("{}  {from} → {}", row.label, row.to), p.muted));
@@ -1465,7 +1660,11 @@ mod tests {
         work.hears_asked(Some(asked("a", None)));
         assert!(!work.busy(), "an agent may ask again");
         let since = work.waiting().unwrap().since_ms;
-        let shown = Some((GuideHolds::default(), Vec::new()));
+        let shown = Some(Stood {
+            holds: GuideHolds::default(),
+            rows: Vec::new(),
+            forms: Vec::new(),
+        });
         work.waits.as_mut().unwrap().shown = shown.clone();
         work.waits.as_mut().unwrap().answered = true;
         assert!(work.waiting().is_none());
@@ -1495,6 +1694,7 @@ mod tests {
             runs,
             waits: waits.to_vec(),
             settled: false,
+            forms: Vec::new(),
         };
         let mut work = Work::default();
         work.hears(Some(card(Some(quality), &[clusters])));

@@ -3,7 +3,7 @@
 //! approved them, and settled what each asks for (`GuideStepPlan`): with the
 //! project closed the daemon starts them, as a window would, in the same R
 //! or Python. A step with no plan waits for a window, and so does one whose
-//! choices were changed since.
+//! choices in the record are others by then, and no window said so.
 
 use anyhow::ensure;
 use sandhill_proto::{GuideStepPlan, GuideStepWork, GuidedStepId, SessionInfo, StepRunStart};

@@ -3596,7 +3596,7 @@ until Run or Don't Run in a window. Nothing else starts what it asks for.
 | Method | Params | Result |
 |---|---|---|
 | `asked_guide_run` | `project` | `GuideAsked` or null, for a window that opens the project |
-| `approve_guide_run` | `project`, `asked`, `rows?`, `plans?` | `GuideApproved`, or null when the Guide changed since the agent asked: the card then says what, and nothing runs. This window may start the first step. `rows` is what the card showed; `plans` (`GuideStepPlan`) is what its steps ask for when they begin with no window there |
+| `approve_guide_run` | `project`, `asked`, `rows?`, `plans?`, `forms?` | `GuideApproved`, or null when the Guide changed since the agent asked: the card then says what, and nothing runs. This window may start the first step. `rows` is what the card showed; `plans` (`GuideStepPlan`) is what its steps ask for when they begin with no window there; `forms` (`GuideStepForm`: `{step, form}`) is what their pages held, which only the app reads |
 | `decline_guide_run` | `project`, `asked` | null; the agent is told |
 | `waiting_guide_cards` | | `[GuideCardNews]`: what waits for the analyst in every project of the device, open or not |
 
@@ -3633,11 +3633,14 @@ of it also when the project is closed.
 | Method | Params | Result |
 |---|---|---|
 | `approved_guide_run` | `project` | `GuideApproved` or null, for a window that opens the project |
+| `approved_choices` | `project`, `approved`, `holds`, `plans?`, `forms?` | null; a window that closes says the choices made in it since Run, for the steps left. `holds` is what that window knows of the Guide: with anything else in the record the next step waits. Taken only from the window that may start the next step, or from any window while none may |
 | `take_approved_step` | `project`, `approved`, `step` | true for the one window that may start the next step, until it closes the project |
 | `approved_step_ended` | `project`, `approved`, `step`, `why?` | null; the step that this window may start can't, for `why`. The agent is told, and the steps after it are left out |
 
-`GuideApproved` is `{id, card, changes?, runs?, waits?, settled?}`: the step that
-runs, those after it, and whether the first of those goes on without a window. The project's windows get each change as a
+`GuideApproved` is `{id, card, changes?, runs?, waits?, settled?, forms?}`: the
+step that runs, those after it, whether the first of those goes on without a
+window, and what the pages of the steps left held, for a window that shows
+others. The project's windows get each change as a
 `guide_approved` request with it, or null once nothing is left; it needs no
 answer.
 
@@ -3645,10 +3648,12 @@ answer.
   (`start_step_run`, `check_images`, `find_image_cells`,
   `compare_image_groups`). The daemon knows it by that, and refuses it unless
   the project's approved card has that step next, from that agent, and this
-  connection took it. How a step ends the daemon sees by itself.
+  connection took it. On a connection that ever spoke for an agent these four
+  calls are refused, with an author or without. How a step ends the daemon sees
+  by itself.
 - With no window there the daemon starts the next step itself, when Run settled
-  what it asks for (`GuidedKind::goes_on_alone`) and the choices are still those
-  of that moment. It is the same R or Python, which it starts if need be, and
+  what it asks for (`GuidedKind::goes_on_alone`) and the record's choices are
+  still those of that moment, or of the last `approved_choices`. It is the same R or Python, which it starts if need be, and
   which stays between such steps and ends after the last. Any other step waits
   for a window.
 - With the project open, the agent gets one answer once every step has ended.

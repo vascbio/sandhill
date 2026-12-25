@@ -267,7 +267,8 @@ impl Windows {
         }
     }
 
-    fn is_agents(&self, connection: u64) -> bool {
+    /// Whether an agent has spoken on `connection`.
+    pub fn is_agents(&self, connection: u64) -> bool {
         self.agents.lock().unwrap().contains(&connection)
     }
 

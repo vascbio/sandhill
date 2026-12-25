@@ -4,6 +4,7 @@
 //! section 7).
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{
     FindCellSettings, GuideChangeRow, GuideRunCard, GuidedKind, GuidedStepId, StepRunStart,
@@ -33,6 +34,19 @@ pub struct GuideApproved {
     /// the project closed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub settled: bool,
+    /// Those that the steps left were approved with, for a window whose
+    /// page shows others.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forms: Vec<GuideStepForm>,
+}
+
+/// The choices on a step's page as Run was pressed. The record has them
+/// only once the step has run, and a window that closes takes them along.
+/// `form` is the app's own: nobody else reads it.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct GuideStepForm {
+    pub step: GuidedStepId,
+    pub form: Value,
 }
 
 /// What a step of an agent's card asks for, as the window that has Run on

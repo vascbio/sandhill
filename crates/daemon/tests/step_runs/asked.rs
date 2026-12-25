@@ -6,8 +6,8 @@
 
 use sandhill_proto::GuideAgentTool::{Run, State};
 use sandhill_proto::{
-    Call, GUIDE_CARD_NEWS, GuideCardNews, GuideCardWaits, GuideRunCard, GuideRunRequest,
-    GuidedLanguage, StepRunStarted,
+    Call, GUIDE_CARD_NEWS, GuideAuthor, GuideCardNews, GuideCardWaits, GuideRunCard,
+    GuideRunRequest, GuidedLanguage, StepRunStarted,
 };
 
 use super::steps::{asked, opens, press_run};
@@ -49,6 +49,11 @@ async fn decline(client: &Client, project: &str, id: &str) -> Result<Value, Clie
 
 /// The step that the agent asked for, sent by itself in its own name.
 async fn begins(world: &World, client: &Client, agent: &steps::Agent) -> Result<(), String> {
+    starts(world, client, Some(agent.author.clone())).await
+}
+
+/// The same, or in nobody's name, as a window starts a step by hand.
+async fn starts(world: &World, client: &Client, author: Option<GuideAuthor>) -> Result<(), String> {
     let run = StepRunStart {
         session: "none".into(),
         step: Some(FIRST),
@@ -57,7 +62,7 @@ async fn begins(world: &World, client: &Client, agent: &steps::Agent) -> Result<
             settings: Default::default(),
             output: "results/sc_clustered.rds".into(),
         }],
-        author: Some(agent.author.clone()),
+        author,
         ..Default::default()
     };
     let start = Call::StartStepRun {
@@ -140,8 +145,17 @@ async fn nothing_an_agent_sends_begins_what_it_asked_for() {
         }
         let why = decline(&tools, &world.project, &card.id).await;
         assert!(why.is_err());
-        let why = begins(&world, &tools, &agent).await.unwrap_err();
-        assert!(why.contains("Nobody pressed Run"), "{why}");
+        for author in [Some(agent.author.clone()), None] {
+            let why = starts(&world, &tools, author.clone()).await.unwrap_err();
+            assert!(why.contains("Nobody pressed Run"), "{why}");
+            let images = Call::CheckImages {
+                project: world.project.clone(),
+                allow_scheduler_node: true,
+                author,
+            };
+            let why = tools.call::<Value>(images).await.unwrap_err();
+            assert!(why.to_string().contains("Nobody pressed Run"), "{why}");
+        }
         // Nor does it make a window of itself, whose card it would wait for.
         let again = agent.tool(&tools, Run, wants(&[FIRST, STEP])).await;
         assert_eq!(again.unwrap()["status"], "waiting");
@@ -173,6 +187,10 @@ async fn nothing_an_agent_sends_begins_what_it_asked_for() {
     for client in [&tools, &two] {
         let why = begins(&world, client, &agent).await.unwrap_err();
         assert!(why.contains("Nobody pressed Run"), "{why}");
+        if std::ptr::eq(client, &raw const tools) {
+            let why = starts(&world, client, None).await.unwrap_err();
+            assert!(why.contains("Nobody pressed Run"), "{why}");
+        }
         let take = Call::TakeApprovedStep {
             project: world.project.clone(),
             approved: card.id.clone(),

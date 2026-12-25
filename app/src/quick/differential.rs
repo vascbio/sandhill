@@ -7,10 +7,11 @@ use sandhill_proto::{
     QuickCard, QuickCardTable, QuickComparison, QuickDeBatch, QuickDeCombined, QuickDeContrast,
     QuickDeDesign, QuickDeMethod, QuickDeOutput, QuickDeSettings, QuickFactor, QuickRequest,
 };
+use serde::{Deserialize, Serialize};
 
 use super::{factors, file_safe, usable, variable_name, variable_name_with_limit};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Question {
     ChosenPairs,
     EachReference,
@@ -23,7 +24,7 @@ pub enum Question {
     Trend,
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BatchChoice {
     #[default]
     None,
@@ -117,7 +118,7 @@ impl BatchChoice {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct DeForm {
     pub method: QuickDeMethod,
     pub first: Option<String>,
@@ -129,6 +130,7 @@ pub struct DeForm {
     pub own: bool,
     pub own_lrt: bool,
     pub by_coefficient: bool,
+    #[serde(skip)]
     pub coefficients: Option<(QuickRequest, Vec<String>)>,
     pub batch: BatchChoice,
     pub batch_factor: Option<String>,

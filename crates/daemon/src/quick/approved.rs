@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 use sandhill_proto::{
     GuideApproved, GuideAuthor, GuideCardWaits, GuideChangeRow, GuideHolds, GuideRunCard,
-    GuideStepPlan, GuidedAnalysis, GuidedKind, GuidedStepId,
+    GuideStepForm, GuideStepPlan, GuidedAnalysis, GuidedKind, GuidedStepId,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -65,6 +65,14 @@ pub fn over(card: &GuideRunCard, steps: &[Value], problem: Option<&str>) -> Valu
     })
 }
 
+/// What the steps of a card were approved with: what those ask for that
+/// begin without a window too, and what every one's page showed.
+#[derive(Default)]
+pub(crate) struct Chosen {
+    pub plans: Vec<GuideStepPlan>,
+    pub forms: Vec<GuideStepForm>,
+}
+
 /// An approved card on the disk.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Approved {
@@ -90,6 +98,9 @@ pub(crate) struct Approved {
     /// can't read waits for a window.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     plans: Vec<Value>,
+    /// The choices on their pages then.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    forms: Vec<GuideStepForm>,
     /// What the Guide held then.
     #[serde(default)]
     holds: GuideHolds,
@@ -151,12 +162,10 @@ pub(crate) struct Tell {
 impl Approved {
     /// Of the waiting card `asked`, with Run on it: one Run, one card, so
     /// it keeps the id. `changes` is what it showed.
-    pub fn new(asked: &Asked, changes: Vec<GuideChangeRow>, plans: &[GuideStepPlan]) -> Self {
+    pub fn new(asked: &Asked, changes: Vec<GuideChangeRow>, chosen: Chosen) -> Self {
         let mut waits = vec![asked.card.request.step];
         waits.extend(&asked.card.request.then);
-        let plans = plans.iter().filter(|plan| waits.contains(&plan.step));
-        let plans = plans.filter_map(|plan| serde_json::to_value(plan).ok());
-        Self {
+        let mut card = Self {
             version: VERSION,
             id: asked.id.clone(),
             project: asked.project.clone(),
@@ -166,13 +175,31 @@ impl Approved {
             changes,
             request: asked.request,
             runs: None,
-            plans: plans.collect(),
-            holds: asked.holds.clone(),
+            plans: Vec::new(),
+            forms: Vec::new(),
+            holds: GuideHolds::default(),
             waits,
             results: Vec::new(),
             told: 0,
             tells: Vec::new(),
-        }
+        };
+        card.chosen(chosen, asked.holds.clone());
+        card
+    }
+
+    /// The steps left go on with `chosen`, made while the Guide held
+    /// `holds`.
+    pub fn chosen(&mut self, chosen: Chosen, holds: GuideHolds) {
+        let left = |step| self.waits.contains(&step);
+        let plans = chosen.plans.iter().filter(|plan| left(plan.step));
+        let plans = plans.filter_map(|plan| serde_json::to_value(plan).ok());
+        self.plans = plans.collect();
+        // The step that runs keeps its own.
+        let forms = chosen.forms.into_iter().filter(|form| left(form.step));
+        let forms: Vec<_> = forms.collect();
+        self.forms.retain(|form| !left(form.step));
+        self.forms.extend(forms);
+        self.holds = holds;
     }
 
     /// Those in `dir` that an earlier daemon left. No agent waits with a
@@ -229,13 +256,17 @@ impl Approved {
     }
 
     pub fn state(&self) -> GuideApproved {
+        let runs = self.runs.as_ref().map(|running| running.step);
+        let left =
+            |form: &&GuideStepForm| runs == Some(form.step) || self.waits.contains(&form.step);
         GuideApproved {
             id: self.id.clone(),
             card: self.card.clone(),
             changes: self.changes.clone(),
-            runs: self.runs.as_ref().map(|running| running.step),
+            runs,
             waits: self.waits.clone(),
             settled: self.plan().is_some(),
+            forms: self.forms.iter().filter(left).cloned().collect(),
         }
     }
 
@@ -436,7 +467,11 @@ mod tests {
             Default::default(),
         );
         asked.request = Some(7);
-        Approved::new(&asked, Vec::new(), &plans(alone))
+        let chosen = Chosen {
+            plans: plans(alone),
+            forms: Vec::new(),
+        };
+        Approved::new(&asked, Vec::new(), chosen)
     }
 
     #[test]

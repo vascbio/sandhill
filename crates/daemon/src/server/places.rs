@@ -74,6 +74,7 @@ fn chooses(call: &Call) -> Option<&str> {
         | Call::ApplyImageQuPath { project, .. }
         | Call::UndoImageQuPathRegion { project, .. }
         | Call::ApproveGuideRun { project, .. }
+        | Call::ApprovedChoices { project, .. }
         | Call::DeclineGuideRun { project, .. } => Some(project),
         _ => None,
     }

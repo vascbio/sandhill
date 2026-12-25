@@ -3090,6 +3090,21 @@ pub enum Call {
         rows: Vec<GuideChangeRow>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         plans: Vec<GuideStepPlan>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        forms: Vec<GuideStepForm>,
+    },
+    /// The window that has the approved card's next step closes, and the
+    /// analyst has made other choices in it since Run: the steps left go on
+    /// with those, as they would have there. `holds` is the Guide as that
+    /// window knows it: another may have changed it since.
+    ApprovedChoices {
+        project: String,
+        approved: String,
+        holds: GuideHolds,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        plans: Vec<GuideStepPlan>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        forms: Vec<GuideStepForm>,
     },
     /// Don't Run on the waiting card `asked`: the agent is told.
     DeclineGuideRun {

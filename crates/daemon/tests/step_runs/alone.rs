@@ -4,7 +4,7 @@
 //! Python, and the agent hears once what came of it. One that no plan says
 //! what to ask for waits for a window.
 
-use sandhill_proto::{GuideStepPlan, GuideStepWork};
+use sandhill_proto::{GuideAgentTool, GuideHolds, GuideStepForm, GuideStepPlan, GuideStepWork};
 
 use super::steps::asked;
 use super::tables::tables;
@@ -38,6 +38,7 @@ async fn approves(
             asked: card.id.clone(),
             rows: Vec::new(),
             plans,
+            forms: Vec::new(),
         })
         .await
         .unwrap();
@@ -223,6 +224,90 @@ async fn a_step_that_needs_a_window_waits_for_one() {
             assert_eq!(left.next(), Some(STEP));
             assert!(takes(&world, &window, &left).await);
             assert_eq!(ran(&world, STEP), 0);
+        }
+    }
+}
+
+/// The Guide as a window that has just read it knows it.
+fn holds(world: &World) -> GuideHolds {
+    let root = Path::new(&world.project);
+    GuideHolds::of(&guided::read(root).unwrap(), &folder::card(root).unwrap())
+}
+
+/// A window that closes with other choices than at Run says them: the steps
+/// left go on with those, as they would have in it. Nobody else says any,
+/// and a window that goes on hears them.
+#[tokio::test]
+async fn the_steps_go_on_with_what_the_window_closed_with() {
+    for stays in [false, true] {
+        for world in worlds().await {
+            let window = world.first().await;
+            let agent = Agent::new(&world).await;
+            let card = agent.asks().await.unwrap();
+            let words = |words: &str| StepRunStart {
+                words: words.into(),
+                ..world.start(&window)
+            };
+            let first = *agent.start(&world, &window);
+            let plans = vec![plan(first, None), plan(words("As at Run"), None)];
+            let before = world.asked();
+            world.hold();
+            approves(&world, &window.client, &card, plans).await;
+            agent.starts(&world, &window).await;
+            until("the first step", || world.asked() == before + 1).await;
+
+            let says = |words: StepRunStart| {
+                let form = json!(words.words);
+                Call::ApprovedChoices {
+                    project: world.project.clone(),
+                    approved: card.id.clone(),
+                    holds: holds(&world),
+                    plans: vec![plan(words, None)],
+                    forms: vec![GuideStepForm { step: STEP, form }],
+                }
+            };
+            let other = world.window().await;
+            steps::opens(&other.client, &world.project).await;
+            let tools = agent.client().await;
+            let state = json!({});
+            agent
+                .tool(&tools, GuideAgentTool::State, state)
+                .await
+                .unwrap();
+            for client in [&other.client, &tools, &world.client().await] {
+                let theirs = says(words("Of somebody else"));
+                client.call::<Value>(theirs).await.unwrap();
+                assert!(left_of(&world, client).await.unwrap().forms.is_empty());
+            }
+            // Chosen in the window, which has saved the cutoffs with it.
+            let root = Path::new(&world.project);
+            let mut saved = folder::card(root).unwrap();
+            saved.cutoffs.lfc += 0.5;
+            folder::save_card(root, &saved).unwrap();
+            let last = says(words("As it closed"));
+            window.client.call::<Value>(last).await.unwrap();
+            world.close(window).await;
+            if stays {
+                let left = left_of(&world, &other.client).await.unwrap();
+                assert_eq!(left.forms[0].form, "As it closed");
+                world.release();
+                let left = loop {
+                    let left = left_of(&world, &other.client).await.unwrap();
+                    if left.next() == Some(STEP) {
+                        break left;
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                };
+                assert!(left.settled && takes(&world, &other, &left).await);
+                assert_eq!(world.asked(), before + 1);
+                continue;
+            }
+            world.close(other).await;
+            world.release();
+            assert_eq!(hears(&agent, 1).await["status"], "completed");
+            assert_eq!(world.asked(), before + 2);
+            let run = world.current(&world.client().await).await.unwrap();
+            assert_eq!((run.step, &*run.words), (Some(STEP), "As it closed"));
         }
     }
 }

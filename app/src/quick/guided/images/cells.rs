@@ -190,7 +190,7 @@ pub struct CellsGuide {
 /// Compare groups' choices on the engine (phase 2, `p2-image-choose`):
 /// which comparisons, differences or ratios, and a test from Explore's
 /// list (none: the design's own).
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EngineChoice {
     pub compare: sandhill_proto::CompareWith,
     /// The chosen pairs, each later group with an earlier one.

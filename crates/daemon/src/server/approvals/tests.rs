@@ -8,14 +8,16 @@
 use std::path::Path;
 
 use proptest::prelude::*;
+use proptest::test_runner::TestRunner;
 use sandhill_proto::client::Client;
 use sandhill_proto::{
-    GUIDE_CARD_ROWS, GuideAgentTool, GuideApproved, GuideAsked, GuideCardNews, GuideStepPlan,
-    GuideStepWork, GuidedKind, GuidedLanguage, GuidedStatus, QuickRequest, StepRunStart,
+    GUIDE_CARD_ROWS, GuideAgentTool, GuideApproved, GuideAsked, GuideCardNews, GuideHolds,
+    GuideStepForm, GuideStepPlan, GuideStepWork, GuidedKind, GuidedLanguage, GuidedStatus,
+    QuickRequest, StepRunStart,
 };
 
 use super::*;
-use crate::quick::folder;
+use crate::quick::{asked, folder};
 
 const CLUSTERS: GuidedStepId = GuidedStepId::Clusters;
 const MARKERS: GuidedStepId = GuidedStepId::Markers;
@@ -69,6 +71,11 @@ enum Op {
     Take(Who, Option<usize>),
     /// A step is started in an agent's name: the card's own, or these.
     Start(Who, Option<(usize, usize)>),
+    /// An agent starts a step in nobody's name, as if by hand.
+    Unnamed(usize, usize),
+    /// Other choices for the steps left, with a plan for each or none, from
+    /// a window that knows the Guide as it is, or as it was before.
+    Chooses(Who, bool, bool),
     /// The step that runs ends, well or not.
     Ends(bool),
     CantBegin(Who),
@@ -106,6 +113,9 @@ fn op() -> impl Strategy<Value = Op> {
             .prop_map(|(who, step)| Op::Take(who, step)),
         12 => (who(), prop::option::weighted(0.4, (0..2_usize, 0..2_usize)))
             .prop_map(|(who, of)| Op::Start(who, of)),
+        2 => (0..2_usize, 0..2_usize).prop_map(|(agent, step)| Op::Unnamed(agent, step)),
+        4 => (who(), any::<bool>(), any::<bool>())
+            .prop_map(|(who, plans, before)| Op::Chooses(who, plans, before)),
         8 => prop::bool::weighted(0.8).prop_map(Op::Ends),
         1 => who().prop_map(Op::CantBegin),
         1 => Just(Op::ByHand),
@@ -131,13 +141,21 @@ struct Runs {
     running: bool,
     /// The window that may begin the next.
     taken: Option<usize>,
-    plans: bool,
+    /// The steps that go on without a window.
+    planned: Vec<GuidedStepId>,
+    /// What the page of each step held last.
+    pages: HashMap<GuidedStepId, u32>,
 }
 
 impl Runs {
     fn next(&self) -> Option<GuidedStepId> {
         let next = self.card.steps.get(self.ended).copied();
         next.filter(|_| !self.running)
+    }
+
+    /// The steps that neither run nor are over.
+    fn waits(&self) -> &'static [GuidedStepId] {
+        &self.card.steps[self.ended + usize::from(self.running)..]
     }
 }
 
@@ -213,6 +231,10 @@ struct World {
     asks: Vec<(usize, tokio::task::JoinHandle<Result<Value, String>>)>,
     /// How often an agent was told the end of a card in its call.
     told: [usize; 2],
+    /// How often a window said what its pages hold.
+    pages: u32,
+    /// The Guide before its last change, and which choices it had.
+    before: Option<(u32, GuideHolds)>,
     // From here on the model.
     choices: u32,
     asked: Option<Card>,
@@ -280,6 +302,8 @@ impl World {
             windows: [None, None],
             asks: Vec::new(),
             told: [0; 2],
+            pages: 0,
+            before: None,
             choices: 0,
             asked: None,
             approved: None,
@@ -462,27 +486,42 @@ impl World {
         }
     }
 
+    /// No R is named, so that none starts here: the step can't begin.
+    fn plans(made: bool) -> Vec<GuideStepPlan> {
+        let steps = [CLUSTERS, MARKERS].into_iter().filter(|_| made);
+        let plan = |step| GuideStepPlan {
+            step,
+            work: GuideStepWork::Run {
+                kernel: None,
+                run: Box::new(Self::start(step, None)),
+            },
+        };
+        steps.map(plan).collect()
+    }
+
+    fn forms(page: u32) -> Vec<GuideStepForm> {
+        let form = |step| GuideStepForm {
+            step,
+            form: page.into(),
+        };
+        [CLUSTERS, MARKERS].map(form).into()
+    }
+
     async fn run(&mut self, who: Who, which: Which, plans: bool) {
-        let Some(side) = self.side(who) else { return };
+        if self.side(who).is_none() {
+            return;
+        }
         let id = self.named(which);
-        let theirs = self.asked.as_ref().filter(|card| card.id == id);
-        let made = theirs.filter(|_| plans).map(|card| {
-            // No R is named, so that none starts here: the step can't begin.
-            let plan = |step: &GuidedStepId| GuideStepPlan {
-                step: *step,
-                work: GuideStepWork::Run {
-                    kernel: None,
-                    run: Box::new(Self::start(*step, None)),
-                },
-            };
-            card.steps.iter().map(plan).collect()
-        });
+        self.pages += 1;
         let press = Call::ApproveGuideRun {
             project: self.project.clone(),
-            asked: id,
+            asked: id.clone(),
             rows: Vec::new(),
-            plans: made.unwrap_or_default(),
+            plans: Self::plans(plans),
+            forms: Self::forms(self.pages),
         };
+        let side = self.side(who).unwrap();
+        let theirs = self.asked.as_ref().filter(|card| card.id == id);
         let said = side.client.call::<Option<GuideApproved>>(press).await;
         let window = self.window(who);
         let fits = theirs.filter(|card| card.choices == self.choices).is_some();
@@ -491,12 +530,14 @@ impl World {
                 let card = self.asked.take().unwrap();
                 assert_eq!(said.unwrap().unwrap().id, card.id);
                 self.old.push(card.id.clone());
+                let pages = card.steps.iter().map(|step| (*step, self.pages));
                 self.approved = Some(Runs {
+                    planned: card.steps.iter().copied().filter(|_| plans).collect(),
+                    pages: pages.collect(),
                     card,
                     ended: 0,
                     running: false,
                     taken: Some(window),
-                    plans,
                 });
             }
             // The card says what changed instead.
@@ -591,6 +632,60 @@ impl World {
         }
     }
 
+    async fn unnamed(&mut self, agent: usize, step: usize) {
+        let side = self.agents[agent].as_ref().unwrap();
+        let step = [CLUSTERS, MARKERS][step];
+        let start = Call::StartStepRun {
+            project: self.project.clone(),
+            run: Box::new(Self::start(step, None)),
+        };
+        let images = Call::CheckImages {
+            project: self.project.clone(),
+            allow_scheduler_node: true,
+            author: None,
+        };
+        for call in [start, images] {
+            let why = side.client.call::<Value>(call).await.unwrap_err();
+            assert!(why.to_string().contains(NOT_APPROVED), "{why}");
+        }
+    }
+
+    fn holds(&self) -> GuideHolds {
+        asked::holds(Path::new(&self.project)).unwrap().1
+    }
+
+    async fn chooses(&mut self, who: Who, plans: bool, before: bool) {
+        if self.side(who).is_none() {
+            return;
+        }
+        self.pages += 1;
+        let before = self.before.clone().filter(|_| before);
+        let (choices, holds) = before.unwrap_or_else(|| (self.choices, self.holds()));
+        let card = self.approved.as_ref();
+        let chosen = Call::ApprovedChoices {
+            project: self.project.clone(),
+            approved: card.map_or_else(|| self.named(Which::Old), |runs| runs.card.id.clone()),
+            holds,
+            plans: Self::plans(plans),
+            forms: Self::forms(self.pages),
+        };
+        let side = self.side(who).unwrap();
+        side.client.call::<Value>(chosen).await.unwrap();
+        let window = self.window(who);
+        if let Some(runs) = &mut self.approved
+            && window.is_some()
+            && (runs.taken.is_none() || runs.taken == window)
+        {
+            // The step that runs keeps what its page held. Its plan is no
+            // longer of use, were it to begin once more.
+            let waits = runs.waits();
+            runs.planned = waits.iter().copied().filter(|_| plans).collect();
+            runs.pages
+                .extend(waits.iter().map(|step| (*step, self.pages)));
+            runs.card.choices = choices;
+        }
+    }
+
     async fn ends(&mut self, well: bool) {
         let Some(runs) = self.approved.as_mut().filter(|runs| runs.running) else {
             return;
@@ -662,7 +757,6 @@ impl World {
         side.gone().await;
         if let Some(runs) = &mut self.approved
             && runs.taken == Some(window)
-            && !runs.running
         {
             runs.taken = None;
         }
@@ -725,6 +819,7 @@ impl World {
             Op::Run(who, which, plans) => self.run(who, which, plans).await,
             Op::DontRun(who, which) => self.dont_run(who, which).await,
             Op::Change => {
+                self.before = Some((self.choices, self.holds()));
                 self.choices += 1;
                 let root = Path::new(&self.project);
                 let mut card = folder::card(root).unwrap();
@@ -734,6 +829,8 @@ impl World {
             Op::Restart => self.restarts().await,
             Op::Take(who, step) => self.take(who, step).await,
             Op::Start(who, of) => self.starts(who, of).await,
+            Op::Unnamed(agent, step) => self.unnamed(agent, step).await,
+            Op::Chooses(who, plans, before) => self.chooses(who, plans, before).await,
             Op::Ends(well) => self.ends(well).await,
             Op::CantBegin(who) => self.cant_begin(who).await,
             Op::ByHand => self.by_hand().await,
@@ -747,12 +844,14 @@ impl World {
         // no R named that ends the card.
         let (open, choices) = (self.open(), self.choices);
         let alone = self.approved.as_mut().filter(|_| !open);
-        if let Some(runs) = alone.filter(|runs| runs.plans && runs.next().is_some()) {
+        let planned =
+            |runs: &&mut Runs| runs.next().is_some_and(|next| runs.planned.contains(&next));
+        if let Some(runs) = alone.filter(planned) {
             if runs.card.choices == choices {
                 self.approved_over();
             } else {
                 // With other choices than at Run it waits for a window.
-                runs.plans = false;
+                runs.planned.clear();
             }
         }
         let started = std::time::Instant::now();
@@ -778,7 +877,10 @@ impl World {
             let asked = self.sees_asked().await.map(|card| card.id);
             let approved: Option<GuideApproved> =
                 self.sees(Call::ApprovedGuideRun { project }).await;
-            let approved = approved.map(|card| (card.id, card.runs, card.waits));
+            let approved = approved.map(|card| {
+                let forms = card.forms.into_iter().map(|form| (form.step, form.form));
+                (card.id, card.runs, card.waits, forms.collect::<Vec<_>>())
+            });
             let runs = self.approved.as_ref().map(|runs| {
                 let left = &runs.card.steps[runs.ended..];
                 let (runs_now, waits) = left.split_at(usize::from(runs.running));
@@ -786,6 +888,9 @@ impl World {
                     runs.card.id.clone(),
                     runs_now.first().copied(),
                     waits.to_vec(),
+                    left.iter()
+                        .map(|step| (*step, json!(runs.pages[step])))
+                        .collect(),
                 )
             });
             let expected = self.asked.as_ref().map(|card| card.id.clone());
@@ -817,32 +922,80 @@ impl World {
     }
 }
 
-proptest! {
-    // Each case has a daemon of its own, and more than one with a restart.
-    #![proptest_config(ProptestConfig {
-        cases: ProptestConfig::default().cases.div_ceil(4),
-        ..ProptestConfig::default()
-    })]
-
-    /// Whatever two agents, two windows and the daemon do, in any order: a
-    /// step begins in an agent's name only after Run in a window with the
-    /// project open, on the card that waits now, while the Guide is what it
-    /// was as the agent asked; each step once, on the window that took it,
-    /// and only for that agent. There is one card at most, and its agent
-    /// hears its end once.
-    #[test]
-    fn nothing_begins_for_an_agent_without_run(ops in prop::collection::vec(op(), 1..50)) {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .build()
-            .unwrap();
-        runtime.block_on(async {
-            let mut world = World::new().await;
-            for op in ops {
-                world.does(op).await;
-                world.agrees().await;
-            }
+/// Whatever two agents, two windows and the daemon do, in any order: a step
+/// begins in an agent's name only after Run in a window with the project
+/// open, on the card that waits now, while the Guide is what it was as the
+/// agent asked; each step once, on the window that took it, and only for
+/// that agent. In nobody's name an agent begins none. There is one card at
+/// most, its steps go on with what a window chose last, and its agent hears
+/// its end once.
+///
+/// Each case has a daemon of its own, so four threads share them out.
+#[test]
+fn nothing_begins_for_an_agent_without_run() {
+    let quarter = || {
+        let mut config = ProptestConfig::default();
+        config.cases = config.cases.div_ceil(4);
+        // Where a counterexample is kept.
+        config.source_file = Some(file!());
+        config.test_name = Some("nothing_begins_for_an_agent_without_run");
+        let mut runner = TestRunner::new(config);
+        let ops = prop::collection::vec(op(), 1..50);
+        let played = runner.run(&ops, |ops| {
+            plays(ops);
+            Ok(())
         });
+        if let Err(err) = played {
+            panic!("{err}\n{runner}");
+        }
+    };
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(quarter);
+        }
+    });
+}
+
+fn plays(ops: Vec<Op>) {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let mut world = World::new().await;
+        for op in ops {
+            world.does(op).await;
+            world.agrees().await;
+        }
+    });
+}
+
+/// Something changed that the closing window doesn't know of, as from a
+/// second one: the daemon doesn't begin a step with what is half of each.
+#[test]
+fn a_window_speaks_only_for_what_it_knows() {
+    for before in [true, false] {
+        plays(vec![
+            Op::Ask(0, 0),
+            Op::Open(0),
+            Op::Run(Who::Theirs, Which::Now, false),
+            Op::Change,
+            Op::Chooses(Who::Theirs, true, before),
+            Op::Close(0),
+        ]);
     }
+}
+
+/// Found by the property on 2026-12-24: other choices for the steps left
+/// took away what the step that runs was approved with.
+#[test]
+fn the_step_that_runs_keeps_its_own_choices() {
+    plays(vec![
+        Op::Ask(0, 0),
+        Op::Open(0),
+        Op::Run(Who::Theirs, Which::Now, false),
+        Op::Start(Who::Theirs, None),
+        Op::Chooses(Who::Theirs, false, false),
+    ]);
 }

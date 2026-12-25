@@ -6,13 +6,13 @@
 use anyhow::ensure;
 use sandhill_proto::{
     GUIDE_APPROVED, GUIDE_ASKED, GUIDE_CARD_NEWS, GuideAsked, GuideCardNews, GuideCardWaits,
-    GuideChangeRow, GuideRunCard, GuideStepPlan,
+    GuideChangeRow, GuideRunCard,
 };
 
 use super::approvals::{Cards, Held, TAKEN, gone_from};
 use super::places::strayed;
 use super::*;
-use crate::quick::approved::Approved;
+use crate::quick::approved::{Approved, Chosen};
 use crate::quick::asked::{self, Asked, changed_since};
 use crate::quick::{guide_work, number};
 use crate::windows::Caller;
@@ -157,7 +157,7 @@ impl Daemon {
         project: String,
         id: &str,
         rows: Vec<GuideChangeRow>,
-        plans: &[GuideStepPlan],
+        chosen: Chosen,
         connection: u64,
     ) -> Result<Value> {
         let project = projects::normalize(&project)?;
@@ -175,7 +175,7 @@ impl Daemon {
         }
         let dir = self.state.step_runs_dir();
         // What a window said before is what every window showed.
-        let approved = Approved::new(card, card.rows.clone().unwrap_or(rows), plans);
+        let approved = Approved::new(card, card.rows.clone().unwrap_or(rows), chosen);
         let saved = approved.save(&dir);
         saved.context("Sandhill couldn't write down what you approved.")?;
         card.forget(&dir);

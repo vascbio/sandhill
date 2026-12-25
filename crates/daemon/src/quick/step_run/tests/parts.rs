@@ -458,7 +458,8 @@ fn asks() -> impl Strategy<Value = Asks> {
 }
 
 proptest! {
-    // A case is some forty saves, each to the disk.
+    // A case is some forty saves, each to the disk. `PROPTEST_CASES`, as the
+    // weekly checks set it, goes over this.
     #![proptest_config(ProptestConfig {
         cases: ProptestConfig::default().cases.div_ceil(4),
         ..ProptestConfig::default()

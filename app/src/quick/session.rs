@@ -340,6 +340,7 @@ impl Workbench {
         let Some(record) = self.with_quick_untracked(|q| q.record) else {
             return;
         };
+        super::guided::ai_work::reads_again(self);
         self.update_quick(|quick| {
             quick.card_read = false;
             quick.loaded_in = None;
@@ -2209,6 +2210,7 @@ impl Workbench {
     pub(crate) fn quick_leave(&self) {
         self.update_quick(|quick| quick.closing = true);
         self.guided_leave();
+        super::guided::ai_work::leaves(self);
         super::guided::ai_work::closing(self);
     }
 
