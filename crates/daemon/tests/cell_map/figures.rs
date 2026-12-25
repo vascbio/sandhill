@@ -280,18 +280,17 @@ impl Kernel {
     /// Draws, waits for the one plot, and compares its dots with the map's.
     async fn compare(&mut self, ask: &Ask<'_>, folder: &Path) -> Drawn {
         let drawn = self.figure(ask).await.unwrap();
-        let mut plots = 0;
+        let (mut plots, mut said) = (0, String::new());
         let done = loop {
             let event = self.client.next_event().await.expect("daemon disconnected");
             if event.run.as_deref() != Some(&drawn.run.run) {
                 continue;
             }
             assert_ne!(event.msg_type, "error", "{}\n{}", event.content, drawn.code);
-            // What Seurat says of an assay without some of the cells.
-            let known = "cells missing data for vars requested";
-            let known = event.content["text"].as_str().unwrap_or("").contains(known);
-            let written = event.msg_type == "stream" && !known;
-            assert!(!written, "said {}\n{}", event.content, drawn.code);
+            if event.msg_type == "stream" {
+                // A warning may come in pieces.
+                said.push_str(event.content["text"].as_str().unwrap());
+            }
             plots += u32::from(event.msg_type == "display_data");
             if event.msg_type == EVENT_RUN_FINISHED {
                 break event;
@@ -299,6 +298,18 @@ impl Kernel {
         };
         let done: RunFinished = serde_json::from_value(done.content).unwrap();
         assert_eq!((done.status.as_str(), plots), ("ok", 1), "{}", drawn.code);
+        // Nothing, or the one thing Seurat says of an assay without some of
+        // the cells; IRkernel puts it in quotes.
+        let lines = said.lines().map(|line| line.trim_matches([' ', '“', '”']));
+        let known = match lines.collect::<Vec<_>>()[..] {
+            [] => true,
+            ["Warning message:", what] => {
+                what.starts_with("Removing ")
+                    && what.ends_with(" cells missing data for vars requested")
+            }
+            _ => false,
+        };
+        assert!(known, "said {said:?}\n{}", drawn.code);
         let _ = std::fs::remove_file(folder.join("cell_map_cells.txt"));
         let own = self.own_dots(ask, folder).await;
         assert_eq!(own.len(), drawn.dots.len(), "{}", drawn.code);
