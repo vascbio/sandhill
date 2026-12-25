@@ -9,8 +9,7 @@ use sandhill_daemon::quick::asked::changed_since;
 use sandhill_proto::{
     AppRequest, Call, GuideApproved, GuideAsked, GuideAuthor, GuideChangeRow, GuideChanges,
     GuideHistory, GuideHolds, GuideNotebook, GuideNotebookState, GuideReportFigure, GuideRunCard,
-    GuideStepForm, GuideStepPlan, GuidedAnalysis, GuidedKind, GuidedStatus, GuidedStepId,
-    guide_words,
+    GuideStepForm, GuideStepPlan, GuidedAnalysis, GuidedKind, GuidedStepId, guide_words,
 };
 use serde_json::Value;
 
@@ -108,6 +107,10 @@ enum Takes {
 }
 
 impl Work {
+    pub(crate) fn has_notebook(&self, file: &str) -> bool {
+        self.notebooks.contains_key(file)
+    }
+
     /// An approved card has steps left.
     fn busy(&self) -> bool {
         self.approved.is_some() || self.takes == Takes::Asks
@@ -1309,123 +1312,6 @@ pub(crate) fn load_figures(wb: &Workbench) {
             wb.guide.ai_work.update(|work| work.figures = figures);
         }
     });
-}
-
-pub(crate) fn figure_action(
-    wb: &Workbench,
-    shown: &crate::notebook::Shown,
-    code: impl FnOnce() -> String,
-) -> Option<View> {
-    let crate::notebook::Shown::Plot { mime, value, .. } = shown else {
-        return None;
-    };
-    if mime != "image/png" {
-        return None;
-    }
-    let file = wb.open_file.get()?;
-    let owned = wb
-        .guide
-        .ai_work
-        .with(|work| work.notebooks.contains_key(&file));
-    if !owned {
-        return None;
-    }
-    let showing = signal(false);
-    let caption = signal(String::new());
-    let caption_missing = move || caption.with(|words| words.trim().is_empty());
-    let code = code();
-    let wb = wb.clone();
-    let value = value.clone();
-    Some(view().child(dynamic(move || {
-        if !showing.get() {
-            return widgets::button("Add to Report…", None, Kind::Plain, Size::Row)
-                .test_id("guide-report-add")
-                .on_press(move || showing.set(true));
-        }
-        let wb = wb.clone();
-        let file = file.clone();
-        let value = value.clone();
-        let code = code.clone();
-        // Keep the caption controls in the figure's row. Quarto draws this
-        // result in a block whose measured height may already be in use.
-        view()
-            .flex_row()
-            .items_center()
-            .gap(px(look::GAP_8))
-            .child(
-                view().flex_1().min_w(px(0.0)).child(
-                    widgets::on_escape(widgets::field(caption, "Figure caption"), move || {
-                        showing.set(false);
-                    })
-                    .h(move || px(look::control_row()))
-                    .test_id("guide-report-caption"),
-                ),
-            )
-            .child(
-                widgets::button("Cancel", None, Kind::Plain, Size::Row)
-                    .on_press(move || showing.set(false)),
-            )
-            .child(
-                widgets::button("Add Figure", None, Kind::Primary, Size::Row)
-                    .test_id("guide-report-add-confirm")
-                    .disabled(caption_missing)
-                    .style_when(caption_missing, |style| style.opacity(0.5))
-                    .on_press(move || {
-                        let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
-                            return;
-                        };
-                        let near = wb.join(&file);
-                        let item = crate::plot_window::Item::picture(
-                            "",
-                            "Notebook figure",
-                            "image/png",
-                            value.clone(),
-                            near.as_deref(),
-                        );
-                        let file = file.clone();
-                        let code = code.clone();
-                        let words = caption.get_untracked();
-                        let wb = wb.clone();
-                        showing.set(false);
-                        wb.clone().task(async move {
-                            let result = async {
-                                let png = crate::plot_window::original(&daemon, &item).await?;
-                                daemon
-                                    .call::<()>(Call::GuideReportAdd {
-                                        project,
-                                        notebook: file,
-                                        caption: words,
-                                        code,
-                                        png,
-                                    })
-                                    .await?;
-                                Ok::<_, anyhow::Error>(())
-                            }
-                            .await;
-                            match result {
-                                Ok(()) => {
-                                    // The words where the figure is: the
-                                    // report already written lacks it.
-                                    let written = wb.guided_analysis().is_some_and(|analysis| {
-                                        super::step(&analysis, GuidedStepId::Report)
-                                            .is_some_and(|step| step.status != GuidedStatus::NotRun)
-                                    });
-                                    wb.notice.notice(if written {
-                                        "Figure added. Write the report again to include it."
-                                    } else {
-                                        "Figure added to the report"
-                                    });
-                                    wb.guided_report_outdated();
-                                    load_figures(&wb);
-                                }
-                                Err(err) => wb
-                                    .notice
-                                    .problem(format!("Could not add the figure: {err:#}")),
-                            }
-                        });
-                    }),
-            )
-    })))
 }
 
 pub(crate) fn figures(wb: &Workbench) -> Option<View> {

@@ -43,20 +43,22 @@ pub fn open_step(app: &mut Headless, project: &str, id: GuidedStepId, shows: &st
 }
 
 /// Presses Add to Report… under a notebook's figure and writes `words` in
-/// the caption it opens. A figure that just came is measured, and its
-/// buttons drawn again: a press right then goes to the ones before, so it
-/// is pressed until the caption is there.
+/// the caption it opens. A figure that just came is measured, and its row
+/// made again: a press right then goes to the button before, so it waits
+/// until the same one has stood there for a moment.
 pub fn write_caption(app: &mut Headless, words: &str) {
-    let caption = "id:guide-report-caption";
-    for _ in 0..10 {
-        wait_for(app, "id:guide-report-add");
-        app.press("id:guide-report-add").unwrap();
-        if app.wait_for_within(caption, Duration::from_secs(3)).is_ok() {
-            app.type_text(caption, words).unwrap();
-            return;
-        }
+    let (add, caption) = ("id:guide-report-add", "id:guide-report-caption");
+    wait_for(app, add);
+    let mut stood = 0;
+    while stood < 5 {
+        let button = app.screen().id(add).ok();
+        app.wait(Duration::from_millis(100)).unwrap();
+        let same = button.is_some() && app.screen().id(add).ok() == button;
+        stood = if same { stood + 1 } else { 0 };
     }
-    panic!("the caption never opened\n{}", texts(app));
+    app.press(add).unwrap();
+    wait_for(app, caption);
+    app.type_text(caption, words).unwrap();
 }
 
 /// Has the stand-in call one of its Guide tools, once its last turn ended.

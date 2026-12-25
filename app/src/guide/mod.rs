@@ -96,6 +96,8 @@ pub struct Guide {
     /// keeps them, newest first (`crate::quick::guided::ai`).
     pub suggestions: Signal<Vec<sandhill_proto::GuideSuggestion>>,
     pub(crate) ai_work: Signal<crate::quick::guided::ai_work::Work>,
+    /// The captions being written in Add to Report…'s boxes.
+    pub(crate) captions: crate::quick::guided::captions::Captions,
     /// The folds opened on the steps' pages while the window is open:
     /// "About this step" (`about:<step>`) and the passed checks
     /// (`passes:<step>`), closed until pressed (Juanjose, 2026-12-14,
@@ -157,6 +159,7 @@ impl Guide {
             page: element_ref(),
             suggestions: signal(Vec::new()),
             ai_work: signal(Default::default()),
+            captions: Default::default(),
             opened: signal(Default::default()),
             samples_x: signal(0.0),
             sample_selection: signal(Default::default()),
@@ -289,6 +292,8 @@ impl Workbench {
         effect(move || crate::quick::guided::ai_work::go_on(&approved_wb));
         let chosen_wb = self.clone();
         effect(move || crate::quick::guided::ai_work::tells_choices(&chosen_wb));
+        let captions_wb = self.clone();
+        effect(move || crate::quick::guided::captions::say_gone(&captions_wb));
         // Whether an AI helper is ready, for the session.
         let ready_wb = self.clone();
         let ready = computed(move || ready_wb.agents.explore_ready(&ready_wb.host));

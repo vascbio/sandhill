@@ -864,14 +864,13 @@ fn outputs(wb: &Workbench, cell: &notebook::Cell) -> AnyElement {
                                     )
                                     .into_element();
                             }
-                            let add =
-                                crate::quick::guided::ai_work::figure_action(&wb, &output, || {
-                                    runs.with_untracked(|r| {
-                                        r.get(&cell).and_then(|run| run.code.clone())
-                                    })
-                                    .or_else(|| wb.cell_source(&cell))
-                                    .unwrap_or_default()
-                                });
+                            let cell = cell.clone();
+                            let add = crate::quick::guided::captions::figure_action(
+                                &wb,
+                                &output,
+                                move || Some(cell.clone()),
+                                item.with_untracked(|(n, _)| *n),
+                            );
                             let drawn = plot_with_tools(&wb, output, ran_in.clone(), file.clone());
                             if let Some(add) = add {
                                 view()

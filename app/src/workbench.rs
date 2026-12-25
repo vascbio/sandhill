@@ -1065,6 +1065,7 @@ impl Workbench {
             batch(|| {
                 if wb.project_path().as_deref() != Some(&info.path) {
                     crate::quick::guided::ai_work::opens(&wb);
+                    wb.guide.captions.clear();
                 }
                 wb.asking_trust.set(!info.trusted);
                 wb.trust_error.set(None);
@@ -2604,6 +2605,9 @@ impl Workbench {
             self.agents.chips_moved(self, path, &map);
         }
         crate::missing_packages::cells_renamed(self, &map);
+        if let Some(file) = self.open_file.get_untracked() {
+            self.guide.captions.rename(&file, &map);
+        }
         let lit = self.lit_cell.get_untracked();
         if let Some(new) = lit.and_then(|id| map.get(id.as_str()).copied()) {
             self.lit_cell.set(Some(new.to_string()));

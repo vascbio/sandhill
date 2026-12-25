@@ -247,10 +247,14 @@ differs, this wins.
     notebook in `notebooks/`, in a tab beside the Guide, starting from
     the Guide's saved results (Q1327); a figure from it reaches the
     report one at a time by the user's Add to Report…, marked as made
-    outside the Guide's steps (Q1328). In every Guide, a figure added
-    or removed once the report is written puts the Report out of date,
-    with Write Again; opening an analysis never does, so reports written
-    before this stay as they were (Juanjose, 2026-12-22). If the agent's
+    outside the Guide's steps (Q1328). Its box and what is typed in it
+    stay while the AI goes on working, the chunk runs again, the page is
+    scrolled or another tab shows, and no key typed meanwhile is lost;
+    when the figure goes, the caption is said and comes back with it
+    (Juanjose, 2026-12-25). In every Guide, a
+    figure added or removed once the report is written puts the Report out
+    of date, with Write Again; opening an analysis never does, so reports
+    written before this stay as they were (Juanjose, 2026-12-22). If the agent's
     wait ends before the analyst answers or the step finishes, Sandhill
     sends the result with the next message to that conversation: once,
     whether the step finished, was stopped or was declined, with who

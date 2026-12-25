@@ -101,6 +101,9 @@ pub(super) fn blocks(wb: &Workbench, page: &Page) -> Vec<EditorBlock> {
     let heights = page.heights.get();
     let folded = page.folded.get();
     let live = page.live.blocks();
+    // Figures whose caption is being written stay made out of view, as when
+    // the page follows an agent: the keyboard and the caret stay there.
+    let captioned = (wb.open_file.get()).map(|file| wb.guide.captions.cells(&file));
     let trusted = (wb.project).with(|p| p.as_ref().is_none_or(|p| p.trusted));
     let ids: HashMap<u64, String> = page
         .chunks
@@ -138,12 +141,15 @@ pub(super) fn blocks(wb: &Workbench, page: &Page) -> Vec<EditorBlock> {
                 out.push(height(Part::Change, &|| change));
             }
             out.push(height(Part::Run, &run_line_height));
+            let captioned = (ids.get(&key).zip(captioned.as_ref()))
+                .is_some_and(|(id, captioned)| captioned.contains(id));
             let outputs = run.map(|r| r.outputs.as_slice()).unwrap_or_default();
             for (n, output) in outputs.iter().enumerate() {
                 let part = Part::Out(n);
                 if !folded.contains(&key) {
                     let result = height(part, &|| estimate(output, trusted));
-                    let keep = live.contains(&result.id);
+                    let figure = output["data"].get("image/png").is_some();
+                    let keep = live.contains(&result.id) || captioned && figure;
                     out.push(result.keep(keep));
                 } else if live.contains(&block_id(key, part)) {
                     // Folded away, but alive: without room.
@@ -605,6 +611,7 @@ fn output(wb: &Workbench, page: &Page, key: u64, n: usize) -> AnyElement {
     let (pictures, pages) = (wb.pictures, wb.pages);
     let workbench = wb.clone();
     let chunks = page.chunks;
+    let id = chunk_id(page, key);
     let body = dynamic(move || {
         let wb = workbench.clone();
         if let Some(found) = web.get() {
@@ -642,19 +649,7 @@ fn output(wb: &Workbench, page: &Page, key: u64, n: usize) -> AnyElement {
                 let file = wb
                     .notebook
                     .with_untracked(|n| n.as_ref().map(|n| n.path.clone()));
-                let add = crate::quick::guided::ai_work::figure_action(&wb, &plot, || {
-                    run()
-                        .and_then(|run| run.cell_code().cloned())
-                        .or_else(|| {
-                            chunks.with_untracked(|chunks| {
-                                chunks
-                                    .iter()
-                                    .find(|chunk| chunk.key == key)
-                                    .map(|chunk| chunk.code.clone())
-                            })
-                        })
-                        .unwrap_or_default()
-                });
+                let add = crate::quick::guided::captions::figure_action(&wb, &plot, id.clone(), n);
                 let drawn = crate::cells::plot_with_tools(
                     &wb,
                     plot,

@@ -174,6 +174,17 @@ impl Workbench {
     /// The document's `order`th editor has the keyboard again once it is on
     /// screen, unless something else has it by then.
     pub(crate) fn give_keyboard(&self, order: usize) {
+        let wb = self.clone();
+        self.keyboard_back(move || {
+            if let Some((api, _)) = wb.find.editor(order) {
+                api.focus();
+            }
+        });
+    }
+
+    /// `focus` gives a part of the document that was made again the
+    /// keyboard, unless something else has it by then.
+    pub(crate) fn keyboard_back(&self, focus: impl FnOnce() + 'static) {
         let (wb, load) = (self.clone(), self.document_load());
         self.task(async move {
             // The window hears a frame or so later who has the keyboard now,
@@ -185,10 +196,7 @@ impl Workbench {
                 }
                 let taken = wb.inner.keyboard.get();
                 if !taken.is_some_and(|focus| focus.get_untracked()) {
-                    if let Some((api, _)) = wb.find.editor(order) {
-                        api.focus();
-                    }
-                    return;
+                    return focus();
                 }
             }
         });
