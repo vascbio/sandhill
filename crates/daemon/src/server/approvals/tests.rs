@@ -894,31 +894,38 @@ impl World {
                 )
             });
             let expected = self.asked.as_ref().map(|card| card.id.clone());
-            if told == self.over && asked == expected && approved == runs {
+            // Outside the project it is what waits for the analyst. A step
+            // that has its plan does only once the daemon has read that the
+            // Guide's choices are others.
+            let news: Vec<GuideCardNews> = self.sees(Call::WaitingGuideCards).await;
+            let news = news.into_iter().filter_map(|news| news.card);
+            let news: Vec<_> = news.map(|card| (card.id, card.approved)).collect();
+            let waits = self.approved.as_ref();
+            let waits = waits.filter(|runs| !self.open() && runs.next().is_some());
+            let waits = waits.map(|runs| (runs.card.id.clone(), true));
+            let outside = expected.clone().map(|id| (id, false)).or(waits);
+            let outside: Vec<_> = outside.into_iter().collect();
+            // They don't pile up on the disk either.
+            let kept = std::fs::read_dir(self.temp.path().join("state/step-runs"));
+            let kept = kept.map_or(0, |files| files.count());
+            let cards = usize::from(self.asked.is_some()) + usize::from(self.approved.is_some());
+            if told == self.over
+                && asked == expected
+                && approved == runs
+                && news == outside
+                && kept == cards
+            {
                 break;
             }
             assert!(
                 started.elapsed() < SOON,
                 "told {told:?} of {:?}; asked {asked:?}, not {expected:?}; approved \
-                 {approved:?}, not {runs:?}",
+                 {approved:?}, not {runs:?}; outside {news:?}, not {outside:?}; {kept} files, \
+                 not {cards}",
                 self.over
             );
             tokio::time::sleep(std::time::Duration::from_millis(1)).await;
         }
-        // Outside the project it is what waits for the analyst.
-        let news: Vec<GuideCardNews> = self.sees(Call::WaitingGuideCards).await;
-        let news = news.into_iter().filter_map(|news| news.card);
-        let news: Vec<_> = news.map(|card| (card.id, card.approved)).collect();
-        let runs = self.approved.as_ref();
-        let runs = runs.filter(|runs| !self.open() && runs.next().is_some());
-        let asked = self.asked.as_ref().map(|card| (card.id.clone(), false));
-        let runs = runs.map(|runs| (runs.card.id.clone(), true));
-        assert_eq!(news, asked.or(runs).into_iter().collect::<Vec<_>>());
-        // They don't pile up on the disk either.
-        let kept = std::fs::read_dir(self.temp.path().join("state/step-runs"));
-        let kept = kept.map_or(0, |files| files.count());
-        let cards = usize::from(self.asked.is_some()) + usize::from(self.approved.is_some());
-        assert_eq!(kept, cards);
     }
 }
 
