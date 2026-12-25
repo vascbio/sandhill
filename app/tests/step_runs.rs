@@ -336,28 +336,6 @@ fn stopped(w: &World) {
 }
 
 #[test]
-fn stop_kernels_and_close_stops_the_step() {
-    let _alone = alone();
-    let Some((w, mut app, guide)) = held() else {
-        return;
-    };
-    close_project(&mut app, &w, "Stop Kernels and Close");
-    ends_soon(&mut app, &w, &guide);
-    wait_outside(&mut app, "the step's line", LONG, || {
-        stands(&w, QUALITY).1 == 1
-    });
-    stopped(&w);
-    release(&w);
-    open_again(&mut app, &w);
-    wait_for(
-        &mut app,
-        "text:/^Stopped after .+\\. Run it again to continue\\.$/",
-    );
-    ready(&mut app);
-    close(app, w);
-}
-
-#[test]
 fn stop_all_stops_the_step() {
     let _alone = alone();
     let Some((mut w, mut app, _)) = held() else {
@@ -689,8 +667,9 @@ fn an_agents_card_waits_for_the_window_once_a_choice_changed() {
     let _ = w.serve.wait();
 }
 
-/// Stopped as the project closes, with the agent no longer waiting: what
-/// came of it is kept for the next message, and nothing of the card runs.
+/// Stopped as the project closes, with the agent no longer waiting: History
+/// and the page say so, what came of it is kept for the agent's next message,
+/// and nothing of the card runs.
 #[test]
 fn stop_kernels_and_close_ends_an_agents_card() {
     let _alone = alone();
@@ -705,6 +684,10 @@ fn stop_kernels_and_close_ends_an_agents_card() {
     app.wait(Duration::from_secs(1)).unwrap();
     close_project(&mut app, &w, "Stop Kernels and Close");
     ends_soon(&mut app, &w, &guide);
+    wait_outside(&mut app, "the step's line", LONG, || {
+        stands(&w, QUALITY).1 == 1
+    });
+    stopped(&w);
     wait_outside(&mut app, "the agent's answer", LONG, || {
         !told(&w).is_empty()
     });
@@ -714,6 +697,10 @@ fn stop_kernels_and_close_ends_an_agents_card() {
     assert_eq!(all[0]["problem"], "The analyst stopped the step.");
     release(&w);
     open_again(&mut app, &w);
+    wait_for(
+        &mut app,
+        "text:/^Stopped after .+\\. Run it again to continue\\.$/",
+    );
     ready(&mut app);
     app.wait(Duration::from_secs(3)).unwrap();
     assert!(!app.screen().matches("id:guided-stop").unwrap());

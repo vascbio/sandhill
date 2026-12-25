@@ -6,19 +6,19 @@
 //!   anything in it; a notebook's cell runs to its end;
 //! - opened again, the Guide has an R of its own and the notebook its
 //!   variables;
-//! - while a step runs, the question and the quit card name it and say
-//!   that it goes on. It does, in every Guide with an R (phases 3 and 4),
-//!   and its result is there afterwards;
-//! - Stop Kernels and Close, and Stop All, stop it: History says so, and
-//!   nothing half-made is left;
+//! - while a step runs, the question names it and says that it goes on. It
+//!   does, in every Guide with an R (phases 3 and 4), and its result is there
+//!   afterwards;
+//! - Stop Kernels and Close stops it, and a notebook's cell with it: History
+//!   says so, and nothing half-made is left;
 //! - what an explored table runs in its own window stops with it;
-//! - quitting waits for the daemon; Stop All ends a long step in seconds;
+//! - quitting waits for the daemon;
 //! - however often the project is opened, `steps.R` reads its count table
 //!   once, and runs from the top by itself.
 //!
 //! `support/guide_held.rs` makes a step long; an explored table's plot
 //! waits as ggplot2 loads. What becomes of a carried step in every other
-//! way is `step_runs.rs`'s.
+//! way, also as Sandhill quits or Stop All is pressed, is `step_runs.rs`'s.
 //!
 //! Needs what `guide_stop.rs` needs, and skips with a message as it does.
 //! R's installed libraries are only read.
@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 use nsh_testing::Headless;
 use sandhill_proto::{
     Call, ChipChoice, ChipMethod, ChipSpikeIn, ChipTarget, GuidedLanguage, GuidedStatus,
-    GuidedStepId, SessionInfo, Variables, skips,
+    GuidedStepId, SessionInfo, Variables,
 };
 use serde_json::json;
 
@@ -45,9 +45,7 @@ use support::guide_held::{
     r_holds, running, runs, sessions, slow_steps, stands, start_step, steps_r, told, wait_quit,
 };
 use support::guide_peaks::{call as agent_call, open_step, saved, step, texts, wait_for};
-use support::guide_world::{
-    World, atac_world, cells_world, changed_world, chip_world, claude_world, record,
-};
+use support::guide_world::{World, atac_world, cells_world, chip_world, claude_world, record};
 use support::{recovery, wait_outside, welcome_back};
 
 const RUN: &str = "id:guided-run";
@@ -224,133 +222,10 @@ fn goes_on(w: &World) -> String {
     )
 }
 
-/// The step ran to its end without a window, with its figures.
-fn finishes(w: &World, runs: usize) {
-    let start = Instant::now();
-    while stands(w, CHANGED) != (GuidedStatus::Done, runs) {
-        assert!(start.elapsed() < LONG, "{:?}", stands(w, CHANGED));
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    let analysis = record(&w.project);
-    let step = step(&analysis, CHANGED);
-    assert!(step.history.last().unwrap().stopped_ms.is_none());
-    for file in step
-        .outputs
-        .iter()
-        .chain(step.figures.iter().map(|f| &f.file))
-    {
-        assert!(Path::new(&w.project).join(file).is_file(), "{file}");
-    }
-}
-
-#[test]
-fn closing_names_the_step_that_goes_on_and_its_result_is_there_later() {
-    let _alone = alone();
-    let Some(w) = changed_world() else { return };
-    slow_steps(&w);
-    let mut app = open(&w);
-    open_step(&mut app, &w.project, CHANGED, RUN);
-    let before = stands(&w, CHANGED);
-    let guide = start_step(&mut app, &w, CHANGED, RUN);
-
-    // Cancel: nothing happens to it.
-    let asked = answers(&mut app, "Cancel");
-    press_close(&mut app, &w);
-    app.wait(Duration::from_secs(1)).unwrap();
-    wait_for(&mut app, "id:guided-stop");
-    let asked = asked.lock().unwrap().clone();
-    let buttons = ["Close", "Stop Kernels and Close", "Cancel"].map(String::from);
-    assert_eq!(
-        asked,
-        [(
-            format!("Close {}?", name(&w)),
-            goes_on(&w),
-            buttons.to_vec()
-        )]
-    );
-
-    answers(&mut app, "Close");
-    press_close(&mut app, &w);
-    welcome_back(&mut app, LONG);
-    app.wait(Duration::from_secs(3)).unwrap();
-    assert!(running(&w, &guide), "closing ended the step's R");
-    assert_eq!(stands(&w, CHANGED), before);
-    std::fs::remove_file(hold(&w)).unwrap();
-    finishes(&w, before.1 + 1);
-    // Nobody else used its R.
-    ends_soon(&mut app, &w, &guide);
-    assert!(sessions(&w).is_empty());
-
-    open_again(&mut app, &w);
-    wait_for(
-        &mut app,
-        "text:/^Finished at \\d\\d:\\d\\d, while this project was closed\\.$/",
-    );
-    open_step(&mut app, &w.project, CHANGED, "id:guided-change");
-    wait_for(&mut app, "id:guide-history >> text:/Run by you/");
-    close(app, w);
-}
-
-#[test]
-fn quitting_names_the_step_that_goes_on_without_the_window() {
-    let _alone = alone();
-    let Some(w) = changed_world() else { return };
-    slow_steps(&w);
-    let mut app = open(&w);
-    open_step(&mut app, &w.project, CHANGED, RUN);
-    let before = stands(&w, CHANGED);
-    let guide = start_step(&mut app, &w, CHANGED, RUN);
-
-    app.quit_request().unwrap();
-    wait_for(&mut app, "id:quit-card");
-    let line = format!(
-        "id:quit-card >> text:/ can keep running after Sandhill quits\\. Find changed genes in {} \
-         goes on too\\.$/",
-        name(&w)
-    );
-    wait_for(&mut app, &line);
-    app.press("id:quit-keep-running-and-quit").unwrap();
-    wait_quit(&mut app, Duration::from_secs(20));
-    assert!(running(&w, &guide), "quitting ended the step's R");
-    std::fs::remove_file(hold(&w)).unwrap();
-    finishes(&w, before.1 + 1);
-    close(app, w);
-}
-
-#[test]
-fn stop_all_ends_a_long_step_in_seconds() {
-    let _alone = alone();
-    let Some(mut w) = claude_world() else { return };
-    slow_steps(&w);
-    let mut app = open(&w);
-    open_step(&mut app, &w.project, CHANGED, RUN);
-    let before = stands(&w, CHANGED);
-    start_step(&mut app, &w, CHANGED, RUN);
-
-    app.quit_request().unwrap();
-    wait_for(&mut app, "id:quit-card");
-    app.press("id:quit-stop-all-and-quit").unwrap();
-    wait_quit(&mut app, Duration::from_secs(20));
-    says_stopped(&w, CHANGED, before);
-    let start = Instant::now();
-    while w.serve.try_wait().unwrap().is_none() {
-        assert!(start.elapsed() < LONG, "Stop All left the daemon running");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    close(app, w);
-}
-
+/// One that an agent used does too: `a_kernel_in_use_stays_and_the_guide_takes_it_back`
+/// in the daemon's `close_project.rs`.
 #[test]
 fn an_r_that_you_used_stays() {
-    a_used_r_stays(None);
-}
-
-#[test]
-fn an_r_that_an_agent_used_stays() {
-    a_used_r_stays(Some("Claude".into()));
-}
-
-fn a_used_r_stays(by: Option<String>) {
     let _alone = alone();
     let Some(w) = claude_world() else { return };
     let mut app = open(&w);
@@ -362,7 +237,7 @@ fn a_used_r_stays(by: Option<String>) {
             code: "mine <- 1".into(),
             cell: None,
             quiet: false,
-            by,
+            by: None,
             quarto_text: None,
             chunk_lines: None,
         },
@@ -562,74 +437,95 @@ fn quitting_right_after_closing_waits_too() {
     close(app, w);
 }
 
-/// The Guides whose steps run in R, each with a step held in the middle:
+/// A Guide whose steps run in R, with the step `id` held in the middle:
 /// closed, the step goes on, and its R ends once its result is there.
-/// Opened meanwhile, the project shows it running.
-#[test]
-fn closing_leaves_the_step_in_every_guide_with_an_r() {
+/// Opened meanwhile, the project shows it running. The single-cell Guide's
+/// is `step_runs.rs`'s `a_closed_projects_step_goes_on_and_is_joined`.
+fn closing_leaves_the_step(world: impl FnOnce() -> Option<World>, id: GuidedStepId, button: &str) {
     let _alone = alone();
-    let chip = ChipChoice {
+    let Some(w) = world() else { return };
+    slow_steps(&w);
+    let mut app = open(&w);
+    open_step(&mut app, &w.project, id, button);
+    let before = stands(&w, id);
+    let guide = start_step(&mut app, &w, id, button);
+    let asked = answers(&mut app, "Close");
+    press_close(&mut app, &w);
+    welcome_back(&mut app, LONG);
+    let label = id.label_in(record(&w.project).kind);
+    let name = name(&w);
+    assert_eq!(
+        asked.lock().unwrap()[0].1,
+        format!(
+            "{label} is running and goes on after you close. Its result will be here when \
+             you open {name} again."
+        )
+    );
+    app.wait(Duration::from_secs(2)).unwrap();
+    assert!(running(&w, &guide), "{label}: its R ended");
+    assert_eq!(stands(&w, id), before);
+
+    // Opened again: the step still runs there, also once its R is
+    // taken up. Closed once more, it goes on all the same.
+    open_again(&mut app, &w);
+    wait_for(&mut app, "id:guided-stop");
+    app.wait(Duration::from_secs(3)).unwrap();
+    assert!(app.screen().matches("id:guided-stop").unwrap(), "{label}");
+    press_close(&mut app, &w);
+    welcome_back(&mut app, LONG);
+    std::fs::remove_file(hold(&w)).unwrap();
+    wait_outside(&mut app, "the step's result", LONG, || {
+        stands(&w, id).1 == before.1 + 1
+    });
+    let analysis = record(&w.project);
+    let step = step(&analysis, id);
+    assert!(
+        matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning),
+        "{label}: {:?}",
+        step.status
+    );
+    assert!(step.history.last().unwrap().stopped_ms.is_none());
+    assert!(!step.figures.is_empty(), "{label} has no figures");
+    let figures = step.figures.iter().map(|figure| &figure.file);
+    for file in step.outputs.iter().chain(figures) {
+        assert!(Path::new(&w.project).join(file).is_file(), "{file}");
+    }
+    ends_soon(&mut app, &w, &guide);
+    close(app, w);
+}
+
+#[test]
+fn closing_leaves_bulk_rna_seqs_step() {
+    closing_leaves_the_step(claude_world, QUALITY, RUN);
+}
+
+#[test]
+fn closing_leaves_atac_seqs_step() {
+    closing_leaves_the_step(|| atac_world("claude"), QUALITY, RUN);
+}
+
+/// ChIP-seq and CUT&Tag run the same step with the same code.
+#[test]
+fn closing_leaves_cut_and_runs_step() {
+    let choice = ChipChoice {
         method: ChipMethod::CutRun,
         target: ChipTarget::Factor,
         antibody: "AR".into(),
         spike_in: ChipSpikeIn::EColi,
     };
-    let compare = GuidedStepId::CompareGroups;
-    let guides = [
-        (claude_world(), QUALITY, RUN),
-        (atac_world("claude"), QUALITY, RUN),
-        (chip_world("claude", chip), QUALITY, RUN),
-        (qpcr_world("codex"), compare, "id:guided-continue"),
-        (blots_world("codex"), compare, "id:guided-continue"),
-    ];
-    for (w, id, button) in guides {
-        let Some(w) = w else { continue };
-        skips::went_on();
-        slow_steps(&w);
-        let mut app = open(&w);
-        open_step(&mut app, &w.project, id, button);
-        let before = stands(&w, id);
-        let guide = start_step(&mut app, &w, id, button);
-        let asked = answers(&mut app, "Close");
-        press_close(&mut app, &w);
-        welcome_back(&mut app, LONG);
-        let label = id.label_in(record(&w.project).kind);
-        let name = name(&w);
-        assert_eq!(
-            asked.lock().unwrap()[0].1,
-            format!(
-                "{label} is running and goes on after you close. Its result will be here when \
-                 you open {name} again."
-            )
-        );
-        app.wait(Duration::from_secs(2)).unwrap();
-        assert!(running(&w, &guide), "{label}: its R ended");
-        assert_eq!(stands(&w, id), before);
+    closing_leaves_the_step(|| chip_world("claude", choice), QUALITY, RUN);
+}
 
-        // Opened again: the step still runs there, also once its R is
-        // taken up. Closed once more, it goes on all the same.
-        open_again(&mut app, &w);
-        wait_for(&mut app, "id:guided-stop");
-        app.wait(Duration::from_secs(3)).unwrap();
-        assert!(app.screen().matches("id:guided-stop").unwrap(), "{label}");
-        press_close(&mut app, &w);
-        welcome_back(&mut app, LONG);
-        std::fs::remove_file(hold(&w)).unwrap();
-        wait_outside(&mut app, "the step's result", LONG, || {
-            stands(&w, id).1 == before.1 + 1
-        });
-        let analysis = record(&w.project);
-        let step = step(&analysis, id);
-        assert!(
-            matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning),
-            "{label}: {:?}",
-            step.status
-        );
-        assert!(step.history.last().unwrap().stopped_ms.is_none());
-        assert!(!step.figures.is_empty(), "{label} has no figures");
-        ends_soon(&mut app, &w, &guide);
-        close(app, w);
-    }
+#[test]
+fn closing_leaves_rt_qpcrs_step() {
+    let world = || qpcr_world("codex");
+    closing_leaves_the_step(world, GuidedStepId::CompareGroups, "id:guided-continue");
+}
+
+#[test]
+fn closing_leaves_western_blots_step() {
+    let world = || blots_world("codex");
+    closing_leaves_the_step(world, GuidedStepId::CompareGroups, "id:guided-continue");
 }
 
 /// Run pressed while R is only starting, in the Guides that need it for few
