@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 
 use super::figures;
 use super::{Rs, SOON, Window, World, common, how, one_r, signal, until};
+use crate::guided::rscript;
 
 pub(super) const SAMPLES: [&str; 6] = [
     "Vehicle_1",
@@ -74,8 +75,16 @@ async fn r_kernels(kind: GuidedKind, rs: Rs) -> Vec<sandhill_proto::KernelspecIn
         one_r(&mut kernels, if kind.bench() { "IRkernel" } else { "Ark" });
     }
     kernels.retain(|k| k.language.eq_ignore_ascii_case("r"));
+    // What the Guide's own R code draws these steps' figures with.
+    let draws: &[&str] = match kind {
+        GuidedKind::BulkRnaseq => &["ggplot2", "ggsci", "pheatmap"],
+        kind if kind.bench() => &["ggplot2", "ggsci"],
+        _ => &[],
+    };
     if kernels.is_empty() {
         skips::test(skips::kernel("R"));
+    } else if !draws.is_empty() && !common::r_has(&rscript(), draws) {
+        kernels.clear();
     }
     kernels
 }

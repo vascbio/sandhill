@@ -286,7 +286,7 @@ fn isolated_command(program: &Path, home: &Path) -> Command {
     command
 }
 
-fn rscript() -> PathBuf {
+pub(crate) fn rscript() -> PathBuf {
     std::env::var_os("SANDHILL_TEST_RSCRIPT").map_or_else(
         || {
             if Path::new("/opt/homebrew/bin/Rscript").is_file() {
