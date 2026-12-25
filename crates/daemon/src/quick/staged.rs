@@ -1067,18 +1067,18 @@ fn each_text(value: &mut Value, change: &impl Fn(&mut String)) {
     }
 }
 
-/// Before each change to the disk. A test ends the daemon here, or holds it
-/// so that it can.
+/// Before each change to the disk. A test ends the daemon here, or has it
+/// make a file and wait until the test takes that away.
 fn step() -> Result<()> {
     #[cfg(test)]
     tests::cut()?;
-    static HOLD: std::sync::LazyLock<Option<u64>> = std::sync::LazyLock::new(|| {
-        std::env::var("SANDHILL_TEST_PUBLISH_MS")
-            .ok()
-            .and_then(|ms| ms.parse().ok())
-    });
-    if let Some(ms) = *HOLD {
-        std::thread::sleep(std::time::Duration::from_millis(ms));
+    static HELD: std::sync::LazyLock<Option<PathBuf>> =
+        std::sync::LazyLock::new(|| Some(std::env::var_os("SANDHILL_TEST_PUBLISH_HELD")?.into()));
+    // It can't be made while the test wants nothing held.
+    if let Some(held) = HELD.as_ref().filter(|held| fs::write(held, "").is_ok()) {
+        while held.exists() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
     Ok(())
 }
@@ -1727,8 +1727,9 @@ pub(super) mod tests {
 
     #[test]
     fn a_requests_files_go_here_and_are_told_of_where_they_will_be() {
-        let (dir, root) = project(&[]);
-        let link = dir.path().join("Link");
+        let (_dir, root) = project(&[]);
+        let elsewhere = tempfile::tempdir().unwrap();
+        let link = elsewhere.path().join("Link");
         symlink(&root, &link).unwrap();
         // However the project was reached.
         for reached in [&root, &link] {

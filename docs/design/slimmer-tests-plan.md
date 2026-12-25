@@ -2,8 +2,9 @@
 
 Written on 2026-12-25 for Juanjose, who asked that day to slim down the 800 or
 so big tests ("把那约 800 项大的测试精简一下") and then all of them
-("将所有测试都精简一下"). Status: **a plan that waits for his answer.** No test
-and no code is changed.
+("将所有测试都精简一下"). **His answer (Q1836, 2026-12-25): B**, the way of
+running, the waste and the repeats: steps 1 to 5 of section 7, each merged
+alone. Status: step 1 is built (section 11); steps 2 to 5 are open.
 
 The page for him, in Chinese:
 [`ui/slimmer-tests/index.html`](ui/slimmer-tests/index.html).

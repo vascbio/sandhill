@@ -1,20 +1,25 @@
 #!/bin/sh
-# Runs `cargo test` in the current folder with the arguments given, and
-# says at the end which tests were skipped, and why:
+# Runs the tests that `cargo test` with the arguments given would, in the
+# current folder, and says at the end which were skipped, and why:
 #
 #   tools/test.sh --workspace          the daemon, from the project's root
 #   ../tools/test.sh                   the app, from app/
+#   tools/test.sh --both               both, one after the other's build
+#
+# Each test in a file of its own is a process of its own, 16 at a time or as
+# many as there are cores (SANDHILL_TESTS_AT_ONCE), the longest first
+# (tools/run_tests.py). A full run on a Mac waits until no other is on.
 #
 # A test that lacks a package, a kernel or an agent passes without checking
 # anything (crates/proto/src/skips.rs). On GitHub the same goes on the run's
-# summary page. The result is cargo's alone: a skip never fails a run.
+# summary page. A skip never fails a run.
 #
 #   tools/test.sh --said FILE [text|page] [RESULT]    only a file's summary,
 #                                                     or standard input's (-)
 
 # Reads a run's file, `all|part|ran<TAB>test<TAB>what<TAB>why` a line, and
 # writes it by what was missing, as text or as GitHub's Markdown. With
-# cargo's result, a run that failed is not said to have skipped nothing: its
+# the run's result, one that failed is not said to have skipped nothing: its
 # tests may never have started.
 said() {
   LC_ALL=C sort -u -t "$(printf '\t')" -k1,1 -k4,4 -k2,2 -k3,3 "$1" | LC_ALL=C awk -F '\t' -v page="$2" -v result="${3:-0}" '
@@ -74,13 +79,9 @@ if [ "$1" = --said ]; then
   exit
 fi
 
-file=$(mktemp "${TMPDIR:-/tmp}/sandhill-skipped.XXXXXX") || exit 1
-trap 'rm -f "$file"' EXIT
-SANDHILL_SKIPPED_TESTS=$file cargo test "$@"
-result=$?
-echo
-said "$file" text "$result"
-if [ -n "$GITHUB_STEP_SUMMARY" ]; then
-  said "$file" page "$result" >> "$GITHUB_STEP_SUMMARY"
-fi
-exit "$result"
+# The Mac's /usr/bin/python3 is a door to this one that also sets the paths of
+# Apple's compiler, for which cargo would build half of everything again.
+python=$(xcrun --find python3 2> /dev/null)
+[ -x "$python" ] || python=/usr/bin/python3
+[ -x "$python" ] || python=python3
+exec "$python" -I "$(dirname "$0")/run_tests.py" "$@"

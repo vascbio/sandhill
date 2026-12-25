@@ -268,10 +268,8 @@ async fn each_moments_files_are_put_in_place_as_one() {
             eprintln!("killed after {at} of its files");
             it.world.close(window).await;
             until_gone(&it).await;
-            it.world.kill().await;
-            it.put("publish-ms", "150");
-            it.world.restart();
             window = it.window().await;
+            it.world.hold_in_place();
             let old = all_files(&it);
             it.other_numbers();
             it.run(&window).await;
@@ -286,9 +284,10 @@ async fn each_moments_files_are_put_in_place_as_one() {
                 });
                 tables + figures.count()
             };
-            until("a file is there", || there(&it) >= at).await;
+            let there = || there(&it) >= at;
+            it.world.held_in_place("a file is there", there).await;
             it.world.kill().await;
-            it.remove("publish-ms");
+            it.world.let_in_place();
             it.world.restart();
             assert_eq!(how(&it.world.opened_after().await), StepRunHow::Finished);
             assert!(!it.leftover());
@@ -486,11 +485,9 @@ async fn new_cutoffs_change_with_their_figures() {
             if files.is_some() {
                 it.world.close(window).await;
                 until_gone(&it).await;
-                it.world.kill().await;
-                it.put("publish-ms", "150");
-                it.world.restart();
                 window = it.window().await;
                 runs(&it, &mut window).await;
+                it.world.hold_in_place();
             }
             let state = |it: &Tables| {
                 let card = folder::card(Path::new(&it.world.project)).unwrap();
@@ -526,9 +523,10 @@ async fn new_cutoffs_change_with_their_figures() {
                 new.count()
             };
             let ended = if let Some(files) = files {
-                until("a figure is there", || changed(&it) >= files).await;
+                let there = || changed(&it) >= files;
+                it.world.held_in_place("a figure is there", there).await;
                 it.world.kill().await;
-                it.remove("publish-ms");
+                it.world.let_in_place();
                 it.world.restart();
                 let ended = it.world.opened_after().await;
                 window = it.world.window().await;

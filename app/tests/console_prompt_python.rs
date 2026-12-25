@@ -1,19 +1,16 @@
 //! Enter on unfinished Python while the kernel is busy (Juanjose,
 //! 2026-12-17, Q1458 B), with a real ipykernel, against a home and a daemon
-//! of the test's own: right after a run whose Variables read takes five
-//! seconds, and while code runs, unfinished code gets its `...` line, with
-//! Python's indent, said by the session's own Python started apart from the
-//! kernel, and doesn't run; finished, it runs.
+//! of the test's own: right after a run whose Variables read isn't over, and
+//! while code runs, unfinished code gets its `...` line, with Python's
+//! indent, said by the session's own Python started apart from the kernel,
+//! and doesn't run; finished, it runs.
 //!
 //! Skips (with a message) without sandhilld, or without a Python with
 //! ipykernel.
 
 #![cfg(target_os = "macos")]
 
-use std::{
-    process::Stdio,
-    time::{Duration, Instant},
-};
+use std::{path::Path, process::Stdio, time::Duration};
 
 use nsh_testing::Headless;
 use serde_json::json;
@@ -100,11 +97,21 @@ fn the_console_continues_unfinished_python_while_the_kernel_is_busy() {
     app.wait_for_within("id:console-input", wait).unwrap();
     app.wait_for_within("text:No variables yet.", slow).unwrap();
 
-    // A variable that takes five seconds to read: the Variables list's read
-    // after each run lasts that long.
+    // Python is busy until the test makes a file, however slow the Mac is.
+    // First with a variable that takes that long to read: the Variables
+    // list's read after each run.
+    let (read, ran) = (root.join("read"), root.join("ran"));
+    let until = |file: &Path| {
+        let file = file.display();
+        format!("[time.sleep(0.05) for _ in iter(pathlib.Path(\"{file}\").exists, True)]")
+    };
     app.type_text(
         "id:console-input",
-        "import time; Slow = type(\"Slow\", (), {\"__repr__\": lambda self: (time.sleep(5), \"slow\")[1]}); slow = Slow(); \"bound\"",
+        &format!(
+            "import pathlib, time; Slow = type(\"Slow\", (), {{\"__repr__\": lambda self: \
+             ({}, \"slow\")[1]}}); slow = Slow(); \"bound\"",
+            until(&read)
+        ),
     )
     .unwrap();
     app.press_key("enter").unwrap();
@@ -117,14 +124,12 @@ fn the_console_continues_unfinished_python_while_the_kernel_is_busy() {
     // line's indent, long before the read ends.
     app.type_text("id:console-input", "for i in range(3):")
         .unwrap();
-    let pressed = Instant::now();
     app.press_key("enter").unwrap();
     app.wait_until("Python's indent", wait, |s| {
         draft(s) == "for i in range(3):\n    "
     })
     .unwrap();
-    let took = pressed.elapsed();
-    assert!(took < Duration::from_millis(3500), "{took:?}");
+    std::fs::write(read, "").unwrap();
     assert!(
         app.screen()
             .matches("id:console-input-box >> text:/^\\.\\.\\./")
@@ -150,7 +155,7 @@ fn the_console_continues_unfinished_python_while_the_kernel_is_busy() {
     // While code runs, unfinished code gets its `...` line, and isn't
     // queued; finished, it is, and runs after. (The editor closes the
     // brackets typed, so the unfinished code is a block.)
-    app.type_text("id:console-input", "del slow; time.sleep(6)")
+    app.type_text("id:console-input", &format!("del slow; {}", until(&ran)))
         .unwrap();
     app.press_key("enter").unwrap();
     app.wait_for_within("id:console-input-box >> id:console-busy", wait)
@@ -180,6 +185,7 @@ fn the_console_continues_unfinished_python_while_the_kernel_is_busy() {
     })
     .unwrap();
     app.press_key("enter").unwrap();
+    std::fs::write(ran, "").unwrap();
     app.wait_for_within("id:console-runs >> text:/10 11/", slow)
         .unwrap();
 

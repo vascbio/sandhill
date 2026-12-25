@@ -114,9 +114,11 @@ its date.
   A test that skips says so with `sandhill_proto::skips` (`skips::test`, or
   `skips::part` when the rest ran), never in words of its own; the shared
   checks in `crates/daemon/tests/common` and `app/tests/support` say it
-  themselves. `tools/test.sh` runs `cargo test` and ends with how many were
-  skipped, which and why, here and on GitHub's summary page (Juanjose,
-  2026-12-24).
+  themselves. `tools/test.sh` takes `cargo test`'s arguments, runs each
+  big test as a process of its own, 16 at once on this Mac, and ends with
+  what failed and the line that runs only those again, the ten slowest,
+  and how many were skipped, which and why, here and on GitHub's summary
+  page (Juanjose, 2026-12-24 and 2026-12-25).
   A test finds only the agents it makes itself, on the `PATH` it gives;
   the few that need a real one skip unless `SANDHILL_TEST_CODEX` or
   `SANDHILL_TEST_CLAUDE` names it (Juanjose, 2026-12-22).
@@ -156,12 +158,31 @@ its date.
 - Before committing, run `cargo fmt`, `cargo clippy --workspace
   --all-targets -- -D warnings` (in `app/` too when it changed) and the
   tests that the change touches. The full suites run once, on the final
-  code before it is merged: `tools/test.sh --workspace`, and
-  `../tools/test.sh` in `app/` when the app changed (Juanjose, 2026-12-24,
-  Q1833). One full run at a time on this Mac: start it with
-  `lockf -k /private/tmp/sandhill-full-tests.lock <command>`, which waits
-  for its turn. If main moves after it, run again only the tests that the
-  new commits or your changes to meet them touch.
+  code before it is merged: `tools/test.sh --workspace`, or
+  `tools/test.sh --both` when the app changed, which runs the app's too
+  (Juanjose, 2026-12-24, Q1833). One full run at a time on this Mac: the
+  script waits for its turn by itself, and a run of a few named tests
+  doesn't wait (Juanjose, 2026-12-25). If main moves after it, run again
+  only the tests that the new commits or your changes to meet them touch.
+- Which test a change gets (Juanjose, 2026-12-25,
+  `docs/design/slimmer-tests-plan.md`):
+  - What code alone decides gets a small test beside it. A sentence or a
+    state of a page is a row in that page's table test.
+  - A big test (the daemon, R or Python, a window) is for what a small one
+    can't show: that nothing is lost when something is closed, stopped or
+    killed, that an agent does nothing without Run, that R and Sandhill
+    agree on a number, that a key or a press reaches its place.
+  - One big test for a rule: with each R kernel once, and in one Guide where
+    the Guides share the code. Another Guide gets its own only for code of
+    its own.
+  - Look first for a big test that starts the same things, and add the check
+    there, with a message that names it.
+  - Wait for what should appear, never for a time. A fixed pause is right
+    only where the pause is the check ("nothing happens for 5 seconds"). A
+    test that must hit a moment has the program stop there (a file that it
+    waits for), not a time to be quick enough in.
+  - `tools/test.sh` ends with the ten slowest tests. A new one among them
+    says in its comment why it has to be that slow.
 - The version stays 0.1.0 until Juanjose judges Sandhill stable, with no
   obvious bugs (2026-11-13). It is written in `Cargo.toml`,
   `app/Cargo.toml` and the bundle `Info.plist` in
@@ -184,7 +205,7 @@ The plans are history: where they differ from this file or
 - `docs/design/done/cell-map-plan.md`: the cell map, a UMAP drawn by the Mac's graphics card in a tab: colours by a column or a gene, picking cells, saving a figure.
 - `docs/design/less-code-plan.md`: removing code and files that Sandhill does not use. Open: phase 5, which waits on nsh.
 - `docs/design/property-tests-plan.md`: property tests for past bugs and the rules the code relies on.
-- `docs/design/slimmer-tests-plan.md`: slimmer tests: the full run side by side, waste and repeats out, and when a change needs a big test. Open: all of it, which waits on Juanjose's answer.
+- `docs/design/slimmer-tests-plan.md`: slimmer tests: the full run side by side, waste and repeats out, and when a change needs a big test. Open: steps 2 to 5.
 - `docs/design/report-slides-plan.md`: the Bulk Guides' Report step: slides and scripts, and figures placed as the steps saved them.
 - `docs/design/done/remove-plots-pane-plan.md`: no Plots pane: a plot stays where it was drawn and opens in the plot window.
 - `docs/design/done/experiment-design-plan.md`: Experiment design, the Bulk Guides' first step before sequencing, and the facility's sheet.

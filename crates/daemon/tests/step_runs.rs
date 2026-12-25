@@ -136,6 +136,32 @@ impl World {
         self.root.join(name)
     }
 
+    /// From here on the daemon waits before each change as it puts files in
+    /// their places.
+    fn hold_in_place(&self) {
+        std::fs::create_dir(self.path(HELD).parent().unwrap()).unwrap();
+    }
+
+    /// Lets it make one change at a time until `there`, and no further,
+    /// however busy the Mac is.
+    async fn held_in_place(&self, what: &str, there: impl Fn() -> bool) {
+        let held = self.path(HELD);
+        until(what, || {
+            let waits = held.exists();
+            if waits && !there() {
+                std::fs::remove_file(&held).unwrap();
+                return false;
+            }
+            waits
+        })
+        .await;
+    }
+
+    /// Nothing is held any more.
+    fn let_in_place(&self) {
+        std::fs::remove_dir_all(self.path(HELD).parent().unwrap()).unwrap();
+    }
+
     fn hold(&self) {
         std::fs::write(self.path("hold"), "").unwrap();
     }
@@ -452,6 +478,9 @@ impl Window {
     }
 }
 
+/// The file with which the daemon says that it waits before a change.
+const HELD: &str = "in-place/held";
+
 fn daemon(root: &Path) -> Child {
     let log = std::fs::File::options()
         .create(true)
@@ -466,10 +495,7 @@ fn daemon(root: &Path) -> Child {
         .env("IPYTHONDIR", home.join("ipython"))
         .env("PATH", path)
         .env("SANDHILL_TEST_REQUEST_LIMIT_MS", "4000")
-        .envs(
-            std::fs::read_to_string(root.join("publish-ms"))
-                .map(|ms| ("SANDHILL_TEST_PUBLISH_MS", ms.trim().to_owned())),
-        )
+        .env("SANDHILL_TEST_PUBLISH_HELD", root.join(HELD))
         .stdin(Stdio::null())
         .stderr(Stdio::from(log))
         .kill_on_drop(true)

@@ -935,10 +935,8 @@ async fn puts_all_in_place(kind: GuidedKind, results: Results) {
         for file in 1..=first.files.len() {
             it.world.close(window).await;
             until_gone(&it).await;
-            it.world.kill().await;
-            it.put("publish-ms", "150");
-            it.world.restart();
             window = it.window().await;
+            it.world.hold_in_place();
             let (before, runs) = (it.files(&first), it.history().0);
             it.run(&window).await;
             let changed = |it: &Tables| {
@@ -947,10 +945,11 @@ async fn puts_all_in_place(kind: GuidedKind, results: Results) {
                     .filter(|(name, bytes)| before[*name] != **bytes)
                     .count()
             };
-            until("a file is changed", || changed(&it) >= file).await;
+            let there = || changed(&it) >= file;
+            it.world.held_in_place("a file is changed", there).await;
             it.world.kill().await;
+            it.world.let_in_place();
             assert_eq!((changed(&it), it.history().0), (file, runs));
-            it.remove("publish-ms");
             it.world.restart();
             assert_eq!(how(&it.world.opened_after().await), StepRunHow::Finished);
             assert_eq!(changed(&it), first.files.len(), "all of the new ones");

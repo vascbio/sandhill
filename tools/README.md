@@ -1,9 +1,20 @@
 # Running the tests
 
-`tools/test.sh` runs `cargo test` in the current folder with the arguments
-given, and ends with which tests were skipped and what was missing. Its
-result is cargo's own. On GitHub it also writes that list to the run's
-summary page.
+`tools/test.sh` runs the tests that `cargo test` would in the current folder
+with the arguments given: a crate's small tests as one program, and every
+other test as a process of its own, 16 at once or as many as the computer has
+cores (`SANDHILL_TESTS_AT_ONCE` or `-- --test-threads` says another number).
+`tools/test.sh --both` runs the daemon's side and the app's together.
+
+- All of them run, whatever fails. It ends with the failed ones, the line that
+  runs only those again, the ten slowest, and which tests were skipped and
+  what was missing. On GitHub the last also goes to the run's summary page.
+- A test that was named and didn't end fails the run.
+- A full run on a Mac waits until no other goes on, through
+  `/private/tmp/sandhill-full-tests.lock`. A few named tests don't wait.
+- The seconds of each test are kept beside the repository's history
+  (`.git/sandhill-test-times.tsv`), so that the longest start first.
+- Arguments it doesn't know go to `cargo test`, which goes on working by itself.
 
 # Phase 2 nuclei gate
 
