@@ -70,7 +70,6 @@ fn settle(app: &mut Headless) {
 #[test]
 fn settings_opens_projects_and_keeps_its_settings() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

@@ -19,7 +19,7 @@ use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;
 use sandhill_proto::{
     Call, Focus, GeneIds, GuidedKind, GuidedLanguage, QuickPlot, QuickRequest, QuickResult,
-    QuickSettings, QuickTableKind, SessionInfo, TrustedFolder,
+    QuickSettings, QuickTableKind, SessionInfo, TrustedFolder, skips,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
@@ -66,8 +66,7 @@ fn deseq2_csv() -> String {
 
 #[tokio::test]
 async fn a_dropped_results_table_becomes_a_volcano_plot() {
-    if common::find_kernel("ir", None).await.is_err() {
-        eprintln!("skipping: Jupyter kernel \"ir\" is not installed");
+    if !common::have_kernel("ir").await {
         return;
     }
     let dir = common::tempdir().unwrap();
@@ -158,7 +157,7 @@ async fn a_dropped_results_table_becomes_a_volcano_plot() {
                 .iter()
                 .any(|message| format!("{err:#}").contains(message)) =>
         {
-            eprintln!("skipping: {err:#}");
+            skips::part("the figures", format!("{err:#}"));
             return;
         }
         other => other.unwrap(),
@@ -210,7 +209,7 @@ async fn a_dropped_results_table_becomes_a_volcano_plot() {
     };
     match run(symbols(None)).await {
         Err(err) if format!("{err:#}").contains("Missing R packages") => {
-            eprintln!("skipping the gene symbols: {err:#}");
+            skips::part("gene symbols", format!("{err:#}"));
         }
         added => {
             let added = added.unwrap();
@@ -307,7 +306,7 @@ async fn a_dropped_results_table_becomes_a_volcano_plot() {
     .await
     {
         Err(err) if format!("{err:#}").contains("Missing R packages") => {
-            eprintln!("skipping the workbook: {err:#}");
+            skips::part("the workbook", format!("{err:#}"));
         }
         other => {
             other.unwrap();
@@ -860,8 +859,7 @@ async fn only_explore_tools_reach_the_registered_explore_window() {
     );
 
     // The window can run R on its connection before sending the answer.
-    if common::find_kernel("ir", None).await.is_err() {
-        eprintln!("skipping the quick_make R run: Jupyter kernel \"ir\" is not installed");
+    if !common::have_kernel("ir").await {
         return;
     }
     let session: SessionInfo = window
@@ -939,10 +937,7 @@ async fn only_explore_tools_reach_the_registered_explore_window() {
             .unwrap()
             .contains("Missing R packages")
     {
-        eprintln!(
-            "skipping the quick_make R run: {}",
-            result["content"][0]["text"]
-        );
+        skips::part("the run in R", &result["content"][0]["text"]);
         return;
     }
     let made = tool_json(&result);
@@ -969,8 +964,7 @@ async fn gzipped_tables_and_counts_archives_open_in_explore() {
     use std::io::Write as _;
     use zip::write::SimpleFileOptions;
 
-    if common::find_kernel("ir", None).await.is_err() {
-        eprintln!("skipping compressed Explore tables: Jupyter kernel \"ir\" is not installed");
+    if !common::have_kernel("ir").await {
         return;
     }
     let dir = common::tempdir().unwrap();

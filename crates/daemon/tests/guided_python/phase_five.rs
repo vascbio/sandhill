@@ -3,7 +3,7 @@ use sandhill_proto::{
     Call, GuidedLanguage, GuidedStatus, GuidedStepId, QuickInstalling, QuickRequest, QuickResult,
     SC_PYTHON_NAMED, ScEnrichMethod, ScGeneSetDownloadPlan, ScGeneSetState, ScPathwayLibraries,
     ScPathwayLibrary, ScPathwaySpecies, ScPythonCompareSettings, ScPythonPathwaysSettings,
-    ScSample, SessionInfo, TerminalInfo,
+    ScSample, SessionInfo, TerminalInfo, skips,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -23,9 +23,10 @@ fn reference_dir() -> Option<PathBuf> {
                 .all(|file| folder.join(file).is_file())
         });
     if path.is_none() {
-        eprintln!(
-            "skipping Python Pathways with real gene sets: set SANDHILL_PATHWAY_REFERENCE_DIR to the local GO biological process 2021 and WikiPathways 2019 mouse files"
-        );
+        skips::test(skips::data(
+            "GO gene sets",
+            "SANDHILL_PATHWAY_REFERENCE_DIR",
+        ));
     }
     path
 }
@@ -436,6 +437,7 @@ pub(super) async fn check_kang(
     compare: &QuickResult,
 ) {
     let Some(reference) = reference_dir() else {
+        skips::went_on();
         return;
     };
     daemon

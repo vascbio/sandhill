@@ -215,7 +215,6 @@ fn record_steps(record: &mut serde_json::Value) {
 #[test]
 fn a_python_analysis_shows_its_later_steps_and_writes_its_report() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

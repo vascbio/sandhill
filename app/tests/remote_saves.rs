@@ -33,7 +33,6 @@ impl Drop for TestDaemon {
 #[test]
 fn three_server_save_actions_use_the_project_chooser() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build the test daemon first");
         return;
     };
     let root = common::tempdir_in(Path::new("/tmp")).unwrap();

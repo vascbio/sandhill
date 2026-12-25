@@ -22,7 +22,6 @@ mod support;
 #[test]
 fn a_guided_analysis_opens_on_the_ai_when_an_agent_is_signed_in() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use sandhill_proto::EVENT_RUN_FINISHED;
 use sandhill_proto::client::Client;
+use sandhill_proto::skips;
 use tokio::process::Command;
 
 const DAEMON: &str = env!("CARGO_BIN_EXE_sandhilld");
@@ -24,12 +25,12 @@ async fn the_installed_ark_runs_r() {
         .map(PathBuf::from)
         .filter(|p| p.is_file())
     else {
-        eprintln!("skipping: set SANDHILL_TEST_ARK to an Ark binary");
+        skips::test(skips::data("Ark", "SANDHILL_TEST_ARK"));
         return;
     };
     let path = std::env::var_os("PATH").unwrap_or_default();
     if !std::env::split_paths(&path).any(|dir| dir.join("R").is_file()) {
-        eprintln!("skipping: R is not on PATH");
+        skips::test(skips::r());
         return;
     }
     let tmp = common::tempdir().unwrap();

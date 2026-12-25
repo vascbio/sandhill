@@ -25,7 +25,7 @@ use std::time::Duration;
 use nsh_testing::Headless;
 use sandhill_proto::{
     Call, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedPythonPinState, GuidedPythonReadiness,
-    GuidedStepId, client,
+    GuidedStepId, client, skips,
 };
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
@@ -72,7 +72,6 @@ fn sample(lab: &Path, name: &str) -> PathBuf {
 #[test]
 fn python_is_chosen_and_sandhill_omicverse_reviewed_without_installing() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -128,7 +127,7 @@ fn python_is_chosen_and_sandhill_omicverse_reviewed_without_installing() {
         },
     );
     if pin.pinned.state == GuidedPythonPinState::UnsupportedPlatform {
-        eprintln!("skipping: this computer has no sandhill-omicverse list");
+        skips::test("sandhill-omicverse has no list for this kind of computer");
         stop(&mut serve);
         return;
     }

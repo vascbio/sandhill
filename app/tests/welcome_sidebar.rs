@@ -173,7 +173,6 @@ fn checked(app: &Headless, selector: &str) -> bool {
 #[test]
 fn the_sidebar_tabs_files_and_links_follow_the_chosen_device() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

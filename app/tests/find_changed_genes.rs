@@ -20,19 +20,18 @@
 
 use std::{path::Path, time::Duration};
 
-use sandhill_proto::{GuidedStepId, QuickLowExpression, QuickRequest};
+use sandhill_proto::{GuidedStepId, QuickLowExpression, QuickRequest, skips};
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
 mod support;
 
-use support::airway::{Airway, airway, changed_rail, r_has_deseq2, r_has_pinned_pubomixr, record};
+use support::airway::{Airway, airway, changed_rail, no_deseq2, no_pinned_pubomixr, record};
 use support::recovery;
 
 #[test]
 fn the_choices_show_before_a_run_and_wait_while_it_runs() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -166,8 +165,8 @@ fn the_choices_show_before_a_run_and_wait_while_it_runs() {
     app.wait_for_within("id:guide-step-notes >> text:Which genes are tested?", wait)
         .unwrap();
 
-    if !r_has_deseq2(&home) {
-        eprintln!("skipping the run: R has no DESeq2 or apeglm");
+    if let Some(why) = no_deseq2(&home) {
+        skips::part("the run", why);
         drop(app);
         let _ = serve.kill();
         let _ = serve.wait();
@@ -187,11 +186,8 @@ fn the_choices_show_before_a_run_and_wait_while_it_runs() {
     );
     // Finished: the results, and Change… shows the choices above them.
     // The figures need PubOmixR at its pinned version.
-    if !r_has_pinned_pubomixr(&home) {
-        eprintln!(
-            "skipping the finished page: R's PubOmixR is older than {}",
-            sandhill_daemon::quick::setup::PUBOMIXR_VERSION
-        );
+    if let Some(why) = no_pinned_pubomixr(&home) {
+        skips::part("the finished page", why);
         drop(app);
         let _ = serve.kill();
         let _ = serve.wait();

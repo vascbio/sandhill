@@ -12,6 +12,7 @@
 
 mod common;
 
+use sandhill_proto::skips;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -36,7 +37,7 @@ fn run_r(folder: &Path, code: &str, test: &str) -> Option<String> {
     std::fs::create_dir_all(&empty).unwrap();
     let script = format!(
         "missing <- Filter(function(p) !requireNamespace(p, quietly = TRUE), c(\"ggplot2\", \"jsonlite\"))\n\
-         if (length(missing)) {{ cat('MISSING', missing, '\\n'); quit(status = 0) }}\n\
+         if (length(missing)) {{ cat('MISSING', paste(missing, collapse = ', '), '\\n'); quit(status = 0) }}\n\
          source('quick.R')\n{code}\ncat('DONE\\n')\n"
     );
     std::fs::write(folder.join("test.R"), script).unwrap();
@@ -51,15 +52,14 @@ fn run_r(folder: &Path, code: &str, test: &str) -> Option<String> {
         .output()
     {
         Ok(out) => out,
-        Err(err) => {
-            eprintln!("skipping {test}: R is needed ({err})");
+        Err(_) => {
+            skips::test(skips::r());
             return None;
         }
     };
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&out.stderr);
-    if let Some(line) = stdout.lines().find(|l| l.starts_with("MISSING")) {
-        eprintln!("skipping {test}: R lacks{}", &line["MISSING".len()..]);
+    if common::r_said_missing(&stdout) {
         return None;
     }
     assert!(

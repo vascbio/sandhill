@@ -88,7 +88,6 @@ fn TestApp() -> impl IntoElement {
 #[test]
 fn pressed_work_runs_to_its_end() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

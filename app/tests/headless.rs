@@ -15,6 +15,7 @@ use std::time::Duration;
 use nsh_core::PasteEvent;
 use nsh_core::geometry::{point, px, size};
 use nsh_testing::Headless;
+use sandhill_proto::skips;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
@@ -31,14 +32,12 @@ fn at_display_size(selector: &str, screen: &nsh_testing::Screen) -> bool {
 #[test]
 fn open_a_folder_open_a_notebook_and_run_a_cell() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let Some(python) = support::python_kernel(&home) else {
-        eprintln!("skipping: python3 cannot import ipykernel");
         return;
     };
     let has_pandas = support::python_has_pandas(&python, &home);
@@ -788,7 +787,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         .unwrap();
         app.press("id:close-data-1").unwrap();
     } else {
-        eprintln!("skipping the live data table: the test's Python cannot import pandas");
+        skips::part("the live data table", skips::python_packages("pandas"));
     }
 
     // An inline PNG in the Console has Zoom and Copy under it, and the plot

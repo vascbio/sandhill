@@ -69,7 +69,6 @@ fn typed(app: &Headless) -> Option<String> {
 #[test]
 fn a_save_keeps_a_question_open_in_an_agents_row() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

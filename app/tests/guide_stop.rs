@@ -29,7 +29,7 @@ use sandhill_daemon::quick::guided;
 use sandhill_proto::{
     ChipChoice, ChipMethod, ChipSpikeIn, ChipTarget, GuidedLanguage, GuidedStatus, GuidedStepId,
     QuickRequest, SC_PYTHON_CLUSTERED, SC_PYTHON_FILTERED, SC_PYTHON_NORMALISED,
-    ScPythonClustering, ScPythonCutoffs, ScPythonNormalisation,
+    ScPythonClustering, ScPythonCutoffs, ScPythonNormalisation, skips,
 };
 use serde_json::json;
 
@@ -385,6 +385,7 @@ fn stop_right_after_run_stops_a_step_on_counts_and_peaks() {
         chip_world("claude", chip),
     ];
     for w in worlds.into_iter().flatten() {
+        skips::went_on();
         let mut app = open(&w);
         open_step(&mut app, &w.project, QUALITY, RUN);
         // The record can say that the step ran before, with a line or none:
@@ -407,6 +408,7 @@ fn stop_right_after_run_stops_an_agents_step_on_bench_data() {
         .into_iter()
         .flatten()
     {
+        skips::went_on();
         let mut app = open(&w);
         open_step(&mut app, &w.project, compare, "id:guided-continue");
         app.press("id:guided-continue").unwrap();

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;
-use sandhill_proto::{Call, SessionStatus};
+use sandhill_proto::{Call, SessionStatus, skips};
 use tokio::net::UnixListener;
 
 const STUCK: &str = r#"
@@ -70,7 +70,7 @@ else:
 #[tokio::test]
 async fn acknowledged_shutdown_can_finish_slowly_and_a_stuck_kernel_needs_force() {
     let Ok(python) = common::find_kernel("python3", None).await else {
-        eprintln!("skipping: Jupyter kernel \"python3\" is not installed");
+        skips::test(skips::kernel("python3"));
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -118,7 +118,7 @@ async fn acknowledged_shutdown_can_finish_slowly_and_a_stuck_kernel_needs_force(
     let log =
         std::fs::read_to_string(state.join("kernels").join(format!("{}.log", slow.id))).unwrap();
     if log.contains("Skipping the shutdown ordering check") {
-        eprintln!("skipping the shutdown ordering check: it requires ipykernel 6 or 7");
+        skips::part("the order of its end", "ipykernel is not 6 or 7");
     } else {
         assert!(
             log.contains("Shutdown handler finished with output still open"),

@@ -24,7 +24,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use nsh_testing::Headless;
-use sandhill_proto::{FileOutputs, SessionInfo, client};
+use sandhill_proto::{FileOutputs, SessionInfo, client, skips};
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
@@ -82,13 +82,12 @@ fn notebook_state(
 #[test]
 fn the_device_menu_measures_and_lists_the_device() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let python = support::python_kernel(&home).is_some();
+    let python = support::find_python_kernel(&home).is_some();
     let state = dir.path().join("state");
     let socket = state.join("sandhilld.sock");
     let project = dir.path().join("project");
@@ -316,7 +315,7 @@ fn the_device_menu_measures_and_lists_the_device() {
         app.press_key("escape").unwrap();
         app.wait_for_gone("id:device-menu", long).unwrap();
     } else {
-        eprintln!("skipping the KERNELS part: python3 cannot import ipykernel");
+        skips::part("the running kernels", skips::python_packages("ipykernel"));
     }
 
     // Disconnect: the daemon stays, the menu offers Connect, and usage

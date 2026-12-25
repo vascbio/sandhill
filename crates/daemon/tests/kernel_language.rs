@@ -15,7 +15,7 @@ use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;
 use sandhill_proto::{
     Call, EVENT_RUN_FINISHED, EVENT_RUN_STARTED, IsCompleteReply, RunFinished, SessionInfo,
-    SessionStatus,
+    SessionStatus, skips,
 };
 use serde_json::json;
 use tokio::net::UnixListener;
@@ -30,8 +30,7 @@ struct TestSession {
 
 impl TestSession {
     async fn start(name: &str) -> Option<Self> {
-        if common::find_kernel(name, None).await.is_err() {
-            eprintln!("skipping: Jupyter kernel {name:?} is not installed");
+        if !common::have_kernel(name).await {
             return None;
         }
         let dir = common::tempdir().unwrap();
@@ -115,15 +114,12 @@ async fn ark_kernel() -> Option<String> {
             return Some(info.name);
         }
     }
-    eprintln!(
-        "skipping: Ark is not installed (register Ark or install it in Sandhill's bin directory)"
-    );
+    skips::test(skips::kernel("ark"));
     None
 }
 
 async fn draft_session(kernel: &str) -> Option<(Client, String, common::TempDir)> {
-    if common::find_kernel(kernel, None).await.is_err() {
-        eprintln!("skipping: Jupyter kernel {kernel:?} is not installed");
+    if !common::have_kernel(kernel).await {
         return None;
     }
     let dir = common::tempdir().unwrap();

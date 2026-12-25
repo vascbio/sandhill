@@ -14,7 +14,7 @@ use sandhill_proto::client::Client;
 use sandhill_proto::{
     ArchiveFormat, ArchiveProgress, BLOB_KEY, CANCELLED_ERROR, CONFLICT_ERROR, Call, CellRef,
     Deleted, DirEntry, EVENT_RUN_FINISHED, EVENT_RUN_STARTED, EVENT_SESSION_ENDED, EXISTS_ERROR,
-    EntryKind, Event, FileBytes, FileWritten, RunFinished, SessionStatus,
+    EntryKind, Event, FileBytes, FileWritten, RunFinished, SessionStatus, skips,
 };
 use tokio::net::UnixListener;
 use tokio::task::JoinHandle;
@@ -244,14 +244,14 @@ async fn interrupt_stops_a_long_running_cell() {
     let dir = common::tempdir().unwrap();
     let daemon = TestDaemon::start(dir.path()).await;
     let mut client = daemon.client().await;
+    let installed = common::installed(&["python3", "ir", "ark"]).await;
     for (kernel, code) in [
         ("python3", "import time\ntime.sleep(60)"),
         // IRkernel answers with the status `abort`, which the daemon mends to `error`.
         ("ir", "Sys.sleep(60)"),
         ("ark", "Sys.sleep(60)"),
     ] {
-        if !have_kernel(kernel).await {
-            eprintln!("skipping {kernel}: not installed");
+        if !installed.contains(&kernel) {
             continue;
         }
         let session = client.start_session(kernel, None).await.unwrap().id;
@@ -386,7 +386,7 @@ kernel.do_shutdown = slow_shutdown"#,
 #[tokio::test]
 async fn ark_keeps_its_language_service_if_its_definition_is_removed() {
     let Ok(ark) = common::find_kernel("ark", None).await else {
-        eprintln!("skipping: Ark is not installed");
+        skips::test(skips::kernel("ark"));
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -502,11 +502,7 @@ async fn a_legacy_session_without_process_identity_is_not_adopted() {
 /// as IRkernel and ipykernel do.
 #[tokio::test]
 async fn r_sessions_give_their_version_as_a_number() {
-    for kernel in ["ark", "ir"] {
-        if !have_kernel(kernel).await {
-            eprintln!("skipping {kernel}: not installed");
-            continue;
-        }
+    for kernel in common::installed(&["ark", "ir"]).await {
         let dir = common::tempdir().unwrap();
         let daemon = TestDaemon::start(dir.path()).await;
         let client = daemon.client().await;
@@ -747,7 +743,7 @@ async fn shutdown_journals_the_irkernel_interrupt() {
         .iter()
         .find(|spec| spec.display_name.ends_with(" · IRkernel"))
     else {
-        eprintln!("skipping: IRkernel is not installed");
+        skips::test(skips::kernel("ir"));
         return;
     };
     assert_shutdown_output(
@@ -897,11 +893,7 @@ async fn force_stop_kills_a_kernel_this_daemon_started_or_adopted() {
 
 #[tokio::test]
 async fn r_kernel_runs_code() {
-    let kernel = if have_kernel("ark").await {
-        "ark"
-    } else if have_kernel("ir").await {
-        "ir"
-    } else {
+    let Some(kernel) = common::any_kernel(&["ark", "ir"]).await else {
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -1782,8 +1774,9 @@ async fn projects_keep_their_state_and_their_sessions() {
 /// look busy forever (kernels abort them, or run them).
 #[tokio::test]
 async fn runs_queued_behind_an_error_finish() {
+    let installed = common::installed(&["python3", "ir"]).await;
     for (kernel, fails) in [("python3", "raise ValueError('x')"), ("ir", "stop('x')")] {
-        if !have_kernel(kernel).await {
+        if !installed.contains(&kernel) {
             continue;
         }
         let dir = common::tempdir().unwrap();
@@ -1873,7 +1866,7 @@ async fn checks_a_guide_steps_missing_r_packages_where_the_step_runs() {
         .iter()
         .find(|kernel| kernel.language.eq_ignore_ascii_case("r"))
     else {
-        eprintln!("skipping: no R kernel is installed");
+        skips::test(skips::kernel("R"));
         return;
     };
     let project = dir.path().join("analysis");
@@ -1975,7 +1968,10 @@ async fn finds_missing_packages_in_files_and_real_sessions() {
             .iter()
             .find(|kernel| kernel.language.eq_ignore_ascii_case(language))
         else {
-            eprintln!("skipping {language}: no {language} kernel is installed");
+            skips::part(
+                format!("with {}", skips::kernel_name(language)),
+                skips::kernel(language),
+            );
             continue;
         };
         let path = dir.path().join(file);
@@ -2122,7 +2118,7 @@ async fn queued_runs_keep_the_session_rules() {
         FIRST_CODE,
     ]
     .map(checked);
-    let mut ran = 0;
+    let installed = common::installed(&["python3", "ir", "ark"]).await;
     for (kernel, slow, fails) in [
         (
             "python3",
@@ -2132,10 +2128,9 @@ async fn queued_runs_keep_the_session_rules() {
         ("ir", "Sys.sleep(1); print('TP53')", "stop('ACTB')"),
         ("ark", "Sys.sleep(1); print('TP53')", "stop('ACTB')"),
     ] {
-        if !have_kernel(kernel).await {
+        if !installed.contains(&kernel) {
             continue;
         }
-        ran += 1;
         let dir = common::tempdir().unwrap();
         let daemon = TestDaemon::start(dir.path()).await;
         let mut client = daemon.client().await;
@@ -2203,8 +2198,7 @@ async fn queued_runs_keep_the_session_rules() {
         }
         client.shutdown(&session).await.unwrap();
     }
-    if ran == 0 {
-        eprintln!("skipping: no kernel to drive the session rules");
+    if installed.is_empty() {
         return;
     }
     let after = [

@@ -19,13 +19,13 @@
 use std::time::Duration;
 
 use nsh_core::geometry::px;
-use sandhill_proto::{GuidedStepId, QuickPlot, QuickRequest};
+use sandhill_proto::{GuidedStepId, QuickPlot, QuickRequest, skips};
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
 mod support;
 
-use support::airway::{Airway, airway, changed_rail, r_has_deseq2, r_has_pinned_pubomixr, record};
+use support::airway::{Airway, airway, changed_rail, no_deseq2, no_pinned_pubomixr, record};
 use support::recovery;
 
 /// Where a view is on screen, from the window's top.
@@ -43,7 +43,6 @@ fn top(app: &nsh_testing::Headless, selector: &str) -> f32 {
 #[test]
 fn options_is_a_dialog_that_keeps_the_keyboard_and_the_page() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -65,11 +64,8 @@ fn options_is_a_dialog_that_keeps_the_keyboard_and_the_page() {
     else {
         return;
     };
-    if !r_has_deseq2(&home) || !r_has_pinned_pubomixr(&home) {
-        eprintln!(
-            "skipping: R needs DESeq2, apeglm and PubOmixR {}",
-            sandhill_daemon::quick::setup::PUBOMIXR_VERSION
-        );
+    if let Some(why) = no_deseq2(&home).or_else(|| no_pinned_pubomixr(&home)) {
+        skips::test(why);
         let _ = serve.kill();
         let _ = serve.wait();
         return;

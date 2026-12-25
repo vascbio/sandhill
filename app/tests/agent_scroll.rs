@@ -95,7 +95,6 @@ impl Reply {
 #[test]
 fn the_conversation_follows_its_end_only_while_the_reader_is_there() {
     let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
-        eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
     let temp = common::tempdir().unwrap();

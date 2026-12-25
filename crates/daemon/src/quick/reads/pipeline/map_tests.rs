@@ -76,9 +76,8 @@ fn the_map_and_the_lists_are_of_the_pinned_commit() {
     let (commit, names) = list(PIN_STEPS).expect("the pin's list of every step");
     assert_eq!(commit, PIN.commit, "{PIN_STEPS} is of another commit");
     assert_eq!(names.len(), 179);
-    if let Some((commit, _)) = list(REAL_RUN) {
-        assert_eq!(commit, PIN.commit, "{REAL_RUN} is of another commit");
-    }
+    let (commit, _) = list(REAL_RUN).expect("the real run's list");
+    assert_eq!(commit, PIN.commit, "{REAL_RUN} is of another commit");
 }
 
 #[test]

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use sandhill_daemon::terminal::{Launch, Terminals, ToHost};
-use sandhill_proto::{AgentOptions, TerminalInfo};
+use sandhill_proto::{AgentOptions, TerminalInfo, skips};
 use serde_json::{Value, json};
 
 const DAEMON: &str = env!("CARGO_BIN_EXE_sandhilld");
@@ -127,7 +127,7 @@ async fn a_stopped_claude_code_turn_ends_when_its_record_says_so() {
         .iter()
         .any(|tool| !Path::new(tool).exists())
     {
-        eprintln!("skipping: /bin/sh, dd, od, cat and stty are required");
+        skips::test(skips::program("/bin/sh, dd, od, cat or stty"));
         return;
     }
     // SAFETY: set before any host starts; this file has one test.

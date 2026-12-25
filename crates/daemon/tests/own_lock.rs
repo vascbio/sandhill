@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;
-use sandhill_proto::{EVENT_RUN_FINISHED, EnvMode, InstallPrefs};
+use sandhill_proto::{EVENT_RUN_FINISHED, EnvMode, InstallPrefs, skips};
 use tokio::net::UnixListener;
 
 fn executable(path: &Path, text: &str) {
@@ -25,11 +25,10 @@ fn executable(path: &Path, text: &str) {
 #[tokio::test]
 async fn a_kernel_cant_write_into_a_locked_library_but_can_into_the_project() {
     if !cfg!(target_os = "macos") || !Path::new("/usr/bin/sandbox-exec").is_file() {
-        eprintln!("skipping: the lock's test needs a Mac with Apple's sandbox");
+        skips::test("only a Mac has Apple's sandbox");
         return;
     }
     let Some(python) = common::python_with_ipykernel() else {
-        eprintln!("skipping: no Python with ipykernel is installed");
         return;
     };
     let dir = common::tempdir().unwrap();

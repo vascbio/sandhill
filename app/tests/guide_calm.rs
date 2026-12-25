@@ -36,14 +36,6 @@ const WARNING: &str =
     "trt_3 has a third of the median library, so its counts are less sure than the others'.";
 const PASSES: [&str; 2] = ["The counts are whole numbers.", "Each group has 3 samples."];
 
-/// R's path, when it has IRkernel.
-fn r_with_irkernel(home: &Path) -> Option<PathBuf> {
-    let check = "if (nzchar(system.file(package = 'IRkernel'))) cat(file.path(R.home('bin'), 'R'))";
-    let output = support::interpreter_probe("Rscript", &["--vanilla", "-e", check], home)?;
-    let r = PathBuf::from(String::from_utf8(output.stdout).ok()?.trim());
-    r.is_absolute().then_some(r)
-}
-
 /// Made-up human results: 200 genes, 20 higher and 20 lower.
 fn results() -> String {
     let mut text = String::from("gene_id,gene_symbol,baseMean,log2FoldChange,padj\n");
@@ -96,7 +88,6 @@ fn check(outcome: GuidedOutcome, text: &str) -> GuidedCheck {
 #[test]
 fn a_finished_step_folds_what_can_wait_and_says_each_thing_once() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -105,8 +96,7 @@ fn a_finished_step_folds_what_can_wait_and_says_each_thing_once() {
     for folder in [&home, &lab] {
         std::fs::create_dir_all(folder).unwrap();
     }
-    let Some(r) = r_with_irkernel(&home) else {
-        eprintln!("skipping: no R with IRkernel");
+    let Some(r) = support::r_with(&["IRkernel"], &home) else {
         return;
     };
     let kernel = home.join("jupyter/kernels/ir");

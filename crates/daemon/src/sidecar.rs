@@ -307,7 +307,7 @@ fn referenced_blobs(index: &Index) -> BTreeSet<String> {
 mod tests {
     use super::*;
     use crate::journal::SessionRecord;
-    use sandhill_proto::{CellRef, SessionStatus};
+    use sandhill_proto::{CellRef, SessionStatus, skips};
     use serde_json::json;
 
     pub(super) struct Setup {
@@ -480,7 +480,7 @@ mod tests {
         fs::set_permissions(&dir, Permissions::from_mode(0o555)).unwrap();
         if fs::File::create(dir.join("write-probe")).is_ok() {
             fs::set_permissions(&dir, Permissions::from_mode(0o755)).unwrap();
-            eprintln!("skipping: directory permissions do not prevent writes");
+            skips::test("the tests run as root");
             return;
         }
         let result = record_run(&s.journal, "r2");

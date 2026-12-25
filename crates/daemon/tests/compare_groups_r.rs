@@ -123,38 +123,19 @@ writeLines(as.character(jsonlite::toJSON(out, auto_unbox = TRUE, null = "null", 
     serde_json::from_slice(&std::fs::read(folder.join("replies.json")).unwrap()).unwrap()
 }
 
-fn has(rscript: &Path, packages: &[&str]) -> bool {
-    let check = format!(
-        "quit(status = if (all(vapply(c({}), requireNamespace, logical(1), quietly = TRUE))) 0 else 1)",
-        packages
-            .iter()
-            .map(|p| format!("'{p}'"))
-            .collect::<Vec<_>>()
-            .join(",")
-    );
-    Command::new(rscript)
-        .args(["--vanilla", "-e", &check])
-        .status()
-        .is_ok_and(|s| s.success())
-}
-
 fn near(got: f64, want: f64, tolerance: f64) -> bool {
     (got - want).abs() <= tolerance
 }
 
 #[test]
 fn bars_draw_the_selected_scale_even_with_an_axis_name() {
-    let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT") else {
-        eprintln!(
-            "skipping Bars scales: choose an isolated test Rscript with SANDHILL_TEST_RSCRIPT"
-        );
+    let Some(rscript) = common::test_rscript() else {
         return;
     };
-    let rscript = Path::new(&rscript);
-    if !has(rscript, &["jsonlite", "ggplot2"]) {
-        eprintln!("skipping Bars scales: the test R lacks jsonlite or ggplot2");
+    if !common::r_has(&rscript, &["jsonlite", "ggplot2"]) {
         return;
     }
+    let rscript = rscript.as_path();
     // GSE52778 airway, FKBP5 raw counts per million, rounded to 3 decimals.
     let dir = common::tempdir().unwrap();
     std::fs::write(
@@ -222,17 +203,13 @@ fn bars_draw_the_selected_scale_even_with_an_axis_name() {
 
 #[test]
 fn compare_groups_runs_the_drawings_table_and_its_cases() {
-    let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT") else {
-        eprintln!(
-            "skipping Compare Groups: choose an isolated test Rscript with SANDHILL_TEST_RSCRIPT"
-        );
+    let Some(rscript) = common::test_rscript() else {
         return;
     };
-    let rscript = Path::new(&rscript);
-    if !has(rscript, &["jsonlite", "ggplot2"]) {
-        eprintln!("skipping Compare Groups: the test R lacks jsonlite or ggplot2");
+    if !common::r_has(&rscript, &["jsonlite", "ggplot2"]) {
         return;
     }
+    let rscript = rscript.as_path();
     let dir = common::tempdir().unwrap();
     let folder = dir.path();
     std::fs::create_dir_all(folder.join("tables")).unwrap();
@@ -625,17 +602,13 @@ fn compare_groups_runs_the_drawings_table_and_its_cases() {
 /// outside Sandhill giving the same comparisons.
 #[test]
 fn several_measures_meet_the_known_answers() {
-    let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT") else {
-        eprintln!(
-            "skipping several measures: choose an isolated test Rscript with SANDHILL_TEST_RSCRIPT"
-        );
+    let Some(rscript) = common::test_rscript() else {
         return;
     };
-    let rscript = Path::new(&rscript);
-    if !has(rscript, &["jsonlite", "ggplot2"]) {
-        eprintln!("skipping several measures: the test R lacks jsonlite or ggplot2");
+    if !common::r_has(&rscript, &["jsonlite", "ggplot2"]) {
         return;
     }
+    let rscript = rscript.as_path();
     let fixture: Value = serde_json::from_str(
         &std::fs::read_to_string(
             Path::new(env!("CARGO_MANIFEST_DIR"))

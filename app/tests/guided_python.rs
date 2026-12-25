@@ -20,7 +20,7 @@ use std::time::Duration;
 use nsh_testing::Headless;
 use sandhill_proto::{
     Call, GuidedKind, GuidedLanguage, GuidedOmicverseCompatibility, GuidedPythonReadiness,
-    KernelspecInfo, SessionInfo, client,
+    KernelspecInfo, SessionInfo, client, skips,
 };
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
@@ -28,9 +28,10 @@ mod common;
 mod support;
 
 /// A Python without OmicVerse, standing for a person's own Python.
+#[track_caller]
 fn plain_python(home: &Path) -> Option<PathBuf> {
     let python = common::python()?;
-    support::interpreter_probe(
+    let plain = support::interpreter_probe(
         &python,
         &[
             "-IB",
@@ -39,8 +40,11 @@ fn plain_python(home: &Path) -> Option<PathBuf> {
         ],
         home,
     )
-    .is_some_and(|output| output.status.success())
-    .then_some(python)
+    .is_some_and(|output| output.status.success());
+    if !plain {
+        skips::test("the test Python has OmicVerse");
+    }
+    plain.then_some(python)
 }
 
 /// One call to the test's daemon, on a connection of its own.
@@ -64,7 +68,6 @@ fn call<T: serde::de::DeserializeOwned>(socket: &Path, request: Call) -> T {
 #[test]
 fn a_python_analysis_without_omicverse_says_what_is_missing() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -75,7 +78,6 @@ fn a_python_analysis_without_omicverse_says_what_is_missing() {
     let lab = root.join("lab");
     std::fs::create_dir_all(&home).unwrap();
     let Some(python) = plain_python(&home) else {
-        eprintln!("skipping: the test interpreter must be a Python without OmicVerse");
         return;
     };
 

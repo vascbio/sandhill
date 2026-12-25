@@ -1,7 +1,7 @@
 use super::{OFFLINE, TestDaemon, common, phase_two::figures, pinned_python};
 use sandhill_proto::{
     GuidedLanguage, GuidedStepId, QuickRequest, QuickResult, SC_PYTHON_FILTERED, SC_PYTHON_NAMED,
-    ScPythonCompareSettings, ScPythonCutoffs, ScSample, SessionInfo,
+    ScPythonCompareSettings, ScPythonCutoffs, ScSample, SessionInfo, skips,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -260,9 +260,7 @@ async fn python_compare_kang2018_finds_stimulated_isg15_and_ifi6() {
         })
         .filter(|path| path.is_dir() && path.with_file_name("cells.tsv.gz").is_file())
     else {
-        eprintln!(
-            "skipping Python Compare Kang 2018: no SANDHILL_KANG2018_FILTERED with local 10x data and cells.tsv.gz"
-        );
+        skips::test(skips::data("Kang 2018", "SANDHILL_KANG2018_FILTERED"));
         return;
     };
     let Some(python) = pinned_python() else {

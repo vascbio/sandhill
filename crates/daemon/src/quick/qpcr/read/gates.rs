@@ -29,20 +29,18 @@ use std::path::{Path, PathBuf};
 
 use sandhill_proto::{
     GuidedOutcome, QpcrColumnRole, QpcrEdits, QpcrLayout, QpcrPlate, QpcrPlateAnswer,
-    QpcrReplicates, QpcrRole, QpcrTableLayout,
+    QpcrReplicates, QpcrRole, QpcrTableLayout, skips,
 };
 
 use super::text::{self, Cell, Sheet};
 
 fn root(sub: &str) -> Option<PathBuf> {
-    let root = PathBuf::from(std::env::var_os("SANDHILL_QPCR_GATES")?);
-    let folder = root.join(sub);
-    if folder.is_dir() {
-        Some(folder)
-    } else {
-        println!("{sub}: not in SANDHILL_QPCR_GATES; skipped.");
-        None
+    let root = std::env::var_os("SANDHILL_QPCR_GATES").map(PathBuf::from);
+    let folder = root.map(|root| root.join(sub)).filter(|path| path.is_dir());
+    if folder.is_none() {
+        skips::test(skips::data(sub, "SANDHILL_QPCR_GATES"));
     }
+    folder
 }
 
 fn files_under(folder: &Path, out: &mut Vec<PathBuf>) {

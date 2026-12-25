@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use sandhill_proto::{
     Call, ProjectFilePlan, ProjectPackageFile, ProjectSetupPlan, QuickInstalling, TerminalInfo,
+    skips,
 };
 use tokio::process::Command;
 
@@ -45,15 +46,12 @@ async fn project_renv_lock_is_readable_by_real_renv() {
         )])
         .find(|r| r.is_file());
     let Some(r) = r else {
-        eprintln!("Skipping the real renv restore: R isn't installed.");
+        skips::test(skips::r());
         return;
     };
     let probe = r_in(&home, &path, &r).arg("cat(find.package('renv', quiet=TRUE)); quit(status=if (requireNamespace('renv', quietly=TRUE)) 0 else 1)").output().unwrap();
     if !probe.status.success() {
-        eprintln!(
-            "Skipping the real renv restore: renv isn't installed in the available R ({}) with an isolated home.",
-            r.display()
-        );
+        skips::test(skips::r_packages("renv"));
         return;
     }
     let library = root.join("restore-library");

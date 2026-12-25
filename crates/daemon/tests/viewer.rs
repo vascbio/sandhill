@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;
-use sandhill_proto::{EVENT_RUN_FINISHED, SessionPlots};
+use sandhill_proto::{EVENT_RUN_FINISHED, SessionPlots, skips};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UnixListener};
@@ -152,10 +152,7 @@ async fn r_pages_and_widgets_reach_the_viewer_in_every_r_kernel() {
         .into_iter()
         .filter(|k| names.iter().any(|n| n == k))
         .collect();
-    if r.is_empty() {
-        eprintln!("skipping: no R kernel (IRkernel or Ark) is installed");
-        return;
-    }
+    common::went_without(&["ir", "ark"], &r);
     for kernel in r {
         let session = client.start_session(kernel, None).await.unwrap().id;
 
@@ -200,7 +197,7 @@ async fn r_pages_and_widgets_reach_the_viewer_in_every_r_kernel() {
                 assert!(!html.contains("src=\"lib/"), "{seen}");
             }
         } else {
-            eprintln!("{kernel}: skipping the DT widget: DT is not installed");
+            skips::part(format!("a DT widget in {kernel}"), skips::r_packages("DT"));
         }
 
         let pages: SessionPlots = client.session_pages(&session, None).await.unwrap();
@@ -215,7 +212,7 @@ async fn the_viewer_takes_pages_but_leaves_tables_to_the_console() {
     let daemon = TestDaemon::start(&tmp.path().join("state")).await;
     let mut client = daemon.client().await;
     if !kernels(&client).await.iter().any(|k| k == "python3") {
-        eprintln!("skipping: Jupyter kernel \"python3\" is not installed");
+        skips::test(skips::kernel("python3"));
         return;
     }
     let session = client.start_session("python3", None).await.unwrap().id;
@@ -313,10 +310,7 @@ async fn r_apps_open_in_the_viewer_and_stop_when_interrupted() {
         .into_iter()
         .filter(|k| names.iter().any(|n| n == k))
         .collect();
-    if r.is_empty() {
-        eprintln!("skipping: no R kernel (IRkernel or Ark) is installed");
-        return;
-    }
+    common::went_without(&["ir", "ark"], &r);
     for kernel in r {
         let mut client = daemon.client().await;
         let session = client.start_session(kernel, None).await.unwrap().id;
@@ -335,7 +329,10 @@ async fn r_apps_open_in_the_viewer_and_stop_when_interrupted() {
         assert!(shown[1][PAGE].get("browser").is_none(), "{kernel}");
 
         if !r_has(&mut client, &session, "shiny").await {
-            eprintln!("{kernel}: skipping the Shiny app: shiny is not installed");
+            skips::part(
+                format!("a Shiny app in {kernel}"),
+                skips::r_packages("shiny"),
+            );
             client.shutdown(&session).await.unwrap();
             continue;
         }

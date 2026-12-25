@@ -15,7 +15,7 @@ use base64::Engine;
 use sandhill_daemon::kernelspecs::{self, Search};
 use sandhill_daemon::{Daemon, DaemonOptions, StateDir};
 use sandhill_proto::client::Client;
-use sandhill_proto::{Call, JobSpec, TERMINAL_JOB, TerminalExit, TerminalInfo};
+use sandhill_proto::{Call, JobSpec, TERMINAL_JOB, TerminalExit, TerminalInfo, skips};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -251,7 +251,7 @@ async fn jobs_run_in_the_background() {
             let ran = std::fs::canonicalize(line.trim_start_matches("python is ").trim()).unwrap();
             assert_eq!(ran, want, "{log}");
         }
-        None => eprintln!("skipping the Python job: no Python kernel installed"),
+        None => skips::part("the Python job", skips::kernel("Python")),
     }
 
     // An R script runs with Rscript.
@@ -270,6 +270,6 @@ async fn jobs_run_in_the_background() {
         assert!(log.contains("R says hello"), "{log}");
         assert_eq!(exit.code, Some(0), "{log}");
     } else {
-        eprintln!("skipping the R job: Rscript is not installed");
+        skips::part("the R job", skips::r());
     }
 }

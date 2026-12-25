@@ -6,7 +6,6 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use sandhill::daemon::{Daemon, init_runtime, runtime};
@@ -15,17 +14,15 @@ use sandhill_proto::{Call, DAEMON_PATH, PageUrl};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
+#[path = "../../crates/daemon/tests/common/mod.rs"]
+mod common;
+mod support;
+
 #[test]
 fn remote_file_previews_follow_the_ssh_connection() {
-    let exe = std::env::var_os("SANDHILL_DAEMON")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
-        });
-    if !exe.is_file() {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
+    let Some(exe) = support::sandhilld() else {
         return;
-    }
+    };
     let root = tempfile::tempdir_in("/tmp").unwrap();
     let home = root.path().join("home");
     let state = root.path().join("state");

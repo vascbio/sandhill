@@ -1,3 +1,10 @@
+# Running the tests
+
+`tools/test.sh` runs `cargo test` in the current folder with the arguments
+given, and ends with which tests were skipped and what was missing. Its
+result is cargo's own. On GitHub it also writes that list to the run's
+summary page.
+
 # Phase 2 nuclei gate
 
 Run `tools/score_nuclei.py` from the Sandhill checkout. It reads the saved

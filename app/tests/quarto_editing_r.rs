@@ -80,7 +80,6 @@ fn go_to(s: &mut Screen, line: &str, column: usize) {
 #[test]
 fn an_r_markdown_page_is_written_and_run() {
     let (Some(exe), Some(ark)) = (support::sandhilld(), support::ark()) else {
-        eprintln!("skipping: needs sandhilld, and R with Ark");
         return;
     };
     let dir = common::tempdir().unwrap();

@@ -59,7 +59,6 @@ fn alpha(share: f32) -> u32 {
 #[test]
 fn the_ai_pane_draws_kokonutuis_parts() {
     let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
-        eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
     let temp = common::tempdir().unwrap();

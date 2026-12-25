@@ -14,6 +14,7 @@
 use std::{os::unix::fs::PermissionsExt as _, process::Stdio, time::Duration};
 
 use nsh_testing::Headless;
+use sandhill_proto::skips;
 use serde_json::json;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
@@ -31,7 +32,6 @@ fn run(app: &mut Headless, code: &str, printed: &str, wait: Duration) {
 #[test]
 fn start_with_follows_the_consoles_tables() {
     let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
-        eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
     let temp = common::tempdir().unwrap();
@@ -49,7 +49,7 @@ fn start_with_follows_the_consoles_tables() {
     let has_kernel = support::interpreter_probe(&python, &["-IB", "-c", "import ipykernel"], &home)
         .is_some_and(|output| output.status.success());
     if !has_kernel {
-        eprintln!("skipping: the test Python has no ipykernel");
+        skips::test(skips::python_packages("ipykernel"));
         return;
     }
     // Stand-ins for both agents come first on PATH, so the daemon never

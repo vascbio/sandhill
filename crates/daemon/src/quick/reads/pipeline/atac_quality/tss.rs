@@ -160,6 +160,7 @@ fn run(
 
 #[cfg(test)]
 mod tests {
+    use sandhill_proto::skips;
     use std::path::Path;
     use std::process::Command;
 
@@ -169,7 +170,7 @@ mod tests {
     fn tss_score_uses_both_flanks_and_the_highest_oriented_bin() {
         let python = "/usr/bin/python3";
         if !Path::new(python).is_file() {
-            eprintln!("Skipping the TSS calculation check: system Python is missing.");
+            skips::test(skips::program(python));
             return;
         }
         let test = r#"

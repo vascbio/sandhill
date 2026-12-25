@@ -33,6 +33,8 @@
 //! - `SANDHILL_SIGNAL_FIGURE_PLACES` (optional): how many of the most
 //!   changed regions are the places, 20 unless given.
 
+mod common;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -42,6 +44,7 @@ use sandhill_proto::{
     QuickColours, QuickComparison, QuickCutoffs, QuickFigure, QuickPlot, QuickRequest,
     QuickSettings, QuickSignal, QuickSignalTrack, SignalChangeFilter, SignalChangeOrder,
     SignalGene, SignalPlace, decode_signal, signal_detail, signal_region_view, signal_scale_top,
+    skips,
 };
 use serde_json::{Value, json};
 
@@ -52,14 +55,6 @@ const TAB_POINTS: f64 = 1360.0;
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/signal")
-}
-
-fn rscript() -> Option<PathBuf> {
-    std::env::var_os("SANDHILL_TEST_RSCRIPT")
-        .map_or_else(|| PathBuf::from("/opt/homebrew/bin/Rscript"), PathBuf::from)
-        .canonicalize()
-        .ok()
-        .filter(|path| path.is_file())
 }
 
 /// A row as the tab makes it (`rows_of` in the app): each group in order,
@@ -199,7 +194,7 @@ fn run_in_r(rscript: &Path, dir: &Path, requests: &[(String, QuickRequest)]) -> 
     let script = r#"
 needed <- c("jsonlite", "ggplot2", "gtable", "rtracklayer", "GenomicRanges", "IRanges", "GenomeInfoDb")
 missing <- Filter(function(p) !requireNamespace(p, quietly = TRUE), needed)
-if (length(missing)) { cat("MISSING", missing, "\n"); quit(status = 0) }
+if (length(missing)) { cat("MISSING", paste(missing, collapse = ", "), "\n"); quit(status = 0) }
 source("quick.R")
 invisible(sandhill_quick(list(action = "load", file = "results.csv", name = "results")))
 listed <- jsonlite::fromJSON("requests.json", simplifyVector = FALSE)
@@ -225,8 +220,7 @@ cat("DONE\n")
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);
-    if let Some(line) = stdout.lines().find(|l| l.starts_with("MISSING")) {
-        eprintln!("skipping the Signal's figures: R lacks{}", &line[7..]);
+    if common::r_said_missing(&stdout) {
         return None;
     }
     assert!(
@@ -443,10 +437,7 @@ fn length_of(path: &str, chromosome: &str) -> u32 {
 
 #[test]
 fn signal_figure_agrees_with_the_tab() {
-    let Some(rscript) = rscript() else {
-        eprintln!(
-            "skipping the Signal's figures: R is needed (SANDHILL_TEST_RSCRIPT or /opt/homebrew/bin/Rscript)"
-        );
+    let Some(rscript) = common::figure_rscript() else {
         return;
     };
     let track = fixtures()
@@ -745,8 +736,7 @@ fn signal_figure_trial() {
 /// of which less than a sixtieth of the view showed (FKBP5's 218 kb).
 #[test]
 fn signal_figures_draw_genes_of_every_length() {
-    let Some(rscript) = rscript() else {
-        eprintln!("skipping the Signal's genes: R is needed");
+    let Some(rscript) = common::figure_rscript() else {
         return;
     };
     let track = fixtures()
@@ -845,8 +835,7 @@ fn signal_figures_draw_genes_of_every_length() {
 /// they always were, and one in the middle of a line too short for that.
 #[test]
 fn a_genes_arrowheads_lie_on_its_line_the_way_it_reads() {
-    let Some(rscript) = rscript() else {
-        eprintln!("skipping the Signal's arrowheads: R is needed");
+    let Some(rscript) = common::figure_rscript() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -908,8 +897,7 @@ cat("DONE\n")
 /// fixture's track at a quarter of its height, made with rtracklayer.
 #[test]
 fn signal_figures_keep_chipseqs_control_out_of_the_mean_and_grey() {
-    let Some(rscript) = rscript() else {
-        eprintln!("skipping the Signal's controls: R is needed");
+    let Some(rscript) = common::figure_rscript() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -929,10 +917,10 @@ fn signal_figures_keep_chipseqs_control_out_of_the_mean_and_grey() {
         .output()
         .unwrap();
     if !control.is_file() {
-        eprintln!(
-            "skipping the Signal's controls: R couldn't make the control ({})",
+        skips::test(format!(
+            "R couldn't make the control: {}",
             String::from_utf8_lossy(&made.stderr)
-        );
+        ));
         return;
     }
     let track = track.to_string_lossy().into_owned();

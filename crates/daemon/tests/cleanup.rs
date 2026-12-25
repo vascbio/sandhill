@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use sandhill_daemon::lifecycle::ProcessIdentity;
 use sandhill_proto::client::Client;
+use sandhill_proto::skips;
 use tokio::{net::UnixStream, process::Command};
 
 #[tokio::test]
@@ -43,7 +44,7 @@ async fn a_panicking_test_stops_its_daemon_and_kernel() {
         assert!(identity.alive());
         Some(identity)
     } else {
-        eprintln!("skipping the kernel part: Jupyter kernel python3 is unavailable");
+        skips::part("a kernel", skips::kernel("python3"));
         None
     };
 

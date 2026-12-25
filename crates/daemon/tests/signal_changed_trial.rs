@@ -29,7 +29,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use sandhill_daemon::{csv_line, signal};
-use sandhill_proto::{SignalChangeFilter, SignalChangeOrder, decode_signal};
+use sandhill_proto::{SignalChangeFilter, SignalChangeOrder, decode_signal, skips};
 
 const MOST_CHANGED: u32 = 200;
 const LINE: f64 = 0.95;
@@ -59,7 +59,7 @@ fn mean(values: &[f64]) -> f64 {
 #[ignore = "a check on a real study: see the file's comment"]
 fn the_most_changed_regions_are_higher_in_the_group_the_table_says() {
     let Some(project) = std::env::var_os("SANDHILL_SIGNAL_CHANGED_PROJECT") else {
-        eprintln!("skipping: set SANDHILL_SIGNAL_CHANGED_PROJECT");
+        skips::test(skips::data("project", "SANDHILL_SIGNAL_CHANGED_PROJECT"));
         return;
     };
     let project = Path::new(&project);

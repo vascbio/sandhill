@@ -354,7 +354,6 @@ fn behind_a_diff(s: &mut Screen, project: &Path, lost: &mut Vec<String>) {
 #[test]
 fn a_document_stays_as_it_is_when_its_editors_are_made_again() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

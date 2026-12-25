@@ -87,19 +87,13 @@ pub fn start(
     documents: &[(&str, &str)],
     kernels: impl FnOnce(&Path) -> Option<()>,
 ) -> Option<Page> {
-    let Some(exe) = super::sandhilld() else {
-        eprintln!("skipping: build sandhilld first");
-        return None;
-    };
+    let exe = super::sandhilld()?;
     let root = dir.path().canonicalize().unwrap();
     let (home, project, bin) = (root.join("home"), root.join("project"), root.join("bin"));
     for folder in [&home, &project, &bin] {
         fs::create_dir_all(folder).unwrap();
     }
-    let Some(python) = super::python_kernel(&home) else {
-        eprintln!("skipping: no Python with ipykernel (SANDHILL_TEST_PYTHON or tests/.venv)");
-        return None;
-    };
+    let python = super::python_kernel(&home)?;
     kernels(&home)?;
     if agent == "claude" {
         let source = include_str!("../fixtures/fake-claude-guide.py");

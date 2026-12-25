@@ -19,7 +19,7 @@ use sandhill_proto::{
     QuickDeSettings, QuickEnrichChoices, QuickEnrichMethod, QuickEnrichSettings, QuickFactor,
     QuickGeneSets, QuickPlot, QuickRequest, QuickResult, QuickSettings, QuickTableKind,
     QuickValues, ScClusterName, ScClusterSettings, ScCompareSettings, ScCutoffs, ScEnrichMethod,
-    ScPathwaysSettings, ScSample, SessionInfo, StepRunStart, TrustedFolder,
+    ScPathwaysSettings, ScSample, SessionInfo, StepRunStart, TrustedFolder, skips,
 };
 use serde_json::Value;
 use tokio::process::Command;
@@ -160,7 +160,7 @@ impl TestR {
                 String::from_utf8_lossy(&output.stderr).trim()
             ),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                eprintln!("skipping {test}: cannot find {}", rscript.display());
+                skips::test(skips::r());
                 return None;
             }
             Err(error) => panic!("{test}: cannot run {}: {error}", rscript.display()),
@@ -307,12 +307,12 @@ fn rscript() -> PathBuf {
 async fn can_render(r: &TestR, test: &str) -> bool {
     let missing = r.missing(&["knitr", "rmarkdown"]).await;
     if !missing.is_empty() {
-        eprintln!("skipping {test} rendering: R lacks {}", missing.join(", "));
+        skips::part(test, skips::r_packages(missing.join(", ")));
         return false;
     }
     let found = quarto_found(r).await;
     if !found {
-        eprintln!("skipping {test} rendering: Quarto is not available");
+        skips::part(test, skips::program("Quarto"));
     }
     found
 }
@@ -450,7 +450,6 @@ fn assert_report_files(project: &Path, written: &GuidedReportWritten, rendered: 
         assert!(quality > 0, "results come before quality: {titles:?}");
     }
     if !rendered {
-        eprintln!("skipping the page and the slides: they need Quarto, knitr and rmarkdown");
         return;
     }
     assert_eq!(written.rendered.as_deref(), Some("report.html"));
@@ -538,7 +537,7 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
     };
     let base = r.missing(&["IRkernel", "jsonlite"]).await;
     if !base.is_empty() {
-        eprintln!("skipping the guided analysis: R lacks {}", base.join(", "));
+        skips::test(skips::r_packages(base.join(", ")));
         return;
     }
     let plot_packages = r
@@ -558,7 +557,7 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
         .await;
     let plots = plot_packages.is_empty();
     if !plots {
-        eprintln!("skipping the figures: R lacks {}", plot_packages.join(", "));
+        skips::part("the figures", skips::r_packages(plot_packages.join(", ")));
     }
 
     let downloads = dir.path().join("Downloads");
@@ -762,9 +761,9 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
         );
         samples_step.requests.push(symbols);
     } else {
-        eprintln!(
-            "skipping Add Gene Symbols: R lacks {}",
-            symbol_packages.join(", ")
+        skips::part(
+            "Add Gene Symbols",
+            skips::r_packages(symbol_packages.join(", ")),
         );
     }
     samples_step.sentence = Some("6 samples: 3 control and 3 treated.".into());
@@ -902,9 +901,9 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
     let mut changed = false;
     let mut pathways = false;
     if !de_packages.is_empty() {
-        eprintln!(
-            "skipping changed genes and pathways: R lacks {}",
-            de_packages.join(", ")
+        skips::part(
+            "changed genes and pathways",
+            skips::r_packages(de_packages.join(", ")),
         );
     } else {
         let kept: Vec<String> = samples.iter().filter(|s| *s != "trt_3").cloned().collect();
@@ -1036,7 +1035,7 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
         changed = true;
 
         if !pathway_packages.is_empty() {
-            eprintln!("skipping pathways: R lacks {}", pathway_packages.join(", "));
+            skips::part("pathways", skips::r_packages(pathway_packages.join(", ")));
         } else {
             let load_results = QuickRequest::Load {
                 file: "results/treated_vs_control.csv".into(),
@@ -1770,7 +1769,7 @@ async fn single_cell_r(root: &Path, test: &str) -> Option<TestR> {
     let r = TestR::find(root, test).await?;
     let missing = r.missing(SC_PACKAGES).await;
     if !missing.is_empty() {
-        eprintln!("skipping {test}: R lacks {}", missing.join(", "));
+        skips::test(skips::r_packages(missing.join(", ")));
         return None;
     }
     let version = r
@@ -1788,7 +1787,9 @@ async fn single_cell_r(root: &Path, test: &str) -> Option<TestR> {
     );
     let installed = String::from_utf8(version.stdout).unwrap();
     if !installed.is_empty() {
-        eprintln!("skipping {test}: Seurat 5 or newer is needed (found {installed})");
+        skips::test(skips::r_packages(format!(
+            "Seurat 5 or newer (it has {installed})"
+        )));
         return None;
     }
     Some(r)
@@ -2105,16 +2106,13 @@ async fn guided_single_cell_runs_qc_clustering_markers_naming_and_report() {
     };
     let missing = r.missing(&["ComplexHeatmap"]).await;
     if !missing.is_empty() {
-        eprintln!(
-            "skipping the synthetic single-cell analysis: R lacks {}",
-            missing.join(", ")
-        );
+        skips::test(skips::r_packages(missing.join(", ")));
         return;
     }
     let optional = r.missing(&["hdf5r", "harmony"]).await;
     let h5 = !optional.iter().any(|p| p == "hdf5r");
     if !h5 {
-        eprintln!("skipping 10x H5: R lacks hdf5r; using a second gzipped matrix");
+        skips::part("10x H5", skips::r_packages("hdf5r"));
     }
     let inputs = dir.path().join("inputs");
     fs::create_dir(&inputs).unwrap();
@@ -2311,7 +2309,7 @@ async fn guided_single_cell_runs_qc_clustering_markers_naming_and_report() {
         &[SC_CLUSTERED],
     );
     if optional.iter().any(|p| p == "harmony") {
-        eprintln!("skipping Harmony integration: R lacks harmony");
+        skips::part("Harmony integration", skips::r_packages("harmony"));
     } else {
         let before = project.plots().await;
         let integrated = project
@@ -2646,7 +2644,7 @@ async fn guided_single_cell_reads_and_clusters_pbmc3k_without_touching_the_sourc
         })
         .filter(|source| source.is_dir())
     else {
-        eprintln!("skipping R Guide PBMC3k: no local SANDHILL_PBMC3K_MATRIX");
+        skips::test(skips::data("PBMC3k", "SANDHILL_PBMC3K_MATRIX"));
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -2708,9 +2706,9 @@ async fn guided_single_cell_reads_and_clusters_pbmc3k_without_touching_the_sourc
 
     let missing = r.missing(&["scDblFinder"]).await;
     if !missing.is_empty() {
-        eprintln!(
-            "skipping PBMC3k quality and clustering: R lacks {}",
-            missing.join(", ")
+        skips::part(
+            "quality and clustering",
+            skips::r_packages(missing.join(", ")),
         );
         return;
     }
@@ -3014,7 +3012,7 @@ async fn guided_single_cell_quality_is_the_same_with_the_pca_worked_out_once() {
         })
         .filter(|source| source.is_dir())
     else {
-        eprintln!("skipping the Quality check's two ways: no local SANDHILL_PBMC3K_MATRIX");
+        skips::test(skips::data("PBMC3k", "SANDHILL_PBMC3K_MATRIX"));
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -3023,10 +3021,7 @@ async fn guided_single_cell_quality_is_the_same_with_the_pca_worked_out_once() {
     };
     let missing = r.missing(&["scDblFinder", "scater", "scrapper"]).await;
     if !missing.is_empty() {
-        eprintln!(
-            "skipping the Quality check's two ways: R lacks {}",
-            missing.join(", ")
-        );
+        skips::test(skips::r_packages(missing.join(", ")));
         return;
     }
     let (_daemon, client) = r.start(dir.path()).await;
@@ -3123,7 +3118,7 @@ async fn compare_r(root: &Path, test: &str) -> Option<TestR> {
         .missing(&["ComplexHeatmap", "DESeq2", "ggrepel", "speckle", "statmod"])
         .await;
     if !missing.is_empty() {
-        eprintln!("skipping {test}: R lacks {}", missing.join(", "));
+        skips::test(skips::r_packages(missing.join(", ")));
         return None;
     }
     Some(r)
@@ -3961,7 +3956,7 @@ async fn guided_single_cell_compares_summed_samples_and_places_pathways_in_the_r
 
     let missing = r.missing(&["clusterProfiler", "fgsea"]).await;
     if !missing.is_empty() {
-        eprintln!("skipping single-cell GSEA: R lacks {}", missing.join(", "));
+        skips::part("gene set enrichment", skips::r_packages(missing.join(", ")));
         return;
     }
     let before = project.plots().await;
@@ -4017,9 +4012,7 @@ async fn guided_single_cell_kang2018_finds_stimulated_interferon_genes_in_cd14_m
         .unwrap_or_default();
     let annotations = filtered.with_file_name("cells.tsv.gz");
     if !filtered.is_dir() || !annotations.is_file() {
-        eprintln!(
-            "skipping Kang 2018: no SANDHILL_KANG2018_FILTERED with local 10x data and cells.tsv.gz"
-        );
+        skips::test(skips::data("Kang 2018", "SANDHILL_KANG2018_FILTERED"));
         return;
     }
     let dir = common::tempdir().unwrap();
@@ -4178,7 +4171,10 @@ async fn guided_single_cell_kang2018_finds_stimulated_interferon_genes_in_cd14_m
         ])
         .await;
     if !missing.is_empty() {
-        eprintln!("skipping Kang 2018 GO BP: R lacks {}", missing.join(", "));
+        skips::part(
+            "GO biological processes",
+            skips::r_packages(missing.join(", ")),
+        );
         return;
     }
     let before = project.plots().await;
@@ -4259,10 +4255,7 @@ async fn pubomixr_styles_a_grouped_plot_in_a_real_r_session() {
         .map(PathBuf::from)
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../PubOmixR"));
     if !source.join("DESCRIPTION").is_file() {
-        eprintln!(
-            "skipping the PubOmixR plot: set SANDHILL_PUBOMIXR_SOURCE to a local checkout of the pinned {}",
-            sandhill_daemon::quick::setup::PUBOMIXR_VERSION
-        );
+        skips::test(skips::data("PubOmixR's source", "SANDHILL_PUBOMIXR_SOURCE"));
         return;
     }
     let missing = r
@@ -4276,7 +4269,7 @@ async fn pubomixr_styles_a_grouped_plot_in_a_real_r_session() {
         ])
         .await;
     if !missing.is_empty() {
-        eprintln!("skipping the PubOmixR plot: R lacks {}", missing.join(", "));
+        skips::test(skips::r_packages(missing.join(", ")));
         return;
     }
     let library = dir.path().join("library");
@@ -5182,7 +5175,7 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
     };
     let base = r.missing(&PEAKS_PACKAGES).await;
     if !base.is_empty() {
-        eprintln!("skipping {test}: R lacks {}", base.join(", "));
+        skips::test(skips::r_packages(base.join(", ")));
         return;
     }
     let nearby_missing = r
@@ -5326,9 +5319,9 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
             .unwrap();
         assert_eq!(again.facts["gene_table_built"], false, "made once");
     } else {
-        eprintln!(
-            "skipping Nearby genes and Pathways: R lacks {}",
-            nearby_missing.join(", ")
+        skips::part(
+            "Nearby genes and Pathways",
+            skips::r_packages(nearby_missing.join(", ")),
         );
     }
 
@@ -5533,7 +5526,7 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
         let methods = enriched.facts["methods"].as_str().unwrap();
         assert!(methods.contains("nearest to opened regions"), "{methods}");
     } else if nearby_ran {
-        eprintln!("skipping Pathways: R lacks {}", pathways_missing.join(", "));
+        skips::part("Pathways", skips::r_packages(pathways_missing.join(", ")));
     }
 
     // The report, its page, the slides and the scripts, from what the steps
@@ -5607,7 +5600,7 @@ async fn chip_guide_runs_the_same(
     let r = TestR::find(dir.path(), test).await?;
     let missing = r.missing(&PEAKS_PACKAGES).await;
     if !missing.is_empty() {
-        eprintln!("skipping {test}: R lacks {}", missing.join(", "));
+        skips::test(skips::r_packages(missing.join(", ")));
         return None;
     }
     let reference = dir.path().join("refs/human-50");
@@ -5778,10 +5771,7 @@ async fn rtqpcr_compares_its_groups_in_a_real_r_session() {
     };
     let missing = r.missing(&["IRkernel", "ggplot2", "jsonlite"]).await;
     if !missing.is_empty() {
-        eprintln!(
-            "skipping RT-qPCR's Compare groups: R lacks {}",
-            missing.join(", ")
-        );
+        skips::test(skips::r_packages(missing.join(", ")));
         return;
     }
     let project = dir.path().join("project");
@@ -5934,10 +5924,7 @@ async fn a_western_blot_normalises_and_compares_in_a_real_r_session() {
     };
     let missing = r.missing(&["IRkernel", "ggplot2", "jsonlite"]).await;
     if !missing.is_empty() {
-        eprintln!(
-            "skipping Western blot's Compare groups: R lacks {}",
-            missing.join(", ")
-        );
+        skips::test(skips::r_packages(missing.join(", ")));
         return;
     }
     let project = dir.path().join("project");
@@ -6119,8 +6106,9 @@ async fn differential_design_checks_stop_before_r_and_valid_designs_reach_it() {
     let Some(r) = TestR::find(dir.path(), "differential design checks").await else {
         return;
     };
-    if !r.missing(&["IRkernel", "jsonlite"]).await.is_empty() {
-        eprintln!("skipping design checks: IRkernel and jsonlite are needed");
+    let missing = r.missing(&["IRkernel", "jsonlite"]).await;
+    if !missing.is_empty() {
+        skips::test(skips::r_packages(missing.join(", ")));
         return;
     }
     let project = dir.path().join("project");

@@ -182,13 +182,11 @@ fn every_step_of_nextflows_graph_has_a_place() {
     assert!(passed.is_empty(), "{passed:#?}");
 }
 
-/// When the real run's list is recorded: every step it ran has a place,
+/// Every step it ran has a place,
 /// and the stations the lines stop at all had steps.
 #[test]
 fn the_real_runs_steps_fit_the_route() {
-    let Some((commit, names)) = list(REAL_RUN) else {
-        return;
-    };
+    let (commit, names) = list(REAL_RUN).expect("the real run's list");
     assert_eq!(commit, ATAC_PIN.commit);
     let nowhere: Vec<&String> = names
         .iter()

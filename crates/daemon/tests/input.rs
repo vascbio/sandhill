@@ -317,11 +317,12 @@ async fn interrupt_ends_a_run_waiting_for_input() {
     let dir = common::tempdir().unwrap();
     let daemon = TestDaemon::start(dir.path()).await;
     let mut client = daemon.client().await;
+    let installed = common::installed(&["python3", "ark"]).await;
     for (kernel, ask, then, expected) in [
         ("python3", "input('x? ')", "1 + 1", "2"),
         ("ark", "readline('x? ')", "1 + 1", "[1] 2"),
     ] {
-        if !have_kernel(kernel).await {
+        if !installed.contains(&kernel) {
             continue;
         }
         let session = client.start_session(kernel, None).await.unwrap().id;
@@ -351,8 +352,9 @@ async fn quiet_runs_never_wait_for_input() {
     let dir = common::tempdir().unwrap();
     let daemon = TestDaemon::start(dir.path()).await;
     let mut client = daemon.client().await;
+    let installed = common::installed(&["python3", "ark"]).await;
     for (kernel, ask) in [("python3", "input('x? ')"), ("ark", "readline('x? ')")] {
-        if !have_kernel(kernel).await {
+        if !installed.contains(&kernel) {
             continue;
         }
         let session = client.start_session(kernel, None).await.unwrap().id;

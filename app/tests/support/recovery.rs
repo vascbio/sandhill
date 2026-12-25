@@ -13,12 +13,13 @@ use std::time::{Duration, Instant};
 use nsh_testing::Headless;
 use sandhill_proto::{
     Call, GuidedAnalysis, GuidedStatus, GuidedStepId, SessionInfo, SessionRun, SessionRuns,
-    SessionStatus, client,
+    SessionStatus, client, skips,
 };
 
 /// The local PBMC3k 10x matrix, read only.
+#[track_caller]
 pub fn pbmc3k() -> Option<PathBuf> {
-    std::env::var_os("SANDHILL_PBMC3K_MATRIX")
+    let matrix = std::env::var_os("SANDHILL_PBMC3K_MATRIX")
         .map(PathBuf::from)
         .or_else(|| {
             std::env::var_os("HOME").map(|home| {
@@ -27,7 +28,11 @@ pub fn pbmc3k() -> Option<PathBuf> {
                 )
             })
         })
-        .filter(|path| path.is_dir())
+        .filter(|path| path.is_dir());
+    if matrix.is_none() {
+        skips::test(skips::data("PBMC3k", "SANDHILL_PBMC3K_MATRIX"));
+    }
+    matrix
 }
 
 /// One call to the test's daemon, on a connection of its own.

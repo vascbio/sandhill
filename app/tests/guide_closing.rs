@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 use nsh_testing::Headless;
 use sandhill_proto::{
     Call, ChipChoice, ChipMethod, ChipSpikeIn, ChipTarget, GuidedLanguage, GuidedStatus,
-    GuidedStepId, SessionInfo, Variables,
+    GuidedStepId, SessionInfo, Variables, skips,
 };
 use serde_json::json;
 
@@ -584,6 +584,7 @@ fn closing_leaves_the_step_in_every_guide_with_an_r() {
     ];
     for (w, id, button) in guides {
         let Some(w) = w else { continue };
+        skips::went_on();
         slow_steps(&w);
         let mut app = open(&w);
         open_step(&mut app, &w.project, id, button);

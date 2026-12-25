@@ -23,7 +23,6 @@ mod support;
 #[test]
 fn a_linux_device_shows_its_version_beside_its_name() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

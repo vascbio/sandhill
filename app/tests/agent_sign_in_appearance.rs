@@ -59,7 +59,6 @@ while :; do sleep 1; done
 #[test]
 fn changing_light_or_dark_keeps_an_agents_sign_in() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

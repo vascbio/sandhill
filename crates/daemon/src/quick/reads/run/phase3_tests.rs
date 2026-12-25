@@ -1,6 +1,7 @@
 use super::*;
-use crate::quick::reads::reference::tests::{FIXTURE, tool};
+use crate::quick::reads::reference::tests::{FIXTURE, tools};
 use crate::quick::test_common::tempdir;
+use crate::test_runtime::r_has;
 use sandhill_proto::{
     Call, GuidedLanguage, QuickInstalling, ReadsIndex, ReadsOrganism, ReadsReferenceCheck,
     ReadsReferenceChunk, ReadsReferenceFetchPlan, ReadsReferenceInput, ReadsReferenceOrigin,
@@ -11,24 +12,11 @@ use std::os::unix::fs::symlink;
 
 #[test]
 fn a_custom_transcript_reference_counts_reads_with_its_own_gene_symbols() {
-    let Some((salmon, fastp, multiqc, rscript)) = tool("salmon")
-        .zip(tool("fastp"))
-        .zip(tool("multiqc").zip(tool("Rscript")))
-        .map(|((a, b), (c, d))| (a, b, c, d))
+    let Some([salmon, fastp, multiqc, rscript]) = tools(["salmon", "fastp", "multiqc", "Rscript"])
     else {
-        eprintln!("skipping the custom reference: Salmon, fastp, MultiQC and Rscript are needed");
         return;
     };
-    if !Command::new(&rscript)
-        .args([
-            "--vanilla",
-            "-e",
-            "quit(status=if(requireNamespace('tximport', quietly=TRUE)) 0 else 1)",
-        ])
-        .status()
-        .is_ok_and(|exit| exit.success())
-    {
-        eprintln!("skipping the custom reference: R needs tximport");
+    if !r_has(&rscript, &["tximport"]) {
         return;
     }
 

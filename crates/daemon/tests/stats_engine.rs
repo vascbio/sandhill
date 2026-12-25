@@ -13,6 +13,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+use sandhill_proto::skips;
 use serde_json::Value;
 
 const STATS: &str = include_str!("../assets/quick/stats.R");
@@ -148,21 +149,6 @@ for (i in seq_along(cases)) {
 jsonlite::write_json(rows, "against.json", auto_unbox = TRUE, digits = NA, na = "null")
 "##;
 
-fn has(rscript: &Path, packages: &[&str]) -> bool {
-    let check = format!(
-        "quit(status = if (all(vapply(c({}), requireNamespace, logical(1), quietly = TRUE))) 0 else 1)",
-        packages
-            .iter()
-            .map(|p| format!("'{p}'"))
-            .collect::<Vec<_>>()
-            .join(",")
-    );
-    Command::new(rscript)
-        .args(["--vanilla", "-e", &check])
-        .status()
-        .is_ok_and(|s| s.success())
-}
-
 fn run(rscript: &Path, dir: &Path, driver: &str, out: &str) -> Value {
     let script = dir.join("driver.R");
     fs::write(&script, [COMPARE, STATS, driver].join("\n")).unwrap();
@@ -185,17 +171,13 @@ fn run(rscript: &Path, dir: &Path, driver: &str, out: &str) -> Value {
 
 #[test]
 fn the_engine_meets_the_known_answers_and_compare_r() {
-    let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT") else {
-        eprintln!(
-            "skipping the statistics engine: choose an isolated test Rscript with SANDHILL_TEST_RSCRIPT"
-        );
+    let Some(rscript) = common::test_rscript() else {
         return;
     };
-    let rscript = Path::new(&rscript);
-    if !has(rscript, &["jsonlite"]) {
-        eprintln!("skipping the statistics engine: the test R lacks jsonlite");
+    if !common::r_has(&rscript, &["jsonlite"]) {
         return;
     }
+    let rscript = rscript.as_path();
     let dir = common::tempdir().unwrap();
 
     let known = run(rscript, dir.path(), KNOWN, "known.json");
@@ -229,10 +211,10 @@ fn the_engine_meets_the_known_answers_and_compare_r() {
     assert_eq!(known["same_every_run"], true);
     assert_eq!(known["untouched"], true);
 
-    if !has(rscript, &["ggplot2", "emmeans", "multcomp"]) {
-        eprintln!(
-            "skipping the comparison with compare.R: the test R lacks ggplot2, emmeans or multcomp"
-        );
+    let lacks = common::r_lacks(rscript, &["ggplot2", "emmeans", "multcomp"]);
+    if !lacks.is_empty() {
+        let why = skips::r_packages(lacks.join(", "));
+        skips::part("the comparison with compare.R", why);
         return;
     }
     let rows = run(rscript, dir.path(), AGAINST, "against.json");

@@ -1,24 +1,18 @@
 use super::*;
-use crate::quick::reads::reference::tests::tool;
+use crate::quick::reads::reference::tests::{tool, tools};
 use crate::quick::reads::{create, find, samples};
 use crate::quick::test_common::tempdir;
+use crate::test_runtime::r_lacks;
 use sandhill_proto::{
     GuidedInputRole, GuidedLanguage, ReadsKit, ReadsOptions, ReadsOrganism, ReadsReferenceInput,
-    ReadsReferenceRole, ReadsSelection, ReadsToolsState,
+    ReadsReferenceRole, ReadsSelection, ReadsToolsState, skips,
 };
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/cells");
 
 #[test]
 fn a_custom_cell_reference_builds_with_real_tools_in_the_chosen_folder() {
-    let Some((simpleaf, piscem, alevin)) = tool("simpleaf")
-        .zip(tool("piscem"))
-        .zip(tool("alevin-fry"))
-        .map(|((simpleaf, piscem), alevin)| (simpleaf, piscem, alevin))
-    else {
-        eprintln!(
-            "skipping the custom single-cell index: simpleaf, piscem and alevin-fry are needed"
-        );
+    let Some([simpleaf, piscem, alevin]) = tools(["simpleaf", "piscem", "alevin-fry"]) else {
         return;
     };
     let tmp = tempdir().unwrap();
@@ -93,14 +87,7 @@ fn a_custom_cell_reference_builds_with_real_tools_in_the_chosen_folder() {
 
 #[test]
 fn counts_synthetic_cells_and_keeps_raw_droplets_for_both_guides() {
-    let Some((simpleaf, piscem, alevin)) = tool("simpleaf")
-        .zip(tool("piscem"))
-        .zip(tool("alevin-fry"))
-        .map(|((simpleaf, piscem), alevin)| (simpleaf, piscem, alevin))
-    else {
-        eprintln!(
-            "skipping single-cell FASTQ counting: simpleaf, piscem and alevin-fry are needed"
-        );
+    let Some([simpleaf, piscem, alevin]) = tools(["simpleaf", "piscem", "alevin-fry"]) else {
         return;
     };
     let dir = tempdir().unwrap();
@@ -476,16 +463,32 @@ fn counts_synthetic_cells_and_keeps_raw_droplets_for_both_guides() {
 fn check_matrix_readers(project: &Path, copied: &Path, joined: &str) {
     let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/quick");
     let counts = project.join(joined);
-    if let Some(r) = tool("Rscript").filter(|r| {
-        Command::new(r)
-            .args([
-                "--vanilla",
-                "-e",
-                "quit(status=if(requireNamespace('Matrix', quietly=TRUE)) 0 else 1)",
-            ])
-            .status()
-            .is_ok_and(|exit| exit.success())
-    }) {
+    let r = tool("Rscript");
+    let lacks = |packages: &[&str]| match &r {
+        None => Some(skips::r()),
+        Some(r) => {
+            let lacks = r_lacks(r, packages).join(", ");
+            (!lacks.is_empty()).then(|| skips::r_packages(lacks))
+        }
+    };
+    if let Some(why) = lacks(&["Matrix"]) {
+        skips::part("R's reader", why);
+    } else if let Some(r) = &r {
+        // As the script below asks.
+        let guide = ["Seurat", "SeuratObject"];
+        let plots = [
+            "scop",
+            "thisutils",
+            "ggplot2",
+            "patchwork",
+            "ggsci",
+            "geomtextpath",
+        ];
+        if let Some(why) = lacks(&guide) {
+            skips::part("the R Guide's first steps", why);
+        } else if let Some(why) = lacks(&plots) {
+            skips::part("the R Guide's Quality check", why);
+        }
         let output = Command::new(r)
             .args([
                 "--vanilla",
@@ -510,11 +513,7 @@ if (requireNamespace("Seurat", quietly=TRUE) && requireNamespace("SeuratObject",
         grDevices::dev.off()
         filtered <- readRDS("results/test-filtered.rds")
         stopifnot(ncol(filtered) == 600, all(filtered$condition == "Control"))
-    } else {
-        message("skipping the R Quality check: scop and its plotting packages are needed")
     }
-} else {
-    message("skipping the R Guide step: Seurat and SeuratObject are needed")
 }
 "#,
             ])
@@ -525,16 +524,13 @@ if (requireNamespace("Seurat", quietly=TRUE) && requireNamespace("SeuratObject",
             .unwrap();
         eprint!("{}", String::from_utf8_lossy(&output.stderr));
         assert!(output.status.success());
-    } else {
-        eprintln!("skipping the R single-cell reader: Rscript and Matrix are needed");
     }
     let Some(python) = std::env::var_os("SANDHILL_TEST_CELL_PYTHON")
         .map(PathBuf::from)
         .filter(|python| crate::test_runtime::deliberate_python(python))
     else {
-        eprintln!(
-            "skipping the Python single-cell reader: set SANDHILL_TEST_CELL_PYTHON to a dedicated test interpreter with scanpy"
-        );
+        let why = "no Python with scanpy for tests (SANDHILL_TEST_CELL_PYTHON)";
+        skips::part("Python's reader", why);
         return;
     };
     let output = Command::new(python)

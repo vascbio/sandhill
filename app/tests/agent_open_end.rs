@@ -118,7 +118,6 @@ impl Reply {
 #[test]
 fn a_conversation_opened_from_history_shows_its_end() {
     let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
-        eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
     let temp = common::tempdir().unwrap();

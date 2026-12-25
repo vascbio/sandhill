@@ -3,7 +3,7 @@ mod common;
 
 use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;
-use sandhill_proto::{Call, LspMessage, SessionInfo};
+use sandhill_proto::{Call, LspMessage, SessionInfo, skips};
 use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -47,12 +47,11 @@ async fn python_language_relay_shares_servers_and_routes_replies_and_diagnostics
     let project = common::tempdir().unwrap();
     for name in ["ty", "ruff"] {
         if sandhill_daemon::lsp::find_binary(project.path(), None, name).is_none() {
-            eprintln!("skipping Python LSP relay: {name} is not installed");
+            skips::test(skips::program(name));
             return;
         }
     }
-    if common::find_kernel("python3", None).await.is_err() {
-        eprintln!("skipping Python LSP relay: python3 ipykernel is not installed");
+    if !common::have_kernel("python3").await {
         return;
     }
     let state = common::tempdir().unwrap();

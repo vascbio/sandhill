@@ -9,7 +9,7 @@ use std::time::Duration;
 use sandhill_daemon::terminal::{Launch, Terminals};
 use sandhill_daemon::{Daemon, DaemonOptions, StateDir};
 use sandhill_proto::client::Client;
-use sandhill_proto::{AgentOptions, Call};
+use sandhill_proto::{AgentOptions, Call, skips};
 use serde_json::{Value, json};
 use tokio::net::UnixListener;
 
@@ -95,7 +95,11 @@ async fn kernel_resources_use_the_same_labels_as_the_kernel_picker() {
         let Some(spec) = specs.iter().find(|spec| {
             spec.language.eq_ignore_ascii_case(language) && spec.engine.as_deref() == engine
         }) else {
-            eprintln!("skipping: {language} {engine:?} kernel is not installed");
+            let kernel = engine.unwrap_or(language);
+            skips::part(
+                format!("with {}", skips::kernel_name(kernel)),
+                skips::kernel(kernel),
+            );
             continue;
         };
         let session = fixture
@@ -150,7 +154,7 @@ async fn all_terminal_kinds_are_inventoried_and_graceful_stop_checks_hosts() {
 async fn ended_terminal_with_pid_reused_by_system_process_does_not_block_stop_all() {
     let uid = unsafe { libc::getuid() };
     if uid == 0 {
-        eprintln!("skipping: run as a regular user to exercise a restricted process lookup");
+        skips::test("the tests run as root");
         return;
     }
     if common::python_with_ipykernel().is_none() {
@@ -432,8 +436,7 @@ async fn cache_cleanup_preserves_history_and_project_data_then_history_uses_live
 
 #[tokio::test]
 async fn real_kernel_explicit_stop_confirms_os_exit() {
-    if common::find_kernel("python3", None).await.is_err() {
-        eprintln!("skipping: python3 kernel is not installed");
+    if !common::have_kernel("python3").await {
         return;
     }
     let fixture = Fixture::new().await;
@@ -465,8 +468,7 @@ async fn journal_positions_keep_rising_after_clear_history() {
     const RISE: &str =
         "journal positions rise in the order rows are written, even after Clear History";
     const NEVER_TWICE: &str = "a journal position is never used twice, even after Clear History";
-    if common::find_kernel("python3", None).await.is_err() {
-        eprintln!("skipping: python3 kernel is not installed");
+    if !common::have_kernel("python3").await {
         return;
     }
     let (rise, never_twice) = (

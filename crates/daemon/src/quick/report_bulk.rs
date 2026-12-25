@@ -1871,6 +1871,7 @@ fn groups(value: &Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_runtime::{figure_rscript, r_said_missing};
 
     #[test]
     fn slugs_are_plain_and_short() {
@@ -2972,18 +2973,6 @@ mod tests {
         assert!(!nearby.contains("How it looks"), "{nearby}");
     }
 
-    /// The R for figure tests: `SANDHILL_TEST_RSCRIPT`, else Homebrew's.
-    fn test_rscript() -> Option<std::path::PathBuf> {
-        std::env::var_os("SANDHILL_TEST_RSCRIPT")
-            .map_or_else(
-                || std::path::PathBuf::from("/opt/homebrew/bin/Rscript"),
-                std::path::PathBuf::from,
-            )
-            .canonicalize()
-            .ok()
-            .filter(|path| path.is_file())
-    }
-
     #[test]
     fn ma_label_options_reach_the_script_and_methods() {
         let mut analysis = atac();
@@ -3059,21 +3048,16 @@ mod tests {
 
     #[test]
     fn ma_labels_rank_both_sides_and_keep_named_genes() {
-        let Some(rscript) = test_rscript() else {
-            eprintln!("skipping MA labels: R is needed");
+        let Some(rscript) = figure_rscript() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("quick.R"), super::super::run::SCRIPT).unwrap();
         let test = r#"
-if (!all(vapply(c("ggplot2", "ggrepel", "PubOmixR"), requireNamespace, logical(1), quietly = TRUE))) {
-  cat("MISSING\n")
-  quit(status = 0)
-}
-if (utils::packageVersion("PubOmixR") < "0.3.7") {
-  cat("MISSING\n")
-  quit(status = 0)
-}
+needed <- c("ggplot2", "ggrepel", "PubOmixR")
+missing <- Filter(function(p) !requireNamespace(p, quietly = TRUE), needed)
+if (!"PubOmixR" %in% missing && utils::packageVersion("PubOmixR") < "0.3.7") missing <- c(missing, "PubOmixR 0.3.7")
+if (length(missing)) { cat("MISSING", paste(missing, collapse = ", "), "\n"); quit(status = 0) }
 source("quick.R")
 tab <- data.frame(symbol = c("LRRC8A", "COL1A1", "EDGE", "DUSP1", "KLF15",
                              "CRISPLD2", "FKBP5", "ZBTB16", "CITED2", "GADD45B"),
@@ -3119,8 +3103,7 @@ cat("LABELS PASSED\n")
             "{}",
             String::from_utf8_lossy(&out.stderr)
         );
-        if stdout.contains("MISSING") {
-            eprintln!("skipping MA labels: ggplot2, ggrepel and PubOmixR 0.3.7 are needed");
+        if r_said_missing(&stdout) {
             return;
         }
         assert!(stdout.contains("LABELS PASSED"), "{stdout}");
@@ -3128,17 +3111,14 @@ cat("LABELS PASSED\n")
 
     #[test]
     fn apeglm_fallback_keeps_deseq2_results_and_explains_the_comparison() {
-        let Some(rscript) = test_rscript() else {
-            eprintln!("skipping apeglm fallback: R is needed");
+        let Some(rscript) = figure_rscript() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("quick.R"), super::super::run::SCRIPT).unwrap();
         let test = r#"
-if (!all(vapply(c("DESeq2", "apeglm"), requireNamespace, logical(1), quietly = TRUE))) {
-  cat("MISSING\n")
-  quit(status = 0)
-}
+missing <- Filter(function(p) !requireNamespace(p, quietly = TRUE), c("DESeq2", "apeglm"))
+if (length(missing)) { cat("MISSING", paste(missing, collapse = ", "), "\n"); quit(status = 0) }
 source("quick.R")
 set.seed(26)
 samples <- paste0("sample", 1:8)
@@ -3181,8 +3161,7 @@ cat("FALLBACK PASSED\n")
             "{}",
             String::from_utf8_lossy(&out.stderr)
         );
-        if stdout.contains("MISSING") {
-            eprintln!("skipping apeglm fallback: DESeq2 and apeglm are needed");
+        if r_said_missing(&stdout) {
             return;
         }
         assert!(stdout.contains("FALLBACK PASSED"), "{stdout}");
@@ -3190,8 +3169,7 @@ cat("FALLBACK PASSED\n")
 
     #[test]
     fn only_named_genes_changes_plots_and_replays_without_filtering_the_table() {
-        let Some(rscript) = test_rscript() else {
-            eprintln!("skipping named genes: R is needed");
+        let Some(rscript) = figure_rscript() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -3205,11 +3183,9 @@ cat("FALLBACK PASSED\n")
         std::fs::write(dir.path().join("scripts/sandhill-figures.R"), FIGURES_R).unwrap();
         let test = r#"
 needed <- c("ggplot2", "ggrepel", "pheatmap", "PubOmixR")
-if (!all(vapply(needed, requireNamespace, logical(1), quietly = TRUE)) ||
-    utils::packageVersion("PubOmixR") < "0.3.7") {
-  cat("MISSING\n")
-  quit(status = 0)
-}
+missing <- Filter(function(p) !requireNamespace(p, quietly = TRUE), needed)
+if (!"PubOmixR" %in% missing && utils::packageVersion("PubOmixR") < "0.3.7") missing <- c(missing, "PubOmixR 0.3.7")
+if (length(missing)) { cat("MISSING", paste(missing, collapse = ", "), "\n"); quit(status = 0) }
 source(".sandhill/quick.R")
 env <- environment(sandhill_quick)
 ids <- c(paste0("ENSG00000000", 101:110, ".2"))
@@ -3281,10 +3257,7 @@ cat("PASSED\n")
             .output()
             .unwrap();
         let stdout = String::from_utf8_lossy(&out.stdout);
-        if stdout.contains("MISSING") {
-            eprintln!(
-                "skipping named genes: pheatmap, ggplot2, ggrepel and PubOmixR 0.3.7 are needed"
-            );
+        if r_said_missing(&stdout) {
             return;
         }
         assert!(
@@ -3296,10 +3269,7 @@ cat("PASSED\n")
 
     #[test]
     fn a_kept_figures_script_draws_the_same_picture_in_r() {
-        let Some(rscript) = test_rscript() else {
-            eprintln!(
-                "skipping a kept figure's script: R is needed (SANDHILL_TEST_RSCRIPT or /opt/homebrew/bin/Rscript)"
-            );
+        let Some(rscript) = figure_rscript() else {
             return;
         };
         let analysis = atac();
@@ -3347,7 +3317,7 @@ cat("PASSED\n")
         let test = r#"
 needed <- c("jsonlite", "ggplot2", "ggrepel", "PubOmixR")
 missing <- Filter(function(p) !requireNamespace(p, quietly = TRUE), needed)
-if (length(missing)) { cat("MISSING", missing, "\n"); quit(status = 0) }
+if (length(missing)) { cat("MISSING", paste(missing, collapse = ", "), "\n"); quit(status = 0) }
 set.seed(3)
 n <- 300L
 genes <- c("KLK3", "TMPRSS2", "FKBP5", "NKX3-1", "KLK2", "AR", sprintf("LNC%03d", 7:n))
@@ -3389,8 +3359,7 @@ cat("SAME\n")
             .output()
             .unwrap();
         let stdout = String::from_utf8_lossy(&out.stdout);
-        if let Some(line) = stdout.lines().find(|l| l.starts_with("MISSING")) {
-            eprintln!("skipping a kept figure's script: R lacks{}", &line[7..]);
+        if r_said_missing(&stdout) {
             return;
         }
         assert!(
@@ -3402,8 +3371,7 @@ cat("SAME\n")
 
     #[test]
     fn heatmap_factor_bars_sort_both_axes_and_replay_in_the_saved_script() {
-        let Some(rscript) = test_rscript() else {
-            eprintln!("skipping heatmap factor bars: R is needed");
+        let Some(rscript) = figure_rscript() else {
             return;
         };
         let samples: Vec<_> = ["S4", "S1", "S6", "S2", "S3", "S5"]
@@ -3494,9 +3462,8 @@ cat("SAME\n")
         .unwrap();
         let test = r##"
 needed <- c("jsonlite", "pheatmap", "ggsci", "ggplot2", "ggrepel", "viridisLite")
-if (!all(vapply(needed, requireNamespace, logical(1), quietly = TRUE))) {
-  cat("MISSING\n"); quit(status = 0)
-}
+missing <- Filter(function(p) !requireNamespace(p, quietly = TRUE), needed)
+if (length(missing)) { cat("MISSING", paste(missing, collapse = ", "), "\n"); quit(status = 0) }
 set.seed(1369)
 m <- matrix(sample(1:1000, 60), 10L, dimnames = list(NULL, paste0("S", 1:6)))
 utils::write.csv(data.frame(gene = sprintf("ENSG0000000%04d", 1:10), m), "counts.csv", row.names = FALSE)
@@ -3565,10 +3532,7 @@ cat("PASSED\n")
             .output()
             .unwrap();
         let stdout = String::from_utf8_lossy(&out.stdout);
-        if stdout.contains("MISSING") {
-            eprintln!(
-                "skipping heatmap factor bars: pheatmap and its drawing dependencies are needed"
-            );
+        if r_said_missing(&stdout) {
             return;
         }
         assert!(

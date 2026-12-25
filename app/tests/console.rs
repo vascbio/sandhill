@@ -17,6 +17,7 @@ use std::{
 
 use nsh_core::geometry::{px, size};
 use nsh_testing::Headless;
+use sandhill_proto::skips;
 use serde_json::json;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
@@ -116,12 +117,12 @@ fn apart(app: &Headless) {
 #[test]
 fn console_completes_with_python_and_ark() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
-    let (python, ark, irkernel) = (common::python_with_ipykernel(), support::ark(), irkernel());
+    let python = common::find_python_with_ipykernel();
+    let (ark, irkernel) = (support::find_ark(), irkernel());
     if python.is_none() && ark.is_none() && irkernel.is_none() {
-        eprintln!("skipping: no Python with ipykernel, R with Ark or R with IRkernel");
+        skips::test(skips::kernel("Python, ark or ir"));
         return;
     }
     let temp = common::tempdir().unwrap();
@@ -404,7 +405,7 @@ fn console_completes_with_python_and_ark() {
         app.press_key("mod+a").unwrap();
         app.press_key("backspace").unwrap();
     } else {
-        eprintln!("skipping Python: no python3 with ipykernel");
+        skips::part("Python", skips::python_packages("ipykernel"));
     }
 
     if ark.is_some() {
@@ -448,7 +449,7 @@ fn console_completes_with_python_and_ark() {
         app.wait_for_within("text:paste0", wait).unwrap();
         app.press_key("escape").unwrap();
     } else {
-        eprintln!("skipping R: no ark (with R) on PATH");
+        skips::part("R", skips::kernel("ark"));
     }
 
     if irkernel.is_some() {
@@ -466,7 +467,7 @@ fn console_completes_with_python_and_ark() {
         app.press_key("escape").unwrap();
         app.wait_for_gone("text:stats4", wait).unwrap();
     } else {
-        eprintln!("skipping IRkernel: R without IRkernel");
+        skips::part("IRkernel", skips::kernel("ir"));
     }
 
     drop(app);

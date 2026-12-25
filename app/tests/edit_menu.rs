@@ -29,6 +29,7 @@ use serde_json::json;
 mod common;
 mod support;
 
+use sandhill_proto::skips;
 use support::data_grid::click_cell;
 use support::menu_bar::{
     ALL_MACOS, Item, NONE_SELECTED, SELECTED, choose, choose_and_copy, wait_items, watch_menu_bar,
@@ -51,11 +52,9 @@ const GENES: [&str; 40] = [
 #[test]
 fn edit_menu_in_the_editors_and_the_console() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let Some(python) = common::python_with_ipykernel() else {
-        eprintln!("skipping: no Python with ipykernel");
         return;
     };
     let temp = common::tempdir().unwrap();
@@ -262,7 +261,7 @@ fn edit_menu_in_the_editors_and_the_console() {
     choose_and_copy(&mut app, &bar, "Copy", TYPED);
 
     if !pandas {
-        eprintln!("skipping the data explorer's part: the test's Python cannot import pandas");
+        skips::part("the data explorer", skips::python_packages("pandas"));
     } else {
         // A table: a click on a cell gives the items to the explorer. Back
         // to the document (the table takes the middle), a press in the

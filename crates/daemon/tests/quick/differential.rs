@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use sandhill_proto::{
     Call, QuickComparison, QuickDeBatch, QuickDeContrast, QuickDeDesign, QuickDeMethod,
     QuickDeOutput, QuickDeSettings, QuickFactor, QuickPlot, QuickRequest, QuickResult,
-    QuickSettings, QuickTableKind, QuickValues, SessionInfo,
+    QuickSettings, QuickTableKind, QuickValues, SessionInfo, skips,
 };
 use tokio::process::Command;
 
@@ -11,8 +11,7 @@ use super::{Client, common, start};
 
 #[tokio::test]
 async fn real_counts_match_the_three_packages_and_refuse_invalid_designs() {
-    if common::find_kernel("ir", None).await.is_err() {
-        eprintln!("skipping differential expression: the IRkernel kernel is not installed");
+    if !common::have_kernel("ir").await {
         return;
     }
     let r = std::env::var_os("SANDHILL_TEST_RSCRIPT").map_or_else(
@@ -28,13 +27,11 @@ async fn real_counts_match_the_three_packages_and_refuse_invalid_designs() {
     let script = "quit(status = if (all(vapply(c('jsonlite', 'DESeq2', 'edgeR', 'limma', 'sva'), requireNamespace, logical(1), quietly=TRUE))) 0L else 44L)";
     match Command::new(&r).args(["-e", script]).status().await {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            eprintln!("skipping differential expression: Rscript was not found");
+            skips::test(skips::r());
             return;
         }
         Ok(status) if status.code() == Some(44) => {
-            eprintln!(
-                "skipping differential expression: real R needs jsonlite, DESeq2, edgeR, limma and sva"
-            );
+            skips::test(skips::r_packages("jsonlite, DESeq2, edgeR, limma or sva"));
             return;
         }
         result => assert!(result.unwrap().success()),
@@ -48,10 +45,7 @@ async fn real_counts_match_the_three_packages_and_refuse_invalid_designs() {
     let counts = real.join("GSE159851_Schaffenrath_RNAseq_GBM_BM_control.csv.gz");
     let samples_path = real.join("samples.tsv");
     if !counts.is_file() || !samples_path.is_file() {
-        eprintln!(
-            "skipping differential expression: the GSE159851 fixture is not in {} (set SANDHILL_SAMPLE_REAL)",
-            real.display()
-        );
+        skips::test(skips::data("GSE159851", "SANDHILL_SAMPLE_REAL"));
         return;
     }
     let dir = common::tempdir().unwrap();
@@ -271,7 +265,7 @@ async fn real_counts_match_the_three_packages_and_refuse_invalid_designs() {
     };
     match analyze(shrunk).await {
         Err(err) if format!("{err:#}").contains("Missing R packages: apeglm") => {
-            eprintln!("skipping apeglm: {err:#}")
+            skips::part("apeglm", skips::r_packages("apeglm"))
         }
         result => assert!(
             result.unwrap().differential[0]
@@ -331,7 +325,7 @@ async fn real_counts_match_the_three_packages_and_refuse_invalid_designs() {
     .await;
     match plot {
         Err(err) if format!("{err:#}").contains("Missing R packages") => {
-            eprintln!("skipping batch PCA: {err:#}")
+            skips::part("the PCA without the batch", format!("{err:#}"))
         }
         result => assert_eq!(
             result.unwrap().facts["batch"],
@@ -360,7 +354,7 @@ async fn real_counts_match_the_three_packages_and_refuse_invalid_designs() {
             Err(err)
                 if name == "ruv" && format!("{err:#}").contains("Missing R packages: RUVSeq") =>
             {
-                eprintln!("skipping RUVg: {err:#}")
+                skips::part("RUVg", skips::r_packages("RUVSeq"))
             }
             result => {
                 let result = result.unwrap_or_else(|err| panic!("{name}: {err:#}"));

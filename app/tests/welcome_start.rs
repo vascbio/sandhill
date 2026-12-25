@@ -65,7 +65,6 @@ fn page(selector: &str) -> String {
 #[test]
 fn welcome_holds_recent_and_start_an_analysis_again() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

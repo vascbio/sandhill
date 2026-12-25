@@ -241,7 +241,6 @@ fn works_alone(project: &Path, table: &str, samples: &[&str]) {
 #[test]
 fn each_experiments_analysis_stands_alone() {
     let Some(rscript) = r_with_tximport() else {
-        eprintln!("skipping the experiments' analyses: R with tximport is needed");
         return;
     };
     let run = counted_run(&rscript);
@@ -344,7 +343,6 @@ fn each_experiments_analysis_stands_alone() {
 #[test]
 fn moving_a_sample_changes_only_its_two_experiments_analyses() {
     let Some(rscript) = r_with_tximport() else {
-        eprintln!("skipping Move to…: R with tximport is needed");
         return;
     };
     let run = counted_run(&rscript);
@@ -440,7 +438,6 @@ fn moving_a_sample_changes_only_its_two_experiments_analyses() {
 #[test]
 fn counting_again_changes_only_the_analyses_whose_counts_changed() {
     let Some(rscript) = r_with_tximport() else {
-        eprintln!("skipping counting again: R with tximport is needed");
         return;
     };
     let run = counted_run(&rscript);
@@ -758,7 +755,6 @@ fn mark_later_steps_done(project: &Path) {
 #[test]
 fn an_experiments_analysis_made_from_the_full_pipelines_counts_stands_alone_and_follows_the_run() {
     let Some(rscript) = r_with_tximport() else {
-        eprintln!("skipping the full pipeline's experiments: R with tximport is needed");
         return;
     };
     let run = counted_run(&rscript);

@@ -28,7 +28,7 @@ use sandhill_proto::{
     GuidedOmicverseCompatibility, GuidedPythonPinState, GuidedPythonReadiness, GuidedScCodaState,
     GuidedStatus, GuidedStepId, NewRuntime, OmicversePrivacy, QuickInstalling, QuickRequest,
     QuickResult, RuntimePlan, SC_PYTHON_FILTERED, ScPythonCutoffs, ScPythonQualityMode, ScSample,
-    SessionInfo, TerminalInfo,
+    SessionInfo, TerminalInfo, skips,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -126,14 +126,11 @@ impl TestDaemon {
     async fn pinned_kernel(&self) -> Option<String> {
         let ready = self.ready(None).await;
         let Some(selected) = ready.selected else {
-            eprintln!("skipping Python Guide: no ipykernel in {PIN}");
+            skips::test(skips::python_packages("ipykernel"));
             return None;
         };
         if !selected.missing_packages.is_empty() {
-            eprintln!(
-                "skipping Python Guide: {PIN} is missing {}",
-                selected.missing_packages.join(", ")
-            );
+            skips::test(skips::python_packages(selected.missing_packages.join(", ")));
             return None;
         }
         assert_eq!(
@@ -1059,7 +1056,7 @@ async fn python_guide_reads_the_local_pbmc3k_copy() {
             home.join("Documents/projects/sandhill-sample-real/data/pbmc3k/filtered_gene_bc_matrices/hg19")
         }));
     let Some(matrix) = matrix.filter(|path| path.is_dir()) else {
-        eprintln!("skipping Python Guide PBMC3k: no local 10x v2 matrix (SANDHILL_PBMC3K_MATRIX)");
+        skips::test(skips::data("PBMC3k", "SANDHILL_PBMC3K_MATRIX"));
         return;
     };
     let Some(python) = pinned_python() else {
@@ -1143,7 +1140,7 @@ async fn the_pinned_environment_uses_the_ask_first_runtime_review() {
     let daemon = TestDaemon::open(dir.path(), None).await;
     let ready = daemon.ready(None).await;
     if ready.pinned.state == GuidedPythonPinState::UnsupportedPlatform {
-        eprintln!("skipping {PIN} review: no pin for this platform");
+        skips::test(format!("no {PIN} for this platform"));
         return;
     }
     assert_eq!(ready.pinned.state, GuidedPythonPinState::NotMade);
@@ -1201,19 +1198,22 @@ async fn the_pinned_environment_uses_the_ask_first_runtime_review() {
 async fn check_and_repair_restores_a_separate_real_pin() {
     let configured = |name| std::env::var_os(name).map(PathBuf::from);
     let Some(home) = configured("SANDHILL_GUIDED_REPAIR_TEST_HOME") else {
-        eprintln!("skipping real {PIN} repair: no SANDHILL_GUIDED_REPAIR_TEST_HOME");
+        skips::test(skips::asked(
+            "a real repair runs",
+            "SANDHILL_GUIDED_REPAIR_TEST_HOME",
+        ));
         return;
     };
     let Some(mamba) = configured("SANDHILL_GUIDED_REPAIR_TEST_MAMBA").filter(|path| path.is_file())
     else {
-        eprintln!("skipping real {PIN} repair: no SANDHILL_GUIDED_REPAIR_TEST_MAMBA");
+        skips::test(skips::data("mamba", "SANDHILL_GUIDED_REPAIR_TEST_MAMBA"));
         return;
     };
     let dir = common::tempdir_in(&home).unwrap();
     let root = dir.path();
     let mut daemon = TestDaemon::open(root, None).await;
     if daemon.ready(None).await.pinned.state == GuidedPythonPinState::UnsupportedPlatform {
-        eprintln!("skipping real {PIN} repair: no pin for this platform");
+        skips::test(format!("no {PIN} for this platform"));
         return;
     }
     let forge = daemon.home.join("miniforge3");
@@ -1514,6 +1514,7 @@ async fn check_and_repair_restores_a_separate_real_pin() {
         assert_eq!(chosen.sccoda, GuidedScCodaState::Ready);
         chosen.kernel.expect("the recorded pin with scCODA")
     } else {
+        skips::went_on();
         ready.pinned.kernel.expect("the repaired kernel")
     };
     let project = root.to_str().unwrap();

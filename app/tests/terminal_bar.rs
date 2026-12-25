@@ -65,7 +65,6 @@ fn starts_under_the_bar(s: &nsh_testing::Screen) {
 #[test]
 fn the_terminal_has_one_bar() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let temp = common::tempdir().unwrap();

@@ -13,7 +13,7 @@ use sandhill_daemon::blobs::BlobStore;
 use sandhill_daemon::journal::Journal;
 use sandhill_daemon::kernel;
 use sandhill_daemon::session::{SessionHandle, Start};
-use sandhill_proto::{EVENT_RUN_FINISHED, Event, RunFinished};
+use sandhill_proto::{EVENT_RUN_FINISHED, Event, RunFinished, skips};
 use tokio::sync::broadcast::Receiver;
 
 const SOON: Duration = Duration::from_secs(20);
@@ -139,7 +139,7 @@ async fn kernels(language: &str) -> Vec<String> {
         .map(|kernel| kernel.name)
         .collect();
     if found.is_empty() {
-        eprintln!("skipping: no Jupyter kernel for {language} is installed");
+        skips::test(skips::kernel(language));
     }
     found
 }

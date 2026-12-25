@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use sandhill_daemon::terminal::{Launch, Terminals, ToHost};
 use sandhill_proto::client::Client;
-use sandhill_proto::{AgentOptions, Call, TerminalInfo};
+use sandhill_proto::{AgentOptions, Call, TerminalInfo, skips};
 use serde_json::json;
 
 const DAEMON: &str = env!("CARGO_BIN_EXE_sandhilld");
@@ -81,7 +81,7 @@ async fn idle_resumable_agents_stop_and_the_next_message_restarts_them() {
             .status()
             .is_err()
     {
-        eprintln!("skipping idle agents: /bin/sh, stty and sleep are required");
+        skips::test(skips::program("/bin/sh, stty or sleep"));
         return;
     }
     let dir = common::tempdir().unwrap();

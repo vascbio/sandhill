@@ -14,6 +14,7 @@ use sandhill_daemon::accounts::Registry;
 use sandhill_daemon::chats::Homes;
 use sandhill_daemon::terminal::{Terminals, ToHost};
 use sandhill_proto::client::Client;
+use sandhill_proto::skips;
 use sandhill_proto::{AgentAccount, AgentOptions, AgentSignIn, Call, ChatEntry, TerminalInfo};
 use serde_json::{Value, json};
 
@@ -365,8 +366,15 @@ async fn installed_clis_start_with_isolated_account_environments_without_authent
     let home = dir.path().join("home");
     std::fs::create_dir(&home).unwrap();
     let registry = registry(&home);
+    let none = ["claude", "codex"]
+        .iter()
+        .all(|kind| common::find_real_agent(kind).is_none());
     for (kind, variable) in [("claude", "CLAUDE_CONFIG_DIR"), ("codex", "CODEX_HOME")] {
-        let Some((_, program)) = common::real_agent(kind) else {
+        let Some((_, program)) = common::find_real_agent(kind) else {
+            match none {
+                true => skips::test(common::lacks_agent(kind)),
+                false => skips::part(format!("with {kind}"), common::lacks_agent(kind)),
+            }
             continue;
         };
         let account = registry.add(kind, "No authentication smoke test").unwrap();

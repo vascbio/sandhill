@@ -148,7 +148,6 @@ fn sha256(path: &Path) -> String {
 #[test]
 fn a_damaged_ty_is_named_on_the_servers_page_until_a_clean_connect() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

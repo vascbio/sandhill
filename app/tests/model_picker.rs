@@ -109,7 +109,6 @@ fn tap(app: &mut Headless, target: &str, x: f32, y: f32) {
 #[test]
 fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
     let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
-        eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
     let temp = common::tempdir().unwrap();

@@ -39,7 +39,6 @@ const AGENT_OFF: &str = "text:This agent is off. Older conversations can still b
 #[test]
 fn edit_menu_in_the_chat_box() {
     let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
-        eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
     let temp = common::tempdir().unwrap();

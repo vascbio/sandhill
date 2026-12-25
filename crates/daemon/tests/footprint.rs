@@ -13,7 +13,7 @@ use sandhill_proto::client::Client;
 use sandhill_proto::{
     ACCOUNTS_PATH, ARK_PATH, BIN_PATH, Call, EVENT_RUN_FINISHED, Footprint, INSTALL_PATH,
     InstalledKey, LogTail, OLD_DAEMON_LAYOUT, SANDHILL_DIR, STATE_PATH, SessionStatus,
-    UninstallChoice, UninstallReport,
+    UninstallChoice, UninstallReport, skips,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -252,7 +252,7 @@ async fn uninstall_removes_selected_package_reports_and_exits_before_the_folder_
 #[tokio::test]
 async fn old_kernel_keeps_running_and_the_next_idle_start_moves_the_state() {
     let Ok(kernel) = common::find_kernel("python3", None).await else {
-        eprintln!("skipping: Jupyter kernel python3 is not installed");
+        skips::test(skips::kernel("python3"));
         return;
     };
     let temp = common::tempdir().unwrap();

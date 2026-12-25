@@ -74,7 +74,7 @@ its date.
 - `app/` is its own Cargo project (`[workspace]` of its own, own
   `Cargo.lock`, pinned nsh versions), so a root
   `cargo build` doesn't build it. Check it with `cargo fmt`, `cargo clippy
-  --all-targets -- -D warnings` and `cargo test` inside `app/`.
+  --all-targets -- -D warnings` and `../tools/test.sh` inside `app/`.
   The app needs macOS 14 or later. The Ubuntu app is on hold until its own
   plan on nsh's GTK 4. That build will use `libgtk-4-dev` and
   `libwebkitgtk-6.0-dev`.
@@ -108,9 +108,15 @@ its date.
 - Errors: `anyhow` in binaries, `thiserror` in libraries.
 - Every daemon feature gets an integration test that uses a real kernel.
   Tests use Python from `SANDHILL_TEST_PYTHON` or `tests/.venv` and skip
-  with a message if the test interpreter or kernel is missing. They never
+  if the test interpreter or kernel is missing. They never
   use personal environments or write Python bytecode. Never install into
   or change Juanjose's R libraries or Python environments.
+  A test that skips says so with `sandhill_proto::skips` (`skips::test`, or
+  `skips::part` when the rest ran), never in words of its own; the shared
+  checks in `crates/daemon/tests/common` and `app/tests/support` say it
+  themselves. `tools/test.sh` runs `cargo test` and ends with how many were
+  skipped, which and why, here and on GitHub's summary page (Juanjose,
+  2026-12-24).
   A test finds only the agents it makes itself, on the `PATH` it gives;
   the few that need a real one skip unless `SANDHILL_TEST_CODEX` or
   `SANDHILL_TEST_CLAUDE` names it (Juanjose, 2026-12-22).
@@ -148,7 +154,7 @@ its date.
   the same art. The crane and app icon sources remain in
   `docs/design/ui/brand/build.py`; then `node app/assets/icon/make.mjs`.
 - Run `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and
-  `cargo test --workspace` before committing, and the `app/` checks above
+  `tools/test.sh --workspace` before committing, and the `app/` checks above
   when the app changed.
 - The version stays 0.1.0 until Juanjose judges Sandhill stable, with no
   obvious bugs (2026-11-13). It is written in `Cargo.toml`,

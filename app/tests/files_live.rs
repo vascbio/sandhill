@@ -14,7 +14,6 @@ mod support;
 #[test]
 fn external_changes_reach_the_files_pane_without_refresh() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

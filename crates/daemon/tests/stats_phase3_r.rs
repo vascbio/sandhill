@@ -15,27 +15,9 @@ mod common;
 use std::path::Path;
 use std::process::Command;
 
+#[track_caller]
 fn rscript() -> Option<std::path::PathBuf> {
-    let Some(r) = std::env::var_os("SANDHILL_TEST_RSCRIPT") else {
-        eprintln!(
-            "skipping phase 3's engine: choose an isolated test Rscript with SANDHILL_TEST_RSCRIPT"
-        );
-        return None;
-    };
-    let r = std::path::PathBuf::from(r);
-    let ok = Command::new(&r)
-        .args([
-            "--vanilla",
-            "-e",
-            "quit(status = if (all(vapply(c('jsonlite', 'ggplot2'), requireNamespace, logical(1), quietly = TRUE))) 0 else 1)",
-        ])
-        .status()
-        .is_ok_and(|s| s.success());
-    if !ok {
-        eprintln!("skipping phase 3's engine: the test R lacks jsonlite or ggplot2");
-        return None;
-    }
-    Some(r)
+    common::test_rscript().filter(|r| common::r_has(r, &["jsonlite", "ggplot2"]))
 }
 
 /// Runs `code` after sourcing the engine in `folder`; it prints DONE.

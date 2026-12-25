@@ -9,7 +9,7 @@ use std::path::Path;
 
 use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;
-use sandhill_proto::{GitAction, GitRewrite};
+use sandhill_proto::{GitAction, GitRewrite, skips};
 use tokio::net::UnixListener;
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -40,7 +40,7 @@ async fn own_commits_are_squashed_reordered_and_reworded() {
         .output()
         .is_err()
     {
-        eprintln!("skipping: git is not installed");
+        skips::test(skips::program("git"));
         return;
     }
     let dir = common::tempdir().unwrap();

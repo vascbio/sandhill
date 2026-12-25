@@ -51,7 +51,6 @@ fn minimized(s: &Screen) -> bool {
 #[test]
 fn fonts_switches_the_bar_without_a_name_and_the_console_minimized() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

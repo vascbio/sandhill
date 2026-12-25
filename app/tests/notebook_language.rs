@@ -97,7 +97,6 @@ fn calls(root: &Path) -> Vec<Value> {
 #[test]
 fn opening_a_notebook_sends_one_document_and_checks_all_its_cells() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

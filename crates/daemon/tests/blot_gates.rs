@@ -25,6 +25,7 @@ mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use sandhill_proto::skips;
 use serde_json::Value;
 
 const MEASURER: &str = include_str!("../assets/quick/blots/blots.py");
@@ -42,22 +43,17 @@ const SETS: [&str; 8] = [
     "juanjose-odyssey",
 ];
 
+/// What reads and checks the pictures.
+const PICTURES: &[&str] = &["numpy", "scipy", "tifffile", "PIL.Image"];
+
+#[track_caller]
 fn gates() -> Option<(PathBuf, PathBuf)> {
     let Some(folder) = std::env::var_os("SANDHILL_BLOT_GATES") else {
-        eprintln!(
-            "skipping the Western blot gates: set SANDHILL_BLOT_GATES to the folder of public blots"
-        );
+        skips::test(skips::data("public blots", "SANDHILL_BLOT_GATES"));
         return None;
     };
     let python = common::python()?;
-    let modules = common::python_command(&python)
-        .args(["-c", "import numpy, scipy, tifffile; from PIL import Image"])
-        .output()
-        .unwrap();
-    if !modules.status.success() {
-        eprintln!(
-            "skipping the Western blot gates: the test Python lacks NumPy, SciPy, tifffile or Pillow"
-        );
+    if !common::python_has(&python, PICTURES) {
         return None;
     }
     Some((PathBuf::from(folder), python))
@@ -93,14 +89,7 @@ fn made_up_pictures_come_back_as_planted() {
     let Some(python) = common::python() else {
         return;
     };
-    let modules = common::python_command(&python)
-        .args(["-c", "import numpy, scipy, tifffile; from PIL import Image"])
-        .output()
-        .unwrap();
-    if !modules.status.success() {
-        eprintln!(
-            "skipping the made-up blots: the test Python lacks NumPy, SciPy, tifffile or Pillow"
-        );
+    if !common::python_has(&python, PICTURES) {
         return;
     }
     let pictures = common::tempdir().unwrap();
@@ -163,7 +152,7 @@ fn every_public_tiff_reads_as_its_file_states() {
     for set in SETS {
         let folder = root.join(set);
         if !folder.is_dir() {
-            eprintln!("reading gate: no {set}/ in {}", root.display());
+            skips::part(set, skips::data(set, "SANDHILL_BLOT_GATES"));
             continue;
         }
         let result = gate(&python, READING, &folder);
@@ -183,7 +172,7 @@ fn lewis_zero_hour_c_myc_is_marked_faint() {
     };
     let folder = root.join("lewis");
     if !folder.join("Blot Images").is_dir() {
-        eprintln!("skipping Lewis's faint band: no lewis/Blot Images/");
+        skips::test(skips::data("Lewis's blots", "SANDHILL_BLOT_GATES"));
         return;
     }
     let result = gate(&python, LEWIS, &folder);
@@ -308,7 +297,7 @@ fn starost_lanes_are_told_against_the_authors_sheet() {
         .join("Figure 1/Figure 1E-F HeLa EGF wort siG3 siM18A")
         .join("Fig 1E-F HeLa EGF wort siG3 siM18A.xlsx");
     if !sheet_path.is_file() {
-        eprintln!("skipping Starost's correlation: no starost/Figure 1/Figure 1E-F …/");
+        skips::test(skips::data("Starost's blots", "SANDHILL_BLOT_GATES"));
         return;
     }
     let sheet = starost_sheet(&sheet_path);
@@ -562,7 +551,7 @@ fn radziwon_faint_marks_are_told_against_what_a_person_sees() {
     };
     let folder = root.join("radziwon");
     if !folder.join("Uncropped Western blots").is_dir() {
-        eprintln!("skipping Radziwon's faint marks: no radziwon/Uncropped Western blots/");
+        skips::test(skips::data("Radziwon's blots", "SANDHILL_BLOT_GATES"));
         return;
     }
     let result = gate(&python, RADZIWON, &folder);
@@ -652,7 +641,7 @@ async fn kerwin_pten_against_hsp90_is_measured_and_told_against_the_paper() {
     };
     let source = root.join("kerwin/Data/Microscopy & Western Blots");
     if !source.is_dir() {
-        eprintln!("skipping Kerwin's ratios: no kerwin/Data/Microscopy & Western Blots/");
+        skips::test(skips::data("Kerwin's blots", "SANDHILL_BLOT_GATES"));
         return;
     }
     let dir = common::tempdir().unwrap();

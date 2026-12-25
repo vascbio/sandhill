@@ -19,6 +19,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use nsh_testing::Headless;
+use sandhill_proto::skips;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
@@ -115,7 +116,6 @@ fn serve(mut stream: TcpStream, counts: &[u8], annotation: &[u8], matrix: &[u8])
 #[test]
 fn a_geo_study_becomes_a_guided_analysis() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -338,7 +338,7 @@ fn a_geo_study_becomes_a_guided_analysis() {
         app.wait_for_within("text:Combine factors", long).unwrap();
         app.press("id:quick-sample-panel-done").unwrap();
     } else {
-        eprintln!("skipping the Your samples table: Rscript cannot load IRkernel");
+        skips::part("the Your samples table", skips::kernel("ir"));
     }
 
     drop(app);

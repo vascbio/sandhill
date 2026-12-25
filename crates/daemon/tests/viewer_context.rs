@@ -12,7 +12,7 @@ use sandhill_daemon::journal::{Journal, NewRun, SessionRecord};
 use sandhill_daemon::mcp::{Tools, read_only_tools};
 use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;
-use sandhill_proto::{EVENT_RUN_FINISHED, SessionStatus};
+use sandhill_proto::{EVENT_RUN_FINISHED, SessionStatus, skips};
 use serde_json::{Value, json};
 use tokio::net::UnixListener;
 
@@ -283,17 +283,15 @@ async fn real_widget(package: &str) {
         .filter(|k| k.language.eq_ignore_ascii_case("r"))
         .collect();
     if kernels.is_empty() {
-        eprintln!("skipping {package} Viewer context: no R kernel is installed");
+        skips::test(skips::kernel("R"));
         return;
     }
     for kernel in kernels {
         let session = client.start_session(&kernel.name, None).await.unwrap().id;
         let available = execute(&mut client, &session, &format!("cat(requireNamespace('{package}', quietly=TRUE) && requireNamespace('htmlwidgets', quietly=TRUE))")).await;
         if available.trim() != "TRUE" {
-            eprintln!(
-                "skipping {} {package} Viewer context: {package}/htmlwidgets is not installed",
-                kernel.name
-            );
+            let lacks = skips::r_packages(format!("{package} or htmlwidgets"));
+            skips::part(format!("{package} in {}", kernel.name), lacks);
             client.shutdown(&session).await.unwrap();
             continue;
         }

@@ -33,7 +33,7 @@ use nsh_testing::Headless;
 use sandhill_proto::{
     Call, EVENT_RUN_FINISHED, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedOutcome,
     GuidedPythonReadiness, GuidedStatus, GuidedStep, GuidedStepId, QuickRequest, SessionInfo,
-    client,
+    client, skips,
 };
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
@@ -133,25 +133,13 @@ fn count(n: u64) -> String {
 #[test]
 fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let Some(python) = common::pinned_python("SANDHILL_TEST_OMICVERSE_ENV") else {
         return;
     };
     let prefix = python.parent().unwrap().parent().unwrap();
-    let Some(matrix) = std::env::var_os("SANDHILL_PBMC3K_MATRIX")
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|home| {
-                PathBuf::from(home).join(
-                    "Documents/projects/sandhill-sample-real/data/pbmc3k/filtered_gene_bc_matrices/hg19",
-                )
-            })
-        })
-        .filter(|path| path.is_dir())
-    else {
-        eprintln!("skipping: no local PBMC3k 10x matrix (SANDHILL_PBMC3K_MATRIX)");
+    let Some(matrix) = support::recovery::pbmc3k() else {
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -200,16 +188,14 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
     );
     let (Some(kernel), Some(selected)) = (ready.pinned.kernel.clone(), ready.selected.clone())
     else {
-        eprintln!("skipping: {PIN} has no ipykernel the daemon can start");
+        skips::test(format!("{PIN} lacks ipykernel"));
         let _ = serve.kill();
         let _ = serve.wait();
         return;
     };
     if !selected.missing_packages.is_empty() {
-        eprintln!(
-            "skipping: {PIN} is missing {}",
-            selected.missing_packages.join(", ")
-        );
+        let missing = selected.missing_packages.join(", ");
+        skips::test(format!("{PIN} lacks {missing}"));
         let _ = serve.kill();
         let _ = serve.wait();
         return;
@@ -620,8 +606,9 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
                     .unwrap()
             );
         }
-        None => eprintln!(
-            "skipping Name the clusters: no local SANDHILL_SCSA_DB (pySCSA_2023_v2_plus.db)"
+        None => skips::part(
+            "Name the clusters",
+            skips::data("pySCSA", "SANDHILL_SCSA_DB"),
         ),
     }
 

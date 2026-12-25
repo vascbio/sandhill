@@ -9,7 +9,7 @@ use std::time::Duration;
 use sandhill_proto::client::Client;
 use sandhill_proto::{
     Call, EnvMode, InstallPrefs, KernelspecInfo, OwnSetup, OwnSetupPlan, QuickInstalling,
-    QuickReadiness, TerminalInfo,
+    QuickReadiness, TerminalInfo, skips,
 };
 use tokio::process::Command;
 
@@ -137,7 +137,7 @@ async fn own_python_never_installs_into_home_and_is_removed_with_its_kernel() {
         if !(cfg!(any(target_os = "linux", target_os = "macos"))
             && cfg!(any(target_arch = "x86_64", target_arch = "aarch64")))
         {
-            eprintln!("skipping real own setup: {refused}");
+            skips::test(refused);
             return;
         }
         panic!("{refused}");
@@ -153,7 +153,7 @@ async fn own_python_never_installs_into_home_and_is_removed_with_its_kernel() {
         "https://conda.anaconda.org/bioconda/noarch/repodata.json.zst",
     ] {
         if !reachable(url) {
-            eprintln!("skipping real own setup: could not reach {url}");
+            skips::test(format!("{url} can't be reached"));
             return;
         }
     }

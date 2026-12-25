@@ -76,7 +76,6 @@ done
 #[test]
 fn codex_signs_in_through_sandhills_own_pages() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

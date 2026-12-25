@@ -1262,6 +1262,7 @@ mod tests {
             fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
         }
         let Some(pins) = RNASEQ.pins() else {
+            sandhill_proto::skips::test(format!("no {} for this platform", RNASEQ.name));
             return;
         };
         let expected = builds(pins);

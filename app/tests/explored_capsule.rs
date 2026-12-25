@@ -32,7 +32,6 @@ fn capsules(app: &Headless) -> Vec<String> {
 #[test]
 fn an_explored_tables_capsule_goes_by_the_tables_name() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

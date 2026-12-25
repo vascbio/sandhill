@@ -1279,6 +1279,8 @@ pub(in super::super) fn report(
 
 #[cfg(test)]
 mod tests {
+    use crate::test_runtime::r_has;
+    use sandhill_proto::skips;
     use std::time::{Duration, Instant};
 
     use super::*;
@@ -1289,13 +1291,11 @@ mod tests {
     /// the words it had, with nothing about how its code was read.
     #[test]
     fn r_reads_the_code_of_a_comparison_in_one_go() {
-        let r = crate::agents::find("Rscript").filter(|r| {
-            let check = "for (p in c('jsonlite', 'ggplot2')) loadNamespace(p)";
-            let ran = Command::new(r).args(["--vanilla", "-e", check]).status();
-            ran.is_ok_and(|exit| exit.success())
-        });
-        if r.is_none() {
-            eprintln!("skipping the image comparison: no R with jsonlite and ggplot2");
+        let Some(r) = crate::agents::find("Rscript") else {
+            skips::test(skips::r());
+            return;
+        };
+        if !r_has(&r, &["jsonlite", "ggplot2"]) {
             return;
         }
         let dir = tempfile::tempdir().unwrap();

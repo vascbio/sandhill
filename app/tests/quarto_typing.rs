@@ -118,7 +118,6 @@ fn keys(s: &mut Screen, what: &str, letters: &str, between: Duration) {
 #[ignore = "measures; run it by hand"]
 fn typing_in_a_page_of_300_chunks() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -126,7 +125,6 @@ fn typing_in_a_page_of_300_chunks() {
     let home = root.join("home");
     fs::create_dir_all(&home).unwrap();
     let Some(python) = support::python_kernel(&home) else {
-        eprintln!("skipping: the test Python cannot import ipykernel");
         return;
     };
     let project = root.join("project");

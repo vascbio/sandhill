@@ -35,14 +35,12 @@ fn assert_full_offer(app: &Headless, prompt: &str) {
 #[test]
 fn a_missing_package_is_offered_in_the_bar_and_under_its_error() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     if support::python_kernel(&home).is_none() {
-        eprintln!("skipping: python3 cannot import ipykernel");
         return;
     }
     let state = dir.path().join("state");

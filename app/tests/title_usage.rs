@@ -33,7 +33,6 @@ fn edges(s: &nsh_testing::Screen, selector: &str) -> (f32, f32) {
 #[test]
 fn the_ai_usage_shows_in_the_title_bar_over_the_right_column() {
     let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
-        eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
     let temp = common::tempdir().unwrap();

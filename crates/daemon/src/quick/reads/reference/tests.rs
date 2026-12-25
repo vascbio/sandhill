@@ -1,5 +1,6 @@
 use super::*;
 use crate::quick::test_common::tempdir;
+use sandhill_proto::skips;
 use std::io::BufReader;
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -396,6 +397,17 @@ pub(in crate::quick::reads) fn tool(name: &str) -> Option<PathBuf> {
     candidate.or_else(|| crate::agents::find(name))
 }
 
+/// The programs a test runs, or says that it was skipped.
+#[track_caller]
+pub(in crate::quick::reads) fn tools<const N: usize>(names: [&str; N]) -> Option<[PathBuf; N]> {
+    let found = names.map(tool);
+    for (name, _) in names.iter().zip(&found).filter(|(_, at)| at.is_none()) {
+        skips::test(skips::program(name));
+    }
+    let found: Option<Vec<_>> = found.into_iter().collect();
+    found?.try_into().ok()
+}
+
 pub(in crate::quick::reads) fn serve_fixture(root: &Path) -> (ReadsReferencePlan, JoinHandle<()>) {
     let transcript = fs::read(Path::new(FIXTURE).join("transcripts.fa")).unwrap();
     let gtf = fs::read(Path::new(FIXTURE).join("annotation.gtf")).unwrap();
@@ -426,8 +438,7 @@ pub(in crate::quick::reads) fn serve_fixture(root: &Path) -> (ReadsReferencePlan
 
 #[test]
 fn two_analyses_share_one_download_and_index_build() {
-    let Some(salmon) = tool("salmon") else {
-        eprintln!("skipping: Salmon is missing");
+    let Some([salmon]) = tools(["salmon"]) else {
         return;
     };
     let dir = tempdir().unwrap();
@@ -520,7 +531,7 @@ fn custom_genome_and_gtf_supply_spliced_transcripts_and_symbols() {
     assert!(map.contains("gene_name \"Second\"; gene_type \"rRNA\";"));
 
     let Some(salmon) = tool("salmon") else {
-        eprintln!("skipping the full custom index: Salmon is missing");
+        skips::part("the full custom index", skips::program("salmon"));
         return;
     };
     let plan = plan_selection(
@@ -612,8 +623,7 @@ fn ensembl_file(url: &str, name: &str, bytes: &[u8], role: Role) -> ReadsReferen
 
 #[test]
 fn an_ensembl_release_uses_the_same_download_and_build_lock() {
-    let Some(salmon) = tool("salmon") else {
-        eprintln!("skipping the Ensembl index: Salmon is missing");
+    let Some([salmon]) = tools(["salmon"]) else {
         return;
     };
     let dir = tempdir().unwrap();

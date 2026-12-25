@@ -10,7 +10,7 @@ use common::daemon::{TestDaemon, have_kernel};
 use std::time::Duration;
 
 use sandhill_proto::client::Client;
-use sandhill_proto::{Call, EVENT_RUN_FINISHED, HelpTopics, RunStarted};
+use sandhill_proto::{Call, EVENT_RUN_FINISHED, HelpTopics, RunStarted, skips};
 
 const TIMEOUT: Duration = Duration::from_secs(90);
 
@@ -71,11 +71,7 @@ async fn left_no_trace(client: &Client, session: &str) {
 
 #[tokio::test]
 async fn r_help_is_searched_read_and_packages_listed() {
-    let kernel = if have_kernel("ark").await {
-        "ark"
-    } else if have_kernel("ir").await {
-        "ir"
-    } else {
+    let Some(kernel) = common::any_kernel(&["ark", "ir"]).await else {
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -124,7 +120,7 @@ async fn r_help_is_searched_read_and_packages_listed() {
     .unwrap()
     .unwrap();
     if grid.vignettes.is_empty() {
-        eprintln!("skipping vignettes: this R has none built for grid");
+        skips::part("vignettes", "R has none built for grid");
     } else {
         let intro = grid.vignettes.iter().find(|v| v.name == "grid");
         let intro = intro.expect("grid's own vignette");
@@ -318,7 +314,7 @@ async fn python_help_is_searched_read_and_packages_listed() {
     )
     .await;
     if !probe.contains("PANDAS") {
-        eprintln!("skipping: pandas is not installed for python3");
+        skips::test(skips::python_packages("pandas"));
         return;
     }
 
@@ -414,11 +410,7 @@ async fn python_help_is_searched_read_and_packages_listed() {
 
 #[tokio::test]
 async fn r_updates_come_from_the_repositories() {
-    let kernel = if have_kernel("ark").await {
-        "ark"
-    } else if have_kernel("ir").await {
-        "ir"
-    } else {
+    let Some(kernel) = common::any_kernel(&["ark", "ir"]).await else {
         return;
     };
     // A repository of its own, with a jsonlite (which IRkernel needs) newer than any.

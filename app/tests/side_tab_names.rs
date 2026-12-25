@@ -77,7 +77,6 @@ enum Shows {
 #[test]
 fn the_picked_side_tab_names_its_pane_and_gives_way_when_narrow() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

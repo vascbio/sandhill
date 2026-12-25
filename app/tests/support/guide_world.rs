@@ -104,22 +104,23 @@ fn ran_with() -> QuickDeSettings {
 pub const CELL_MARKERS: &str = "results/sc_markers.csv";
 
 /// The packages the Guide reads a table with.
-const TABLE_PACKAGES: &str = "'IRkernel', 'jsonlite'";
+const TABLE_PACKAGES: &[&str] = &["IRkernel", "jsonlite"];
 /// Those single-cell's steps up to the markers use.
-const CELL_PACKAGES: &str = "'IRkernel', 'jsonlite', 'Matrix', 'Seurat', 'SeuratObject', 'scop', \
-     'scDblFinder', 'ggplot2', 'geomtextpath', 'patchwork', 'proxyC', 'ggsci', 'PubOmixR'";
-
-/// R's path, when it has the packages.
-fn r_with_packages(home: &Path, packages: &str) -> Option<PathBuf> {
-    let check = format!(
-        "p <- c({packages}); \
-         ok <- vapply(p, function(x) nzchar(system.file(package = x)), TRUE); \
-         if (all(ok)) cat(file.path(R.home('bin'), 'R'))"
-    );
-    let output = super::interpreter_probe("Rscript", &["--vanilla", "-e", &check], home)?;
-    let r = PathBuf::from(String::from_utf8(output.stdout).ok()?.trim());
-    r.is_absolute().then_some(r)
-}
+const CELL_PACKAGES: &[&str] = &[
+    "IRkernel",
+    "jsonlite",
+    "Matrix",
+    "Seurat",
+    "SeuratObject",
+    "scop",
+    "scDblFinder",
+    "ggplot2",
+    "geomtextpath",
+    "patchwork",
+    "proxyC",
+    "ggsci",
+    "PubOmixR",
+];
 
 pub struct World {
     pub dir: crate::common::TempDir,
@@ -199,10 +200,7 @@ pub fn chip_world(agent: &str, chip: ChipChoice) -> Option<World> {
 /// with, only a plain Python kernel for notebooks: its record says that the
 /// steps up to the markers ran, with a small markers' table.
 pub fn cells_world(agent: &str, language: GuidedLanguage) -> Option<World> {
-    let Some(matrix) = super::recovery::pbmc3k() else {
-        eprintln!("skipping: no local PBMC3k 10x matrix (SANDHILL_PBMC3K_MATRIX)");
-        return None;
-    };
+    let matrix = super::recovery::pbmc3k()?;
     world_with(agent, true, &Study::Cells(matrix, language, None))
 }
 
@@ -210,10 +208,7 @@ pub fn cells_world(agent: &str, language: GuidedLanguage) -> Option<World> {
 /// pinned environment `SANDHILL_TEST_OMICVERSE_ENV` names, only read.
 pub fn omicverse_world(agent: &str) -> Option<World> {
     let python = crate::common::pinned_python("SANDHILL_TEST_OMICVERSE_ENV")?;
-    let Some(matrix) = super::recovery::pbmc3k() else {
-        eprintln!("skipping: no local PBMC3k 10x matrix (SANDHILL_PBMC3K_MATRIX)");
-        return None;
-    };
+    let matrix = super::recovery::pbmc3k()?;
     let study = Study::Cells(matrix, GuidedLanguage::Python, Some(python));
     world_with(agent, true, &study)
 }
@@ -249,14 +244,13 @@ fn peaks_library(r: &Path, root: &Path, home: &Path) -> Option<PathBuf> {
          'org.Hs.eg.db', 'tibble', 'patchwork'); \
          has <- function(x) requireNamespace(x, quietly = TRUE); \
          missing <- p[!vapply(p, has, TRUE)]; \
-         if (length(missing)) stop(paste(missing, collapse = ', ')); \
-         cat(if (has('ChIPseeker')) 'whole' else 'stand-in')";
+         cat(if (length(missing)) paste(c('MISSING', missing), collapse = ' ') \
+         else if (has('ChIPseeker')) 'whole' else 'stand-in')";
     let library = root.join("r-library");
     std::fs::create_dir_all(&library).unwrap();
-    let found = super::interpreter_probe("Rscript", &["--vanilla", "-e", check], home)?;
-    if !found.status.success() {
-        let said = String::from_utf8_lossy(&found.stderr);
-        eprintln!("skipping: R lacks packages of the steps after the peaks: {said}");
+    let found = super::interpreter_probe("Rscript", &["--vanilla", "-e", check], home)
+        .expect("the R found just before");
+    if crate::common::r_said_missing(&String::from_utf8_lossy(&found.stdout)) {
         return None;
     }
     if found.stdout == b"stand-in" {
@@ -290,7 +284,6 @@ fn peaks_library(r: &Path, root: &Path, home: &Path) -> Option<PathBuf> {
 
 pub fn world_with(agent: &str, signed_in: bool, study: &Study) -> Option<World> {
     let (Some(exe), Some(python)) = (super::sandhilld(), crate::common::python()) else {
-        eprintln!("skipping: build sandhilld and install the test Python first");
         return None;
     };
     let dir = crate::common::tempdir().unwrap();
@@ -326,10 +319,7 @@ pub fn world_with(agent: &str, signed_in: bool, study: &Study) -> Option<World> 
         Study::Cells(_, GuidedLanguage::R, _) => CELL_PACKAGES,
         _ => TABLE_PACKAGES,
     };
-    let Some(r) = r_with_packages(&home, packages) else {
-        eprintln!("skipping: no R with {packages}");
-        return None;
-    };
+    let r = super::r_with(packages, &home)?;
     let isolated_r = std::env::var_os("SANDHILL_TEST_R_LIBS");
     let library = match study {
         Study::Peaks(_) => Some(peaks_library(&r, &root, &home)?),
@@ -438,10 +428,7 @@ pub fn world_with(agent: &str, signed_in: bool, study: &Study) -> Option<World> 
 /// A `python3` kernel for a Python Guide's notebooks. The test Python has no
 /// pandas, so the kernel gets a small one of its own that reads a CSV's rows.
 fn notebook_python(home: &Path) -> Option<()> {
-    if super::python_kernel(home).is_none() {
-        eprintln!("skipping: the test Python has no ipykernel");
-        return None;
-    }
+    super::python_kernel(home)?;
     let modules = home.join("modules");
     std::fs::create_dir_all(&modules).unwrap();
     std::fs::write(

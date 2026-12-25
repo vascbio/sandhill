@@ -9,7 +9,7 @@ use common::daemon::TestDaemon;
 
 use std::path::Path;
 
-use sandhill_proto::{GitAction, GitStatus};
+use sandhill_proto::{GitAction, GitStatus, skips};
 
 /// Runs git directly, as the user would in a terminal.
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -42,7 +42,7 @@ async fn a_repository_is_made_changed_committed_and_pushed() {
         .output()
         .is_err()
     {
-        eprintln!("skipping: git is not installed");
+        skips::test(skips::program("git"));
         return;
     }
     let dir = common::tempdir().unwrap();

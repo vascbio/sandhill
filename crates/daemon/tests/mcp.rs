@@ -207,11 +207,7 @@ async fn agents_hear_when_their_code_waits_for_input() {
 
 #[tokio::test]
 async fn agents_see_r_data_frames() {
-    let kernel = if have_kernel("ark").await {
-        "ark"
-    } else if have_kernel("ir").await {
-        "ir"
-    } else {
+    let Some(kernel) = common::any_kernel(&["ark", "ir"]).await else {
         return;
     };
     let dir = common::tempdir().unwrap();

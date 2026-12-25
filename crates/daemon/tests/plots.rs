@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use sandhill_proto::client::Client;
 use sandhill_proto::{
-    BLOB_KEY, Call, CellRef, EVENT_RUN_FINISHED, FileWritten, PlotRedraw, RunStarted,
+    BLOB_KEY, Call, CellRef, EVENT_RUN_FINISHED, FileWritten, PlotRedraw, RunStarted, skips,
 };
 
 const TIMEOUT: Duration = Duration::from_secs(90);
@@ -152,10 +152,7 @@ async fn r_plots_show_up() {
     let dir = common::tempdir().unwrap();
     let daemon = TestDaemon::start(dir.path()).await;
     let mut client = daemon.client().await;
-    for kernel in ["ark", "ir"] {
-        if !have_kernel(kernel).await {
-            continue;
-        }
+    for kernel in common::installed(&["ark", "ir"]).await {
         let session = client.start_session(kernel, None).await.unwrap().id;
         run(&mut client, &session, "x <- 1:10", None, None, false).await;
         run(&mut client, &session, "plot(x, x^2)", None, None, false).await;
@@ -188,7 +185,10 @@ async fn r_plots_show_up() {
         );
         let stdout = run(&mut client, &session, &show_image, None, None, false).await;
         if stdout.contains("IRdisplay unavailable") {
-            eprintln!("skipping explicit display dimensions: IRdisplay unavailable in {kernel}");
+            skips::part(
+                format!("a size of its own in {kernel}"),
+                skips::r_packages("IRdisplay"),
+            );
         } else {
             let plots = client.session_plots(&session, Some(1)).await.unwrap().plots;
             assert_eq!(plots[0].code, show_image, "{kernel}");
@@ -272,12 +272,7 @@ fn png_size(path: &Path) -> (u32, u32) {
 
 #[tokio::test]
 async fn plots_are_drawn_again_at_a_new_size() {
-    let mut kernels = Vec::new();
-    for kernel in ["python3", "ark", "ir"] {
-        if have_kernel(kernel).await {
-            kernels.push(kernel);
-        }
-    }
+    let kernels = common::installed(&["python3", "ark", "ir"]).await;
     let dir = common::tempdir().unwrap();
     let daemon = TestDaemon::start(dir.path()).await;
     let mut client = daemon.client().await;
@@ -307,7 +302,7 @@ async fn plots_are_drawn_again_at_a_new_size() {
                 .lines()
                 .any(|line| line == "matplotlib is not installed")
         {
-            eprintln!("skipping Python: matplotlib is not installed");
+            skips::part("Python's plots", skips::python_packages("matplotlib"));
             client.shutdown(&session).await.unwrap();
             continue;
         }
@@ -473,10 +468,7 @@ async fn pdf_data_can_be_rasterized() {
     let dir = common::tempdir().unwrap();
     let daemon = TestDaemon::start(dir.path()).await;
     let mut client = daemon.client().await;
-    for kernel in ["python3", "ark", "ir"] {
-        if !have_kernel(kernel).await {
-            continue;
-        }
+    for kernel in common::installed(&["python3", "ark", "ir"]).await {
         let session = client.start_session(kernel, None).await.unwrap().id;
         if kernel == "python3" {
             let available = run(
@@ -489,7 +481,7 @@ async fn pdf_data_can_be_rasterized() {
             )
             .await;
             if !available.contains("SANDHILL_MATPLOTLIB=True") {
-                eprintln!("skipping Python: matplotlib is not installed");
+                skips::part("Python's plots", skips::python_packages("matplotlib"));
                 client.shutdown(&session).await.unwrap();
                 continue;
             }
@@ -571,10 +563,7 @@ async fn r_plots_show_under_their_cell() {
     let dir = common::tempdir().unwrap();
     let daemon = TestDaemon::start(dir.path()).await;
     let mut client = daemon.client().await;
-    for kernel in ["ark", "ir"] {
-        if !have_kernel(kernel).await {
-            continue;
-        }
+    for kernel in common::installed(&["ark", "ir"]).await {
         let session = client.start_session(kernel, None).await.unwrap().id;
         let file = dir.path().join(format!("{kernel}.qmd"));
         let cell = CellRef {
@@ -658,14 +647,9 @@ async fn retina_figures_show_and_can_be_drawn_again() {
     let dir = common::tempdir().unwrap();
     let daemon = TestDaemon::start(dir.path()).await;
     let mut client = daemon.client().await;
-    let matplotlib = common::python().is_some_and(|python| {
-        common::python_command(&python)
-            .args(["-c", "from importlib.util import find_spec; import sys; sys.exit(find_spec('matplotlib') is None)"])
-            .status()
-            .is_ok_and(|s| s.success())
-    });
+    let matplotlib =
+        common::python().is_some_and(|python| common::python_has(&python, &["matplotlib"]));
     if !matplotlib {
-        eprintln!("skipping: matplotlib is not installed");
         return;
     }
     let session = client.start_session("python3", None).await.unwrap().id;

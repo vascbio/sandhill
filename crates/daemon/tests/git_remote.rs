@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use base64::Engine;
 use sandhill_daemon::{Daemon, DaemonOptions, StateDir};
 use sandhill_proto::client::Client;
-use sandhill_proto::{Call, GitAction, GitSide};
+use sandhill_proto::{Call, GitAction, GitSide, skips};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, UnixListener};
@@ -82,7 +82,7 @@ async fn branches_are_rebased_tags_pushed_and_passwords_asked_for() {
         .output()
         .is_err()
     {
-        eprintln!("skipping: git is not installed");
+        skips::test(skips::program("git"));
         return;
     }
     let dir = common::tempdir().unwrap();

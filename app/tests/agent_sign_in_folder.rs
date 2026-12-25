@@ -62,7 +62,6 @@ fn running(pid: &str) -> bool {
 #[test]
 fn claude_codes_sign_in_finishes_at_the_folder_question_unanswered() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

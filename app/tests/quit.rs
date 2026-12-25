@@ -3,7 +3,6 @@
 
 #![cfg(target_os = "macos")]
 
-use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -15,15 +14,9 @@ mod support;
 
 #[test]
 fn quit_from_the_card_with_clean_and_edited_tabs() {
-    let exe = std::env::var_os("SANDHILL_DAEMON")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
-        });
-    if !exe.exists() {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
+    let Some(exe) = support::sandhilld() else {
         return;
-    }
+    };
     let dir = common::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let home = root.join("home");

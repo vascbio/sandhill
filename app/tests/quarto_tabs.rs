@@ -136,7 +136,6 @@ fn open_folder(app: &mut Headless, folder: &str) {
 #[test]
 fn a_quarto_page_is_as_it_was_left_after_another_tab() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

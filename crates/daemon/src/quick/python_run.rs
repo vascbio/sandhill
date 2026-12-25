@@ -147,7 +147,6 @@ mod tests {
     #[test]
     fn python_takes_results_that_a_link_leads_to() {
         let Some(python) = crate::test_runtime::python() else {
-            eprintln!("skipping: no test Python");
             return;
         };
         let source = include_str!("../../assets/quick/python_figures.py");

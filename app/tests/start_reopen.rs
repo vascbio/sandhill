@@ -106,7 +106,6 @@ fn restricted_if_asked(app: &mut Headless, name: &str, shown: &str) {
 #[test]
 fn the_last_quits_projects_are_first_in_welcomes_recent_none_reopened() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

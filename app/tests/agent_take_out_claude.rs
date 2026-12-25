@@ -207,7 +207,6 @@ fn end_claude(app: &mut Headless, bin: &Path, terminals: &Path, wait: Duration) 
 #[test]
 fn claude_code_takes_turns_out_by_keys_and_again_when_it_starts_again() {
     let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
-        eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
     let temp = common::tempdir().unwrap();

@@ -59,7 +59,6 @@ fn sent(bin: &Path) -> Vec<String> {
 #[test]
 fn shift_return_starts_a_new_line_and_return_sends_every_line() {
     let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
-        eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
     let temp = common::tempdir().unwrap();

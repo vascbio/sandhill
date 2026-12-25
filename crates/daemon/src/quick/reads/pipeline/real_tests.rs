@@ -17,6 +17,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use sandhill_proto::{
     PIPELINE_PARAMS, PIPELINE_RESULTS, PipelineFailureKind, PipelineSampleStage, PipelineStage,
+    skips,
 };
 
 use super::events::{TaskState, TraceReader, read_progress};
@@ -25,11 +26,19 @@ use super::tests::{KEPT, approve, project};
 use super::*;
 use crate::quick::test_common::tempdir;
 
+/// The folder with a Nextflow and a Java to run, or says that the test was
+/// skipped.
+#[track_caller]
 pub(super) fn prefix() -> Option<PathBuf> {
-    let prefix = PathBuf::from(std::env::var_os("SANDHILL_NEXTFLOW_TEST_PREFIX")?);
-    (crate::own_env::executable(&prefix.join("bin/nextflow"))
-        && crate::own_env::executable(&prefix.join("lib/jvm/bin/java")))
-    .then_some(prefix)
+    let prefix = std::env::var_os("SANDHILL_NEXTFLOW_TEST_PREFIX").map(PathBuf::from);
+    let prefix = prefix.filter(|prefix| {
+        crate::own_env::executable(&prefix.join("bin/nextflow"))
+            && crate::own_env::executable(&prefix.join("lib/jvm/bin/java"))
+    });
+    if prefix.is_none() {
+        skips::test("no Nextflow and Java for tests (SANDHILL_NEXTFLOW_TEST_PREFIX)");
+    }
+    prefix
 }
 
 fn tiny() -> PathBuf {
@@ -62,13 +71,9 @@ struct Real {
     work: Work,
 }
 
+#[track_caller]
 fn real(align_seconds: u32) -> Option<Real> {
-    let Some(prefix) = prefix() else {
-        eprintln!(
-            "skipping the real Nextflow check: set SANDHILL_NEXTFLOW_TEST_PREFIX to a folder with Nextflow and Java"
-        );
-        return None;
-    };
+    let prefix = prefix()?;
     let dir = tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let project = project(&root);
@@ -309,11 +314,10 @@ fn the_disk_watch_stops_a_real_run_that_continues_later() {
 #[test]
 fn nf_cores_stub_run_accepts_sandhills_files() {
     if std::env::var_os("SANDHILL_NFCORE_STUB").is_none() {
-        eprintln!("skipping nf-core's stub run: set SANDHILL_NFCORE_STUB=1 (needs the network)");
+        skips::test(skips::asked("nf-core's stub runs", "SANDHILL_NFCORE_STUB"));
         return;
     }
     let Some(prefix) = prefix() else {
-        eprintln!("skipping nf-core's stub run: set SANDHILL_NEXTFLOW_TEST_PREFIX");
         return;
     };
     let dir = tempdir().unwrap();

@@ -5,12 +5,11 @@ use sandhill_daemon::kernelspecs::Search;
 use sandhill_proto::{
     EVENT_RUN_FINISHED, GuidedPythonPinState, GuidedPythonReadiness, GuidedStatus, GuidedStepId,
     SC_PYTHON_CLUSTERED, SC_PYTHON_FILTERED, SC_PYTHON_NAMED, SC_PYTHON_NORMALISED, ScClusterName,
-    ScPathwaySpecies, ScPythonClustering, ScPythonCutoffs, ScPythonNormalisation, ScSample,
+    ScPathwaySpecies, ScPythonClustering, ScPythonCutoffs, ScPythonNormalisation, ScSample, skips,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-const PIN: &str = "sandhill-omicverse";
 const WAIT: Duration = Duration::from_secs(180);
 const OFFLINE: &str = include_str!("../fixtures/guided_python_offline.py");
 
@@ -34,10 +33,9 @@ async fn study(place: &TestPlace, python: &Path) -> Option<MockGeo> {
     .unwrap()
     .unwrap();
     if output.status.code() == Some(77) {
-        eprintln!(
-            "skipping Python GEO Guide: {PIN}: {}",
-            String::from_utf8_lossy(&output.stdout).trim()
-        );
+        skips::test(skips::python_packages(String::from_utf8_lossy(
+            &output.stdout,
+        )));
         return None;
     }
     assert!(
@@ -167,14 +165,11 @@ async fn geo_tenx_python_runs_through_report_and_keeps_the_edited_report() {
         .await
         .unwrap();
     let Some(selected) = &ready.selected else {
-        eprintln!("skipping Python GEO Guide: no usable kernel in {PIN}");
+        skips::test(skips::python_packages("ipykernel"));
         return;
     };
     if !selected.missing_packages.is_empty() {
-        eprintln!(
-            "skipping Python GEO Guide: {PIN} is missing {}",
-            selected.missing_packages.join(", ")
-        );
+        skips::test(skips::python_packages(selected.missing_packages.join(", ")));
         return;
     }
     assert_eq!(ready.pinned.state, GuidedPythonPinState::Ready, "{ready:?}");
@@ -381,8 +376,9 @@ async fn geo_tenx_python_runs_through_report_and_keeps_the_edited_report() {
         assert!(!pathways.figures.is_empty());
         true
     } else {
-        eprintln!(
-            "skipping Python GEO Pathways: set SANDHILL_PATHWAY_REFERENCE_DIR to the local GO biological process 2021 file"
+        skips::part(
+            "Pathways",
+            skips::data("GO gene sets", "SANDHILL_PATHWAY_REFERENCE_DIR"),
         );
         false
     };
@@ -414,7 +410,7 @@ async fn geo_tenx_python_runs_through_report_and_keeps_the_edited_report() {
     assert_eq!(fs::read_to_string(root.join("report.qmd")).unwrap(), edited);
 
     if sandhill_daemon::preview::find_quarto(&Search::from_env()).is_none() {
-        eprintln!("skipping Python GEO HTML render: Quarto is not installed");
+        skips::part("the page", skips::program("Quarto"));
         client.shutdown(id).await.unwrap();
         return;
     }

@@ -21,14 +21,22 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+use sandhill_proto::skips;
+
 /// Finds the test daemon. Cargo normally supplies its path through `app/.cargo/config.toml`.
+/// If it wasn't built, says that the test was skipped.
+#[track_caller]
 pub fn sandhilld() -> Option<PathBuf> {
     let path = std::env::var_os("SANDHILL_DAEMON")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
         });
-    path.exists().then_some(path)
+    if !path.exists() {
+        skips::test(skips::daemon());
+        return None;
+    }
+    Some(path)
 }
 
 /// Points the app at the isolated daemon and gives its attach helper the
@@ -78,8 +86,17 @@ pub fn app_config(width: f32, height: f32) -> nsh_engine::EngineConfig {
     config
 }
 
-/// Ark, when R is installed too.
+/// Ark, when R is installed too. If not, says that the test was skipped.
+#[track_caller]
 pub fn ark() -> Option<PathBuf> {
+    let found = find_ark();
+    if found.is_none() {
+        skips::test(skips::kernel("ark"));
+    }
+    found
+}
+
+pub fn find_ark() -> Option<PathBuf> {
     let r = Command::new("R")
         .arg("--version")
         .stdout(Stdio::null())
@@ -88,6 +105,28 @@ pub fn ark() -> Option<PathBuf> {
     let found = Command::new("which").arg("ark").output().ok()?;
     (r && found.status.success())
         .then(|| PathBuf::from(String::from_utf8_lossy(&found.stdout).trim()))
+}
+
+/// R itself, when it has these packages (only looked for, not loaded). If
+/// not, says that the test was skipped.
+#[track_caller]
+pub fn r_with(packages: &[&str], home: &Path) -> Option<PathBuf> {
+    let check = "p <- commandArgs(TRUE); has <- function(x) nzchar(system.file(package = x)); \
+                 cat(file.path(R.home('bin'), 'R'), p[!vapply(p, has, TRUE)], sep = '\\n')";
+    let args = [&["--vanilla", "-e", check], packages].concat();
+    let said = interpreter_probe("Rscript", &args, home)
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok());
+    let Some((r, lacks)) = said.as_ref().map(|s| s.split_once('\n').unwrap_or((s, ""))) else {
+        skips::test(skips::r());
+        return None;
+    };
+    if !lacks.trim().is_empty() {
+        let lacks: Vec<&str> = lacks.lines().collect();
+        skips::test(skips::r_packages(lacks.join(", ")));
+        return None;
+    }
+    Some(PathBuf::from(r))
 }
 
 /// Registers a test kernel under its own name.
@@ -118,12 +157,24 @@ pub fn interpreter_probe(program: impl AsRef<OsStr>, args: &[&str], home: &Path)
     })
 }
 
-/// Gives the daemon a `python3` kernel backed by the exact Python we probe.
-/// The daemon gets `home/jupyter` as JUPYTER_PATH, ahead of other registrations.
+/// Gives the daemon a `python3` kernel backed by the exact Python we probe,
+/// or says that the test was skipped.
+#[track_caller]
 pub fn python_kernel(home: &Path) -> Option<PathBuf> {
-    let python = crate::common::python()?;
-    let output = interpreter_probe(&python, &["-IB", "-c", "import ipykernel"], home)?;
-    if !output.status.success() {
+    crate::common::python()?;
+    let kernel = find_python_kernel(home);
+    if kernel.is_none() {
+        skips::test(skips::python_packages("ipykernel"));
+    }
+    kernel
+}
+
+/// The same for a test that goes on without it. The daemon gets
+/// `home/jupyter` as JUPYTER_PATH, ahead of other registrations.
+pub fn find_python_kernel(home: &Path) -> Option<PathBuf> {
+    let python = crate::common::find_python()?;
+    let output = interpreter_probe(&python, &["-IB", "-c", "import ipykernel"], home);
+    if !output.is_some_and(|output| output.status.success()) {
         return None;
     }
     let kernel = home.join("jupyter/kernels/python3");

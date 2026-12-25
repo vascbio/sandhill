@@ -795,7 +795,7 @@ mod tests {
     #[test]
     fn unit_tests_find_no_agent_of_this_computer() {
         for agent in &AGENTS {
-            let named = crate::test_runtime::real_agent(agent.kind).map(|(_, path)| path);
+            let named = crate::test_runtime::named_agent(agent.kind);
             assert_eq!(find(agent.program), named);
         }
     }

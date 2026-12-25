@@ -13,7 +13,7 @@
 
 #![cfg(target_os = "macos")]
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use nsh_testing::Headless;
@@ -30,23 +30,6 @@ const PACKAGES: &[&str] = &["IRkernel", "jsonlite"];
 
 /// The count table's variable in R, named after its file.
 const TABLE: &str = "hasmc_counts";
-
-/// R's path, when it has every package the test needs.
-fn r_with_packages(home: &Path) -> Option<PathBuf> {
-    let check = format!(
-        "p <- c({}); ok <- vapply(p, function(x) nzchar(system.file(package = x)), TRUE); \
-         if (all(ok)) cat(file.path(R.home('bin'), 'R'))",
-        PACKAGES
-            .iter()
-            .map(|p| format!("'{p}'"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
-    let output = support::interpreter_probe("Rscript", &["--vanilla", "-e", &check], home)?;
-    let r = String::from_utf8(output.stdout).ok()?;
-    let r = PathBuf::from(r.trim());
-    r.is_absolute().then_some(r)
-}
 
 /// The project's running sessions, oldest first.
 fn sessions(socket: &Path, project: &str) -> Vec<SessionInfo> {
@@ -118,7 +101,6 @@ fn broken(app: &Headless) -> Vec<String> {
 #[test]
 fn a_notebook_run_leaves_the_guide_and_its_table_in_its_own_r() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -127,8 +109,7 @@ fn a_notebook_run_leaves_the_guide_and_its_table_in_its_own_r() {
     for folder in [&home, &lab] {
         std::fs::create_dir_all(folder).unwrap();
     }
-    let Some(r) = r_with_packages(&home) else {
-        eprintln!("skipping: no R with {}", PACKAGES.join(", "));
+    let Some(r) = support::r_with(PACKAGES, &home) else {
         return;
     };
     // The Guide's R and the notebook's: IRkernel, registered in the test's

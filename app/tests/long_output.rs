@@ -52,11 +52,9 @@ fn latest(screen: &nsh_testing::Screen) -> usize {
 #[test]
 fn a_long_output_is_drawn_in_pieces_and_copies_whole() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let Some(python) = common::python_with_ipykernel() else {
-        eprintln!("skipping: no Python with ipykernel");
         return;
     };
     let temp = common::tempdir().unwrap();

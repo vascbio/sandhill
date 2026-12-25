@@ -23,7 +23,7 @@ use sandhill_proto::{
     GuidedLanguage, GuidedReportWritten, Known, QuickCard, QuickComparison, QuickCutoffs,
     QuickDeBatch, QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput, QuickDeSettings,
     QuickFactor, QuickRequest, QuickResult, QuickSettings, QuickTableKind, QuickValues,
-    SessionInfo, TrustedFolder, geo_group_names,
+    SessionInfo, TrustedFolder, geo_group_names, skips,
 };
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -578,7 +578,7 @@ fn mouse_study() -> Study {
 fn mouse_checks_enabled() -> bool {
     let enabled = std::env::var("SANDHILL_GEO_MOUSE").as_deref() == Ok("1");
     if !enabled {
-        eprintln!("skipping manual mouse GEO check: set SANDHILL_GEO_MOUSE=1");
+        skips::test(skips::asked("the mouse check runs", "SANDHILL_GEO_MOUSE"));
     }
     enabled
 }
@@ -3099,10 +3099,7 @@ async fn r_kernel_with_mouse_symbols(home: &Path, check_mouse_symbols: bool) -> 
     let details = match details {
         Ok(output) => output,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            eprintln!(
-                "skipping the GEO R analysis: cannot find {}",
-                rscript.display()
-            );
+            skips::test(skips::r());
             return None;
         }
         Err(error) => panic!("cannot run {}: {error}", rscript.display()),
@@ -3151,10 +3148,7 @@ async fn r_kernel_with_mouse_symbols(home: &Path, check_mouse_symbols: bool) -> 
         .filter(|name| matches!(*name, "IRkernel" | "jsonlite"))
         .collect();
     if !missing_core.is_empty() {
-        eprintln!(
-            "skipping the GEO R analysis: R lacks {}",
-            missing_core.join(", ")
-        );
+        skips::test(skips::r_packages(missing_core.join(", ")));
         return None;
     }
     let spec = home.join("jupyter/kernels/ir");
@@ -3247,7 +3241,10 @@ async fn mouse_geo_counts_use_installed_entrez_symbols_and_report_the_package() 
         assert!(loaded.facts["column"].is_null());
         assert!(loaded.facts["package"].is_null());
         assert!(source.is_none());
-        eprintln!("skipping mouse GEO symbol mapping: R lacks AnnotationDbi or {MOUSE_PACKAGE}");
+        skips::part(
+            "mouse gene symbols",
+            skips::r_packages(format!("AnnotationDbi or {MOUSE_PACKAGE}")),
+        );
         return;
     }
 
@@ -3355,7 +3352,7 @@ async fn check_r_steps(client: &Client, folder: &str, r: &RKernel) {
         assert!(readout["millions"].as_f64().unwrap() > 0.0);
     }
     if !r.has_deseq2 {
-        eprintln!("skipping GEO changed genes: R lacks DESeq2");
+        skips::part("changed genes", skips::r_packages("DESeq2"));
         return;
     }
 
@@ -3431,7 +3428,7 @@ async fn check_r_steps(client: &Client, folder: &str, r: &RKernel) {
 #[tokio::test]
 async fn live_geo_lookup_and_download() {
     if std::env::var("SANDHILL_GEO_LIVE").as_deref() != Ok("1") {
-        eprintln!("skipping live GEO: set SANDHILL_GEO_LIVE=1 to download from NCBI");
+        skips::test(skips::asked("downloads from NCBI run", "SANDHILL_GEO_LIVE"));
         return;
     }
     let place = TestPlace::new();
@@ -3501,6 +3498,8 @@ async fn live_geo_lookup_and_download() {
     assert_eq!(factor.levels, [BRAIN_CONTROL, GLIOBLASTOMA]);
     if let Some(r) = r {
         check_r_steps(&client, &folder, &r).await;
+    } else {
+        skips::went_on();
     }
 }
 
@@ -3578,7 +3577,7 @@ async fn check_author_r_steps(client: &Client, folder: &str, r: &RKernel) {
         assert!(readout["millions"].as_f64().unwrap() > 0.0);
     }
     if !r.has_deseq2 {
-        eprintln!("skipping the authors' changed genes: R lacks DESeq2");
+        skips::part("changed genes", skips::r_packages("DESeq2"));
         return;
     }
 
@@ -3663,9 +3662,7 @@ async fn authors_counts_go_through_quality_and_changed_genes() {
 #[tokio::test]
 async fn live_geo_authors_counts() {
     if std::env::var("SANDHILL_GEO_LIVE").as_deref() != Ok("1") {
-        eprintln!(
-            "skipping live GEO authors' counts: set SANDHILL_GEO_LIVE=1 to download from NCBI"
-        );
+        skips::test(skips::asked("downloads from NCBI run", "SANDHILL_GEO_LIVE"));
         return;
     }
     let place = TestPlace::new();
@@ -3721,6 +3718,8 @@ async fn live_geo_authors_counts() {
     assert!(counts.rows.iter().any(|row| row[0] == "ENSG00000000003"));
     if let Some(r) = r {
         check_author_r_steps(&client, &folder, &r).await;
+    } else {
+        skips::went_on();
     }
 }
 
@@ -4150,13 +4149,13 @@ async fn geo_tenx_r_sets_aside_non_gene_expression_rows() {
         .await
     {
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
-            eprintln!("Skipping the 10x reader check: Rscript is not installed.");
+            skips::part("R's 10x reader", skips::r());
             return;
         }
         result => result.unwrap(),
     };
     if output.status.code() == Some(77) {
-        eprintln!("Skipping the 10x reader check: R's Matrix package is not installed.");
+        skips::part("R's 10x reader", skips::r_packages("Matrix"));
         return;
     }
     assert!(
@@ -4169,7 +4168,7 @@ async fn geo_tenx_r_sets_aside_non_gene_expression_rows() {
 #[tokio::test]
 async fn live_geo_single_cell() {
     if std::env::var("SANDHILL_GEO_LIVE").as_deref() != Ok("1") {
-        eprintln!("Skipping live 10x GEO: set SANDHILL_GEO_LIVE=1 to download from NCBI.");
+        skips::test(skips::asked("downloads from NCBI run", "SANDHILL_GEO_LIVE"));
         return;
     }
     const PBMC: &str = "GSE166992";

@@ -10,6 +10,9 @@ use sandhill_proto::{Call, CellRef, EVENT_RUN_FINISHED, RunStarted};
 use tokio::net::UnixListener;
 use tokio::task::JoinHandle;
 
+#[allow(unused_imports)]
+pub use super::kernels::have_kernel;
+
 const RUN_TIMEOUT: Duration = Duration::from_secs(90);
 
 pub struct TestDaemon {
@@ -68,14 +71,6 @@ impl TestDaemon {
     pub fn socket(&self) -> &Path {
         &self.socket
     }
-}
-
-pub async fn have_kernel(name: &str) -> bool {
-    let found = super::find_kernel(name, None).await.is_ok();
-    if !found {
-        eprintln!("skipping: Jupyter kernel {name:?} is not installed");
-    }
-    found
 }
 
 /// Runs code, marked as `by`'s if given, and waits for it to finish.

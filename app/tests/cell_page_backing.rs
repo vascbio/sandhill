@@ -86,7 +86,6 @@ fn cell_with_page(id: &str, html: &str) -> serde_json::Value {
 #[test]
 fn a_cells_page_has_white_under_it_in_dark_only() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

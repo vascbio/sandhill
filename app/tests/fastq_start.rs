@@ -85,7 +85,6 @@ fn expected_refusal(plan: &ReadsPlan) -> Option<String> {
 #[test]
 fn start_from_fastq_files_and_review_the_count() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     if common::python_with_ipykernel().is_none() {

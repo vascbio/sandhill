@@ -318,7 +318,6 @@ fn changed_meanwhile(s: &mut Screen, project: &Path, lost: &mut Vec<String>) {
 #[test]
 fn a_document_is_as_it_was_left_after_another_tab() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

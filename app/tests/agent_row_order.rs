@@ -104,7 +104,6 @@ fn open_again(app: &mut Headless) {
 #[test]
 fn the_agents_keep_their_order_while_the_page_shows() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

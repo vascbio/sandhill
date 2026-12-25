@@ -242,7 +242,6 @@ fn caret_to(app: &mut Headless, text: &str, line: &str) {
 #[test]
 fn a_quarto_document_reads_and_runs_as_one_page() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -250,7 +249,6 @@ fn a_quarto_document_reads_and_runs_as_one_page() {
     let home = root.join("home");
     std::fs::create_dir_all(&home).unwrap();
     if support::python_kernel(&home).is_none() {
-        eprintln!("skipping: the test Python cannot import ipykernel");
         return;
     }
     let state = root.join("state");

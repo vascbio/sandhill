@@ -25,7 +25,6 @@ use support::literal;
 #[test]
 fn start_from_microscope_images_and_name_the_analysis() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     if common::python_with_ipykernel().is_none() {

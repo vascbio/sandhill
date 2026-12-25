@@ -5,7 +5,7 @@ mod common;
 use common::daemon::TestDaemon;
 
 use sandhill_proto::client::Client;
-use sandhill_proto::{Call, EVENT_RUN_FINISHED, FileBytes, RunStarted, SessionInfo};
+use sandhill_proto::{Call, EVENT_RUN_FINISHED, FileBytes, RunStarted, SessionInfo, skips};
 use serde_json::json;
 use std::time::Duration;
 
@@ -73,8 +73,7 @@ async fn bounded_file_protocol_checks_actual_size_without_starting_a_kernel() {
 }
 
 async fn import_with_kernel(kernel: &str, language: &str) {
-    if common::find_kernel(kernel, None).await.is_err() {
-        eprintln!("skipping: {kernel} is not installed");
+    if !common::have_kernel(kernel).await {
         return;
     }
     let dir = common::tempdir().unwrap();
@@ -82,7 +81,7 @@ async fn import_with_kernel(kernel: &str, language: &str) {
     let mut client = daemon.client().await;
     let session = client.start_session(kernel, None).await.unwrap().id;
     if language == "python" && run(&mut client, &session, "import pandas".into()).await != "ok" {
-        eprintln!("skipping: pandas is not installed for {kernel}");
+        skips::test(skips::python_packages("pandas"));
         client.shutdown(&session).await.unwrap();
         return;
     }
@@ -145,10 +144,7 @@ async fn python_imports_real_quoted_csv_and_tsv_without_replacing_variables() {
 
 #[tokio::test]
 async fn r_imports_real_quoted_csv_and_tsv_without_replacing_variables() {
-    let kernel = if common::find_kernel("ark", None).await.is_ok() {
-        "ark"
-    } else {
-        "ir"
-    };
-    import_with_kernel(kernel, "r").await;
+    if let Some(kernel) = common::any_kernel(&["ark", "ir"]).await {
+        import_with_kernel(kernel, "r").await;
+    }
 }

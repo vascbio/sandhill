@@ -35,11 +35,9 @@ fn starting(screen: &nsh_testing::Screen, words: &str) -> usize {
 #[test]
 fn the_console_shows_a_command_running_and_how_long_it_took() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let Some(python) = common::python_with_ipykernel() else {
-        eprintln!("skipping: no Python with ipykernel");
         return;
     };
     let temp = common::tempdir().unwrap();

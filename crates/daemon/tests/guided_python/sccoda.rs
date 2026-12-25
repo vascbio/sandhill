@@ -3,7 +3,7 @@
 use super::{OFFLINE, PIN, TestDaemon, common, phase_four::assign, pinned_python};
 use sandhill_proto::{
     Call, GuidedLanguage, GuidedReportWritten, GuidedScCodaState, GuidedStatus, GuidedStepId,
-    QuickRequest, SC_PYTHON_NAMED, ScPythonCompareSettings,
+    QuickRequest, SC_PYTHON_NAMED, ScPythonCompareSettings, skips,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -24,7 +24,7 @@ async fn sccoda_tests_kang_shares_offline_and_repeats_with_the_same_seed() {
         .map(PathBuf::from)
         .filter(|dir| dir.is_dir())
     else {
-        eprintln!("skipping scCODA Kang 2018: no local SANDHILL_KANG2018_FILTERED");
+        skips::test(skips::data("Kang 2018", "SANDHILL_KANG2018_FILTERED"));
         return;
     };
     let Some(parity) = std::env::var_os("SANDHILL_SCCODA_KANG")
@@ -35,9 +35,10 @@ async fn sccoda_tests_kang_shares_offline_and_repeats_with_the_same_seed() {
                 .all(|file| dir.join(file).is_file())
         })
     else {
-        eprintln!(
-            "skipping scCODA Kang 2018: set SANDHILL_SCCODA_KANG to the phase 4 matched counts"
-        );
+        skips::test(skips::data(
+            "Kang 2018 counts for scCODA",
+            "SANDHILL_SCCODA_KANG",
+        ));
         return;
     };
 
@@ -60,7 +61,7 @@ async fn sccoda_tests_kang_shares_offline_and_repeats_with_the_same_seed() {
     );
     let ready = daemon.ready(None).await;
     if ready.pinned.sccoda == GuidedScCodaState::NotInstalled {
-        eprintln!("skipping scCODA: the disposable {PIN} needs the tested add-on packages");
+        skips::test(skips::python_packages("scCODA"));
         return;
     }
     assert_eq!(

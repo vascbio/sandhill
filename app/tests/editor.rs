@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use nsh_core::geometry::{point, px};
 use nsh_testing::Headless;
+use sandhill_proto::skips;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
@@ -21,7 +22,6 @@ mod support;
 #[test]
 fn find_the_outline_and_completion_in_scripts_and_cells() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -202,7 +202,7 @@ fn find_the_outline_and_completion_in_scripts_and_cells() {
             app.press("text:path").unwrap();
             app.wait_for_within("text:os.path", long).unwrap();
         }
-        Err(_) => eprintln!("skipping completion: no answer from Python's language server"),
+        Err(_) => skips::part("completion", "no answer from Python's language server"),
     }
 
     app.press("text:scroll.ipynb").unwrap();

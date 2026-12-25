@@ -119,7 +119,6 @@ const FILES: [&str; 12] = [
 #[test]
 fn the_title_bars_tabs_stay_in_the_middle_column() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

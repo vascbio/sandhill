@@ -6,6 +6,7 @@
 
 mod common;
 
+use sandhill_proto::skips;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -34,7 +35,7 @@ pub fn run_r(folder: &Path, code: &str, packages: &[&str], test: &str) -> Option
         .join(", ");
     let script = format!(
         "missing <- Filter(function(p) !requireNamespace(p, quietly = TRUE), c({needed}))\n\
-         if (length(missing)) {{ cat('MISSING', missing, '\\n'); quit(status = 0) }}\n\
+         if (length(missing)) {{ cat('MISSING', paste(missing, collapse = ', '), '\\n'); quit(status = 0) }}\n\
          source('quick.R')\n{code}\ncat('DONE\\n')\n"
     );
     std::fs::write(folder.join("test.R"), script).unwrap();
@@ -47,15 +48,14 @@ pub fn run_r(folder: &Path, code: &str, packages: &[&str], test: &str) -> Option
         .output()
     {
         Ok(out) => out,
-        Err(err) => {
-            eprintln!("skipping {test}: R is needed ({err})");
+        Err(_) => {
+            skips::test(skips::r());
             return None;
         }
     };
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&out.stderr);
-    if let Some(line) = stdout.lines().find(|l| l.starts_with("MISSING")) {
-        eprintln!("skipping {test}: R lacks{}", &line["MISSING".len()..]);
+    if common::r_said_missing(&stdout) {
         return None;
     }
     assert!(
@@ -708,13 +708,7 @@ for (plot in c("pca", "library_sizes")) {
 fn a_base_r_figure_is_drawn_at_a_papers_size_when_asked() {
     // Read quality's and the countings' files draw their own PNG as
     // before, and with SANDHILL_FIGURE_DEVICE a copy for a paper.
-    let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT")
-        .map(PathBuf::from)
-        .or_else(|| Some(rscript()))
-        .filter(|r| r.is_file() || r.as_os_str() == "Rscript")
-    else {
-        return;
-    };
+    let rscript = rscript();
     let dir = common::tempdir().unwrap();
     let at = dir.path();
     let script = at.join("compare-counts.R");
@@ -751,7 +745,7 @@ fn a_base_r_figure_is_drawn_at_a_papers_size_when_asked() {
         command.output()
     };
     let Ok(out) = draw("plain.png", None) else {
-        eprintln!("skipping a base-R figure at a paper's size: R is needed");
+        skips::test(skips::r());
         return;
     };
     assert!(
@@ -885,7 +879,7 @@ if (capabilities("cairo")) { grDevices::cairo_pdf("cairo.pdf", width = 7, height
     }
     for name in ["own.pdf", "cairo.pdf"] {
         let Ok(pdf) = std::fs::read(dir.path().join(name)) else {
-            eprintln!("skipping {name}: this R has no Cairo");
+            skips::part(name, "R lacks Cairo");
             continue;
         };
         assert_eq!(pdf_size(&pdf), Some((504.0, 216.0)), "{name}");
@@ -899,13 +893,7 @@ fn read_qualitys_margins_keep_the_names_inside_the_picture() {
     // RNA-seq's never less than a quarter (its 6-inch picture keeps its 7.5
     // lines); ATAC-seq's has no floor. On the right, room for the last
     // names, which lean past the frame.
-    let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT")
-        .map(PathBuf::from)
-        .or_else(|| Some(rscript()))
-        .filter(|r| r.is_file() || r.as_os_str() == "Rscript")
-    else {
-        return;
-    };
+    let rscript = rscript();
     let dir = common::tempdir().unwrap();
     for (name, source, uses, least) in [
         (
@@ -976,7 +964,7 @@ cat(at(8, 6, ordinary), at(7, 3, ordinary), at(8, 6, long), at(7, 3, endless))"#
         {
             Ok(out) => out,
             Err(_) => {
-                eprintln!("skipping Read quality's margins: R is needed");
+                skips::test(skips::r());
                 return;
             }
         };
@@ -1050,13 +1038,7 @@ fn whole_number_aligned_shares_keep_the_pipelines_read_pairs_bars() {
     // Q879: with every aligned share a whole number, R read the column as
     // integers and kept × share overflowed, so the read-pairs figure was
     // drawn without its bars.
-    let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT")
-        .map(PathBuf::from)
-        .or_else(|| Some(rscript()))
-        .filter(|r| r.is_file() || r.as_os_str() == "Rscript")
-    else {
-        return;
-    };
+    let rscript = rscript();
     let dir = common::tempdir().unwrap();
     let at = dir.path();
     let script = at.join("pipeline-read-quality.R");
@@ -1091,7 +1073,7 @@ fn whole_number_aligned_shares_keep_the_pipelines_read_pairs_bars() {
     {
         Ok(out) => out,
         Err(_) => {
-            eprintln!("skipping the pipeline's whole-number shares: R is needed");
+            skips::test(skips::r());
             return;
         }
     };
@@ -1120,8 +1102,7 @@ async fn read_qualitys_figure_is_drawn_again_for_a_paper() {
         Call, FigureExport, GuidedAnalysis, GuidedFigure, GuidedKind, GuidedStatus, GuidedStepId,
         QuickResult, SessionInfo,
     };
-    if common::find_kernel("ir", None).await.is_err() {
-        eprintln!("skipping Read quality for a paper: Jupyter kernel \"ir\" is not installed");
+    if !common::have_kernel("ir").await {
         return;
     }
     let dir = common::tempdir().unwrap();

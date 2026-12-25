@@ -40,7 +40,6 @@ const GENES: [&str; 10] = [
 #[test]
 fn an_open_script_follows_its_file_on_disk() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

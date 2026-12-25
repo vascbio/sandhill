@@ -13,7 +13,7 @@ use sandhill_daemon::quick::{folder, guided, step_result};
 use sandhill_proto::client::ClientError;
 use sandhill_proto::{
     Call, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedStatus, GuidedStep, GuidedStepId,
-    QuickRequest, StepRun, StepRunHow, StepRunStart, StepRunStarted,
+    QuickRequest, StepRun, StepRunHow, StepRunStart, StepRunStarted, skips,
 };
 use serde_json::{Value, json};
 
@@ -90,7 +90,7 @@ async fn tables_at(kind: GuidedKind, results: Results) -> Vec<Tables> {
         }
     }
     if all.is_empty() {
-        eprintln!("skipping: no Jupyter kernel for R");
+        skips::test(skips::kernel("R"));
     }
     all
 }

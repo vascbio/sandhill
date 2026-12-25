@@ -132,7 +132,6 @@ fn not_now_if_asked(app: &mut Headless, wait: Duration) {
 #[test]
 fn closing_brings_welcome_back_as_before() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     // This is the only test in its process. A caught panic on the engine

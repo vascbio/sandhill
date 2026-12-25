@@ -3,6 +3,7 @@ use sandhill_proto::{
     Call, GuidedLanguage, GuidedStepId, QuickInstalling, QuickRequest, QuickResult,
     SC_CLUSTER_NAMES, SC_PYTHON_CLUSTERED, SC_PYTHON_MARKERS, SC_PYTHON_NAMED, SCSA_DATABASE,
     ScClusterName, ScsaDatabaseState, ScsaDownloadPlan, ScsaSpecies, SessionInfo, TerminalInfo,
+    skips,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -15,7 +16,10 @@ fn reference() -> Option<PathBuf> {
         .map(PathBuf::from)
         .filter(|file| file.is_file());
     if file.is_none() {
-        eprintln!("skipping SCSA scoring: no local SANDHILL_SCSA_DB (pySCSA_2023_v2_plus.db)");
+        skips::part(
+            "SCSA scoring",
+            skips::data("SCSA database", "SANDHILL_SCSA_DB"),
+        );
     }
     file
 }

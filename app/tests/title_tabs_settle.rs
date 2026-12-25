@@ -70,7 +70,6 @@ fn title_tabs(line: &str) -> (bool, f32, f32) {
 #[test]
 fn the_title_bars_tabs_come_to_rest_at_every_width() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

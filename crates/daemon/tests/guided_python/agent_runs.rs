@@ -2,7 +2,7 @@ use super::{OFFLINE, TestDaemon, common, phase_two::local_data, pinned_python};
 use sandhill_proto::{
     GuideAuthor, GuidedLanguage, GuidedStepId, QuickRequest, SC_PYTHON_CLUSTERED,
     SC_PYTHON_FILTERED, SC_PYTHON_NORMALISED, ScPythonClustering, ScPythonCutoffs,
-    ScPythonNormalisation, StepRunStart,
+    ScPythonNormalisation, StepRunStart, skips,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -34,7 +34,7 @@ async fn an_agents_python_runs_leave_the_same_as_by_hand() {
         .or_else(|| local_data("pbmc3k/filtered_gene_bc_matrices/hg19"))
         .filter(|path| path.is_dir())
     else {
-        eprintln!("skipping the agent's Python runs: no local SANDHILL_PBMC3K_MATRIX");
+        skips::test(skips::data("PBMC3k", "SANDHILL_PBMC3K_MATRIX"));
         return;
     };
     let Some(python) = pinned_python() else {

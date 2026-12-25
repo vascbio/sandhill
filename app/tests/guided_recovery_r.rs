@@ -9,8 +9,6 @@
 
 #![cfg(target_os = "macos")]
 
-use std::path::PathBuf;
-
 use sandhill_proto::{Call, GuidedKind, GuidedLanguage};
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
@@ -31,31 +29,12 @@ const PACKAGES: &[&str] = &[
     "patchwork",
 ];
 
-/// R's path, when it has every package the test needs.
-fn r_with_packages(home: &std::path::Path) -> Option<PathBuf> {
-    let check = format!(
-        "p <- c({}); ok <- vapply(p, function(x) nzchar(system.file(package = x)), TRUE); \
-         if (all(ok)) cat(file.path(R.home('bin'), 'R'))",
-        PACKAGES
-            .iter()
-            .map(|p| format!("'{p}'"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
-    let output = support::interpreter_probe("Rscript", &["--vanilla", "-e", &check], home)?;
-    let r = String::from_utf8(output.stdout).ok()?;
-    let r = PathBuf::from(r.trim());
-    r.is_absolute().then_some(r)
-}
-
 #[test]
 fn the_guide_starts_r_again_after_it_stops_mid_step() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let Some(matrix) = recovery::pbmc3k() else {
-        eprintln!("skipping: no local PBMC3k 10x matrix (SANDHILL_PBMC3K_MATRIX)");
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -64,8 +43,7 @@ fn the_guide_starts_r_again_after_it_stops_mid_step() {
     for folder in [&home, &lab] {
         std::fs::create_dir_all(folder).unwrap();
     }
-    let Some(r) = r_with_packages(&home) else {
-        eprintln!("skipping: no R with {}", PACKAGES.join(", "));
+    let Some(r) = support::r_with(PACKAGES, &home) else {
         return;
     };
     // The Guide's R: IRkernel, registered in the test's home.

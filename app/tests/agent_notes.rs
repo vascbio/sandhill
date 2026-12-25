@@ -54,7 +54,6 @@ fn box_text(checks: &Path, sent: &mut String) -> String {
 #[test]
 fn notes_are_suggested_added_and_read_first() {
     let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
-        eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
     let temp = common::tempdir().unwrap();

@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use sandhill_proto::EVENT_RUN_FINISHED;
 use sandhill_proto::client::Client;
+use sandhill_proto::skips;
 use tokio::process::Command;
 
 const DAEMON: &str = env!("CARGO_BIN_EXE_sandhilld");
@@ -62,7 +63,6 @@ fn conda_env(prefix: &Path, python: &Path) {
 #[tokio::test]
 async fn a_conda_environment_runs_its_own_python() {
     let Some(python) = common::python_with_ipykernel() else {
-        eprintln!("skipping: no python3 with ipykernel installed");
         return;
     };
     let tmp = common::tempdir().unwrap();
@@ -183,7 +183,6 @@ async fn omicverse_privacy_in_wrapped_and_isolated_kernels() {
     use sandhill_proto::{Call, OmicversePrivacy, QuickReadiness};
     use std::os::unix::fs::PermissionsExt;
     let Some(python) = common::python_with_ipykernel() else {
-        eprintln!("skipping: no Python with ipykernel");
         return;
     };
     let tmp = common::tempdir().unwrap();
@@ -290,9 +289,7 @@ async fn omicverse_settings_make_no_requests_in_daemon_python() {
         .lines()
         .any(|l| l == "True")
     {
-        eprintln!(
-            "skipping OmicVerse privacy check: the test environment needs ipykernel and OmicVerse"
-        );
+        skips::test(skips::python_packages("ipykernel or OmicVerse"));
         return;
     }
     let state = dir.path().join("state");

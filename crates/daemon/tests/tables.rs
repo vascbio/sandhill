@@ -12,7 +12,7 @@ use std::time::Duration;
 use sandhill_proto::client::Client;
 use sandhill_proto::{
     Call, EVENT_RUN_FINISHED, RunStarted, TableCopy, TableCopyLabels, TableFilter, TableRows,
-    TableSort, TableSummary,
+    TableSort, TableSummary, skips,
 };
 use serde_json::{Value, json};
 
@@ -645,11 +645,7 @@ async fn check_levels(client: &mut Client, session: &str, flags: [&str; 2]) {
 
 #[tokio::test]
 async fn r_tables_are_read_filtered_sorted_and_exported() {
-    let kernel = if have_kernel("ark").await {
-        "ark"
-    } else if have_kernel("ir").await {
-        "ir"
-    } else {
+    let Some(kernel) = common::any_kernel(&["ark", "ir"]).await else {
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -709,11 +705,7 @@ async fn r_tables_are_read_filtered_sorted_and_exported() {
 
 #[tokio::test]
 async fn r_table_rows_preserve_small_p_values() {
-    let kernel = if have_kernel("ark").await {
-        "ark"
-    } else if have_kernel("ir").await {
-        "ir"
-    } else {
+    let Some(kernel) = common::any_kernel(&["ark", "ir"]).await else {
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -762,7 +754,7 @@ async fn python_tables_are_read_filtered_sorted_and_exported() {
         .unwrap()
         .variables;
     if all.iter().find(|v| v.name == "has_pandas").unwrap().summary != "True" {
-        eprintln!("skipping: pandas is not installed for python3");
+        skips::test(skips::python_packages("pandas"));
         client.shutdown(&session).await.unwrap();
         return;
     }
@@ -1121,11 +1113,7 @@ async fn check_table_copy(client: &mut Client, session: &str, language: &str) {
 
 #[tokio::test]
 async fn r_table_copy_and_named_rows() {
-    let kernel = if common::find_kernel("ark", None).await.is_ok() {
-        "ark"
-    } else if have_kernel("ir").await {
-        "ir"
-    } else {
+    let Some(kernel) = common::any_kernel(&["ark", "ir"]).await else {
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -1204,7 +1192,7 @@ if (requireNamespace("data.table", quietly = TRUE)) dt <- data.table::as.data.ta
             .await;
             assert_eq!(copied.text, expected);
         } else {
-            eprintln!("skipping {name}: {package} is not installed");
+            skips::part(name, skips::r_packages(package));
         }
     }
     client.shutdown(&session).await.unwrap();
@@ -1216,15 +1204,9 @@ async fn python_table_copy_and_named_rows() {
         return;
     }
     let Some(python) = common::python_with_ipykernel() else {
-        eprintln!("skipping: no test Python with ipykernel");
         return;
     };
-    if !std::process::Command::new(python)
-        .args(["-B", "-c", "import pandas"])
-        .status()
-        .is_ok_and(|s| s.success())
-    {
-        eprintln!("skipping: pandas is not installed in the test Python");
+    if !common::python_has(&python, &["pandas"]) {
         return;
     }
     let dir = common::tempdir().unwrap();
@@ -1307,7 +1289,7 @@ if importlib.util.find_spec("anndata") is not None:
             assert_eq!(copied.text, expected);
         }
     } else {
-        eprintln!("skipping AnnData: anndata is not installed");
+        skips::part("AnnData", skips::python_packages("anndata"));
     }
     client.shutdown(&session).await.unwrap();
 }
@@ -1348,16 +1330,14 @@ async fn run_events(client: &mut Client, session: &str, code: &str) -> Vec<sandh
 
 #[tokio::test]
 async fn view_asks_the_app_to_open_the_data_explorer() {
-    let mut kernels = Vec::new();
-    for (kernel, code) in [
+    let installed = common::installed(&["ark", "ir", "python3"]).await;
+    let kernels = [
         ("ark", "df <- data.frame(a = 1:3)\nView(df)"),
         ("ir", "df <- data.frame(a = 1:3)\nView(df)"),
         ("python3", "df = {'a': [1, 2, 3]}\n%view df"),
-    ] {
-        if have_kernel(kernel).await {
-            kernels.push((kernel, code));
-        }
-    }
+    ]
+    .into_iter()
+    .filter(|(kernel, _)| installed.contains(kernel));
     let dir = common::tempdir().unwrap();
     let daemon = TestDaemon::start(dir.path()).await;
     let mut client = daemon.client().await;

@@ -137,6 +137,7 @@ impl Page {
     }
 }
 
+#[track_caller]
 fn start(dir: &common::TempDir, exe: &Path) -> Option<(Page, std::process::Child)> {
     let root = dir.path().canonicalize().unwrap();
     let (home, project) = (root.join("home"), root.join("project"));
@@ -357,12 +358,10 @@ fn language(page: &mut Page) {
 #[test]
 fn code_is_written_and_run_in_a_quarto_page() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();
     let Some((mut page, mut serve)) = start(&dir, &exe) else {
-        eprintln!("skipping: the test Python cannot import ipykernel");
         return;
     };
     runs(&mut page);

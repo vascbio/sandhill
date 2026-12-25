@@ -19,6 +19,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use nsh_testing::Headless;
+use sandhill_proto::skips;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
@@ -27,13 +28,12 @@ mod support;
 #[test]
 fn files_actions_the_viewer_and_the_csv_question() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let python = support::python_kernel(&home);
+    let python = support::find_python_kernel(&home);
     let state = dir.path().join("state");
     let socket = state.join("sandhilld.sock");
     let project = dir.path().join("project");
@@ -292,9 +292,7 @@ fn files_actions_the_viewer_and_the_csv_question() {
                 .unwrap();
             app.wait_for_within("text:DataFrame", long).unwrap();
         } else {
-            eprintln!(
-                "skipping the CSV-to-DataFrame check: the test's Python cannot import pandas"
-            );
+            skips::part("the CSV as a DataFrame", skips::python_packages("pandas"));
             app.type_text("id:console-input", "counts = 1").unwrap();
             app.press_key("enter").unwrap();
             app.wait_for_within("id:var-counts", long).unwrap();
@@ -330,7 +328,8 @@ fn files_actions_the_viewer_and_the_csv_question() {
         app.press_key("escape").unwrap();
         app.wait_for_gone("id:device-menu", long).unwrap();
     } else {
-        eprintln!("skipping the CSV import and kernel shutdown: python3 cannot import ipykernel");
+        let why = skips::python_packages("ipykernel");
+        skips::part("the CSV import and the kernel's stop", why);
     }
 
     drop(app);

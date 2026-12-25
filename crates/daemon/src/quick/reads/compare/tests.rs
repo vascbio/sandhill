@@ -3,10 +3,11 @@
 use super::*;
 use crate::quick::reads::counts::tests::analysis;
 use crate::quick::test_common::{TempDir, tempdir};
+use crate::test_runtime::r_has;
 use proptest::prelude::*;
 use sandhill_proto::{
     QuickComparison, QuickDeBatch, QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput,
-    QuickFactor,
+    QuickFactor, skips,
 };
 
 #[test]
@@ -529,20 +530,10 @@ fn the_reports_paragraph_waits_for_the_tick() {
 #[test]
 fn the_changed_genes_run_on_both_tables_in_r() {
     let Some(rscript) = crate::agents::find("Rscript") else {
-        eprintln!("skipping the changed genes both ways: Rscript is missing");
+        skips::test(skips::r());
         return;
     };
-    let ready = Command::new(&rscript)
-        .args([
-            "--vanilla",
-            "-e",
-            "quit(status=if(all(vapply(c('DESeq2','jsonlite'),requireNamespace,TRUE,quietly=TRUE))) 0 else 1)",
-        ])
-        .stdin(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|exit| exit.success());
-    if !ready {
-        eprintln!("skipping the changed genes both ways: DESeq2 and jsonlite are needed");
+    if !r_has(&rscript, &["DESeq2", "jsonlite"]) {
         return;
     }
     // 400 genes in six samples; every tenth changes three-fold in KO, and

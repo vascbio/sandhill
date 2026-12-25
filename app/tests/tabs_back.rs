@@ -83,7 +83,6 @@ fn restricted_if_asked(app: &mut Headless, name: &str) {
 #[test]
 fn a_project_comes_back_with_its_tabs() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

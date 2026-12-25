@@ -46,7 +46,6 @@ fn wait_settings(home: &Path, ok: impl Fn(&Value) -> bool) {
 #[test]
 fn a_first_start_is_welcome_offering_r_and_pythons_set_up() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

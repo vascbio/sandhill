@@ -13,7 +13,7 @@ use sandhill_daemon::kernelspecs::Search;
 use sandhill_daemon::terminal::Terminals;
 use sandhill_daemon::{Daemon, DaemonOptions, StateDir};
 use sandhill_proto::client::Client;
-use sandhill_proto::{Call, JobSpec, TERMINAL_JOB, TerminalEvent, TerminalInfo};
+use sandhill_proto::{Call, JobSpec, TERMINAL_JOB, TerminalEvent, TerminalInfo, skips};
 
 const TIMEOUT: Duration = Duration::from_secs(180);
 
@@ -45,7 +45,7 @@ fn quarto_available() -> bool {
     if sandhill_daemon::preview::find_quarto(&Search::from_env()).is_some() {
         true
     } else {
-        eprintln!("skipping Quarto render integration test: Quarto is not installed");
+        skips::test(skips::program("Quarto"));
         false
     }
 }
@@ -65,13 +65,11 @@ fn rmarkdown_available() -> bool {
         .output();
     match result {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            eprintln!("skipping Quarto knitr integration test: Rscript is not installed");
+            skips::test(skips::r());
             false
         }
         Ok(output) if output.status.code() == Some(42) => {
-            eprintln!(
-                "skipping Quarto knitr integration test: R packages rmarkdown and knitr are required"
-            );
+            skips::test(skips::r_packages("rmarkdown or knitr"));
             false
         }
         Ok(output) => {

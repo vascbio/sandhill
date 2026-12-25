@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use sandhill_daemon::signal;
-use sandhill_proto::{Outcome, ServerMessage, SignalColumns, decode_signal};
+use sandhill_proto::{Outcome, ServerMessage, SignalColumns, decode_signal, skips};
 
 const COLUMNS: u32 = 1_360;
 const WINDOWS: usize = 1_000;
@@ -161,7 +161,7 @@ fn read_f64(path: &Path) -> Vec<f64> {
 #[ignore = "a measured trial on real tracks: see the file's notes"]
 fn signal_trial() {
     let Some(out) = std::env::var_os("SANDHILL_SIGNAL_TRIAL").map(PathBuf::from) else {
-        eprintln!("skipping: SANDHILL_SIGNAL_TRIAL names no folder");
+        skips::test(skips::asked("the trial runs", "SANDHILL_SIGNAL_TRIAL"));
         return;
     };
     let list = std::env::var_os("SANDHILL_SIGNAL_TRIAL_TRACKS")

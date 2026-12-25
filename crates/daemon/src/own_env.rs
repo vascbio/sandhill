@@ -432,6 +432,7 @@ mod tests {
 
         for shell in ["/bin/bash", "/bin/zsh"] {
             if !Path::new(shell).is_file() {
+                sandhill_proto::skips::part(shell, sandhill_proto::skips::program(shell));
                 continue;
             }
             let mut command = std::process::Command::new(shell);

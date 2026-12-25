@@ -2,6 +2,7 @@
 //! checks within each experiment and each experiment's adding up
 //! (`docs/design/experiment-groups-plan.md`, section 9, phase 1).
 
+use crate::test_runtime::r_has;
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::Path;
@@ -15,7 +16,7 @@ use sandhill_proto::{
 };
 
 use super::*;
-use crate::quick::reads::reference::tests::tool;
+use crate::quick::reads::reference::tests::tools;
 use crate::quick::test_common::tempdir;
 
 fn file(path: &str) -> ReadsFile {
@@ -545,17 +546,10 @@ pub(super) fn quant(rows: &[(&str, f64, f64)]) -> String {
     text
 }
 
+#[track_caller]
 pub(super) fn r_with_tximport() -> Option<std::path::PathBuf> {
-    let rscript = tool("Rscript")?;
-    Command::new(&rscript)
-        .args([
-            "--vanilla",
-            "-e",
-            "quit(status=if(requireNamespace('tximport',quietly=TRUE)) 0 else 1)",
-        ])
-        .status()
-        .is_ok_and(|exit| exit.success())
-        .then_some(rscript)
+    let [rscript] = tools(["Rscript"])?;
+    r_has(&rscript, &["tximport"]).then_some(rscript)
 }
 
 /// quick.R's adding up of `samples` alone, as counting only them gives.
@@ -622,7 +616,6 @@ type Counted = (&'static str, &'static str, [(&'static str, f64, f64); 4]);
 #[test]
 fn each_experiment_is_added_up_as_counting_it_alone() {
     let Some(rscript) = r_with_tximport() else {
-        eprintln!("skipping each experiment's adding up: R with tximport is needed");
         return;
     };
     let dir = tempdir().unwrap();

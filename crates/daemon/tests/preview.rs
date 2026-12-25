@@ -13,6 +13,7 @@ use std::time::Duration;
 use sandhill_daemon::{Daemon, DaemonOptions, StateDir};
 use sandhill_proto::TERMINAL_PREVIEW;
 use sandhill_proto::client::Client;
+use sandhill_proto::skips;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UnixListener};
 
@@ -164,7 +165,7 @@ async fn documents_are_previewed_with_quarto() {
     // Quarto itself, when it is installed: the page, then again once the
     // document is saved.
     let Some(quarto) = real else {
-        eprintln!("skipping the real Quarto: it is not installed");
+        skips::part("the real Quarto", skips::program("Quarto"));
         return;
     };
     // SAFETY: as above.

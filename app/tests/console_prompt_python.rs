@@ -34,11 +34,9 @@ fn draft(screen: &nsh_testing::Screen) -> String {
 #[test]
 fn the_console_continues_unfinished_python_while_the_kernel_is_busy() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let Some(python) = common::python_with_ipykernel() else {
-        eprintln!("skipping: no Python with ipykernel");
         return;
     };
     let temp = common::tempdir().unwrap();

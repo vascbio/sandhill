@@ -46,11 +46,9 @@ fn draft(screen: &nsh_testing::Screen) -> String {
 #[test]
 fn the_console_prompt_continues_unfinished_r() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let Some(ark) = support::ark() else {
-        eprintln!("skipping: no R with Ark");
         return;
     };
     let temp = common::tempdir().unwrap();

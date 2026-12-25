@@ -92,7 +92,6 @@ fn send_two_lines(app: &mut Headless, first: &str, second: &str, wait: Duration)
 #[test]
 fn claude_code_gets_the_lines_of_a_message() {
     let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
-        eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
     let temp = common::tempdir().unwrap();

@@ -5,39 +5,37 @@
 use std::path::{Path, PathBuf};
 use std::process::Child;
 
-use sandhill_proto::{Call, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedStepId};
+use sandhill_proto::{Call, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedStepId, skips};
 
 use super::recovery;
 
-/// R's path, when it has IRkernel.
-pub fn r_with_irkernel(home: &Path) -> Option<PathBuf> {
-    let check = "if (nzchar(system.file(package = 'IRkernel'))) cat(file.path(R.home('bin'), 'R'))";
-    let output = super::interpreter_probe("Rscript", &["--vanilla", "-e", check], home)?;
-    let r = PathBuf::from(String::from_utf8(output.stdout).ok()?.trim());
-    r.is_absolute().then_some(r)
-}
-
-/// Whether that R has DESeq2 and apeglm, for Find changed genes' run
+/// What that R lacks for Find changed genes' run, as a skipped test says it
 /// (read only).
-pub fn r_has_deseq2(home: &Path) -> bool {
-    let check =
-        "cat(all(vapply(c('DESeq2', 'apeglm'), requireNamespace, logical(1), quietly = TRUE)))";
-    super::interpreter_probe("Rscript", &["--vanilla", "-e", check], home)
-        .and_then(|output| String::from_utf8(output.stdout).ok())
-        .is_some_and(|said| said.trim() == "TRUE")
+pub fn no_deseq2(home: &Path) -> Option<String> {
+    let check = "cat(Filter(function(p) !requireNamespace(p, quietly = TRUE), \
+                 c('DESeq2', 'apeglm')), sep = ', ')";
+    lacks(check, home)
 }
 
-/// Whether that R has PubOmixR at the version Sandhill pins, which draws
-/// the step's volcano and MA plots: with an older one the Guide waits for
-/// Getting Ready, which a test never presses (read only).
-pub fn r_has_pinned_pubomixr(home: &Path) -> bool {
+/// The same for the step's volcano and MA plots: PubOmixR at the version
+/// Sandhill pins. With an older one the Guide waits for Getting Ready,
+/// which a test never presses.
+pub fn no_pinned_pubomixr(home: &Path) -> Option<String> {
+    let pin = sandhill_daemon::quick::setup::PUBOMIXR_VERSION;
     let check = format!(
-        "cat(tryCatch(packageVersion('PubOmixR') >= '{}', error = function(e) FALSE))",
-        sandhill_daemon::quick::setup::PUBOMIXR_VERSION
+        "has <- tryCatch(packageVersion('PubOmixR') >= '{pin}', error = function(e) FALSE); \
+         if (!has) cat('PubOmixR {pin}')"
     );
-    super::interpreter_probe("Rscript", &["--vanilla", "-e", &check], home)
-        .and_then(|output| String::from_utf8(output.stdout).ok())
-        .is_some_and(|said| said.trim() == "TRUE")
+    lacks(&check, home)
+}
+
+fn lacks(check: &str, home: &Path) -> Option<String> {
+    let said = super::interpreter_probe("Rscript", &["--vanilla", "-e", check], home);
+    match said.filter(|output| output.status.success()) {
+        None => Some(skips::r()),
+        Some(said) if said.stdout.is_empty() => None,
+        Some(said) => Some(skips::r_packages(String::from_utf8_lossy(&said.stdout))),
+    }
 }
 
 pub fn record(project: &Path) -> GuidedAnalysis {
@@ -103,10 +101,7 @@ pub fn airway(exe: &Path, root: &Path, samples: &[(String, &str, &str)]) -> Opti
     for folder in [&home, &lab] {
         std::fs::create_dir_all(folder).unwrap();
     }
-    let Some(r) = r_with_irkernel(&home) else {
-        eprintln!("skipping: no R with IRkernel");
-        return None;
-    };
+    let r = super::r_with(&["IRkernel"], &home)?;
     let kernel = home.join("jupyter/kernels/ir");
     std::fs::create_dir_all(&kernel).unwrap();
     std::fs::write(

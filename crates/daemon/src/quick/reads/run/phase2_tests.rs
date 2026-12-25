@@ -1,6 +1,7 @@
 use super::*;
-use crate::quick::reads::reference::tests::{FIXTURE, serve_fixture, tool};
+use crate::quick::reads::reference::tests::{FIXTURE, serve_fixture, tools};
 use crate::quick::test_common::tempdir;
+use crate::test_runtime::r_has;
 use sandhill_proto::{
     Call, Known, QuickCard, QuickFactor, ReadsFile, ReadsLane, ReadsOrganism, ReadsReferences,
     ReadsSample, ReadsSelection, client::Client,
@@ -126,24 +127,11 @@ pub(super) fn fixture_work(project: &Path, reference: ReadsReferencePlan, bin: &
 
 #[test]
 fn real_quick_check_pauses_on_low_mapping_and_finishes_the_undamaged_samples() {
-    let Some((salmon, fastp, multiqc, rscript)) = tool("salmon")
-        .zip(tool("fastp"))
-        .zip(tool("multiqc").zip(tool("Rscript")))
-        .map(|((a, b), (c, d))| (a, b, c, d))
+    let Some([salmon, fastp, multiqc, rscript]) = tools(["salmon", "fastp", "multiqc", "Rscript"])
     else {
-        eprintln!("skipping Read quality: Salmon, fastp, MultiQC and Rscript are needed");
         return;
     };
-    if !Command::new(&rscript)
-        .args([
-            "--vanilla",
-            "-e",
-            "quit(status=if(requireNamespace('tximport',quietly=TRUE)) 0 else 1)",
-        ])
-        .status()
-        .is_ok_and(|status| status.success())
-    {
-        eprintln!("skipping Read quality: R needs tximport");
+    if !r_has(&rscript, &["tximport"]) {
         return;
     }
     let temporary = tempdir().unwrap();

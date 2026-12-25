@@ -1,5 +1,6 @@
 //! The ATAC route of the same worker, using human test fixtures.
 
+use crate::test_runtime::figure_rscript;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -369,21 +370,9 @@ fn a_reference_failure_before_nextflow_can_continue_once_the_worker_exits() {
     assert!(stopped.can_continue);
 }
 
-/// The R for figure tests: `SANDHILL_TEST_RSCRIPT`, else Homebrew's.
-fn test_rscript() -> Option<PathBuf> {
-    std::env::var_os("SANDHILL_TEST_RSCRIPT")
-        .map_or_else(|| PathBuf::from("/opt/homebrew/bin/Rscript"), PathBuf::from)
-        .canonicalize()
-        .ok()
-        .filter(|path| path.is_file())
-}
-
 #[test]
 fn atac_read_quality_draws_four_figures_with_r_and_records_them_on_the_step() {
-    let Some(rscript) = test_rscript() else {
-        eprintln!(
-            "skipping ATAC-seq Read quality's figures: R is needed (SANDHILL_TEST_RSCRIPT or /opt/homebrew/bin/Rscript)"
-        );
+    let Some(rscript) = figure_rscript() else {
         return;
     };
     let mut fixture = fixture(None, |script| script);
@@ -926,9 +915,6 @@ fn atac_names_a_sample_without_peaks_and_keeps_old_outputs_when_leaving_it_out()
 #[test]
 fn atac_real_nextflow_uses_the_reviewed_limits_and_reuses_its_steps() {
     let Some(prefix) = super::real_tests::prefix() else {
-        eprintln!(
-            "skipping the real ATAC Nextflow check: set SANDHILL_NEXTFLOW_TEST_PREFIX to a folder with Nextflow and Java"
-        );
         return;
     };
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))

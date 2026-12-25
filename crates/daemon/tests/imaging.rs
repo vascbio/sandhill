@@ -7,6 +7,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use sandhill_proto::client::Client;
+use sandhill_proto::skips;
 use sandhill_proto::*;
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -257,18 +258,17 @@ async fn linked_images_channels_samples_quality_and_pixels() {
     let Some(python) = common::python() else {
         return;
     };
-    let modules = common::python_command(&python)
-        .args([
-            "-c",
-            "import numpy, scipy, tifffile, imagecodecs, zarr; from PIL import Image",
-        ])
-        .output()
-        .unwrap();
-    if !modules.status.success() {
-        eprintln!(
-            "skipping imaging: install the TIFF readers in the isolated test environment ({})",
-            String::from_utf8_lossy(&modules.stderr)
-        );
+    if !common::python_has(
+        &python,
+        &[
+            "numpy",
+            "scipy",
+            "tifffile",
+            "imagecodecs",
+            "zarr",
+            "PIL.Image",
+        ],
+    ) {
         return;
     }
     let dir = common::tempdir().unwrap();
@@ -774,9 +774,10 @@ for c in range(3):
 #[tokio::test]
 async fn imaging_install_records_and_repairs_the_isolated_prefix() {
     if std::env::var_os("SANDHILL_TEST_IMAGING_INSTALL").is_none() {
-        eprintln!(
-            "skipping sandhill-imaging make/repair: set SANDHILL_TEST_IMAGING_INSTALL to allow package downloads in a temporary folder"
-        );
+        skips::test(skips::asked(
+            "downloads of packages run",
+            "SANDHILL_TEST_IMAGING_INSTALL",
+        ));
         return;
     }
     let dir = common::tempdir().unwrap();
@@ -787,7 +788,7 @@ async fn imaging_install_records_and_repairs_the_isolated_prefix() {
     let network_limit = Duration::from_secs(600);
     let review: ImagingReview = client.call(Call::PlanImagingTools).await.unwrap();
     if review.tools.plan.state == ReadsToolsState::Unsupported {
-        eprintln!("skipping sandhill-imaging make/repair: no pin for this platform");
+        skips::test("no sandhill-imaging for this platform");
         return;
     }
     assert!(
@@ -981,9 +982,10 @@ async fn imaging_install_records_and_repairs_the_isolated_prefix() {
 #[tokio::test]
 async fn the_bundle_uses_the_servers_linux_pins() {
     if std::env::var_os("SANDHILL_TEST_IMAGING_INSTALL").is_none() {
-        eprintln!(
-            "skipping the Linux bundle download: set SANDHILL_TEST_IMAGING_INSTALL to allow package downloads"
-        );
+        skips::test(skips::asked(
+            "downloads of packages run",
+            "SANDHILL_TEST_IMAGING_INSTALL",
+        ));
         return;
     }
     let dir = common::tempdir().unwrap();
@@ -1098,12 +1100,7 @@ async fn a_size_or_wavelength_of_zero_reads_as_unknown() {
     let Some(python) = common::python() else {
         return;
     };
-    let modules = common::python_command(&python)
-        .args(["-c", "import numpy, tifffile, imagecodecs, zarr"])
-        .output()
-        .unwrap();
-    if !modules.status.success() {
-        eprintln!("skipping imaging: install the TIFF readers in the isolated test environment");
+    if !common::python_has(&python, &["numpy", "tifffile", "imagecodecs", "zarr"]) {
         return;
     }
     let dir = common::tempdir().unwrap();
@@ -1396,18 +1393,10 @@ async fn a_newer_sandhills_step_holds_back_the_image_steps() {
     assert_eq!(fs::read_to_string(run.join("run.json")).unwrap(), newer);
 }
 
+#[track_caller]
 fn readers(python: &Path) -> bool {
-    let modules = common::python_command(python)
-        .args([
-            "-c",
-            "import numpy, tifffile, imagecodecs, zarr; from PIL import Image",
-        ])
-        .output()
-        .unwrap();
-    if !modules.status.success() {
-        eprintln!("skipping imaging: install the TIFF readers in the isolated test environment");
-    }
-    modules.status.success()
+    let modules = ["numpy", "tifffile", "imagecodecs", "zarr", "PIL.Image"];
+    common::python_has(python, &modules)
 }
 
 async fn create_and_read(
@@ -1699,14 +1688,7 @@ async fn cells_and_markers_from_synthetic_images_to_the_report() {
     if !readers(&python) {
         return;
     }
-    if !common::python_command(&python)
-        .args(["-c", "import scipy, skimage, shapely"])
-        .status()
-        .is_ok_and(|status| status.success())
-    {
-        eprintln!(
-            "skipping cell finding: the isolated test environment needs SciPy, scikit-image and Shapely"
-        );
+    if !common::python_has(&python, &["scipy", "skimage", "shapely"]) {
         return;
     }
     let dir = common::tempdir().unwrap();
@@ -2679,9 +2661,7 @@ for sample in range(7):
             "{sentence}"
         );
     } else {
-        eprintln!(
-            "skipping the imaging group comparisons: choose an isolated test Rscript with SANDHILL_TEST_RSCRIPT"
-        );
+        skips::part("the group comparisons", skips::test_r());
     }
     let report = |rev| Call::ReportImageCells {
         project: project.clone(),
@@ -2844,9 +2824,7 @@ for sample in range(7):
             assert_eq!(trial.steps[4].facts["trial"]["device"], "mps");
         }
     } else {
-        eprintln!(
-            "skipping the InstanSeg trials: the pinned model is missing from the test environment"
-        );
+        skips::part("the InstanSeg trials", "no InstanSeg model");
     }
     if models.join("cpsam_v2").is_file() {
         let ready = read(&client, &project).await;
@@ -2865,18 +2843,13 @@ for sample in range(7):
         let tried = read(&client, &project).await;
         assert_eq!(tried.steps[4].facts["trial"]["model"]["name"], "cpsam_v2");
     } else {
-        eprintln!(
-            "skipping the Cellpose trial: the optional model is missing from the test environment"
-        );
+        skips::part("the Cellpose trial", "no Cellpose model");
     }
 }
 
 #[test]
 fn imaging_anova_pools_fields_and_adjusts_across_measures() {
-    let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT") else {
-        eprintln!(
-            "skipping imaging ANOVA: choose an isolated test Rscript with SANDHILL_TEST_RSCRIPT"
-        );
+    let Some(rscript) = common::test_rscript() else {
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -3682,18 +3655,14 @@ tifffile.imwrite(sys.argv[1], pixels, tile=(32,32), metadata={'axes':'CYX',
     );
     let search = sandhill_daemon::kernelspecs::Search::from_env();
     let quarto = sandhill_daemon::preview::find_quarto(&search);
-    let rscript = std::env::var_os("SANDHILL_TEST_RSCRIPT");
-    let r_has_render = rscript.is_some_and(|r| {
-        let result = std::process::Command::new(r).args(["--vanilla", "-e",
-            "cat(Filter(function(p) !requireNamespace(p, quietly=TRUE), c('knitr','rmarkdown')), sep='\\n')",
-        ]).output().unwrap();
-        let missing = String::from_utf8_lossy(&result.stdout);
-        if !missing.trim().is_empty() {
-            eprintln!("skipping imaging HTML render: isolated R lacks {missing}");
-        }
-        result.status.success() && missing.trim().is_empty()
-    });
-    if quarto.is_some() && r_has_render {
+    let lacks = std::env::var_os("SANDHILL_TEST_RSCRIPT")
+        .map(|r| common::r_lacks(Path::new(&r), &["knitr", "rmarkdown"]));
+    let why = match lacks {
+        _ if quarto.is_none() => Some(skips::program("Quarto")),
+        None => Some(skips::test_r()),
+        Some(lacks) => (!lacks.is_empty()).then(|| skips::r_packages(lacks.join(", "))),
+    };
+    if why.is_none() {
         let html: GuidedReportWritten = client
             .call(Call::GuidedReport {
                 project: project.clone(),
@@ -3713,8 +3682,9 @@ tifffile.imwrite(sys.argv[1], pixels, tile=(32,32), metadata={'axes':'CYX',
                 .any(|f| f.ends_with("vessels-2.tiff"))
         );
         assert_eq!(&saved.steps[9].figures, figures);
-    } else {
-        eprintln!("skipping imaging HTML render: install Quarto and set SANDHILL_TEST_RSCRIPT");
+    }
+    if let Some(why) = why {
+        skips::part("the HTML page", why);
     }
     let mut moved = squares;
     moved[0].centre[1] += 2.;
@@ -4291,11 +4261,15 @@ for name in ('A_field01', 'B_field01', 'NoPrimary_field01', 'SingleCD31_field01'
             .any(|row| row["id"] == "vessel_density_1" && row["acquisition_warning"].is_string()),
         "{plan}"
     );
-    let has_r = std::env::var_os("SANDHILL_TEST_RSCRIPT").is_some_and(|exe| {
-        std::process::Command::new(exe).args(["--vanilla","-e",
-            "quit(status=as.integer(!all(vapply(c('jsonlite','ggplot2','emmeans','multcomp','PubOmixR'),requireNamespace,logical(1),quietly=TRUE))))"])
-            .status().is_ok_and(|status| status.success())
-    });
+    let compares = ["jsonlite", "ggplot2", "emmeans", "multcomp", "PubOmixR"];
+    let why = match std::env::var_os("SANDHILL_TEST_RSCRIPT") {
+        None => Some(skips::test_r()),
+        Some(r) => {
+            let lacks = common::r_lacks(Path::new(&r), &compares);
+            (!lacks.is_empty()).then(|| skips::r_packages(lacks.join(", ")))
+        }
+    };
+    let has_r = why.is_none();
     if has_r {
         finished(
             &client,
@@ -4315,10 +4289,9 @@ for name in ('A_field01', 'B_field01', 'NoPrimary_field01', 'SingleCD31_field01'
                 .unwrap(),
         )
         .await;
-    } else {
-        eprintln!(
-            "skipping area comparison: set SANDHILL_TEST_RSCRIPT with the comparison packages in a private R library"
-        );
+    }
+    if let Some(why) = why {
+        skips::part("the comparison of areas", why);
     }
     let guide = read(&client, &project).await;
     if has_r {
@@ -5131,13 +5104,18 @@ async fn separate_bioformats_and_nvidia_reviews_and_optional_java_reader() {
         .await
         .unwrap();
     if bio.imaging.tools.plan.state == ReadsToolsState::Unsupported {
+        skips::part("Bio-Formats", "no sandhill-imaging for this platform");
         return;
     }
     assert!(bio.imaging.licences["Bio-Formats"].starts_with("GPL-2.0-or-later"));
     assert!(bio.imaging.measurement.as_ref().unwrap().download_bytes > 234_000_000);
     if std::env::var_os("SANDHILL_TEST_BIOFORMATS_INSTALL").is_none() {
-        eprintln!(
-            "skipping Bio-Formats install: set SANDHILL_TEST_BIOFORMATS_INSTALL to allow package downloads to a temporary home"
+        skips::part(
+            "the install",
+            skips::asked(
+                "downloads of packages run",
+                "SANDHILL_TEST_BIOFORMATS_INSTALL",
+            ),
         );
         return;
     }

@@ -16,7 +16,7 @@ use sandhill_proto::{
     CellMapDescription, CellMapGeneNames, CellMapGenes, CellMapMatrix, CellMapNames, CellMapObject,
     CellMapPlace, CellMapPoints, CellMapSource, CellMapTarget, CellMapTransfer, CellMapValues,
     EVENT_INPUT_REQUEST, EVENT_RUN_FINISHED, Event, MAX_READ_BYTES, RunFinished, RunStarted,
-    decode_base64,
+    decode_base64, skips,
 };
 use serde_json::Value;
 
@@ -28,17 +28,7 @@ struct Kernel {
 
 impl Kernel {
     async fn start(state: &Path, names: &[&str]) -> Option<Self> {
-        let mut found = None;
-        for name in names {
-            if common::find_kernel(name, None).await.is_ok() {
-                found = Some(*name);
-                break;
-            }
-        }
-        let Some(name) = found else {
-            eprintln!("skipping cell map: no test kernel in {names:?}");
-            return None;
-        };
+        let name = common::any_kernel(names).await?;
         let daemon = Daemon::open(StateDir::new(state)).await.unwrap();
         let client = connect(&daemon);
         let session = client.start_session(name, None).await.unwrap().id;
@@ -90,27 +80,39 @@ impl Kernel {
         assert_eq!(done.status, "ok", "{code}");
     }
 
-    async fn has_package(&self, package: &str) -> bool {
-        let present = self
-            .client
+    async fn found_package(&self) -> bool {
+        self.client
             .list_variables(&self.session, &[])
             .await
             .unwrap()
             .variables
             .iter()
-            .any(|var| var.name == "cellmap_available" && var.summary.eq_ignore_ascii_case("true"));
+            .any(|var| var.name == "cellmap_available" && var.summary.eq_ignore_ascii_case("true"))
+    }
+
+    async fn has_package(&self, package: &str) -> bool {
+        let present = self.found_package().await;
         if !present {
-            eprintln!("skipping cell map: {package} is not installed in the test kernel");
+            skips::test(skips::python_packages(package));
         }
         present
     }
 
     async fn has_r(&mut self, package: &str) -> bool {
+        let present = self.finds_r(package).await;
+        if !present {
+            skips::test(skips::r_packages(package));
+        }
+        present
+    }
+
+    /// The same for a test that goes on without it.
+    async fn finds_r(&mut self, package: &str) -> bool {
         self.run(&format!(
             "cellmap_available <- requireNamespace('{package}', quietly = TRUE)"
         ))
         .await;
-        self.has_package(package).await
+        self.found_package().await
     }
 
     fn describe_call(&self, path: &[String]) -> Call {
@@ -1463,7 +1465,16 @@ async fn a_gene_is_read_from_a_matrix_kept_on_disk() {
         ".expected <- {:?}\n{R_EXPECT}{R_CELLS}",
         dir.path().to_str().unwrap()
     );
-    if kernel.has_r("BPCells").await && kernel.has_r("Seurat").await {
+    let bpcells = kernel.finds_r("BPCells").await && kernel.finds_r("Seurat").await;
+    let hdf5 = kernel.finds_r("HDF5Array").await && kernel.finds_r("SingleCellExperiment").await;
+    let lacks = |here: bool, what: &str, names: &str| match here {
+        true => {}
+        false if bpcells || hdf5 => skips::part(what, skips::r_packages(names)),
+        false => skips::test(skips::r_packages(names)),
+    };
+    lacks(bpcells, "Seurat's with BPCells", "BPCells or Seurat");
+    lacks(hdf5, "HDF5", "HDF5Array or SingleCellExperiment");
+    if bpcells {
         kernel
             .run(&format!(
                 r#"{start}suppressPackageStartupMessages(library(Seurat))
@@ -1489,7 +1500,7 @@ last <- names(warnings())"#
             .run("stopifnot(identical(last, names(warnings())))")
             .await;
     }
-    if kernel.has_r("HDF5Array").await && kernel.has_r("SingleCellExperiment").await {
+    if hdf5 {
         kernel
             .run(&format!(
                 r#"{start}suppressPackageStartupMessages(library(SingleCellExperiment))
@@ -1514,7 +1525,7 @@ for (g in genes) .expect(paste0("h5-", g), log1p(counts[g, ]), cells)"#
 #[tokio::test]
 async fn forty_pbmc3k_genes_have_the_values_seurats_own_plot_shows() {
     let Some(matrix) = std::env::var_os("SANDHILL_PBMC3K_MATRIX") else {
-        eprintln!("skipping cell map: no local PBMC3k (SANDHILL_PBMC3K_MATRIX)");
+        skips::test(skips::data("PBMC3k", "SANDHILL_PBMC3K_MATRIX"));
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -1571,7 +1582,7 @@ writeLines(picked, file.path(.expected, "picked"))
 #[tokio::test]
 async fn forty_pbmc3k_genes_have_the_values_scanpys_own_plot_shows() {
     let Some(matrix) = std::env::var_os("SANDHILL_PBMC3K_MATRIX") else {
-        eprintln!("skipping cell map: no local PBMC3k (SANDHILL_PBMC3K_MATRIX)");
+        skips::test(skips::data("PBMC3k", "SANDHILL_PBMC3K_MATRIX"));
         return;
     };
     let dir = common::tempdir().unwrap();

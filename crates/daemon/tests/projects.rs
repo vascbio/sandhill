@@ -14,7 +14,7 @@ use sandhill_daemon::mcp::Tools;
 use sandhill_proto::client::Client;
 use sandhill_proto::{
     Call, DocumentsRunIn, EVENT_RUN_FINISHED, KernelspecInfo, ProjectSettings, ProjectSetup,
-    SessionInfo,
+    SessionInfo, skips,
 };
 use serde_json::{Value, json};
 
@@ -54,11 +54,12 @@ async fn document_kernel_history_does_not_launch_sessions() {
 
 /// Makes `<prefix>` a venv that inherits the system's ipykernel, without
 /// installing or linking the launcher into the venv itself.
+#[track_caller]
 fn venv_with_ipykernel(prefix: &Path) -> bool {
     let Some(python) = common::python_with_ipykernel() else {
         return false;
     };
-    common::python_command(&python)
+    let made = common::python_command(&python)
         .args(["-m", "venv", "--without-pip", "--system-site-packages"])
         .arg(prefix)
         .status()
@@ -66,7 +67,11 @@ fn venv_with_ipykernel(prefix: &Path) -> bool {
         && common::python_command(&prefix.join("bin/python"))
             .args(["-c", "import ipykernel_launcher"])
             .status()
-            .is_ok_and(|s| s.success())
+            .is_ok_and(|s| s.success());
+    if !made {
+        skips::test("python3 -m venv makes none with ipykernel");
+    }
+    made
 }
 
 async fn setup(client: &Client, project: &Path) -> ProjectSetup {
@@ -121,7 +126,6 @@ async fn a_project_finds_ipykernel_in_system_site_packages() {
     let project = base.join("atlas");
     let venv = project.join(".venv");
     if !venv_with_ipykernel(&venv) {
-        eprintln!("skipping: can't make a venv with system ipykernel (python3 -m venv)");
         return;
     }
     let imported = common::python_command(&venv.join("bin/python"))
@@ -191,7 +195,6 @@ async fn a_project_runs_python_in_its_own_venv_with_its_env_file() {
     let venv = project.join(".venv");
     std::fs::create_dir_all(project.join("analysis")).unwrap();
     if !venv_with_ipykernel(&venv) {
-        eprintln!("skipping: can't make a venv with ipykernel (python3 -m venv)");
         return;
     }
     std::fs::write(project.join("uv.lock"), "").unwrap();
@@ -312,15 +315,7 @@ async fn a_project_runs_python_in_its_own_venv_with_its_env_file() {
 
 #[tokio::test]
 async fn r_starts_in_the_project_folder_then_moves_to_the_documents() {
-    let mut kernel = None;
-    for name in ["ir", "ark"] {
-        if common::find_kernel(name, None).await.is_ok() {
-            kernel = Some(name);
-            break;
-        }
-    }
-    let Some(kernel) = kernel else {
-        eprintln!("skipping: no R kernel (IRkernel or Ark) is installed");
+    let Some(kernel) = common::any_kernel(&["ir", "ark"]).await else {
         return;
     };
     let tmp = common::tempdir().unwrap();

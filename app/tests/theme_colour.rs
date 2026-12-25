@@ -64,7 +64,6 @@ fn drawn(name: &str) -> (AdaptiveColor, u32, u32) {
 #[test]
 fn the_accent_follows_the_macs_theme_colour_at_once() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

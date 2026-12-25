@@ -37,6 +37,7 @@ mod rules;
 mod sessions;
 mod signal;
 mod skills;
+pub mod skips;
 mod step_runs;
 mod system;
 mod tables;

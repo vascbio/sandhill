@@ -1,15 +1,16 @@
 use super::*;
-use crate::quick::reads::reference::tests::{FIXTURE, serve_fixture, tool};
+use crate::quick::reads::reference::tests::{FIXTURE, serve_fixture, tools};
 use crate::quick::test_common::tempdir;
+use crate::test_runtime::{r_has, r_lacks};
 use sandhill_proto::{
     Call, GuidedStepId, QuickComparison, QuickDeBatch, QuickDeContrast, QuickDeDesign,
     QuickDeMethod, QuickDeOutput, QuickDeSettings, QuickPlot, QuickRequest, QuickResult,
     QuickSettings, QuickTableKind, QuickValues, ReadsOrganism, ReadsSelection, ReadsToolsState,
-    SessionInfo, client::Client,
+    SessionInfo, client::Client, skips,
 };
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Stdio};
+use std::process::Child;
 use std::time::Instant;
 
 fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
@@ -33,25 +34,10 @@ fn start_script(project: &Path, gate: &Path, log: &str) -> Child {
         .unwrap()
 }
 
+#[track_caller]
 fn counting_tools() -> Option<(PathBuf, PathBuf, PathBuf, PathBuf)> {
-    let Some((salmon, fastp, multiqc, rscript)) = tool("salmon")
-        .zip(tool("fastp"))
-        .zip(tool("multiqc").zip(tool("Rscript")))
-        .map(|((a, b), (c, d))| (a, b, c, d))
-    else {
-        eprintln!("skipping the FASTQ run: Salmon, fastp, MultiQC and Rscript are needed");
-        return None;
-    };
-    if !Command::new(&rscript)
-        .args([
-            "--vanilla",
-            "-e",
-            "quit(status=if(requireNamespace('tximport',quietly=TRUE)) 0 else 1)",
-        ])
-        .status()
-        .is_ok_and(|exit| exit.success())
-    {
-        eprintln!("skipping the FASTQ run: R needs tximport");
+    let [salmon, fastp, multiqc, rscript] = tools(["salmon", "fastp", "multiqc", "Rscript"])?;
+    if !r_has(&rscript, &["tximport"]) {
         return None;
     }
     Some((salmon, fastp, multiqc, rscript))
@@ -492,17 +478,16 @@ pub(super) fn check_counts(project: &Path, counts: &str, expected: &str) {
     }
 }
 
+/// The rest of a test, in the R Guide.
 pub(super) fn check_guide(project: &Path) {
+    let what = "the R Guide";
     let Some(rscript) = crate::agents::find("Rscript") else {
-        eprintln!("skipping the R Guide: Rscript is missing");
+        skips::part(what, skips::r());
         return;
     };
-    if !Command::new(rscript)
-        .args(["--vanilla", "-e", "quit(status=if(all(vapply(c('DESeq2','jsonlite'),requireNamespace,TRUE,quietly=TRUE))) 0 else 1)"])
-        .stdin(Stdio::null())
-        .status().is_ok_and(|exit| exit.success())
-    {
-        eprintln!("skipping the R Guide: DESeq2 and jsonlite are needed");
+    let lacks = r_lacks(&rscript, &["DESeq2", "jsonlite"]);
+    if !lacks.is_empty() {
+        skips::part(what, skips::r_packages(lacks.join(", ")));
         return;
     }
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -511,7 +496,7 @@ pub(super) fn check_guide(project: &Path) {
         .unwrap();
     runtime.block_on(async {
         if crate::kernel::find_kernelspec("ir", None).await.is_err() {
-            eprintln!("skipping the R Guide: the IRkernel kernel is missing");
+            skips::part(what, skips::kernel("ir"));
             return;
         }
         let state = crate::StateDir::new(project.parent().unwrap().join("r-state"));

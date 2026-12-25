@@ -20,18 +20,20 @@
 use std::time::Duration;
 
 use sandhill_proto::GuidedStepId;
+use sandhill_proto::skips;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
 mod support;
 
-use support::airway::{Airway, airway, changed_rail, r_has_deseq2, record, step_index};
+use support::airway::{
+    Airway, airway, changed_rail, no_deseq2, no_pinned_pubomixr, record, step_index,
+};
 use support::recovery;
 
 #[test]
 fn the_pathways_choices_are_menus_with_their_help_beside() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -53,8 +55,8 @@ fn the_pathways_choices_are_menus_with_their_help_beside() {
     else {
         return;
     };
-    if !r_has_deseq2(&home) {
-        eprintln!("skipping: R has no DESeq2 or apeglm");
+    if let Some(why) = no_deseq2(&home).or_else(|| no_pinned_pubomixr(&home)) {
+        skips::test(why);
         let _ = serve.kill();
         let _ = serve.wait();
         return;
@@ -85,16 +87,11 @@ fn the_pathways_choices_are_menus_with_their_help_beside() {
         },
     )
     .unwrap();
-    if !shows(&app, "id:guided-change") {
-        eprintln!(
-            "skipping the Pathways page: Find changed genes didn't finish: {:?}",
-            app.screen().texts()
-        );
-        drop(app);
-        let _ = serve.kill();
-        let _ = serve.wait();
-        return;
-    }
+    assert!(
+        shows(&app, "id:guided-change"),
+        "{:?}",
+        app.screen().texts()
+    );
     let pathways = format!(
         "id:guided-step-{}",
         step_index(

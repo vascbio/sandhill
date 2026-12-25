@@ -64,14 +64,12 @@ async fn worlds() -> Vec<World> {
     let kernels = common::list_kernels().await;
     for language in [GuidedLanguage::R, GuidedLanguage::Python] {
         let speaks = |k: &&KernelspecInfo| k.language.eq_ignore_ascii_case(language.label());
-        let before = worlds.len();
         for kernel in kernels.iter().filter(speaks) {
             worlds.push(World::new(language, &kernel.name).await);
         }
-        if worlds.len() == before {
-            eprintln!("skipping {}: no Jupyter kernel for it", language.label());
-        }
     }
+    let found: Vec<&str> = worlds.iter().map(|w| w.language.label()).collect();
+    common::went_without(&["R", "Python"], &found);
     worlds
 }
 

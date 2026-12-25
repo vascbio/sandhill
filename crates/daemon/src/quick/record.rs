@@ -1141,6 +1141,7 @@ pub(super) fn remove(record: &Path, keys: &[InstalledKey]) -> Result<()> {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+    use sandhill_proto::skips;
 
     /// A line R adds while an install holds the record's lock survives the
     /// next rewrite, which holds the lock too: the runtime check counts it.
@@ -1238,7 +1239,7 @@ mod tests {
         .map(Path::new)
         .into_iter()
         .find(|path| path.is_file()) else {
-            eprintln!("skipping: no system Rscript");
+            skips::test(skips::r());
             return;
         };
         let tmp = crate::quick::test_common::tempdir().unwrap();

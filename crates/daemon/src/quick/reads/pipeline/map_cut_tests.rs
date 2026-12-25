@@ -377,9 +377,7 @@ fn every_stop_has_steps_in_the_pin() {
 /// runs FastQC at the pin).
 #[test]
 fn the_real_runs_steps_fit_the_route() {
-    let Some((commit, names)) = list(REAL_RUN) else {
-        return;
-    };
+    let (commit, names) = list(REAL_RUN).expect("the real run's list");
     assert_eq!(commit, CUT_PIN.commit);
     let nowhere: Vec<&String> = names
         .iter()

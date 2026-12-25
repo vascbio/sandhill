@@ -113,7 +113,6 @@ fn chats(state: &std::path::Path) -> String {
 #[test]
 fn a_stopped_turn_is_taken_out_and_an_earlier_message_edited_as_a_version() {
     let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
-        eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
     let temp = common::tempdir().unwrap();

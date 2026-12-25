@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 use common::daemon::TestDaemon;
 use sandhill_proto::client::Client;
 use sandhill_proto::{
-    Call, EVENT_RUN_FINISHED, Focus, GuidedStepId, QuickRequest, QuickResult, RunStarted,
-    SessionInfo, SessionRuns, SessionStatus,
+    Call, EVENT_RUN_FINISHED, Focus, GuidedStepId, KernelspecInfo, QuickRequest, QuickResult,
+    RunStarted, SessionInfo, SessionRuns, SessionStatus,
 };
 use serde_json::Value;
 
@@ -155,18 +155,18 @@ async fn start(client: &Client, session: &str, code: &str) -> RunStarted {
 async fn kernels() -> Vec<(String, &'static str)> {
     let found = common::list_kernels().await;
     let mut kernels = Vec::new();
+    let mut languages = Vec::new();
     for (language, code) in [
         ("r", "Sys.sleep(3); cat('slept')"),
         ("python", "import time; time.sleep(3); print('slept')"),
     ] {
-        match found
-            .iter()
-            .find(|kernel| kernel.language.eq_ignore_ascii_case(language))
-        {
-            Some(kernel) => kernels.push((kernel.name.clone(), code)),
-            None => eprintln!("skipping {language}: no Jupyter kernel for it is installed"),
+        let speaks = |kernel: &&KernelspecInfo| kernel.language.eq_ignore_ascii_case(language);
+        if let Some(kernel) = found.iter().find(speaks) {
+            kernels.push((kernel.name.clone(), code));
+            languages.push(language);
         }
     }
+    common::went_without(&["r", "python"], &languages);
     kernels
 }
 

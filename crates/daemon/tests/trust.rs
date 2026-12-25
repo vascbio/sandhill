@@ -13,7 +13,7 @@ use sandhill_daemon::{Daemon, DaemonOptions, StateDir};
 use sandhill_proto::client::Client;
 use sandhill_proto::{
     AgentOptions, Call, JobSpec, ProjectInfo, SessionInfo, TERMINAL_SHELL, TerminalInfo,
-    TrustedFolder,
+    TrustedFolder, skips,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -98,10 +98,10 @@ async fn an_untrusted_project_starts_nothing_until_it_is_trusted() {
         .is_ok_and(|s| s.success());
     let kernel = common::find_kernel("python3", None).await.is_ok();
     if !kernel {
-        eprintln!("skipping the kernel part: Jupyter kernel \"python3\" is not installed");
+        skips::part("the kernel", skips::kernel("python3"));
     }
     if !git {
-        eprintln!("skipping the Git part: git is not installed");
+        skips::part("Git", skips::program("git"));
     }
 
     let opened: ProjectInfo = client.open_project(&folder).await.unwrap();
@@ -225,7 +225,10 @@ async fn codex_takes_a_trusted_folder_for_one_run() {
     .await
     .unwrap();
     if reply["result"]["config"].is_null() {
-        eprintln!("skipping: this Codex does not report its configuration ({reply})");
+        skips::part(
+            "what Codex reports",
+            "this Codex does not report its configuration",
+        );
         return;
     }
     let projects = &reply["result"]["config"]["projects"];

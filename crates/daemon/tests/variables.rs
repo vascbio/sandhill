@@ -10,7 +10,7 @@ use common::daemon::{TestDaemon, have_kernel, run};
 use std::time::Duration;
 
 use sandhill_proto::client::Client;
-use sandhill_proto::{Call, CellRef, TableRows, Variable};
+use sandhill_proto::{Call, CellRef, TableRows, Variable, skips};
 
 const TIMEOUT: Duration = Duration::from_secs(90);
 
@@ -103,7 +103,7 @@ async fn python_variables_are_listed_opened_and_deleted() {
             "{all:#?}"
         );
     } else {
-        eprintln!("skipping the array part: numpy is not installed");
+        skips::part("an array", skips::python_packages("numpy"));
     }
 
     let has_pandas = {
@@ -123,7 +123,7 @@ async fn python_variables_are_listed_opened_and_deleted() {
         assert_eq!(columns[1].class, "Series");
         assert!(columns[1].summary.contains("812, 1043, 655"), "{columns:?}");
     } else {
-        eprintln!("skipping the data frame part: pandas is not installed");
+        skips::part("a data frame", skips::python_packages("pandas"));
     }
 
     let has_anndata = {
@@ -146,7 +146,7 @@ async fn python_variables_are_listed_opened_and_deleted() {
         assert_eq!(names(&obsm), ["X_umap"]);
         assert!(obsm[0].summary.starts_with("4 × 2"), "{obsm:?}");
     } else {
-        eprintln!("skipping the AnnData part: anndata is not installed");
+        skips::part("an AnnData", skips::python_packages("anndata"));
     }
 
     // An output IPython keeps (Out, _) doesn't keep a deleted variable alive.
@@ -230,11 +230,7 @@ async fn a_list_asked_for_twice_at_once_is_read_once() {
 
 #[tokio::test]
 async fn r_variables_are_listed_opened_and_deleted() {
-    let kernel = if have_kernel("ark").await {
-        "ark"
-    } else if have_kernel("ir").await {
-        "ir"
-    } else {
+    let Some(kernel) = common::any_kernel(&["ark", "ir"]).await else {
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -380,7 +376,7 @@ async fn ark_seurat_accessors_equal_walked_nodes_and_search_is_quiet() {
     )
     .await;
     if find(&list(&client, &session, &[]).await, "have_packages").summary != "TRUE" {
-        eprintln!("skipping: SeuratObject is not installed in Ark");
+        skips::test(skips::r_packages("SeuratObject"));
         client.shutdown(&session).await.unwrap();
         return;
     }
@@ -500,13 +496,9 @@ wide_search <- as.list(seq_len(20005))
 /// be the layers the object was given, one named "None" among them.
 #[tokio::test]
 async fn anndata_layers_are_the_ones_it_was_given() {
-    let mut kernels = ["conda-env-omicverse-py", "python3"].into_iter();
-    let kernel = loop {
-        match kernels.next() {
-            Some(name) if have_kernel(name).await => break name,
-            Some(_) => {}
-            None => return,
-        }
+    let kernels = ["conda-env-omicverse-py", "python3"];
+    let Some(kernel) = common::any_kernel(&kernels).await else {
+        return;
     };
     let dir = common::tempdir().unwrap();
     let daemon = TestDaemon::start(dir.path()).await;
@@ -532,7 +524,7 @@ plain = {None: 5, "a": 6}"#;
     assert_eq!(names(&own), ["None", "a"]);
     assert_eq!(own[0].accessor.as_deref(), Some("plain[None]"));
     if find(&all, "have_packages").summary != "True" {
-        eprintln!("skipping: anndata/numpy are not installed in {kernel}");
+        skips::test(skips::python_packages("anndata or numpy"));
         return;
     }
     assert!(!names(&list(&client, &session, &["bare"]).await).contains(&"layers"));
@@ -593,11 +585,7 @@ plain = {None: 5, "a": 6}"#;
 
 #[tokio::test]
 async fn anndata_accessors_equal_walked_nodes_and_search_is_bounded() {
-    let kernel = if have_kernel("conda-env-omicverse-py").await {
-        "conda-env-omicverse-py"
-    } else if have_kernel("python3").await {
-        "python3"
-    } else {
+    let Some(kernel) = common::any_kernel(&["conda-env-omicverse-py", "python3"]).await else {
         return;
     };
     // The temporary directory cleans up the kernel on every exit path.
@@ -608,7 +596,7 @@ async fn anndata_accessors_equal_walked_nodes_and_search_is_bounded() {
     let session = client.start_session(kernel, None).await.unwrap().id;
     run(&mut client, &session, "try:\n    import anndata as ad, numpy as np, pandas as pd\n    have_packages = True\nexcept ImportError:\n    have_packages = False", None, None).await;
     if find(&list(&client, &session, &[]).await, "have_packages").summary != "True" {
-        eprintln!("skipping: anndata/numpy/pandas are not installed in {kernel}");
+        skips::test(skips::python_packages("anndata, numpy or pandas"));
         return;
     }
     run(

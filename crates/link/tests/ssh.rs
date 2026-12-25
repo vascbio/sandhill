@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use sandhill_link::{Connection, Error, Helper, Missing, Options, Target, Why, connect};
 use sandhill_proto::{
     ARK_PATH, DAEMON_PATH, INSTALL_PATH, OLD_DAEMON_LAYOUT, OLD_DAEMON_PATH, RUFF_PATH, STATE_PATH,
-    TY_PATH,
+    TY_PATH, skips,
 };
 use sha2::{Digest, Sha256};
 
@@ -180,7 +180,7 @@ fn lab() -> Target {
 #[tokio::test]
 async fn installs_the_daemon_on_a_new_server_then_reuses_it() {
     let Some(builds) = daemon_builds() else {
-        eprintln!("skipping: sandhilld is not built (run `cargo test --workspace`)");
+        skips::test(skips::daemon());
         return;
     };
     let server = Server::new();
@@ -208,7 +208,7 @@ async fn installs_the_daemon_on_a_new_server_then_reuses_it() {
 #[tokio::test]
 async fn installs_ark_on_a_server_with_r() {
     let Some(builds) = daemon_builds() else {
-        eprintln!("skipping: sandhilld is not built (run `cargo test --workspace`)");
+        skips::test(skips::daemon());
         return;
     };
     let server = Server::new();
@@ -244,7 +244,7 @@ async fn installs_ark_on_a_server_with_r() {
 #[tokio::test]
 async fn installs_python_language_servers_without_r_and_reuses_matching_payloads() {
     let Some(builds) = daemon_builds() else {
-        eprintln!("skipping: sandhilld is not built (run `cargo test --workspace`)");
+        skips::test(skips::daemon());
         return;
     };
     let server = Server::new();
@@ -300,7 +300,7 @@ async fn installs_python_language_servers_without_r_and_reuses_matching_payloads
 #[tokio::test]
 async fn replaces_another_build() {
     let Some(builds) = daemon_builds() else {
-        eprintln!("skipping: sandhilld is not built (run `cargo test --workspace`)");
+        skips::test(skips::daemon());
         return;
     };
     let server = Server::new();
@@ -341,7 +341,7 @@ async fn replaces_another_build() {
 #[tokio::test]
 async fn removes_only_the_earlier_daemon_with_a_matching_record_after_the_new_one_answers() {
     let Some(builds) = daemon_builds() else {
-        eprintln!("skipping: sandhilld is not built (run `cargo test --workspace`)");
+        skips::test(skips::daemon());
         return;
     };
     for mode in ["owned", "modified", "no-record"] {
@@ -392,7 +392,7 @@ async fn removes_only_the_earlier_daemon_with_a_matching_record_after_the_new_on
 #[tokio::test]
 async fn upgrades_pre_manifest_daemon_and_ark_and_reports_preserved_originals() {
     let Some(builds) = daemon_builds() else {
-        eprintln!("skipping: sandhilld is not built (run `cargo test --workspace`)");
+        skips::test(skips::daemon());
         return;
     };
     let server = Server::new();
@@ -481,7 +481,7 @@ async fn upgrades_pre_manifest_daemon_and_ark_and_reports_preserved_originals() 
 #[tokio::test]
 async fn uses_what_the_server_has_when_the_app_has_no_build() {
     let Some(builds) = daemon_builds() else {
-        eprintln!("skipping: sandhilld is not built (run `cargo test --workspace`)");
+        skips::test(skips::daemon());
         return;
     };
     let server = Server::new();
@@ -516,7 +516,7 @@ fn write_daemon_fixture(program: &Path, protocol: u32) {
 
 async fn installs_through(shell: &str) {
     if !Path::new(shell).is_file() {
-        eprintln!("skipping: {shell} is unavailable");
+        skips::test(skips::program(shell));
         return;
     }
     let server = Server::with_shell(shell);
@@ -612,7 +612,7 @@ async fn an_unreadable_server_bridge_reports_permissions() {
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o111)).unwrap();
     match std::fs::File::open(&program) {
         Ok(_) => {
-            eprintln!("skipping: this user can read an execute-only file");
+            skips::test("the tests run as root");
             return;
         }
         Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied),
@@ -683,7 +683,7 @@ fn gzip(bytes: &[u8]) -> Vec<u8> {
 #[tokio::test]
 async fn downloads_builds_the_app_leaves_out_once_and_checks_them() {
     let Some(source_builds) = daemon_builds() else {
-        eprintln!("skipping: sandhilld is not built (run `cargo test --workspace`)");
+        skips::test(skips::daemon());
         return;
     };
     let files = [
@@ -809,7 +809,7 @@ async fn downloads_builds_the_app_leaves_out_once_and_checks_them() {
 #[tokio::test]
 async fn a_damaged_helper_download_is_thrown_away_and_named() {
     let Some(source_builds) = daemon_builds() else {
-        eprintln!("skipping: sandhilld is not built (run `cargo test --workspace`)");
+        skips::test(skips::daemon());
         return;
     };
     let files = [
@@ -996,7 +996,7 @@ async fn reports_what_ssh_said() {
 #[tokio::test]
 async fn real_server() {
     let Some(host) = std::env::var("SANDHILL_TEST_SSH").ok() else {
-        eprintln!("skipping: set SANDHILL_TEST_SSH to an ssh host to test against");
+        skips::test(skips::data("server", "SANDHILL_TEST_SSH"));
         return;
     };
     let destination = sandhill_link::Destination::parse(&host).unwrap();

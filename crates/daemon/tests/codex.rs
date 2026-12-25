@@ -236,8 +236,7 @@ async fn codex_works_through_the_chat() {
     if common::real_agent("codex").is_none() {
         return;
     }
-    if common::find_kernel("python3", None).await.is_err() {
-        eprintln!("skipping: Jupyter kernel \"python3\" is not installed");
+    if !common::have_kernel("python3").await {
         return;
     }
     let dir = common::tempdir().unwrap();

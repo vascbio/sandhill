@@ -2224,6 +2224,11 @@ fn a_pair_column_is_found_as_matched_by_and_suggests_the_stratified_test() {
 #[ignore]
 fn write_phase5_requests() {
     let Some(dir) = std::env::var_os("SANDHILL_WRITE_REQUESTS") else {
+        use sandhill_proto::skips;
+        skips::test(skips::asked(
+            "requests are written",
+            "SANDHILL_WRITE_REQUESTS",
+        ));
         return;
     };
     let dir = std::path::PathBuf::from(dir);

@@ -35,22 +35,6 @@ const PACKAGES: &[&str] = &["IRkernel", "jsonlite", "ggplot2", "ggrepel", "PubOm
 const TABLE: &str = "counts_deseq2_trt_vs_ctrl";
 const FIGURE: &str = "results/figures/find-changed-genes-volcano-trt-vs-ctrl.png";
 
-/// R's path, when it has every package the test needs.
-fn r_with_packages(home: &Path) -> Option<PathBuf> {
-    let check = format!(
-        "p <- c({}); ok <- vapply(p, function(x) nzchar(system.file(package = x)), TRUE); \
-         if (all(ok)) cat(file.path(R.home('bin'), 'R'))",
-        PACKAGES
-            .iter()
-            .map(|p| format!("'{p}'"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
-    let output = support::interpreter_probe("Rscript", &["--vanilla", "-e", &check], home)?;
-    let r = PathBuf::from(String::from_utf8(output.stdout).ok()?.trim());
-    r.is_absolute().then_some(r)
-}
-
 /// Made-up human results: 200 genes, 20 higher and 20 lower.
 fn results() -> String {
     let symbols = [
@@ -113,7 +97,6 @@ fn record(project: &Path) -> GuidedAnalysis {
 #[test]
 fn options_open_in_the_step_cancel_changes_nothing_and_keep_saves_the_figure() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -122,8 +105,7 @@ fn options_open_in_the_step_cancel_changes_nothing_and_keep_saves_the_figure() {
     for folder in [&home, &lab] {
         std::fs::create_dir_all(folder).unwrap();
     }
-    let Some(r) = r_with_packages(&home) else {
-        eprintln!("skipping: no R with {}", PACKAGES.join(", "));
+    let Some(r) = support::r_with(PACKAGES, &home) else {
         return;
     };
     let kernel = home.join("jupyter/kernels/ir");

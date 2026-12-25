@@ -14,6 +14,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use nsh_testing::Headless;
+use sandhill_proto::skips;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
@@ -33,7 +34,6 @@ fn git(repo: &Path, args: &[&str]) -> String {
 #[test]
 fn start_a_repository_stage_commit_and_see_the_history() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     if std::process::Command::new("git")
@@ -41,7 +41,7 @@ fn start_a_repository_stage_commit_and_see_the_history() {
         .output()
         .is_err()
     {
-        eprintln!("skipping: git isn't installed");
+        skips::test(skips::program("git"));
         return;
     }
     let dir = common::tempdir().unwrap();

@@ -21,6 +21,7 @@ use std::time::Duration;
 mod common;
 mod support;
 
+use sandhill_proto::skips;
 use support::document::{check, unsaved};
 use support::left::{self, KINDS, LONG, SOON, Screen, contents, goes_on, work_in};
 
@@ -44,7 +45,6 @@ fn run(s: &mut Screen, index: usize, output: &str) {
 #[test]
 fn unsaved_text_outlives_the_connection() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -54,9 +54,9 @@ fn unsaved_text_outlives_the_connection() {
     fs::create_dir_all(project.join(".sandhill")).unwrap();
     let home = root.join("home");
     fs::create_dir_all(&home).unwrap();
-    let python = support::python_kernel(&home).is_some();
+    let python = support::find_python_kernel(&home).is_some();
     if !python {
-        eprintln!("skipping the kernel: the test Python has no ipykernel");
+        skips::part("the kernel", skips::python_packages("ipykernel"));
     }
     fs::write(
         project.join(".sandhill/project.toml"),

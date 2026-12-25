@@ -11,7 +11,7 @@ use sandhill_proto::client::Client;
 use sandhill_proto::{
     Call, EnvAction, EnvActionPlan, EnvCard, EnvCheck, EnvProblem, InstallPrefs, InstallTarget,
     InstallTool, InstalledKey, PackageAction, PackageChange, PackageHit, PackagePlan,
-    QuickInstalling, TerminalInfo,
+    QuickInstalling, TerminalInfo, skips,
 };
 use sha2::{Digest, Sha256};
 use tokio::process::{Child, Command};
@@ -120,7 +120,7 @@ async fn r_card(client: &Client, r: &Path) -> EnvCard {
 #[tokio::test]
 async fn r_check_ignores_uninstalled_folders_and_old_reports() {
     let Some(r) = real_r() else {
-        eprintln!("skipping: no R with Rscript on PATH");
+        skips::test(skips::r());
         return;
     };
     let tmp = common::tempdir().unwrap();
@@ -270,11 +270,11 @@ async fn r_check_ignores_uninstalled_folders_and_old_reports() {
 #[tokio::test]
 async fn r_package_change_can_be_undone_and_local_package_checked() {
     let Some(r) = real_r() else {
-        eprintln!("skipping: no R with Rscript on PATH");
+        skips::test(skips::r());
         return;
     };
     if !cran_reachable() {
-        eprintln!("skipping: CRAN (cloud.r-project.org) can't be reached");
+        skips::test("CRAN can't be reached");
         return;
     }
     let tmp = common::tempdir().unwrap();

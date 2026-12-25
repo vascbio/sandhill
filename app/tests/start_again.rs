@@ -49,7 +49,6 @@ fn call<T: serde::de::DeserializeOwned>(socket: &Path, request: Call) -> T {
 #[test]
 fn an_r_analysis_starts_again_in_python_beside_itself() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

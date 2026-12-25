@@ -688,6 +688,17 @@ pub fn surface(
         .prop("generation", move || json!(generation()))
 }
 
+/// The graphics card, or says that the test was skipped.
+#[cfg(test)]
+#[track_caller]
+fn card() -> Option<(wgpu::Device, wgpu::Queue)> {
+    let device = open_device();
+    if let Err(why) = &device {
+        sandhill_proto::skips::test(why);
+    }
+    device.ok()
+}
+
 /// A graphics device of its own, for drawing off screen (the renderer's
 /// test): `Err` says why there is none.
 #[cfg(test)]
@@ -815,12 +826,8 @@ mod tests {
     /// graphics card answers (a check machine without one).
     #[test]
     fn dots_are_drawn_in_their_palette_colours() {
-        let (device, queue) = match open_device() {
-            Ok(device) => device,
-            Err(why) => {
-                eprintln!("skipped: the cell map's dots need a graphics card; {why}");
-                return;
-            }
+        let Some((device, queue)) = card() else {
+            return;
         };
         let scene = Scene::new();
         scene.set_dots(
@@ -888,12 +895,8 @@ mod tests {
     /// each other, they stay as faint as one, and a picked one is whole.
     #[test]
     fn cells_that_are_not_picked_stay_faint_however_many_there_are() {
-        let (device, queue) = match open_device() {
-            Ok(device) => device,
-            Err(why) => {
-                eprintln!("skipped: the cell map's dots need a graphics card; {why}");
-                return;
-            }
+        let Some((device, queue)) = card() else {
+            return;
         };
         let points = super::super::cells::Points::new(
             [vec![[-1.0, 0.0]; 1000], vec![[1.0, 0.0]; 1000]].concat(),
@@ -944,12 +947,8 @@ mod tests {
     #[test]
     fn a_genes_dots_have_the_colours_of_its_bar_with_more_on_top() {
         use super::super::{cells, colour, palette};
-        let (device, queue) = match open_device() {
-            Ok(device) => device,
-            Err(why) => {
-                eprintln!("skipped: the cell map's dots need a graphics card; {why}");
-                return;
-            }
+        let Some((device, queue)) = card() else {
+            return;
         };
         // Two cells share each place: the one with less comes later in the
         // object, where an unordered map would draw it on top.

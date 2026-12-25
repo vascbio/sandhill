@@ -93,7 +93,6 @@ fn pagers(app: &mut Headless) -> Vec<String> {
 #[test]
 fn versions_of_a_conversation_are_made_shown_found_and_removed() {
     let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
-        eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
     let temp = common::tempdir().unwrap();

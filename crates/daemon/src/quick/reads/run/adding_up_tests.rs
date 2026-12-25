@@ -3,11 +3,13 @@
 //! (`docs/design/performance-plan.md`, phase 2). Both must give the same
 //! gene tables, on rows written to trip one of them up.
 
+use crate::test_runtime::r_has;
+use sandhill_proto::skips;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use crate::quick::reads::reference::tests::tool;
+use crate::quick::reads::reference::tests::tools;
 use crate::quick::test_common::tempdir;
 
 const TABLES: [&str; 3] = ["gene_counts.tsv", "gene_tpm.tsv", "gene_lengths.tsv"];
@@ -89,25 +91,15 @@ fn add_up(rscript: &Path, folder: &Path, annotation: &Path, plain: bool) -> (Str
 
 #[test]
 fn the_adding_up_reads_the_annotation_the_same_with_perl_and_with_r() {
-    let Some(rscript) = tool("Rscript") else {
-        eprintln!("skipping the adding up: Rscript is needed");
+    let Some([rscript]) = tools(["Rscript"]) else {
         return;
     };
-    if !Command::new(&rscript)
-        .args([
-            "--vanilla",
-            "-e",
-            "quit(status=if(requireNamespace('tximport',quietly=TRUE)) 0 else 1)",
-        ])
-        .status()
-        .is_ok_and(|exit| exit.success())
-    {
-        eprintln!("skipping the adding up: R needs tximport");
+    if !r_has(&rscript, &["tximport"]) {
         return;
     }
     let perl = crate::agents::find("perl").is_some() && crate::agents::find("gzip").is_some();
     if !perl {
-        eprintln!("the adding up: no Perl here, so only R's reader is checked");
+        skips::part("Perl's reader", skips::program("perl or gzip"));
     }
     let dir = tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();

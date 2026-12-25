@@ -39,17 +39,10 @@ async fn daemon(root: &Path) -> (Client, Child) {
 }
 
 /// The test's picture Python, when it has the readers the Guide uses.
+#[track_caller]
 fn picture_python() -> Option<std::path::PathBuf> {
     let python = common::python()?;
-    let modules = common::python_command(&python)
-        .args(["-c", "import numpy, scipy, tifffile; from PIL import Image"])
-        .output()
-        .unwrap();
-    if !modules.status.success() {
-        eprintln!(
-            "skipping Western blot: the isolated test environment needs NumPy, SciPy, tifffile and Pillow ({})",
-            String::from_utf8_lossy(&modules.stderr).trim()
-        );
+    if !common::python_has(&python, &["numpy", "scipy", "tifffile", "PIL.Image"]) {
         return None;
     }
     Some(python)

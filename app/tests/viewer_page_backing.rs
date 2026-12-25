@@ -54,7 +54,6 @@ fn backing(app: &mut Headless, wait: Duration) -> Option<u32> {
 #[test]
 fn a_viewer_page_has_white_under_it_in_dark_only() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

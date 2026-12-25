@@ -80,7 +80,6 @@ fn send_inside(app: &Headless, what: &str) {
 #[test]
 fn send_stays_in_the_box_where_the_model_pill_shortens() {
     let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
-        eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
     let temp = common::tempdir().unwrap();

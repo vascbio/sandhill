@@ -225,7 +225,6 @@ impl<'a> Page<'a> {
 #[test]
 fn results_stay_with_their_own_chunks() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -234,7 +233,6 @@ fn results_stay_with_their_own_chunks() {
     fs::create_dir_all(&home).unwrap();
     fs::create_dir_all(&project).unwrap();
     if support::python_kernel(&home).is_none() {
-        eprintln!("skipping: the test Python cannot import ipykernel");
         return;
     }
     fs::write(project.join("other.txt"), "nothing here\n").unwrap();

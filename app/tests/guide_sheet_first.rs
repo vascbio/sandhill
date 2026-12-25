@@ -19,6 +19,7 @@ use std::time::Duration;
 use nsh_testing::Headless;
 use sandhill_proto::{
     Call, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedStatus, GuidedStepId, QuickRequest,
+    skips,
 };
 use serde_json::{Value, json};
 
@@ -26,7 +27,7 @@ use serde_json::{Value, json};
 mod common;
 mod support;
 
-use support::airway::{r_has_deseq2, r_has_pinned_pubomixr};
+use support::airway::{no_deseq2, no_pinned_pubomixr};
 use support::guide_bench::alone;
 use support::guide_held::{
     LONG, answers, close, hold, open, open_again, press_close, r_holds, runs, sessions, stands,
@@ -96,12 +97,13 @@ fn across(i: usize, sample: &str) -> String {
 }
 
 /// Whether R can run Find changed genes and draw its figures.
+#[track_caller]
 fn finds_genes(w: &World) -> bool {
-    let can = r_has_deseq2(&w.home) && r_has_pinned_pubomixr(&w.home);
-    if !can {
-        eprintln!("skipping: R lacks DESeq2, apeglm or the pinned PubOmixR");
+    let why = no_deseq2(&w.home).or_else(|| no_pinned_pubomixr(&w.home));
+    if let Some(why) = &why {
+        skips::test(why);
     }
-    can
+    why.is_none()
 }
 
 fn wait_on(app: &mut Headless, button: &str) {

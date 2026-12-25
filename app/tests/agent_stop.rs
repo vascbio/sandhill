@@ -115,7 +115,6 @@ fn wait_round(app: &mut Headless, label: &str, wait: Duration) {
 #[test]
 fn stop_ends_a_claude_code_turn_when_claude_code_says_so() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first");
         return;
     };
     let temp = common::tempdir().unwrap();

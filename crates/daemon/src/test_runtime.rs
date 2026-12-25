@@ -2,12 +2,13 @@
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use std::time::Duration;
 
 use crate::kernelspecs::program;
 use jupyter_protocol::JupyterKernelspec;
+use sandhill_proto::skips;
 
 const TEST_ROOT: &str = "SANDHILL_TEST_KERNEL_ROOT";
 const TEST_DEFAULT: &str = "SANDHILL_TEST_DEFAULT_KERNEL";
@@ -99,14 +100,20 @@ fn selected_python(fallback: impl FnOnce() -> Option<PathBuf>) -> Option<PathBuf
     Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?))
 }
 
+/// The Python for tests. A test that gets none says so here and returns, as
+/// with every function below that finds what a test needs; a test that goes
+/// on without it asks [`find_python`].
+#[track_caller]
 pub fn python() -> Option<PathBuf> {
-    let selected = selected_python(checkout_python);
+    let selected = find_python();
     if selected.is_none() {
-        eprintln!(
-            "skipping Python: set {TEST_PYTHON} to a dedicated test interpreter or use tests/.venv"
-        );
+        skips::test(skips::python());
     }
     selected
+}
+
+pub fn find_python() -> Option<PathBuf> {
+    selected_python(checkout_python)
 }
 
 pub fn python_command(python: &Path) -> Command {
@@ -133,16 +140,18 @@ pub fn write_python_script(executable: &Path, python: &Path, source: &str) {
     std::fs::set_permissions(executable, std::fs::Permissions::from_mode(0o700)).unwrap();
 }
 
+#[track_caller]
 pub fn python_with_ipykernel() -> Option<PathBuf> {
     let python = python()?;
     if !has_ipykernel(&python) {
-        eprintln!(
-            "skipping Python kernel: {} cannot import ipykernel",
-            python.display()
-        );
+        skips::test(skips::python_packages("ipykernel"));
         return None;
     }
     Some(python)
+}
+
+pub fn find_python_with_ipykernel() -> Option<PathBuf> {
+    find_python().filter(|python| has_ipykernel(python))
 }
 
 fn has_ipykernel(python: &Path) -> bool {
@@ -159,21 +168,113 @@ fn has_ipykernel(python: &Path) -> bool {
     .is_some()
 }
 
+#[track_caller]
 pub fn pinned_python(variable: &str) -> Option<PathBuf> {
-    let program = std::env::var_os(variable)
+    let program = find_pinned_python(variable);
+    if program.is_none() {
+        skips::test(format!("no sandhill-omicverse for tests ({variable})"));
+    }
+    program
+}
+
+pub fn find_pinned_python(variable: &str) -> Option<PathBuf> {
+    std::env::var_os(variable)
         .map(PathBuf::from)
         .filter(|prefix| {
             prefix.file_name() == Some(OsStr::new("sandhill-omicverse"))
                 && prefix.join("conda-meta").is_dir()
         })
         .map(|prefix| prefix.join("bin/python"))
-        .filter(|python| deliberate_python(python));
-    if program.is_none() {
-        eprintln!(
-            "skipping Python Guide: set {variable} to a dedicated sandhill-omicverse test environment"
-        );
+        .filter(|python| deliberate_python(python))
+}
+
+/// Whether this Python has the modules a test imports, by the names pip
+/// knows them by in what a skip says.
+#[track_caller]
+pub fn python_has(python: &Path, modules: &[&str]) -> bool {
+    let lacks = python_lacks(python, modules);
+    if !lacks.is_empty() {
+        skips::test(skips::python_packages(lacks.join(", ")));
     }
-    program
+    lacks.is_empty()
+}
+
+pub fn python_lacks(python: &Path, modules: &[&str]) -> Vec<String> {
+    let code = "import importlib, sys\nfor name in sys.argv[1:]:\n    \
+                try: importlib.import_module(name)\n    except Exception: print(name)";
+    let mut command = python_command(python);
+    command.args(["-c", code]);
+    lacking(command, modules)
+        .into_iter()
+        .map(|module| match module {
+            "PIL.Image" => "Pillow".into(),
+            "skimage" => "scikit-image".into(),
+            _ => module.into(),
+        })
+        .collect()
+}
+
+/// The R set aside for the tests that check R's own numbers.
+#[track_caller]
+pub fn test_rscript() -> Option<PathBuf> {
+    let rscript = std::env::var_os("SANDHILL_TEST_RSCRIPT").map(PathBuf::from);
+    if rscript.is_none() {
+        skips::test(skips::test_r());
+    }
+    rscript
+}
+
+/// The R that draws figures in tests: that one, else Homebrew's.
+#[track_caller]
+pub fn figure_rscript() -> Option<PathBuf> {
+    let rscript = std::env::var_os("SANDHILL_TEST_RSCRIPT")
+        .map_or_else(|| "/opt/homebrew/bin/Rscript".into(), PathBuf::from)
+        .canonicalize()
+        .ok()
+        .filter(|path| path.is_file());
+    if rscript.is_none() {
+        skips::test(skips::r());
+    }
+    rscript
+}
+
+/// Whether this R has the packages a test uses.
+#[track_caller]
+pub fn r_has(rscript: &Path, packages: &[&str]) -> bool {
+    let lacks = r_lacks(rscript, packages);
+    if !lacks.is_empty() {
+        skips::test(skips::r_packages(lacks.join(", ")));
+    }
+    lacks.is_empty()
+}
+
+/// Whether R printed "MISSING" and the packages it lacks, for the tests whose
+/// own script checks them. If so, says that the test was skipped.
+#[track_caller]
+pub fn r_said_missing(printed: &str) -> bool {
+    let missing = printed.lines().find_map(|l| l.strip_prefix("MISSING"));
+    if let Some(packages) = missing {
+        skips::test(skips::r_packages(packages));
+    }
+    missing.is_some()
+}
+
+pub fn r_lacks<'a>(rscript: &Path, packages: &[&'a str]) -> Vec<&'a str> {
+    let code = "for (p in commandArgs(TRUE)) if (!requireNamespace(p, quietly = TRUE)) \
+                cat(p, '\\n', sep = '')";
+    let mut command = Command::new(rscript);
+    command.args(["--vanilla", "-e", code]);
+    lacking(command, packages)
+}
+
+/// The names that `command` prints of those it is given: all of them when it
+/// cannot say.
+fn lacking<'a>(mut command: Command, names: &[&'a str]) -> Vec<&'a str> {
+    let asked = command.args(names).stdin(Stdio::null()).output();
+    let said = asked.ok().filter(|asked| asked.status.success());
+    let said = said.map(|said| String::from_utf8_lossy(&said.stdout).into_owned());
+    let lacks = |name: &str| said.as_ref().is_none_or(|s| s.lines().any(|l| l == name));
+    names.iter().copied().filter(|name| lacks(name)).collect()
 }
 
 /// The variable that names a real agent for the few tests that start one.
@@ -185,7 +286,7 @@ fn agent_variable(kind: &str) -> Option<&'static str> {
     }
 }
 
-fn named_agent(kind: &str) -> Option<PathBuf> {
+pub(crate) fn named_agent(kind: &str) -> Option<PathBuf> {
     std::env::var_os(agent_variable(kind)?)
         .map(PathBuf::from)
         .filter(|path| path.is_absolute() && crate::agents::is_executable(path))
@@ -193,13 +294,22 @@ fn named_agent(kind: &str) -> Option<PathBuf> {
 
 /// The real agent named for this test run, with the variable that hands it
 /// to a test daemon whose environment was cleared.
+#[track_caller]
 pub fn real_agent(kind: &str) -> Option<(&'static str, PathBuf)> {
-    let variable = agent_variable(kind)?;
-    let program = named_agent(kind);
-    if program.is_none() {
-        eprintln!("skipping: set {variable} to the {kind} this test may start");
+    let named = find_real_agent(kind);
+    if named.is_none() {
+        skips::test(lacks_agent(kind));
     }
-    Some((variable, program?))
+    named
+}
+
+pub fn find_real_agent(kind: &str) -> Option<(&'static str, PathBuf)> {
+    Some((agent_variable(kind)?, named_agent(kind)?))
+}
+
+/// Why a test goes without this real agent.
+pub fn lacks_agent(kind: &str) -> String {
+    skips::agent(kind, agent_variable(kind).unwrap_or_default())
 }
 
 pub fn daemon_env(

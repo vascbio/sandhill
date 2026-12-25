@@ -13,7 +13,7 @@
 
 #![cfg(target_os = "macos")]
 
-use sandhill_proto::{Call, GuidedKind, GuidedLanguage, GuidedPythonReadiness};
+use sandhill_proto::{Call, GuidedKind, GuidedLanguage, GuidedPythonReadiness, skips};
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
@@ -26,7 +26,6 @@ const PIN: &str = "sandhill-omicverse";
 #[test]
 fn the_guide_starts_python_again_after_it_stops_mid_step() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let Some(python) = common::pinned_python("SANDHILL_TEST_OMICVERSE_ENV") else {
@@ -34,7 +33,6 @@ fn the_guide_starts_python_again_after_it_stops_mid_step() {
     };
     let prefix = python.parent().unwrap().parent().unwrap();
     let Some(matrix) = recovery::pbmc3k() else {
-        eprintln!("skipping: no local PBMC3k 10x matrix (SANDHILL_PBMC3K_MATRIX)");
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -62,7 +60,8 @@ fn the_guide_starts_python_again_after_it_stops_mid_step() {
         .as_ref()
         .map(|selected| selected.missing_packages.clone());
     if ready.pinned.kernel.is_none() || missing.as_ref().is_none_or(|m| !m.is_empty()) {
-        eprintln!("skipping: {PIN} can't run the steps here ({missing:?})");
+        let missing = missing.unwrap_or_else(|| vec!["ipykernel".into()]);
+        skips::test(format!("{PIN} lacks {}", missing.join(", ")));
         let _ = serve.kill();
         let _ = serve.wait();
         return;

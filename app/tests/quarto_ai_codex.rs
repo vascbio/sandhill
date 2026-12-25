@@ -250,7 +250,6 @@ fn stands(page: &mut Page) {
 #[test]
 fn codex_works_in_an_r_markdown_page() {
     let Some(ark) = support::ark() else {
-        eprintln!("skipping: needs R with Ark");
         return;
     };
     let dir = common::tempdir().unwrap();

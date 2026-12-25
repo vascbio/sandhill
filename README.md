@@ -342,9 +342,10 @@ id=$(./target/release/sandhill start python3)
 ./target/release/sandhill history "$id"
 ```
 
-Run `cargo test --workspace` from the repository folder to check the
+Run `tools/test.sh --workspace` from the repository folder to check the
 background program and its tools. The app has its own checks in `app/`
-on macOS. Tests that need a kernel skip when it is missing.
+on macOS. Tests that need a kernel skip when it is missing, and the run
+ends with which were skipped and why.
 [Mac app checks](app/README.md#checks)
 
 Automated checks use human data or synthetic fixtures. The mouse reference

@@ -18,7 +18,6 @@ mod support;
 #[test]
 fn a_server_table_saves_in_its_project_and_asks_before_replacing() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build the test daemon first");
         return;
     };
     let root = common::tempdir_in(Path::new("/tmp")).unwrap();
@@ -33,8 +32,7 @@ fn a_server_table_saves_in_its_project_and_asks_before_replacing() {
     fs::create_dir_all(&project).unwrap();
     fs::create_dir_all(&checks).unwrap();
     fs::create_dir_all(home.join(".sandhill/app")).unwrap();
-    let Some(r) = support::airway::r_with_irkernel(&remote) else {
-        eprintln!("skipping: no R with IRkernel");
+    let Some(r) = support::r_with(&["IRkernel"], &remote) else {
         return;
     };
     support::write_kernelspec(

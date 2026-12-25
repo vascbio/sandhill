@@ -58,7 +58,6 @@ fn checked(app: &Headless, n: usize) -> bool {
 #[test]
 fn picked_suggestions_add_up_in_the_message_box() {
     let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
-        eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
     let temp = common::tempdir().unwrap();

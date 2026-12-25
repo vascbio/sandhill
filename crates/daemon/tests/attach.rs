@@ -7,7 +7,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use sandhill_proto::client::Client;
-use sandhill_proto::{Call, LogTail, SessionInfo, SessionStatus};
+use sandhill_proto::{Call, LogTail, SessionInfo, SessionStatus, skips};
 use tokio::net::UnixStream;
 use tokio::process::Command;
 
@@ -427,7 +427,7 @@ async fn a_daemon_says_how_it_runs_shows_its_log_and_stops_when_asked() {
             .unwrap();
         Some(info.id)
     } else {
-        eprintln!("skipping the kernel part: Jupyter kernel \"python3\" is not installed");
+        skips::part("a kernel across the restart", skips::kernel("python3"));
         None
     };
     let old_pid = daemon_pid(&socket).await;
@@ -485,6 +485,7 @@ async fn stop_resources_then_concurrent_attach_recovers_same_build() {
                 .unwrap(),
         )
     } else {
+        skips::part("a kernel stopped with the rest", skips::kernel("python3"));
         None
     };
     let stopped: serde_json::Value = client
@@ -715,7 +716,7 @@ async fn an_unreadable_attach_executable_reports_permissions() {
     std::fs::set_permissions(&attach, std::fs::Permissions::from_mode(0o111)).unwrap();
     match std::fs::File::open(&attach) {
         Ok(_) => {
-            eprintln!("skipping: this user can read an execute-only file");
+            skips::test("the tests run as root");
             return;
         }
         Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied),

@@ -67,7 +67,6 @@ fn painted_inside(
 #[test]
 fn the_boxes_are_compact_and_their_edges_draw_nothing() {
     let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
-        eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
     let temp = common::tempdir().unwrap();

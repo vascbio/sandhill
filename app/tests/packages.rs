@@ -20,14 +20,12 @@ mod support;
 #[test]
 fn packages_list_filter_and_the_install_review() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     if support::python_kernel(&home).is_none() {
-        eprintln!("skipping: python3 cannot import ipykernel");
         return;
     }
     let state = dir.path().join("state");

@@ -54,7 +54,6 @@ exit 1
 #[test]
 fn a_sign_in_that_ends_badly_finishes_when_the_account_is_signed_in() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();

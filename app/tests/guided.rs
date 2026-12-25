@@ -75,7 +75,6 @@ fn press_until_saved(
 #[test]
 fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     if common::python_with_ipykernel().is_none() {

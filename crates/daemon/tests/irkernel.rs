@@ -9,7 +9,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use sandhill_proto::client::Client;
-use sandhill_proto::{Call, RWithoutIrkernel, TerminalInfo};
+use sandhill_proto::{Call, RWithoutIrkernel, TerminalInfo, skips};
 use tokio::process::Command;
 
 const DAEMON: &str = env!("CARGO_BIN_EXE_sandhilld");
@@ -42,7 +42,7 @@ fn register_irkernel(jupyter: &Path, r: &Path) {
 #[tokio::test]
 async fn r_without_irkernel_is_offered_until_one_runs_it() {
     let Some(r) = real_r() else {
-        eprintln!("skipping: no R on PATH");
+        skips::test(skips::r());
         return;
     };
     // The daemon's own home and Jupyter folders are empty, but the system's
@@ -60,7 +60,7 @@ async fn r_without_irkernel_is_offered_until_one_runs_it() {
     .filter_map(|kernel| std::fs::read_to_string(kernel.path().join("kernel.json")).ok())
     .any(|spec| spec.contains("IRkernel"));
     if system_wide {
-        eprintln!("skipping: an IRkernel is installed system-wide");
+        skips::test("an IRkernel is installed system-wide");
         return;
     }
     let tmp = common::tempdir().unwrap();

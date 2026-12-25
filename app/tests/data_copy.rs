@@ -36,6 +36,7 @@ use serde_json::json;
 mod common;
 mod support;
 
+use sandhill_proto::skips;
 use support::data_grid::{click_cell, hit_layer};
 
 /// 61 human genes: an odd count, so the table's middle is a row's middle.
@@ -227,11 +228,9 @@ fn check_numeric_filters(app: &mut Headless, wait: Duration) {
 #[test]
 fn select_and_copy_a_block_of_cells() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let Some(python) = common::python_with_ipykernel() else {
-        eprintln!("skipping: no Python with ipykernel");
         return;
     };
     let temp = common::tempdir().unwrap();
@@ -245,7 +244,7 @@ fn select_and_copy_a_block_of_cells() {
         std::fs::create_dir_all(folder).unwrap();
     }
     if !support::python_has_pandas(&python, &home) {
-        eprintln!("skipping: the test's Python cannot import pandas");
+        skips::test(skips::python_packages("pandas"));
         return;
     }
     support::write_kernelspec(

@@ -2,7 +2,7 @@ use super::{OFFLINE, TestDaemon, common, pinned_python};
 use sandhill_proto::{
     Call, GuidedLanguage, GuidedStepId, QuickRequest, QuickResult, SC_PYTHON_CLUSTERED,
     SC_PYTHON_FILTERED, SC_PYTHON_NORMALISED, ScPythonClustering, ScPythonCutoffs,
-    ScPythonNormalisation, SessionInfo,
+    ScPythonNormalisation, SessionInfo, skips,
 };
 use serde_json::json;
 use std::fs;
@@ -292,7 +292,7 @@ async fn python_clusters_the_local_pbmc3k_copy() {
         .or_else(|| local_data("pbmc3k/filtered_gene_bc_matrices/hg19"))
         .filter(|path| path.is_dir())
     else {
-        eprintln!("skipping Python Clusters PBMC3k: no local SANDHILL_PBMC3K_MATRIX");
+        skips::test(skips::data("PBMC3k", "SANDHILL_PBMC3K_MATRIX"));
         return;
     };
     let Some(python) = pinned_python() else {
@@ -436,7 +436,7 @@ async fn python_clusters_kang_with_and_without_harmony() {
         .or_else(|| local_data("kang2018/filtered"))
         .filter(|path| path.is_dir())
     else {
-        eprintln!("skipping Python Clusters Kang 2018: no local SANDHILL_KANG2018_FILTERED");
+        skips::test(skips::data("Kang 2018", "SANDHILL_KANG2018_FILTERED"));
         return;
     };
     let Some(python) = pinned_python() else {

@@ -15,7 +15,7 @@ use sandhill_proto::{
     PipelineOptions, PipelinePlan, PipelineProblemKind, PipelineReference, PipelineSampleStage,
     PipelineStage, PipelineStarIndexState, PipelineStepState, PlannedPackage, ReadsIndex,
     ReadsOrganism, ReadsQuality, ReadsReferenceOrigin, ReadsReferenceUsed, ReadsRoute,
-    ReadsSelection, ReadsToolsPlan, ReadsToolsState,
+    ReadsSelection, ReadsToolsPlan, ReadsToolsState, skips,
 };
 
 use super::events::{TaskState, read_progress};
@@ -268,7 +268,10 @@ fn standin_at(root: &Path, scenario: &str) -> (PathBuf, Work) {
 #[ignore = "makes the app's check-run analyses only when asked"]
 fn check_run_analyses() {
     let Some(dest) = std::env::var_os("SANDHILL_PIPELINE_CHECK_ROOT") else {
-        eprintln!("skipped: SANDHILL_PIPELINE_CHECK_ROOT isn't set");
+        skips::test(skips::asked(
+            "the app's analyses are made",
+            "SANDHILL_PIPELINE_CHECK_ROOT",
+        ));
         return;
     };
     for (scenario, reserve) in [
@@ -951,8 +954,7 @@ fn the_review_says_what_a_mac_or_a_small_server_lacks() {
 
 #[test]
 fn read_quality_draws_the_figures_with_r() {
-    let Some(rscript) = crate::quick::reads::reference::tests::tool("Rscript") else {
-        eprintln!("skipping the full pipeline's figures: R is needed");
+    let Some([rscript]) = crate::quick::reads::reference::tests::tools(["Rscript"]) else {
         return;
     };
     let mut fixture = standin("success");

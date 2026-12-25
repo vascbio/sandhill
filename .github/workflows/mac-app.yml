@@ -82,13 +82,14 @@ jobs:
       - name: Check the Mac app
         working-directory: app
         # Keep this Mac without R to exercise first-run setup. CI's Linux
-        # job tests the daemon with both Ark and IRkernel.
+        # job tests the daemon with both Ark and IRkernel. The tests that were
+        # skipped, and why, go on the run's summary page.
         run: |
           trap 'df -h .' EXIT
           df -h .
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
-          SANDHILL_DAEMON="$GITHUB_WORKSPACE/target/release/sandhilld" cargo test --no-fail-fast
+          SANDHILL_DAEMON="$GITHUB_WORKSPACE/target/release/sandhilld" ../tools/test.sh --no-fail-fast
       - name: Check that no test wrote into the real ~/.sandhill
         # A new runner has none and the steps above make none, so whatever
         # is there came from a test that didn't use its own home folder.

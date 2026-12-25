@@ -12,6 +12,7 @@ use nsh_core::{
 };
 use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
+use sandhill_proto::skips;
 use serde_json::{Value, json};
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
@@ -51,7 +52,6 @@ fn send(app: &mut Headless, wait: Duration) {
 #[test]
 fn project_chat_and_welcome_use_an_isolated_daemon() {
     let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
-        eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
     let temp = common::tempdir().unwrap();
@@ -550,7 +550,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         app.press("id:diff-close").unwrap();
         app.wait_for_gone("id:diff-body", wait).unwrap();
     } else {
-        eprintln!("skipping the live-kernel portion: Python has no ipykernel");
+        skips::part("the live kernel", skips::python_packages("ipykernel"));
     }
 
     // Nothing so far was news: every wait and end happened in view.

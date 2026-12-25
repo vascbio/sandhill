@@ -81,7 +81,6 @@ fn signal(pid: u32, which: &str) {
 #[test]
 fn a_save_answered_after_its_tab_was_left_leaves_it_saved() {
     let Some(exe) = support::sandhilld() else {
-        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
     let dir = common::tempdir().unwrap();
