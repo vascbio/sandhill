@@ -18,6 +18,7 @@ use super::guide_request::{Checked, HeldGeneTable, Ready, hold_gene_table, keep_
 use super::places::strayed;
 use super::step_stop::{STOPPED, StepStop};
 use super::*;
+use crate::lifecycle::ProcessIdentity;
 use crate::quick::answer::{Said, in_words};
 use crate::quick::approved::By;
 use crate::quick::guided;
@@ -611,7 +612,7 @@ impl Daemon {
                             run.change(|file| file.token = None)?;
                         }
                         // The next round says that R or Python has ended.
-                        Err(_) if self.look(run, &session)?.1.kernel == Kernel::Gone => {
+                        Err(_) if self.found_dead(run, &session).await? => {
                             run.change(|file| file.token = None)?;
                         }
                         Err(err) => {
@@ -667,6 +668,24 @@ impl Daemon {
                 }
                 Next::Nothing => return Ok(()),
             }
+        }
+    }
+
+    /// Whether R or Python has ended, which made a request fail as it was
+    /// sent. Its process is gone before the session is found dead, and until
+    /// then every figure that is left would count as failed.
+    async fn found_dead(&self, run: &Carried, session: &str) -> Result<bool> {
+        let started = std::time::Instant::now();
+        loop {
+            if self.look(run, session)?.1.kernel == Kernel::Gone {
+                return Ok(true);
+            }
+            let pid = self.session_record(session)?.and_then(|s| s.pid);
+            let process = pid.and_then(ProcessIdentity::read);
+            if process.is_some_and(|p| p.alive()) || started.elapsed() > FOUND_DEAD {
+                return Ok(false);
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
 

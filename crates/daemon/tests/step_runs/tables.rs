@@ -408,7 +408,7 @@ impl Tables {
     pub(super) async fn window(&self) -> Window {
         let quoted = |name: &str| json!(self.world.path(name)).to_string();
         let (calls, hold, fail) = (quoted("calls"), quoted("hold"), quoted("fail"));
-        let dies = quoted("dies");
+        let (dies, soon) = (quoted("dies"), quoted("dies-soon"));
         let code = format!(
             r#"local({{
   e <- environment(get("sandhill_quick", environment(.sandhill_quick)))
@@ -421,6 +421,9 @@ impl Tables {
     if (named({fail})) stop("no room for it today")
     made <- real(request, ...)
     if (named({dies})) tools::pskill(Sys.getpid(), 9L)
+    # As it says that it is done, or some hundredths of a second later.
+    if (file.exists({soon})) system(sprintf("(sleep %s; kill -9 %d) &",
+                                            readLines({soon}), Sys.getpid()))
     made
   }}
 }})"#

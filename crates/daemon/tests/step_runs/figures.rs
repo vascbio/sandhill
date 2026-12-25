@@ -235,6 +235,27 @@ async fn figures_are_never_beside_other_tables() {
     }
 }
 
+/// R lost between two requests was lost, and didn't fail at the figures
+/// that were left: it takes a moment until that is known.
+#[tokio::test]
+async fn an_r_that_ends_between_two_requests_was_lost() {
+    for it in tables(KIND).await {
+        let mut window = it.window().await;
+        it.undisturbed(&mut window).await;
+        for after in ["0", "0.02", "0.04", "0.06", "0.1", "0.2"] {
+            it.put("dies-soon", after);
+            it.run(&window).await;
+            let ended = window.ended().await;
+            let error = ended.end.as_ref().and_then(|end| end.error.clone());
+            assert_eq!(how(&ended), StepRunHow::KernelEnded, "{after}: {error:?}");
+            assert!(!it.leftover());
+            it.remove("dies-soon");
+            window = it.window().await;
+        }
+        runs(&it, &mut window).await;
+    }
+}
+
 /// The daemon killed as it puts files into their places, one by one, at
 /// both moments: the next start has all of a moment's, and goes on.
 #[tokio::test]
