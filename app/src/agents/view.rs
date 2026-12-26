@@ -206,11 +206,16 @@ fn header(wb: &Workbench) -> AnyElement {
             )
             // "2 versions" (Q1514): a pill opening the map in a narrow pane.
             .child((!history_open).then(|| super::versions::map::title_count(&workbench)))
-            .child(
-                c.as_ref()
-                    .is_some_and(|c| c.active)
-                    .then(|| look::motion::spinner(look::icon_small)),
-            )
+            // Always a part of the row, empty or not: the row drawn again
+            // keeps its views by their places, so a mark that came as a turn
+            // began moved each button on to the next one's view, and a press
+            // on Conversations just then reached another (Juanjose,
+            // 2026-12-25).
+            .child(if c.as_ref().is_some_and(|c| c.active) {
+                look::motion::spinner(look::icon_small)
+            } else {
+                view().absolute()
+            })
             .child(icon_button("add", "New conversation", "agent-new", {
                 let a = this.clone();
                 move || a.select(None)

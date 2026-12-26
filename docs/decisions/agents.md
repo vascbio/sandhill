@@ -612,7 +612,8 @@ differs, this wins.
   place; Return sends meanwhile, as before. Conversations, opened
   meanwhile, stays open as the new conversation begins. The buttons in a
   conversation (a suggested note's, a question's, a step's row) are not
-  made again while any agent goes on talking, so a press on one lands.
+  made again while any agent goes on talking, so a press on one lands. The
+  buttons in the row of its name keep their places as a turn begins or ends.
 - The agent's work (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`):
   while an agent works, its steps show in plain words, one line each with
   an icon and how long it took, under "Working for …" (across whose words

@@ -96,6 +96,16 @@ fn presses_land_while_reports_stream_in() {
     app.press("id:trust-folder").unwrap();
     app.wait_for_within("id:agent-composer", wait).unwrap();
 
+    // The header's buttons keep their views, whatever comes and goes beside
+    // them: a press on Conversations as a turn began or ended reached the
+    // button next to it.
+    let buttons = ["id:agent-new", "id:agent-history"];
+    let header = |app: &Headless| buttons.map(|b| app.screen().id(b).unwrap());
+    let first = header(&app);
+    let stay = |app: &Headless, when: &str| {
+        assert_eq!(header(app), first, "the header's buttons moved {when}");
+    };
+
     // The list of conversations, opened just after the first message went,
     // stays open as that conversation begins: the daemon is held still until
     // the list shows, and Codex is slow to start.
@@ -118,6 +128,7 @@ fn presses_land_while_reports_stream_in() {
                 app.screen().texts()
             )
         });
+    stay(&app, "as the list opened");
     app.press("id:agent-history").unwrap();
     app.wait_for_within("id:agent-composer", wait).unwrap();
 
@@ -131,6 +142,7 @@ fn presses_land_while_reports_stream_in() {
     );
     std::fs::remove_file(&slow).unwrap();
     app.wait_for_within("label:Stop", wait).unwrap();
+    stay(&app, "as a turn began");
     app.clear("id:agent-composer").unwrap();
 
     // The turn runs while Codex's reports stream in.
@@ -184,6 +196,7 @@ fn presses_land_while_reports_stream_in() {
         stop,
         "Stop was made again as Send"
     );
+    stay(&app, "as a turn ended");
     stays(&mut app, "id:agent-take-out-resend", ring);
 
     // Send sends what was just typed, each time; typing doesn't make the
