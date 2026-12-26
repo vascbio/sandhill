@@ -213,9 +213,8 @@ by sentence); where an older plan differs, this wins.
 - A data frame's table (the Console's, a cell's, a chunk's, an h5ad file's:
   `cells::output_table`) shows its numbers whole wherever there is room for
   them, at every text size; "…" stands only where a column has none
-  (Juanjose, 2026-12-26: at interface size 18, 22.8 read "22…"). A column's
-  width is measured in the font and size its text is drawn in, never worked
-  out from a count of letters.
+  (Juanjose, 2026-12-26: at interface size 18, 22.8 read "22…"). Every
+  table's columns are measured this way: `look.md`.
 - A long text output is drawn in pieces (Juanjose, 2026-12-13, Q1281;
   `docs/design/performance-plan.md`, phase 3; `app/src/long_output.rs`).
   An output of more than 500 lines, under a cell or in the Console, is a
@@ -818,6 +817,7 @@ by sentence); where an older plan differs, this wins.
   replaces click-to-sort; pinned columns stay left while scrolling sideways.
   The project keeps each table's pins and dragged widths with its sorting,
   filters and hidden columns, by column name; Reset View forgets them.
+  The row names' edge drags too (Juanjose, 2026-12-26).
   Cells use the interface font at the label size with fixed-width digits
   (gene names read as words, numbers still line up); headers are the
   label size, medium, muted (Juanjose, 2026-11-26, the Text design; the code
@@ -866,8 +866,13 @@ by sentence); where an older plan differs, this wins.
   all rows so a filter never changes them, when there are at most 20 and
   not one per row (Juanjose, 2026-11-26; look refresh step 30).
   Clicking a column scrolls the table to it. Columns start as wide as their
-  first rows' measured values (at most 320px); a whole-column selection
+  title and what the first rows read hold; a whole-column selection
   uses the lighter tint.
+  Titles and numbers show whole; words alone make a column at most 320
+  points wide (more at larger text). Chosen while building it (2026-12-26):
+  only a few texts of each column are measured, the first time it is read,
+  with its least and greatest numbers once its summary comes, however long
+  the table is; scrolling down measures nothing and moves no column.
 - Number columns offer **Not between** and **Absolute value greater than**
   (Juanjose, 2026-12-15, Q1379). Not between keeps values below the first
   limit or above the second, with neither endpoint included. Absolute

@@ -273,6 +273,19 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   explored table's cards) has one look, `look::group()`: a hairline edge,
   12-point corners and no fill (2026-11-26; some were filled with the
   panel colour or a grey).
+  A table's column is as wide as what it holds, at every text size
+  (Juanjose, 2026-12-26; at interface size 18 a data frame's 22.8 read
+  "22…", and other tables cut theirs the same way). Its heading, its numbers
+  and its names (a sample's, a group's, a target's) show whole: they are
+  measured in the font and size they are drawn in (`look::columns`), never
+  worked out from a count of letters, and a table wider than its place
+  scrolls sideways. (The data explorer alone has a most for words:
+  `editor-and-kernels.md`.) A column the user dragged keeps that width. Chosen
+  while building it: a sentence or a list takes the room that is left, ends
+  in "…" where there is none, and shows whole under the pointer. The tests
+  draw each kind of table at every interface size and fail on any text cut
+  (`quick::guided::whole_tables`). Not yet: the grid that Explore a Table's
+  numbers are typed into.
   A Guide's table wider than its page fades out at the edge where more of
   it lies beyond, over 28 points (`look::TABLE_FADE`): at the right until
   it is scrolled to its end, at the left once it is scrolled. One that fits
