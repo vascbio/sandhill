@@ -316,6 +316,12 @@ by sentence); where an older plan differs, this wins.
   included, goes to the prompt (or to the answer the kernel waits for)
   and brings it into view, while Cmd+C and the keys that move or extend
   a selection still act on the old output, as in RStudio (2026-12-03).
+- **The prompt stays whole in view under a line about why code didn't run**
+  ("Choose a kernel to run code in the Console.", "R has stopped, so this
+  didn't run."; Juanjose, 2026-12-25). In a full Console the line pushed the
+  prompt half out of it. Now the Console goes to its end when such a line
+  comes, and stays at its end as the pane gets lower; one scrolled back to
+  old output stays there. Its lowest height has room for both (`window.md`).
 - Code holding a NUL character (pasted, or in a file) never reaches R
   or Python, so it can't end the session (Juanjose, 2026-12-18): Ark
   0.1.252 ends its session on one, and ipykernel never finishes a run

@@ -74,12 +74,16 @@ impl Vertical {
 
     /// The upper and lower panes' heights in `available` points: the
     /// minimized Console keeps its tab bar and one input line
-    /// ([`console_minimized`]), the folded editor the Console's header.
+    /// ([`console_minimized`]), the open one its least ([`console_min`]),
+    /// the folded editor the Console's header.
     pub fn heights(self, available: f32, top_share: f32) -> (f32, f32) {
         let available = available.max(0.);
         let header = crate::look::pane_head().min(available / 2.);
         let top = match self {
-            Self::Split => (available * top_share).clamp(header, available - header),
+            Self::Split => {
+                let most = (available - console_min()).max(header);
+                (available * top_share).clamp(header, most)
+            }
             Self::Top => available - console_minimized().min(available / 2.),
             Self::Bottom => header,
         };
@@ -198,8 +202,24 @@ pub fn left_min() -> f32 {
 pub const RIGHT_MIN: f32 = 240.0;
 /// The narrowest the middle column is dragged.
 pub const MIDDLE_MIN: f32 = 360.0;
-/// The narrowest the Console is dragged, open.
-pub const CONSOLE_MIN: f32 = 80.0;
+
+/// The lowest the open Console gets, dragged or in a low window: its tab bar
+/// `head` high with its line over it, and room for the prompt's line of code
+/// `code` high under a line of small text `small` high that says why code
+/// didn't run (`panes::bottom::console`, its gaps). At any less that line
+/// was under the tabs.
+fn console_least(head: f32, small: f32, code: f32) -> f32 {
+    use crate::look::{GAP_2, GAP_4, GAP_6};
+    let line = small + 2. * GAP_2 + GAP_4;
+    1. + head + line + code + GAP_4 + 2. * GAP_6
+}
+
+/// [`console_least`] at today's text sizes (live): 92 at the default ones.
+pub fn console_min() -> f32 {
+    use crate::look;
+    let small = (look::small() * look::INTERFACE_LINE).ceil();
+    console_least(look::pane_head(), small, look::code_line())
+}
 
 /// Whether a drag that wants a column `want` points wide has gone past
 /// its narrowest `least` far enough to hide it: below half of it.
@@ -623,13 +643,14 @@ impl Layout {
             }
             Split::Console => {
                 let want = from - by;
-                if drags_out(want, CONSOLE_MIN) {
+                let least = console_min();
+                if drags_out(want, least) {
                     self.console_share.set(kept);
                     self.minimize_console();
                 } else {
                     self.middle_vertical.set(Vertical::Split);
-                    let most = (height - TITLE_AREA - 160.).max(CONSOLE_MIN);
-                    let h = want.clamp(CONSOLE_MIN, most);
+                    let most = (height - TITLE_AREA - 160.).max(least);
+                    let h = want.clamp(least, most);
                     self.console_share.set(h / column_height(height).max(1.));
                 }
             }
@@ -810,6 +831,10 @@ mod tests {
         let head = crate::look::pane_head();
         assert_eq!(Vertical::Bottom.heights(600., 0.5), (head, 600. - head));
         assert_eq!(Vertical::Split.heights(600., 0.65), (390., 210.));
+        // Open, it keeps the prompt and the line over it in view, also
+        // where its share of a low window is less.
+        assert_eq!(Vertical::Split.heights(300., 0.9), (208., 92.));
+        assert_eq!(Vertical::Split.heights(100., 0.9), (head, 100. - head));
         assert!(Vertical::Top.collapsed(false) && Vertical::Top.expanded(true));
         assert!(!Vertical::Split.collapsed(true));
     }
@@ -849,7 +874,7 @@ mod tests {
         assert!(!drags_out(LEFT_MIN / 2., LEFT_MIN));
         assert!(drags_out(LEFT_MIN / 2. - 1., LEFT_MIN));
         assert!(drags_out(-40., RIGHT_MIN));
-        assert!(!drags_out(CONSOLE_MIN, CONSOLE_MIN));
-        assert!(drags_out(30., CONSOLE_MIN));
+        assert!(!drags_out(console_min(), console_min()));
+        assert!(drags_out(30., console_min()));
     }
 }

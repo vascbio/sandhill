@@ -98,7 +98,9 @@ differs, this wins.
   question 388). The window never hides a column by itself. A hidden
   column's room goes to the editor. The narrowest widths are 180 points
   for the left column, 360 for the middle and 240 for the right (question
-  358). View has Left Panel ⌘B, Right Panel ⌘I (question 358) and Console
+  358). The open Console is never lower than its tabs, the prompt and one
+  line over it, also in a low window: 92 points at the usual text sizes
+  (Juanjose, 2026-12-25; 80 hid that line under the tabs). View has Left Panel ⌘B, Right Panel ⌘I (question 358) and Console
   ⌘J; the ☰ menu's Show editor hides the middle, whose room goes to the
   right column, or the left when the right is hidden; one column always
   stays, and opening or running a document shows the middle again

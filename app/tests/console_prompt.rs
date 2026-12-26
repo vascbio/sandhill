@@ -15,7 +15,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use nsh_testing::Headless;
+use nsh_core::prelude::*;
+use nsh_testing::{DragOptions, Headless};
 use serde_json::json;
 
 use crate::{common, support};
@@ -37,6 +38,39 @@ fn draft(screen: &nsh_testing::Screen) -> String {
         .unwrap()
         .unwrap_or_default()
         .to_owned()
+}
+
+/// Whether `line` stands over the prompt with both of them whole, between
+/// the full Console's tabs and its end; else what is where.
+fn whole(app: &mut Headless, line: &str, when: &str) -> Result<(), String> {
+    let line = format!("id:console-transcript >> text:{line}");
+    app.wait_for_within(&line, Duration::from_secs(60)).unwrap();
+    app.wait(Duration::from_millis(500)).unwrap();
+    let rows = |selector: &str| {
+        let at = app.screen().layout(selector).unwrap().unwrap().bounds;
+        (at.origin.y.0, (at.origin.y + at.size.height).0)
+    };
+    let (tabs, line) = (rows("id:console-head"), rows(&line));
+    let (prompt, end) = (rows("id:console-input-box"), rows("id:console-transcript"));
+    let kept = [tabs.1, line.0, line.1, prompt.0, prompt.1, end.1];
+    let ordered = [(0, 1), (2, 3), (4, 5)];
+    if ordered.iter().all(|&(a, b)| kept[a] <= kept[b] + 0.5) {
+        Ok(())
+    } else {
+        Err(format!("{when}: tabs' end, line, prompt, end: {kept:?}"))
+    }
+}
+
+/// Drags the Console's top edge until it is `height` points high.
+fn drag_console(app: &mut Headless, height: f32) {
+    let panel = app.screen().layout("id:console-panel").unwrap().unwrap();
+    let by = panel.bounds.size.height.0 - height;
+    app.drag(
+        "label:Console's height",
+        point(px(0.0), px(by)),
+        DragOptions::default(),
+    )
+    .unwrap();
 }
 
 #[test]
@@ -357,6 +391,38 @@ fn the_console_prompt_continues_unfinished_r() {
     app.press_key("enter").unwrap();
     app.wait_for_within("id:console-runs >> text:[1] 42", slow)
         .unwrap();
+
+    // A line over the prompt, whichever it is, pushes neither itself nor the
+    // prompt out of a full Console (Juanjose, 2026-12-25): not as it comes,
+    // and at no height that the pane can have.
+    app.type_text("id:console-input", "cat(1:60, sep = \"\\n\")")
+        .unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("id:console-runs >> text:/59\n60/", slow)
+        .unwrap();
+    app.wait_for_gone("id:console-input-box >> id:console-busy", wait)
+        .unwrap();
+    support::recovery::signal_those(&root, "--session-mode", "-KILL");
+    let mut wrong = Vec::new();
+    wrong.extend(whole(&mut app, "The kernel stopped.", "R stops").err());
+    app.type_text("id:console-input", "7 * 6").unwrap();
+    app.press_key("enter").unwrap();
+    let line = "Choose a kernel to run code in the Console.";
+    wrong.extend(whole(&mut app, line, "Enter without R").err());
+    // Asked for less than it can have, the pane stays at its lowest.
+    drag_console(&mut app, 60.0);
+    wrong.extend(whole(&mut app, line, "at its lowest").err());
+    drag_console(&mut app, 400.0);
+    drag_console(&mut app, 200.0);
+    wrong.extend(whole(&mut app, line, "dragged lower").err());
+    app.press("id:console-fold").unwrap();
+    app.wait_for_gone("id:console-runs", wait).unwrap();
+    app.press("id:console-fold").unwrap();
+    wrong.extend(whole(&mut app, line, "opened again").err());
+    drag_console(&mut app, 60.0);
+    app.set_viewport(size(px(1650.0), px(480.0))).unwrap();
+    wrong.extend(whole(&mut app, line, "in a low window").err());
+    assert!(wrong.is_empty(), "{wrong:#?}");
 
     drop(app);
     let _ = serve.kill();

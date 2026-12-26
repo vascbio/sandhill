@@ -984,7 +984,6 @@ impl Console {
                 let not_run = crate::quick::not_run(&err);
                 if not_run.is_some() {
                     console.put_back(sent.0, &sent.1);
-                    console.scroll_to_end();
                 }
                 let why = not_run.unwrap_or_else(|| format!("{err:#}"));
                 console.error.set(Some(why));
@@ -1773,6 +1772,16 @@ pub(super) fn pane(wb: &Workbench) -> View {
             reopened.scroll_to_end();
         }
     });
+    // A line that comes over the prompt pushes it down: both stay in view.
+    let told = c.clone();
+    effect(move || {
+        if error.with(Option::is_some) {
+            told.scroll_to_end();
+        }
+    });
+    // At its end, it stays there as the pane gets lower.
+    let place = Rc::new(Cell::new(Place::default()));
+    let (moved, laid) = (place.clone(), c.clone());
     let focus = c.editor;
     let runs_focused = signal(false);
     view()
@@ -1814,7 +1823,19 @@ pub(super) fn pane(wb: &Workbench) -> View {
                 // The prompt's signature hint moves with its line.
                 .on_scroll({
                     let wb = wb.clone();
-                    move |_: &ScrollEvent| wb.bottom.console.place_hint(&wb)
+                    move |e: &ScrollEvent| {
+                        let end = (e.content_size.height - e.size.height).0;
+                        moved.set(moved.get().scrolled(e.offset.y.0, end));
+                        wb.bottom.console.place_hint(&wb);
+                    }
+                })
+                .on_layout(move |at: &Bounds<Points>| {
+                    let height = at.size.height.0;
+                    let was = place.get();
+                    place.set(Place { height, ..was });
+                    if was.at_end && height != was.height {
+                        laid.scroll_to_end();
+                    }
                 })
                 // Typing after a press in old output goes to the prompt
                 // (Juanjose, 2026-12-03, as in RStudio): the press gives
@@ -1924,6 +1945,36 @@ pub(super) fn pane(wb: &Workbench) -> View {
             let c = c.clone();
             move || history_popup(&c)
         }))
+}
+
+/// Where the transcript stands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Place {
+    /// It was last scrolled to its end, and not back from there since.
+    at_end: bool,
+    /// The points it is scrolled down.
+    y: f32,
+    /// Its own height.
+    height: f32,
+}
+
+impl Default for Place {
+    fn default() -> Self {
+        Self {
+            at_end: true,
+            y: 0.0,
+            height: 0.0,
+        }
+    }
+}
+
+impl Place {
+    /// It moved to `y` of `end`. An end that moves on under it (more output,
+    /// or a lower pane) takes it away from there no more than it scrolls it.
+    fn scrolled(self, y: f32, end: f32) -> Self {
+        let at_end = end - y <= 2.0 || self.at_end && y >= self.y - 0.5;
+        Self { at_end, y, ..self }
+    }
 }
 
 fn notebook_path(path: &str) -> bool {
@@ -2752,6 +2803,28 @@ fn head_over() -> f32 {
 mod tests {
     use super::*;
     use sandhill_proto::KernelspecInfo;
+
+    /// A lower pane or more output takes nobody away from the end; only
+    /// scrolling back does, until the end is reached again.
+    #[test]
+    fn the_transcript_leaves_its_end_only_when_scrolled_back() {
+        let ends = |steps: &[(f32, f32)]| {
+            let to = |place: Place, &(y, end): &(f32, f32)| place.scrolled(y, end);
+            steps.iter().fold(Place::default(), to).at_end
+        };
+        for (steps, at_end) in [
+            (&[(0.0, 0.0)][..], true),
+            (&[(300.0, 300.0), (300.0, 500.0)], true),
+            (&[(300.0, 300.0), (200.0, 300.0)], false),
+            (&[(300.0, 300.0), (200.0, 300.0), (200.0, 500.0)], false),
+            (&[(300.0, 300.0), (200.0, 300.0), (250.0, 300.0)], false),
+            (&[(300.0, 300.0), (200.0, 300.0), (299.0, 300.0)], true),
+            // Cleared, or higher: the end comes to it.
+            (&[(300.0, 300.0), (0.0, 0.0)], true),
+        ] {
+            assert_eq!(ends(steps), at_end, "{steps:?}");
+        }
+    }
 
     fn spec(name: &str, language: &str) -> KernelspecInfo {
         KernelspecInfo {
