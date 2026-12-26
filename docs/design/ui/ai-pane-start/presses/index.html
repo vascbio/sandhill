@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>AI 栏的按键不再丢，子集的细胞图不再整份复制</title>
+<style>
+  .pair { --gx-grid-min: 280px; }
+  .pair figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; display: block; width: 100%; height: auto; box-sizing: border-box; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">小毛病 · 2026-12-25</span>
+    <h1>AI 栏的按键不再丢，子集的细胞图不再整份复制</h1>
+    <p class="gx-lede">一共五处。看得见的变化只有前两处，图里是测试窗口和替身 Codex。</p>
+  </header>
+
+  <h2>1. 刚发完一条，发送按钮先是灰的</h2>
+  <p>以前发完一条，AI 还没开始时，按钮看上去还能发。这时按下去，如果 AI 正好开始，按到的就是停止：那一轮停了，你的字还留在框里。现在按钮等 AI 开始后变成停止，最多灰 10 秒。这段时间可以照常打字，按回车也照样发送。</p>
+  <div class="gx-grid pair">
+    <figure class="gx-figure"><img src="send-light.jpg" alt="浅色：框里有字，发送按钮是灰的"><figcaption>浅色</figcaption></figure>
+    <figure class="gx-figure"><img src="send-dark.jpg" alt="深色：框里有字，发送按钮是灰的"><figcaption>深色</figcaption></figure>
+  </div>
+
+  <h2>2. 对话列表不再自己关掉</h2>
+  <p>新对话发出第一条后马上打开对话列表，等对话真正开始时，列表以前会自己关掉。现在一直开着，新对话会出现在里面。</p>
+  <div class="gx-grid pair">
+    <figure class="gx-figure"><img src="list-light.jpg" alt="浅色：对话列表开着，新对话在里面"><figcaption>浅色</figcaption></figure>
+    <figure class="gx-figure"><img src="list-dark.jpg" alt="深色：对话列表开着，新对话在里面"><figcaption>深色</figcaption></figure>
+  </div>
+
+  <h2>看不见，但用起来不同的三处</h2>
+  <ul>
+    <li>AI 正在说话时，按笔记卡片的 Dismiss、Add to Notes，或者提问卡片的 Answer，以前有时没反应。现在都有反应。</li>
+    <li>文件在外面改过、笔记本刚重新显示时，马上点另一个单元格，再按 ⇧↵，以前有时会运行原来那个。现在运行你点的那个。</li>
+    <li>细胞图打开的是 AnnData 子集时，每选一个基因，以前会把子集的 raw 整份复制一遍。现在只读这一个基因。用旧版 anndata 从磁盘打开的对象，它的子集以前上不了色，现在可以。</li>
+  </ul>
+</gx-page>
+</body>
+</html>
