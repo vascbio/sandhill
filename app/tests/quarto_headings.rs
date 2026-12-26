@@ -1,11 +1,13 @@
 //! The headings of a Quarto page are drawn larger than its text, as typed
 //! (`docs/design/done/quarto-page-plan.md`, phase 5; Q601 B), and a line of
 //! another height is a line like the others: the caret, a selection, Find,
-//! the folds, the outline, ⌘Z and leaving the tab work on it as on any. The
+//! the folds, the outline, links to it, ⌘Z and leaving the tab work on it as
+//! on any. The
 //! document is longer than what is coloured at once
 //! (`editor::SYNC_BYTES`), so its colours come a moment after its text, and
 //! the sizes must not.
 
+use nsh_core::geometry::{point, px};
 use std::fs;
 use std::time::Duration;
 
@@ -29,10 +31,15 @@ fn document() -> String {
         for i in 1..=6 {
             text += &format!("Note {n}.{i}: counts of {gene} in one more donor of the lab.\n");
         }
-        text += &format!("\n```{{r}}\n# no heading {n}\nx{n} <- {n}\n```\n\n");
+        if n == 0 {
+            text += &format!("\n{LINKS}\n");
+        }
+        text += &format!("\n```{{r counts-{n}}}\n# no heading {n}\nx{n} <- {n}\n```\n\n");
     }
     text
 }
+
+const LINKS: &str = "See [the methods](#methods-7) or @counts-7.";
 
 fn shown(line: &str) -> String {
     format!("{PAGE} >> text:{}", support::literal(line))
@@ -162,6 +169,22 @@ fn headings_are_larger_and_lines_like_the_others() {
         "{}",
         s.caret_height()
     );
+    // A press on a link puts the caret in it; one with ⌘ held goes to the
+    // heading it names.
+    s.app.press(&shown(LINKS)).unwrap();
+    s.app.wait(Duration::from_millis(500)).unwrap();
+    assert_eq!(s.here(), LINKS, "after a press without ⌘");
+    s.app.hold_keys("mod", true).unwrap();
+    s.app.hover(&shown(LINKS)).unwrap();
+    // On the space in "the methods", which is no word to the editor.
+    let wide = s.app.screen().layout(&shown(LINKS)).unwrap().unwrap();
+    let letter = wide.bounds.size.width.0 / LINKS.len() as f32;
+    let space = LINKS.find(" methods").unwrap() as f32 + 0.5;
+    let at = point(px(space * letter), px(10.0));
+    s.app.press_at(&shown(LINKS), at).unwrap();
+    s.app.hold_keys("mod", false).unwrap();
+    s.wait_for(&shown("### Methods 7"));
+    assert_eq!(s.here(), "### Methods 7", "after ⌘-click");
     // Down goes over every line once, and up back.
     s.go(lines[0], 0);
     let first = s.doc().line;
@@ -252,8 +275,12 @@ fn headings_are_larger_and_lines_like_the_others() {
     let folded = format!("{PAGE} >> text:/^## GAPDH in sample 7/ >> nth=0");
     let gap = s.top("## ACTB in sample 8") - s.at(&folded).unwrap()[0];
     assert!((gap - ROWS[1]).abs() < 1.0, "{gap}");
-    s.keys("cmd+alt+]", 1);
+
+    // F12 on a link into it opens it and goes there.
+    s.go(LINKS, LINKS.find("counts").unwrap());
+    s.keys("f12", 1);
     s.wait_for(&shown("### Methods 7"));
+    assert_eq!(s.here(), "```{r counts-7}", "after F12");
 
     // The outline.
     s.say("outline");

@@ -31,6 +31,7 @@ mod chunks_edit_tests;
 pub mod code;
 pub mod kept;
 pub mod language;
+mod links;
 pub mod live;
 mod pictures;
 #[cfg(test)]
@@ -47,6 +48,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
+use nsh_base::editor::{EditorDefinitionRequest, EditorTextPressEvent};
 use nsh_base::{
     EditorApi, EditorBlock, EditorCommand, EditorDecoration, EditorFoldRange, EditorPosition,
     EditorRange,
@@ -682,7 +684,7 @@ pub fn page_view(wb: &Workbench) -> AnyElement {
     let (focus, blur) = (wb.clone(), wb.find.clone());
     let blocks_wb = wb.clone();
     let blocks_page = page.clone();
-    let render_wb = wb.clone();
+    let (render_wb, links_wb, press_wb) = (wb.clone(), wb.clone(), wb.clone());
     let folds = page.folds;
     let code = language::attach(wb, editor.element, api)
         .line_numbers(true)
@@ -693,6 +695,10 @@ pub fn page_view(wb: &Workbench) -> AnyElement {
         .soft_wrap(wraps)
         .blocks(move || results::blocks(&blocks_wb, &blocks_page))
         .render_block(move |block: &EditorBlock| results::block(&render_wb, block))
+        .on_definition_request(move |asked: &EditorDefinitionRequest| {
+            links::asked(&links_wb, api, asked);
+        })
+        .on_text_press(move |press: &EditorTextPressEvent| links::pressed(&press_wb, press))
         .test_id("quarto-page")
         .flex_1()
         .min_h(px(0.0))

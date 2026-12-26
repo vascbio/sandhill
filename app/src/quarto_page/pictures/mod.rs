@@ -15,7 +15,7 @@
 //! that isn't `https://` or doesn't answer. In Restricted Mode nothing is
 //! fetched from the web; the project's own pictures show, as in Files.
 
-mod find;
+pub(super) mod find;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

@@ -77,6 +77,11 @@ by sentence); where an older plan differs, this wins.
     Restricted Mode, where the project's own still show. A width written
     after a picture (`{width=50%}`, `{width=300px}`) is its width, never
     wider than the page (Juanjose, 2026-12-25).
+  - A link of the text to a place in the same document (`[…](#qc-results)`,
+    `@fig-volcano`) goes there (Juanjose, 2026-12-25): by ⌘-click, or by
+    F12 with the caret in it; with ⌘ held it is underlined. A plain click
+    puts the caret in it, as in any other text: chosen while building, for
+    Juanjose to confirm.
   - The chunk options `fig-width` and `fig-height` (`fig.width` and
     `fig.height` in `.Rmd`), in inches, are the size of the chunk's plots,
     at most as wide as a plot and as the page (Juanjose, 2026-12-25). One

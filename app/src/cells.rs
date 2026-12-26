@@ -956,6 +956,19 @@ pub(crate) fn web_frame() -> View {
         .overflow_hidden()
 }
 
+/// Goes where a link to a place in the same page says. The page has no
+/// address of its own, so to WebKit such a link leaves it, and is refused.
+const LINKS_WITHIN: &str = r##"
+if (location.protocol === "about:") addEventListener("click", (event) => {
+  const link = event.target.closest?.('a[href^="#"]');
+  if (!link || event.defaultPrevented) return;
+  event.preventDefault();
+  const id = decodeURIComponent(link.getAttribute("href").slice(1));
+  const place = document.getElementById(id) ?? document.getElementsByName(id)[0];
+  (id ? place : document.documentElement)?.scrollIntoView();
+});
+"##;
+
 /// A web page in an output, by its HTML or its address. The one place that
 /// makes it, under a notebook's cell and under a Quarto chunk, so what a page
 /// may do is the same in both. It runs its own code and loads what it names
@@ -972,7 +985,7 @@ pub(crate) fn web_page(
     let page = if by_address {
         web_view(source)
     } else {
-        web_view_html(source, None)
+        web_view_html(source, None).injected_java_script(LINKS_WITHIN)
     };
     page.size_full()
         .bg(look::web_page_backing())

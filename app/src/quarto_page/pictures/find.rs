@@ -50,25 +50,37 @@ impl Width {
 /// The pictures of `text`, down the page.
 pub fn find(text: &str) -> Vec<Picture> {
     let mut found = Vec::new();
+    read(text, |paragraph, at| {
+        let inside = paragraph.text[at..].strip_prefix("![")?;
+        let (picture, end) = paragraph.picture(at + 2, inside)?;
+        found.push(picture);
+        Some(end)
+    });
+    found
+}
+
+/// Goes over the text of `text`, a paragraph at a time, outside code between
+/// backticks and HTML comments: `take` is asked at each byte where something
+/// may start, and says where what it took ends.
+pub fn read(text: &str, mut take: impl FnMut(&Paragraph, usize) -> Option<usize>) {
     let mut comment = false;
     let mut paragraph = Paragraph::default();
     let mut last = None;
     for (line, source) in shape::prose(text) {
         // A fenced block parts what is before it from what is after.
         if source.trim().is_empty() || last.is_some_and(|last| last + 1 != line) {
-            paragraph.read(&mut comment, &mut found);
+            paragraph.read(&mut comment, &mut take);
         }
         paragraph.push(line, source);
         last = Some(line);
     }
-    paragraph.read(&mut comment, &mut found);
-    found
+    paragraph.read(&mut comment, &mut take);
 }
 
 /// Lines of text with no empty one between them.
 #[derive(Default)]
-struct Paragraph {
-    text: String,
+pub struct Paragraph {
+    pub text: String,
     /// Where each line starts in `text`, and which it is.
     lines: Vec<(usize, usize)>,
 }
@@ -81,14 +93,26 @@ impl Paragraph {
     }
 
     /// The line that holds byte `at`.
-    fn line(&self, at: usize) -> u32 {
-        let after = self.lines.partition_point(|(start, _)| *start <= at);
-        self.lines[after.max(1) - 1].1 as u32
+    pub fn line(&self, at: usize) -> u32 {
+        self.place(at).0
     }
 
-    /// Adds its pictures to `found` and starts the next paragraph.
+    /// The line that holds byte `at`, and the column there, as the editor
+    /// counts it (UTF-16).
+    pub fn place(&self, at: usize) -> (u32, u32) {
+        let after = self.lines.partition_point(|(start, _)| *start <= at);
+        let (start, line) = self.lines[after.max(1) - 1];
+        let column = self.text[start..at].encode_utf16().count();
+        (line as u32, column as u32)
+    }
+
+    /// Goes over it (see [`read`]) and starts the next paragraph.
     /// `comment`: an HTML comment is open before it, and then after it.
-    fn read(&mut self, comment: &mut bool, found: &mut Vec<Picture>) {
+    fn read(
+        &mut self,
+        comment: &mut bool,
+        take: &mut impl FnMut(&Paragraph, usize) -> Option<usize>,
+    ) {
         let text = self.text.as_str();
         let mut at = 0;
         while at < text.len() {
@@ -104,10 +128,7 @@ impl Paragraph {
                 at += 4;
             } else if rest.starts_with('`') {
                 at += code(rest);
-            } else if let Some((picture, end)) =
-                (rest.strip_prefix("![")).and_then(|inside| self.picture(at + 2, inside))
-            {
-                found.push(picture);
+            } else if let Some(end) = take(self, at) {
                 at = end;
             } else {
                 at += step(rest);
@@ -163,7 +184,7 @@ fn code(text: &str) -> usize {
 }
 
 /// Where in `text` the `close` is that closes an `open` before it.
-fn closing(text: &str, open: char, close: char) -> Option<usize> {
+pub fn closing(text: &str, open: char, close: char) -> Option<usize> {
     let (mut at, mut depth) = (0, 0);
     while at < text.len() {
         let rest = &text[at..];
@@ -184,9 +205,9 @@ fn closing(text: &str, open: char, close: char) -> Option<usize> {
     None
 }
 
-/// The address after a picture's `(`, and how many bytes it takes with its
-/// title and the `)`.
-fn address(text: &str) -> Option<(String, usize)> {
+/// The address after a picture's or link's `(`, and how many bytes it takes
+/// with its title and the `)`.
+pub fn address(text: &str) -> Option<(String, usize)> {
     let start = text.len() - text.trim_start().len();
     if let Some(quoted) = text[start..].strip_prefix('<') {
         let end = quoted.find(['>', '\n'])?;
