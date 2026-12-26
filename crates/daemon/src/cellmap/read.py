@@ -60,26 +60,29 @@
 
     # One gene's value in every cell. An ordinary slice, so that sparse,
     # dense and on-disk matrices all answer it. A matrix kept on disk cell
-    # by cell is read a block of cells at a time.
+    # by cell is read a block of cells at a time. A subset's column is read
+    # from the object it was made from: anndata copies the cells' table and
+    # all of `raw` to make a subset of it with one gene.
     def gene_values(which, gene):
-        whole = obj
-        if obj.is_view and which["kind"] != "raw":
-            whole, gene = obj[:, [gene]], 0
         if which["kind"] == "raw":
             matrix = obj.raw.X
         elif which["kind"] == "x":
-            matrix = whole.X
+            matrix = stored(obj, "X")
         else:
-            matrix = next(whole.layers[k] for k in keys(whole.layers) if str(k) == which["name"])
+            matrix = stored(obj.layers, next(k for k in keys(obj.layers) if str(k) == which["name"]))
         if matrix.shape[0] != cells:
             raise ValueError("this matrix does not have the object's cells")
+        rows = slice(None)
+        if is_subset(matrix):
+            matrix, rows, gene = matrix.subset_of, matrix.rows, matrix.columns[gene]
         if hasattr(matrix, "iloc"):
             matrix = matrix.to_numpy()
+        held = matrix.shape[0]
         on_disk = hasattr(matrix, "format") and not hasattr(matrix, "tocsr")
-        block = 50_000 if on_disk and matrix.format == "csr" else max(cells, 1)
-        values = np.empty(cells, dtype="<f8")
-        for start in range(0, cells, block):
-            part = matrix if block >= cells else matrix[start:start + block]
+        block = 50_000 if on_disk and matrix.format == "csr" else max(held, 1)
+        values = np.empty(held, dtype="<f8")
+        for start in range(0, held, block):
+            part = matrix if block >= held else matrix[start:start + block]
             if hasattr(part, "tocsr") and part.format not in ("csr", "csc"):
                 part = part.tocsr()
             part = part[:, gene:gene + 1]
@@ -88,6 +91,7 @@
             if hasattr(part, "toarray"):
                 part = part.toarray()
             values[start:start + block] = np.asarray(part, dtype="<f8").reshape(-1)
+        values = values[rows]
         values[~np.isfinite(values)] = np.nan
         return values
 

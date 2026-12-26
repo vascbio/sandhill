@@ -735,6 +735,8 @@ by sentence); where an older plan differs, this wins.
     and columns shown, sorted or searched. anndata itself copies all of the
     subset's matrix each time it is asked for it, which could fill the
     memory; so could listing the variables, which did ask for it.
+  - Its cell map reads a gene the same way: that gene's column alone, from
+    the object the subset was made from.
   - The subset stays a subset.
   - Its size in Variables is left empty: it holds no matrix of its own, and
     anndata copies them all to count them.

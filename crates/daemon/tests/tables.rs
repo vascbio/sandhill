@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use sandhill_proto::client::Client;
 use sandhill_proto::{
-    Call, EVENT_RUN_FINISHED, RunStarted, TableCopy, TableCopyLabels, TableFilter, TableRows,
-    TableSort, TableSummary, skips,
+    Call, CellMapMatrix, CellMapSource, CellMapValues, EVENT_RUN_FINISHED, RunStarted, TableCopy,
+    TableCopyLabels, TableFilter, TableRows, TableSort, TableSummary, skips,
 };
 use serde_json::{Value, json};
 
@@ -1296,8 +1296,9 @@ if importlib.util.find_spec("anndata") is not None:
 }
 
 /// What anndata makes of a subset, for a Python that has pandas alone: its
-/// classes by their names and the module they say they are from, and an X,
-/// layers and obsm that are copied whole each time they are asked for.
+/// classes by their names and the module they say they are from, an X, layers
+/// and obsm that are copied whole each time they are asked for, and a raw and
+/// an obs that are copied as a subset is made.
 const ANNDATA_STAND_IN: &str = r#"
 def _anndata():
     from collections.abc import Mapping
@@ -1326,15 +1327,22 @@ def _anndata():
             return len(self.parent_mapping)
     @of_anndata
     class AnnData:
-        is_view, uns, raw = False, {}, None
+        is_view, uns = False, {}
         def __init__(self, X, obs, var, layers, obsm):
             self.X, self.obs, self.var, self.layers, self.obsm = X, obs, var, layers, obsm
+            self.raw = Raw(X, var)
             self.n_obs, self.n_vars = len(obs), len(var)
         def __getitem__(self, index):
             return Subset(self, *index)
+    class Raw:
+        def __init__(self, X, var):
+            self.X, self.var = X, var
     class Subset(AnnData):
         is_view = True
         def __init__(self, whole, oidx, vidx):
+            if whole.is_view:
+                whole, oidx, vidx = whole._adata_ref, whole._oidx[oidx], whole._vidx[vidx]
+            self.raw = Raw(whole.raw.X[oidx], whole.raw.var)
             self._adata_ref, self._oidx, self._vidx = whole, oidx, vidx
             self.obs, self.var = view(whole.obs, oidx), view(whole.var, vidx)
             self.layers, self.obsm = LayersView(whole.layers, (oidx, vidx)), LayersView(whole.obsm, (oidx,))
@@ -1348,8 +1356,8 @@ def _anndata():
 
 /// The matrix, layers, obs and obsm of a subset of an AnnData open as those
 /// of the object it was made from do, though anndata has classes of its own
-/// for them. Listing and reading them copies only what is shown, and the
-/// subset stays one.
+/// for them. Listing and reading them, and colouring its cell map by a gene,
+/// copies only what is shown, and the subset stays one.
 #[tokio::test]
 async fn an_anndata_subset_opens_without_copying_its_matrices() {
     if !have_kernel("python3").await {
@@ -1406,7 +1414,9 @@ rows, columns = np.arange(cells - 1, -1, -2), np.arange(1, genes, 2)
 stand_in = fill(_anndata())[rows, columns]
 if importlib.util.find_spec("anndata"):
     import anndata
-    real = fill(anndata.AnnData)[rows, columns]
+    whole = fill(anndata.AnnData)
+    whole.raw = whole
+    real = whole[rows, columns]
 tracemalloc.start()"#;
     let code = format!("{ANNDATA_STAND_IN}{code}");
     run(&mut runner, &session, &code, None, None).await;
@@ -1496,6 +1506,35 @@ tracemalloc.start()"#;
         assert!(lines[1].starts_with("801.0,803.0,805.0,"), "{}", lines[1]);
         // Nor is a matrix copied that is not a subset's.
         assert_eq!(read(&["counts"], &[], &[]).await.values[1][0], 800);
+        // The cell map's colours: the subset's second gene is the fourth.
+        let minus = CellMapMatrix::Layer {
+            name: "minus".into(),
+        };
+        for (matrix, sign) in [(CellMapMatrix::X, 1.0), (minus, -1.0)] {
+            let gene = CellMapSource::Gene {
+                name: "gene3".into(),
+                nth: None,
+                matrix,
+            };
+            let values: CellMapValues = client
+                .call(Call::CellmapValues {
+                    session: session.clone(),
+                    path: vec![kind.into()],
+                    source: gene,
+                    place: None,
+                })
+                .await
+                .unwrap();
+            let (bytes, _) = crate::cell_map::download(&client, &values.transfer).await;
+            let values = crate::cell_map::numbers(&bytes);
+            let last = [values[0], values[1], values[9_999]];
+            assert_eq!(values.len(), 10_000, "{kind}");
+            assert_eq!(
+                last,
+                [15_999_203.0, 15_997_603.0, 803.0].map(|n| n * sign),
+                "{kind}"
+            );
+        }
         let after = format!(
             "peak = (tracemalloc.get_traced_memory()[1] - used) // 1_000_000\nstill = {kind}.is_view"
         );

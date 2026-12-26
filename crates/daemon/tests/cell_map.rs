@@ -246,7 +246,7 @@ impl Kernel {
     }
 }
 
-fn numbers(bytes: &[u8]) -> Vec<f64> {
+pub(crate) fn numbers(bytes: &[u8]) -> Vec<f64> {
     bytes
         .as_chunks::<8>()
         .0
@@ -292,7 +292,7 @@ fn still_readable(transfer: &CellMapTransfer) -> Call {
     }
 }
 
-async fn download(client: &Client, transfer: &CellMapTransfer) -> (Vec<u8>, usize) {
+pub(crate) async fn download(client: &Client, transfer: &CellMapTransfer) -> (Vec<u8>, usize) {
     let mut bytes = Vec::new();
     let mut chunks = 0;
     while (bytes.len() as u64) < transfer.size {
@@ -717,6 +717,15 @@ expect("turned", logged[::-1, 5]); expect("some-x", held(adata.X, 1)[21:]); expe
 # On disk, by cells and by genes.
 whole.write_h5ad(f"{{_expected}}/whole.h5ad")
 disk = ad.read_h5ad(f"{{_expected}}/whole.h5ad", backed="r")
+# Subsets of both, by places, by yes and no, and by a slice: their columns are
+# those of the object they were made from, at their cells.
+picked = whole[[30, 2, 11], ["LYZ", "PPBP", "CD3E"]]
+few = disk[whole.obs["score"].to_numpy() > 2, ["LYZ", "CD3E"]]
+back = disk[::-3]
+for name, matrix in dict(x=logged, counts=counts, dense=counts / 3, coo=counts * 5).items():
+    expect(f"picked-{{name}}", matrix[[30, 2, 11], 5])
+    expect(f"few-{{name}}", matrix[21:, 5])
+    expect(f"back-{{name}}", matrix[::-3, 5])
 # As 10x's files come: Ensembl IDs with the symbols beside them.
 ids = whole.copy()
 ids.var["gene_symbols"] = ["CD3E", "MS4A1", "PPBP", "OR4F5", "TBCE", "TBCE", "HLA-DRA"]
@@ -788,6 +797,13 @@ names = None; names = own(globals())
             "{name}: {values:?}"
         );
     }
+    for object in ["picked", "few", "back"] {
+        for (name, matrix) in layers.iter().chain([&("x", x.clone())]) {
+            let values = kernel.gene(&path(object), "LYZ", matrix).await;
+            let held = expected(dir.path(), &format!("{object}-{name}"));
+            assert!(same(&values, &held), "{object}'s {name}: {values:?}");
+        }
+    }
     let whole = kernel.matrices(&path("whole")).await;
     assert!(!whole.contains(&(layer("None"), 7)), "{whole:?}");
     let named = kernel.matrices(&path("named")).await;
@@ -824,7 +840,7 @@ names = None; names = own(globals())
              assert before[2].equals(adata.obs)\n\
              assert names == own(globals()), set(globals()) ^ set(names)\n\
              assert state == rng.bit_generator.state and np.array_equal(legacy, np.random.get_state()[1])\n\
-             assert some.is_view and disk.isbacked",
+             assert some.is_view and picked.is_view and few.is_view and disk.isbacked",
         )
         .await;
     kernel.run("disk.file.close()").await;
