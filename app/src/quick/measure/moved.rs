@@ -141,14 +141,21 @@ pub(super) fn follow_paste(
         (0..before.names.len()).rfind(|&r| (0..before.groups.len()).any(|c| filled(r, c)));
     let last_col =
         (0..before.groups.len()).rfind(|&c| (0..before.names.len()).any(|r| filled(r, c)));
+    let left: HashSet<(Line, Line)> = grid.left_lines().collect();
     let (Some(last_row), Some(last_col)) = (last_row, last_col) else {
+        // Into an empty table: what was left out of it isn't what comes to
+        // its place.
+        for r in 0..grid.row_ids.len() {
+            if left.iter().any(|(row, _)| *row == grid.row_ids[r]) {
+                grid.row_ids[r] = grid.new_line();
+            }
+        }
         return;
     };
     // Over most of them, as one or a few may be gone from what is pasted.
     let most = |from: usize, size: usize, last: usize| from <= 1 && 2 * (from + size - 1) > last;
     let rows_move = most(origin.col, wide, last_col + 1);
     let cols_move = most(origin.row, tall, last_row + 1);
-    let left: HashSet<(Line, Line)> = grid.left_lines().collect();
     let mut cols = Found::new(&before.col_ids, grid.cols());
     let mut rows = Found::new(&before.row_ids, grid.rows());
     if !cols_move {
@@ -312,19 +319,22 @@ pub(super) fn follow_paste(
     }
 }
 
-/// The values left out in `before` that a paste took out of the table:
-/// their places as they were there, and whether one may still be here, in a
-/// row or a column that is new.
+/// The values left out in `before` that aren't in their cell any more, as it
+/// is empty or its row or column isn't in the table: their places as they
+/// were there, and whether one may still be here, in a row or a column that a
+/// paste brought.
 pub fn gone(before: &Grid, grid: &Grid) -> Vec<(Pos, bool)> {
-    // Undone, a row comes back with redo; only a paste takes one away.
-    if grid.can_redo() {
-        return Vec::new();
-    }
+    // Undone, the rows are those that there were.
+    let pasted = !grid.can_redo();
+    let there = |pos| {
+        let now = grid.same_place(before, pos);
+        now.is_some_and(|now| !grid.text(now).is_empty())
+    };
     before
         .left_cells()
         .into_iter()
         .map(|(pos, _)| pos)
-        .filter(|pos| !before.text(*pos).is_empty() && !grid.has_line_of(before, *pos))
-        .map(|pos| (pos, grid.may_have(before, pos)))
+        .filter(|pos| !before.text(*pos).is_empty() && !there(*pos))
+        .map(|pos| (pos, pasted && grid.may_have(before, pos)))
         .collect()
 }

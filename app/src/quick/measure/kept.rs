@@ -282,17 +282,67 @@ pub fn fitting(l: &LeftOut, facts: &MeasureFacts, grid: &Grid) -> usize {
     Values::of(facts, grid).named(l).len()
 }
 
-/// Whether `l`, which a paste took away, may be in the table again: a value
-/// has its names and is the same, or nothing had these names `before`.
-fn back(l: &LeftOut, facts: &MeasureFacts, before: &Grid, grid: &Grid) -> bool {
+/// What becomes of `l`, which left the table with its row or column, when
+/// the table (`before` as it was) changes. A cell that may be it is asked
+/// about until the person answers, whatever its name and its number become.
+/// None once it is left out in a cell again.
+fn follow_gone(l: &LeftOut, facts: &MeasureFacts, before: &Grid, grid: &Grid) -> Option<LeftOut> {
     let values = Values::of(facts, grid);
-    let mut found = values.named(l);
-    let was = l.at.as_ref().map_or("", |at| &at.text);
-    if found.iter().any(|pos| same_text(grid.text(*pos), was)) {
-        return true;
+    let known = l.at.as_ref().filter(|_| l.gone == Some(Gone::Back));
+    let known = known.and_then(|at| before.at_place(at));
+    if let Some(was) = known.filter(|was| !grid.has_line_of(before, *was))
+        && !grid.can_redo()
+        && grid.may_have(before, was)
+    {
+        let (at, gone) = (None, None);
+        return Some(LeftOut {
+            at,
+            gone,
+            ..l.clone()
+        });
     }
-    found.retain(|pos| !values.by_number(*pos));
-    !found.is_empty() && (l.gone == Some(Gone::Back) || fitting(l, facts, before) == 0)
+    let same = known.and_then(|was| grid.same_place(before, was));
+    let same = same.filter(|pos| !grid.text(*pos).is_empty());
+    let Some(pos) = same.or_else(|| came(l, &values, before)) else {
+        let gone = Some(Gone::Away);
+        return Some(LeftOut { gone, ..l.clone() });
+    };
+    if grid.left_out(pos).is_some() {
+        return None;
+    }
+    let mut now = values.at(pos).unwrap_or_else(|| l.clone());
+    now.reason.clone_from(&l.reason);
+    now.at = grid.file_place(pos);
+    now.gone = Some(Gone::Back);
+    Some(now)
+}
+
+/// The cell that this change filled with what may be `l`: the same number in
+/// its row, its group or its measure, or another one where there was none,
+/// under both its names.
+fn came(l: &LeftOut, values: &Values, before: &Grid) -> Option<Pos> {
+    let grid = values.grid;
+    let number = l.at.as_ref().map_or("", |at| &at.text);
+    let may_be = |pos: &Pos| {
+        let was = before.same_place(grid, *pos).map(|was| before.text(was));
+        if was == Some(grid.text(*pos)) {
+            return false;
+        }
+        let names = values.at(*pos);
+        // A row known by its number only tells nothing, nor do the names of
+        // a table read another way.
+        let shares = |n: &LeftOut| match (&n.measure, &l.measure) {
+            (None, None) => n.row == l.row || n.group == l.group || values.by_number(*pos),
+            (Some(now), Some(was)) => now == was || (n.row == l.row && n.group == l.group),
+            _ => true,
+        };
+        let both = |n: &LeftOut| same_names(n, l) && !values.by_number(*pos);
+        match same_text(grid.text(*pos), number) {
+            true => names.as_ref().is_none_or(shares),
+            false => was.is_none_or(str::is_empty) && names.as_ref().is_some_and(both),
+        }
+    };
+    values.cells().into_iter().find(may_be)
 }
 
 fn same_names(a: &LeftOut, b: &LeftOut) -> bool {
@@ -312,9 +362,12 @@ pub fn leave_out(facts: &mut MeasureFacts, grid: &mut Grid, pos: Pos, reason: St
     if !grid.leave_out(pos, reason) {
         return false;
     }
-    facts
-        .left_out
-        .retain(|l| held(l) || !(same_names(l, &names) || once.iter().any(|n| same_names(l, n))));
+    // It answers the page's question about this cell, or about these names.
+    let place = grid.file_place(pos);
+    facts.left_out.retain(|l| match &l.at {
+        Some(at) => l.gone != Some(Gone::Back) || Some(at) != place.as_ref(),
+        None => !(same_names(l, &names) || once.iter().any(|n| same_names(l, n))),
+    });
     true
 }
 
@@ -358,18 +411,16 @@ pub fn follow(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) {
         .into_iter()
         .filter(|l| !held(l))
         .chain(gone);
-    for mut l in waiting {
+    for l in waiting {
         // Only opened again, it stays as it was.
-        if l.gone.is_some() && before.rows() > 0 {
-            l.gone = Some(match back(&l, facts, before, grid) {
-                true => Gone::Back,
-                false => Gone::Away,
-            });
-        }
-        if !now
-            .iter()
-            .any(|n| same_names(n, &l) && n.reason == l.reason)
-        {
+        let l = match l.gone.is_some() && before.rows() > 0 {
+            true => follow_gone(&l, facts, before, grid),
+            false => Some(l),
+        };
+        let Some(l) = l else { continue };
+        // By its names alone, it may be one that is left out again.
+        let mut again = now.iter().filter(|n| held(n));
+        if l.gone.is_some() || !again.any(|n| same_names(n, &l) && n.reason == l.reason) {
             now.push(l);
         }
     }

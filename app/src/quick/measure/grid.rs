@@ -317,9 +317,18 @@ impl Grid {
     /// Whether the row and the column at `pos` of `other`, this table as it
     /// was, are still in it.
     pub(super) fn has_line_of(&self, other: &Grid, pos: Pos) -> bool {
-        other.lines_at(pos).is_some_and(|(row, col)| {
-            self.row_ids.contains(&row) && (col == NAMES || self.col_ids.contains(&col))
-        })
+        self.same_place(other, pos).is_some()
+    }
+
+    /// Where they cross now.
+    pub(super) fn same_place(&self, other: &Grid, pos: Pos) -> Option<Pos> {
+        let (row, col) = other.lines_at(pos)?;
+        let at = |all: &[Line], line: Line| Some(all.iter().position(|l| *l == line)? + 1);
+        let col = match col {
+            NAMES => 0,
+            _ => at(&self.col_ids, col)?,
+        };
+        Some(Pos::new(at(&self.row_ids, row)?, col))
     }
 
     /// Whether the value at `pos` of `other`, this table as it was, may be

@@ -74,6 +74,18 @@ impl Table {
         self.follow();
     }
 
+    /// Leave Out….
+    fn leave_out(&mut self, row: usize, col: usize) {
+        let at = Pos::new(row, col);
+        assert!(kept::leave_out(
+            &mut self.facts,
+            &mut self.grid,
+            at,
+            "a spill".into()
+        ));
+        self.follow();
+    }
+
     /// The card's Compare with.
     fn compare_with(&mut self, group: &str) {
         self.followed.picks_control();
@@ -298,13 +310,7 @@ fn a_value_left_out_goes_with_its_group_and_is_asked_for_only_when_it_may_be_the
     let without = "\tVehicle\tEnza\t\nExp 1\t5.2\t12.4\t\nExp 2\t9.9\t5.9\t\nExp 3\t3.3\t8.1\t\nExp 4\t3.1\t10.0\t\n";
     let left_out = || {
         let mut t = groups();
-        assert!(kept::leave_out(
-            &mut t.facts,
-            &mut t.grid,
-            Pos::new(2, 2),
-            "a spill".into()
-        ));
-        t.follow();
+        t.leave_out(2, 2);
         assert_eq!(t.asked().left_out.len(), 1);
         t
     };
@@ -328,6 +334,52 @@ fn a_value_left_out_goes_with_its_group_and_is_asked_for_only_when_it_may_be_the
     t.redo();
     t.paste(PSA);
     assert_eq!((t.asked().left_out.len(), asks(&t)), (0, 1));
+    // Until it is answered, whatever becomes of its name and its number.
+    t.type_in(0, 2, "DHT");
+    assert_eq!((t.asked().left_out.len(), asks(&t)), (0, 1));
+    t.type_in(2, 2, "17.9");
+    t.type_in(0, 2, "Saline");
+    assert_eq!((t.asked().left_out.len(), asks(&t)), (0, 1));
+    // Pasted back under another name; and undone and done again on the way.
+    let mut t = left_out();
+    t.paste(without);
+    t.type_in(1, 1, "5.3");
+    t.undo();
+    t.undo();
+    assert_eq!((t.asked().left_out.len(), asks(&t)), (1, 0));
+    t.redo();
+    assert_eq!((t.asked().left_out.len(), asks(&t)), (0, 0));
+    t.paste(&PSA.replace("R1881", "DHT"));
+    assert_eq!((t.asked().left_out.len(), asks(&t)), (0, 1));
+    // Left out once it is pasted back, and undone until the table is empty:
+    // done again, it is the one in its first place.
+    let mut t = groups();
+    t.paste(without);
+    t.paste(PSA);
+    t.leave_out(2, 2);
+    (0..3).for_each(|_| t.undo());
+    t.redo();
+    assert_eq!((t.asked().left_out.len(), asks(&t)), (0, 1));
+    // Emptied and typed again, with another name on the way.
+    t.type_in(2, 2, "");
+    t.type_in(0, 2, "DHT");
+    assert_eq!(asks(&t), 0);
+    t.type_in(2, 2, "17.8");
+    assert_eq!((t.asked().left_out.len(), asks(&t)), (0, 1));
+    // Two wells, or two columns, with the same names are two.
+    let mut t = left_out();
+    t.paste(without);
+    t.paste(PSA);
+    t.type_in(0, 2, "Vehicle");
+    t.leave_out(2, 1);
+    t.type_in(0, 2, "R1881");
+    assert_eq!((t.asked().left_out.len(), asks(&t)), (1, 1));
+    // Into the table undone until it was empty: nothing else is struck out.
+    let mut t = left_out();
+    t.undo();
+    t.paste("\tMock\tLPS\nDay 1\t1.5\t2.5\nDay 2\t3.5\t4.5\nDay 3\t1.7\t2.7\n");
+    t.say(|m| m.one_row_is = Some(Known::told(OneRowIs::Sample)));
+    assert_eq!((t.asked().left_out.len(), asks(&t)), (0, 0));
     // Its row alone.
     let mut t = left_out();
     t.paste("\tVehicle\tR1881\tEnza\nExp 1\t5.2\t39.0\t12.4\nExp 3\t3.3\t30.3\t8.1\nExp 4\t3.1\t22.9\t10.0\n\t\t\t\n");
@@ -336,13 +388,7 @@ fn a_value_left_out_goes_with_its_group_and_is_asked_for_only_when_it_may_be_the
     let wells = "\tVehicle\tR1881\nExp 1\t5.2\t39.0\nExp 1\t9.9\t38.1\nExp 1\t5.0\t40.2\nExp 2\t2.3\t17.8\nExp 2\t2.6\t18.4\n";
     let mut t = Table::pasted(wells);
     t.say(|m| m.one_row_is = Some(Known::told(OneRowIs::Well)));
-    assert!(kept::leave_out(
-        &mut t.facts,
-        &mut t.grid,
-        Pos::new(2, 1),
-        "a spill".into()
-    ));
-    t.follow();
+    t.leave_out(2, 1);
     t.paste(&(wells.replace("Exp 1\t9.9\t38.1\n", "") + "\t\t\n"));
     assert_eq!((t.asked().left_out.len(), asks(&t)), (0, 0));
     t.type_in(4, 2, "18.5");
@@ -509,6 +555,10 @@ mod any_order {
         Redo(usize),
         LeaveOut(usize, usize),
         PutBack(usize),
+        /// A deleted group pasted back, under a new name or its own; and the
+        /// page's question about a value of it answered: leave it out.
+        Again(usize, Option<usize>),
+        Answer,
         Control(usize),
         Pair(usize, usize),
         Colour(usize),
@@ -530,6 +580,9 @@ mod any_order {
             2 => (1..9usize).prop_map(Edit::Redo),
             2 => (n(), n()).prop_map(|(g, v)| Edit::LeaveOut(g, v)),
             1 => n().prop_map(Edit::PutBack),
+            2 => (n(), prop::option::of(0..NEW_NAMES.len()))
+                .prop_map(|(g, name)| Edit::Again(g, name)),
+            1 => Just(Edit::Answer),
             2 => n().prop_map(Edit::Control),
             1 => (n(), n()).prop_map(|(a, b)| Edit::Pair(a, b)),
             1 => n().prop_map(Edit::Colour),
@@ -553,7 +606,13 @@ mod any_order {
         control: Option<usize>,
         pair: Option<[usize; 2]>,
         colours: BTreeMap<usize, String>,
+        /// Left out now, and ever.
         out: BTreeSet<usize>,
+        ever: BTreeSet<usize>,
+        /// The groups deleted, as they were.
+        deleted: Vec<(usize, Vec<Vec<String>>)>,
+        /// Whether one of them was pasted back.
+        again: bool,
     }
 
     impl Any {
@@ -583,6 +642,9 @@ mod any_order {
                 pair: None,
                 colours: BTreeMap::new(),
                 out: BTreeSet::new(),
+                ever: BTreeSet::new(),
+                deleted: Vec::new(),
+                again: false,
             };
             for pos in any.values() {
                 let name = any.t.grid.text(any.name_cell(any.line(pos))).to_string();
@@ -784,13 +846,49 @@ mod any_order {
                     if self.places().len() < 3 {
                         return;
                     }
-                    self.paste(|_, lines| {
+                    self.paste(|any, lines| {
+                        let its = place.lines.iter().map(|l| lines[*l].clone());
+                        any.deleted.push((place.id, its.collect()));
                         let mut i = 0;
                         lines.retain(|_| {
                             i += 1;
                             !place.lines.contains(&(i - 1))
                         });
                     });
+                }
+                Edit::Again(n, name) => {
+                    if self.deleted.is_empty() {
+                        return;
+                    }
+                    let (id, mut its) = self.deleted[n % self.deleted.len()].clone();
+                    let places = self.places();
+                    // In an empty table its rows have no names either: with
+                    // another one of its own, nobody can tell what it is.
+                    if places.is_empty() || places.iter().any(|p| p.id == id) {
+                        return;
+                    }
+                    let cell = self.name_cell(0);
+                    let name_at = if self.rows() { cell.col } else { cell.row };
+                    if let Some(name) = name {
+                        let named = its.iter_mut().filter(|line| !line[name_at].is_empty());
+                        named.for_each(|line| line[name_at] = NEW_NAMES[name].into());
+                    }
+                    let last = places.iter().flat_map(|p| p.lines.clone()).max();
+                    let at = last.map_or(1, |l| l + 1);
+                    self.again = true;
+                    self.paste(|_, lines| drop(lines.splice(at..at, its)));
+                }
+                Edit::Answer => {
+                    let asks = kept::unsettled(&self.t.facts);
+                    let Some(l) = asks.first().map(|(_, l)| (*l).clone()) else {
+                        return;
+                    };
+                    let (facts, grid) = (&mut self.t.facts, &mut self.t.grid);
+                    let at = l.at.as_ref().and_then(|at| grid.at_place(at)).unwrap();
+                    if kept::leave_out(facts, grid, at, l.reason.clone()) {
+                        facts.left_out.retain(|o| *o != l);
+                    }
+                    self.t.follow();
                 }
                 Edit::First(g) => {
                     let Some(place) = self.nth(g) else { return };
@@ -814,6 +912,7 @@ mod any_order {
                     let (facts, grid) = (&mut self.t.facts, &mut self.t.grid);
                     if kept::leave_out(facts, grid, at, "a spill".into()) {
                         self.out.insert(value);
+                        self.ever.insert(value);
                     }
                     self.t.follow();
                 }
@@ -821,7 +920,7 @@ mod any_order {
                     let there: Vec<Pos> = self
                         .values()
                         .into_iter()
-                        .filter(|p| self.out.contains(&self.value(*p)))
+                        .filter(|p| self.t.grid.left_out(*p).is_some())
                         .collect();
                     if there.is_empty() {
                         return;
@@ -908,20 +1007,30 @@ mod any_order {
             let left = t.grid.left_cells().into_iter().map(|(p, _)| p);
             let left = left.filter(|p| !t.grid.text(*p).is_empty());
             let left: BTreeSet<usize> = left.map(|p| self.value(p)).collect();
-            prop_assert_eq!(&left, &out);
-            // One that went with its group is asked for only once a value
-            // has its names again.
-            for (_, l) in kept::unsettled(&t.facts) {
-                prop_assert!(kept::fitting(l, &t.facts, &t.grid) > 0, "asks for {:?}", l);
-            }
-            let asked = kept::asked(&t.facts, &t.grid);
             let at = |l: &sandhill_proto::LeftOut| {
                 self.value(t.grid.at_place(l.at.as_ref().unwrap()).unwrap())
             };
+            // One that went with its group and came back with it is asked for
+            // until it is answered; without that, none is.
+            let waiting = kept::unsettled(&t.facts);
+            let waiting: BTreeSet<usize> = waiting.into_iter().map(|(_, l)| at(l)).collect();
+            if self.again {
+                let said: BTreeSet<usize> = left.union(&waiting).copied().collect();
+                prop_assert!(
+                    out.is_subset(&said),
+                    "counted: {:?}",
+                    (&out, &left, &waiting)
+                );
+                prop_assert!(left.is_subset(&self.ever), "{:?}", (&left, &self.ever));
+            } else {
+                prop_assert_eq!(&left, &out);
+                prop_assert_eq!(waiting.len(), 0);
+            }
+            let asked = kept::asked(&t.facts, &t.grid);
             let Some(names) = self.names() else {
                 return Ok(());
             };
-            prop_assert_eq!(asked.iter().map(at).collect::<BTreeSet<_>>(), out);
+            prop_assert_eq!(asked.iter().map(at).collect::<BTreeSet<_>>(), left);
             let waits = spec::waiting(&t.facts, &t.grid);
             prop_assert!(
                 matches!(waits, None | Some(Waiting::Few(_))),
@@ -934,6 +1043,10 @@ mod any_order {
             };
             let theirs: BTreeSet<&String> = names.values().collect();
             prop_assert_eq!(&all.iter().collect::<BTreeSet<_>>(), &theirs);
+            // A group pasted back under a new name is another one to the page.
+            if self.again {
+                return Ok(());
+            }
             if let Some(id) = self.control {
                 let gone = spec::control_gone(&t.facts, &all);
                 match names.get(&id) {
