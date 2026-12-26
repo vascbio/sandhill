@@ -176,6 +176,20 @@ rd <- sandhill_compare$run(list(table = "myc.tsv", values_name = "MYC mRNA", uni
 hl <- rd$xy$params[rd$xy$params$parameter == "half_life", ]
 stopifnot(abs(hl$estimate - 22.6) < 1, startsWith(rd$sentence, "MYC mRNA halves every"),
           any(grepl("the start is 100 in every experiment and is not fitted", rd$checks$text, fixed = TRUE)))
+# A straight line picked for a dose changes with each 1 of the dose, as lm
+# gives it; on the log of the dose, with each tenfold.
+x <- c(0.5, 1, 2, 4, 8, 16); y <- cbind(c(2.1, 3, 5.1, 9, 17.2, 33.1), c(2, 3.2, 4.9, 9.1, 16.9, 32.8), c(2.3, 3.1, 5.2, 8.8, 17.1, 33))
+writeLines(c(paste(c("Dose", "Exp 1", "Exp 2", "Exp 3"), collapse = "\t"), apply(cbind(x, y), 1, paste, collapse = "\t")), "line.tsv")
+line <- function(model, unit) sandhill_compare$run(list(table = "line.tsv", values_name = "Uptake",
+  xy = list(kind = "curve", x_column = 0L, model = model, repeat_is = "experiment", x_name = "Dose", x_unit = unit,
+            series = list(list(name = "Y", columns = 1:3, reps = c("Exp 1", "Exp 2", "Exp 3"))))))
+said <- function(r) r$xy$params$estimate[r$xy$params$parameter == "slope"]
+rl <- line("line", "nM")
+stopifnot(abs(said(rl) - mean(apply(y, 2, function(v) coef(lm(v ~ x))[[2L]]))) < 1e-9,
+          startsWith(rl$sentence, "Uptake changes 1.99 for each 1 nM of Dose ("), startsWith(line("line", "")$sentence, "Uptake changes 1.99 for each 1 of Dose ("))
+rg <- line("line_log", "nM")
+stopifnot(abs(said(rg) - mean(apply(y, 2, function(v) coef(lm(v ~ log10(x)))[[2L]]))) < 1e-5,
+          grepl(" for each tenfold of Dose (", rg$sentence, fixed = TRUE))
 "#;
     r_code(&rscript, dir.path(), code);
 }

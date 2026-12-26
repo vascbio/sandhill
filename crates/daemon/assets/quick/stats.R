@@ -2148,7 +2148,10 @@ sandhill_xy <- local({
     } else {
       nm <- names(per)[1L]
       sl <- pv(nm, "slope")
-      sprintf("%s changes %s for each tenfold of %s (95%% interval %s to %s).", y_name, num(sl$estimate), x_name, num(sl$low), num(sl$high))
+      # A line on the log of the dose changes with each tenfold; a line, with
+      # each 1 of X.
+      each <- if (model == "line_log") "tenfold" else paste0("1", xu)
+      sprintf("%s changes %s for each %s of %s (95%% interval %s to %s).", y_name, num(sl$estimate), each, x_name, num(sl$low), num(sl$high))
     }
     out$test <- models[[model]]$words
     out$sentence <- sentence
