@@ -54,6 +54,7 @@ mod readings;
 pub mod reads;
 pub mod recognise;
 pub mod record;
+mod renviron;
 pub(crate) mod report_bulk;
 pub mod run;
 mod runtime_plan;

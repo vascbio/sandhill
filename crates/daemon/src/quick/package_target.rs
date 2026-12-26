@@ -222,7 +222,7 @@ pub(crate) fn r_files(
     Ok(Checked { target, absent })
 }
 
-fn r_minor(version: &str) -> Option<&str> {
+pub(super) fn r_minor(version: &str) -> Option<&str> {
     let minor_start = version.find('.')? + 1;
     Some(
         version[minor_start..]
@@ -249,20 +249,28 @@ fn r_file_libraries(
     let mut libraries = Vec::new();
     if own.is_none() {
         let home = std::env::var_os("HOME").map(PathBuf::from);
+        // One that is empty is as good as not set, to R too.
+        let var = |key: &str| {
+            let configured = spec.env.as_ref().and_then(|vars| vars.get(key)).cloned();
+            configured
+                .or_else(|| std::env::var(key).ok())
+                .filter(|value| !value.is_empty())
+        };
+        let base = std::fs::read_to_string(standard.join("base/DESCRIPTION")).unwrap_or_default();
+        let version = super::record::r_field(&base, "Version").unwrap_or_default();
+        let site =
+            (standard.parent()).and_then(|r| super::renviron::site_libraries(r, version, var));
         for key in ["R_LIBS", "R_LIBS_USER", "R_LIBS_SITE"] {
-            let configured = spec
-                .env
-                .as_ref()
-                .and_then(|vars| vars.get(key))
-                .map(std::ffi::OsString::from)
-                .or_else(|| std::env::var_os(key));
-            if let Some(configured) = configured {
+            if key == "R_LIBS_SITE"
+                && let Some(site) = &site
+            {
+                libraries.extend(site.iter().cloned());
+            } else if let Some(configured) = var(key) {
                 libraries
                     .extend(std::env::split_paths(&configured).filter(|path| path.is_absolute()));
             } else if key == "R_LIBS_USER"
                 && let Some(home) = &home
-                && let Ok(base) = std::fs::read_to_string(standard.join("base/DESCRIPTION"))
-                && let Some(version) = super::record::r_field(&base, "Version").and_then(r_minor)
+                && let Some(version) = r_minor(version)
             {
                 let arch = std::env::consts::ARCH;
                 libraries.extend(
@@ -578,30 +586,76 @@ mod tests {
         assert_eq!(found, HashSet::from([0, 1, 2]));
     }
 
+    /// The packages of `names` that a folder that isn't trusted yet says are
+    /// missing, for the R at `program`; its session sets no library itself.
+    fn missing(program: &Path, names: &[&str]) -> Vec<String> {
+        let spec = serde_json::from_value(serde_json::json!({
+            "argv": [], "display_name": "R", "language": "R",
+            "env": {"R_LIBS": "", "R_LIBS_USER": "", "R_LIBS_SITE": ""},
+        }))
+        .unwrap();
+        let names = names.iter().map(|name| name.to_string()).collect();
+        let prefs = InstallPrefs::default();
+        let checked = r_files(program, &spec, names, None, &prefs, None, true).unwrap();
+        checked.absent
+    }
+
+    fn installed(library: &Path, name: &str) {
+        let package = library.join(name);
+        std::fs::create_dir_all(&package).unwrap();
+        let description = format!("Package: {name}\nVersion: 5.0.0\nBuilt: R 4.5.2; ; ; unix\n");
+        std::fs::write(package.join("DESCRIPTION"), description).unwrap();
+    }
+
     /// Homebrew's R keeps what is installed beside its own packages, where
     /// R looks when `R_LIBS_SITE` isn't set.
     #[test]
     fn a_folder_not_trusted_finds_packages_in_rs_site_library() {
         let tmp = tempfile::tempdir().unwrap();
         let home = tmp.path().join("lib/R");
-        for package in ["library/base", "site-library/Seurat"] {
-            std::fs::create_dir_all(home.join(package)).unwrap();
-            let name = package.rsplit('/').next().unwrap();
-            let description =
-                format!("Package: {name}\nVersion: 5.0.0\nBuilt: R 4.5.2; ; ; unix\n");
-            std::fs::write(home.join(package).join("DESCRIPTION"), description).unwrap();
-        }
+        installed(&home.join("library"), "base");
+        installed(&home.join("site-library"), "Seurat");
         let program = home.join("bin/R");
         std::fs::create_dir(home.join("bin")).unwrap();
         std::fs::write(&program, "").unwrap();
-        let spec = serde_json::from_value(serde_json::json!({
-            "argv": [], "display_name": "R", "language": "R",
-        }))
-        .unwrap();
-        let names = ["Seurat", "absent"].map(str::to_owned).to_vec();
-        let prefs = InstallPrefs::default();
-        let checked = r_files(&program, &spec, names, None, &prefs, None, true).unwrap();
-        assert_eq!(checked.absent, ["absent"]);
+        assert_eq!(missing(&program, &["Seurat", "absent"]), ["absent"]);
+    }
+
+    /// Debian and Ubuntu keep R's packages in three folders, and its files
+    /// in `/etc/R` say which (`renviron.rs` has each release's).
+    #[test]
+    fn a_folder_not_trusted_finds_packages_where_debian_keeps_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (usr, etc) = (tmp.path().join("usr"), tmp.path().join("etc/R"));
+        let (home, local) = (usr.join("lib/R"), usr.join("local/lib/R/site-library"));
+        installed(&home.join("library"), "base");
+        installed(&home.join("library"), "MASS");
+        installed(&home.join("site-library"), "ggplot2");
+        installed(&local, "Seurat");
+        installed(&tmp.path().join("data/R"), "DESeq2");
+        for folder in [&etc, &home.join("etc"), &usr.join("bin")] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        for (file, text) in [
+            ("Renviron", "R_LIBS_SITE=${R_LIBS_SITE:-'%S'}\n".to_string()),
+            (
+                "Renviron.site",
+                format!(
+                    "R_LIBS_SITE=\"{}/:${{R_LIBS_SITE}}:{}:{}\"\n",
+                    local.display(),
+                    home.join("library").display(),
+                    tmp.path().join("data/R").display()
+                ),
+            ),
+        ] {
+            std::fs::write(etc.join(file), text).unwrap();
+            std::os::unix::fs::symlink(etc.join(file), home.join("etc").join(file)).unwrap();
+        }
+        // The program there is a script.
+        let program = usr.join("bin/R");
+        std::fs::write(&program, "#!/bin/sh\n").unwrap();
+        let names = ["Seurat", "ggplot2", "MASS", "DESeq2", "absent"];
+        assert_eq!(missing(&program, &names), ["absent"]);
     }
 
     #[test]
