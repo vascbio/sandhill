@@ -13,8 +13,8 @@ use tokio::sync::{Mutex, mpsc, oneshot, watch};
 
 use crate::{
     AgentOptions, AppRequest, Blob, Call, CellRef, DirEntry, Event, FileOutputs, FileText,
-    FileWritten, Focus, GitAction, GitCommitInfo, GitDiff, GitDone, GitLog, GitMessage,
-    GitOwnCommits, GitStatus, HelpPage, HelpSource, HelpTopics, HistoryPage, JobSpec,
+    FileWritten, Focus, GitAction, GitCommitInfo, GitDiff, GitDiscardPlan, GitDone, GitLog,
+    GitMessage, GitOwnCommits, GitStatus, HelpPage, HelpSource, HelpTopics, HistoryPage, JobSpec,
     KernelspecInfo, Outcome, PackageUpdates, Packages, PageUrl, PingReply, PreviewInfo,
     ProjectInfo, Request, RunStarted, ServerMessage, SessionInfo, SessionPlots, SessionRuns,
     Subscribed, SystemStats, TableFilter, TableRows, TableSort, TableSummary, TerminalEvent,
@@ -740,6 +740,14 @@ impl Client {
             file: file.into(),
             staged,
             sha: sha.map(Into::into),
+        })
+        .await
+    }
+
+    pub async fn git_discard_plan(&self, path: &str, files: &[&str]) -> Result<GitDiscardPlan> {
+        self.call(Call::GitDiscardPlan {
+            path: path.into(),
+            files: files.iter().map(|f| f.to_string()).collect(),
         })
         .await
     }

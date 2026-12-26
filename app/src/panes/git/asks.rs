@@ -2,7 +2,7 @@
 //! cards over the history (`app/src/git/pane/asks.rs`).
 
 use nsh_core::prelude::*;
-use sandhill_proto::{Call, FileText, GitAction, GitStatus};
+use sandhill_proto::{Call, FileText, GitAction, GitDiscardPlan, GitStatus};
 
 use super::logic::{branch_name, split_path, too_big};
 use super::{Git, GitAsk, GitPrompt, accent_soft, act, card_button, credential_note, field};
@@ -80,6 +80,87 @@ fn answer_big(wb: &Workbench, choice: &str) {
         }
         _ => {}
     }
+}
+
+/// Asks before the changes to `files`, as the status names them, are thrown
+/// away. What that does is read first, so that the question says it.
+pub(super) fn ask_discard(wb: &Workbench, files: Vec<String>) {
+    let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
+        return;
+    };
+    let git = wb.git.clone();
+    git.ask.set(None);
+    let mine = git.inner.asking.get() + 1;
+    git.inner.asking.set(mine);
+    let plan = daemon.call::<GitDiscardPlan>(Call::GitDiscardPlan {
+        path: project.clone(),
+        files: files.clone(),
+    });
+    let wb2 = wb.clone();
+    wb.task(async move {
+        let plan = plan.await;
+        // Another project, or something else asked since.
+        if wb2.project_path().as_deref() != Some(&project)
+            || git.inner.asking.get() != mine
+            || git.ask.with_untracked(Option::is_some)
+        {
+            return;
+        }
+        match plan {
+            Ok(plan) if plan.changed.is_empty() && plan.new_files == 0 => {
+                git.set_note("There is nothing to throw away now.".into(), false)
+            }
+            Ok(plan) => git.ask.set(Some(GitAsk::Discard(files, plan))),
+            Err(err) => {
+                let err = format!("{err:#}");
+                git.set_note(
+                    if err.contains("unknown variant") {
+                        "Update Sandhill on that computer to throw changes away.".into()
+                    } else {
+                        format!("Could not read what would be thrown away: {err}")
+                    },
+                    true,
+                )
+            }
+        }
+    });
+}
+
+/// The question before the changes to `files` are thrown away, and the line
+/// under it. New files are deleted, which it says: by name when there is
+/// one, or how many (Juanjose, 2026-12-26).
+fn discard_words(files: &[String], plan: &GitDiscardPlan) -> (String, String) {
+    let name = |path: &str| split_path(path).0;
+    let new = match (&plan.new_file, files) {
+        (_, [folder]) if folder.ends_with('/') => {
+            let folder = name(folder);
+            let s = if plan.new_files == 1 { "" } else { "s" };
+            let n = plan.new_files;
+            format!("{n} new file{s} in {}", folder.trim_end_matches('/'))
+        }
+        (Some(file), _) => name(file),
+        (None, _) => format!("{} new files", plan.new_files),
+    };
+    let changed = match &plan.changed[..] {
+        [] if plan.new_files == 1 => {
+            let why = "It isn't in Git, so it can't be brought back.";
+            return (format!("Delete {new}?"), why.into());
+        }
+        [] => {
+            let why = "They aren't in Git, so they can't be brought back.";
+            return (format!("Delete {new}?"), why.into());
+        }
+        [file] => name(file),
+        files => format!("{} files", files.len()),
+    };
+    let delete = match plan.new_files {
+        0 => String::new(),
+        _ => format!(" and delete {new}"),
+    };
+    (
+        format!("Throw away the changes to {changed}{delete}?"),
+        "Staged changes stay. This can't be undone.".into(),
+    )
 }
 
 /// Whether what `ask` is about is, in the state read `now`, as it was in
@@ -386,25 +467,14 @@ pub(super) fn ask_card(wb: &Workbench) -> AnyElement {
         let has_remote = !status.remotes.is_empty();
         let (title, detail, buttons): (String, String, Vec<(&'static str, &'static str, Verb)>) =
             match &ask {
-                GitAsk::Discard(files, fresh) => {
-                    let name = if files.len() == 1 {
-                        split_path(&files[0]).0
+                GitAsk::Discard(files, plan) => {
+                    let (title, detail) = discard_words(files, plan);
+                    let verb = if plan.changed.is_empty() {
+                        ("delete", "Delete", Verb::Red)
                     } else {
-                        format!("{} files", files.len())
+                        ("discard", "Throw away", Verb::Red)
                     };
-                    if *fresh {
-                        (
-                            format!("Delete {name}?"),
-                            "It isn't in Git, so it can't be brought back.".into(),
-                            vec![("delete", "Delete", Verb::Red)],
-                        )
-                    } else {
-                        (
-                            format!("Throw away the changes to {name}?"),
-                            "Staged changes stay. This can't be undone.".into(),
-                            vec![("discard", "Throw away", Verb::Red)],
-                        )
-                    }
+                    (title, detail, vec![verb])
                 }
                 GitAsk::Undo(subject, pushed) => (
                     if subject.is_empty() {
@@ -563,9 +633,9 @@ pub(super) fn prompt_card(wb: &Workbench) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use sandhill_proto::{GitFile, GitStatus};
+    use sandhill_proto::{GitDiscardPlan, GitFile, GitStatus};
 
-    use super::{GitAsk, still_about};
+    use super::{GitAsk, discard_words, still_about};
 
     /// `files`: a path and its change not staged ("?": not in Git).
     fn status(head: &str, branch: &str, files: &[(&str, Option<&str>)]) -> GitStatus {
@@ -583,6 +653,59 @@ mod tests {
     }
 
     #[test]
+    fn a_question_says_how_many_new_files_are_deleted() {
+        let plan = |changed: &[&str], new: &[&str]| GitDiscardPlan {
+            changed: changed.iter().map(|f| f.to_string()).collect(),
+            new_files: new.len() as u64,
+            new_file: (new.len() == 1).then(|| new[0].to_string()),
+        };
+        let cases: [(&[&str], GitDiscardPlan, &str); 9] = [
+            (
+                &["R/de.R"],
+                plan(&["R/de.R"], &[]),
+                "Throw away the changes to de.R?",
+            ),
+            (
+                &["a", "b"],
+                plan(&["a", "b"], &[]),
+                "Throw away the changes to 2 files?",
+            ),
+            (&["R/new.R"], plan(&[], &["R/new.R"]), "Delete new.R?"),
+            (&["a", "b"], plan(&[], &["a", "b"]), "Delete 2 new files?"),
+            (
+                &["raw/qc/"],
+                plan(&[], &["raw/qc/a"]),
+                "Delete 1 new file in qc?",
+            ),
+            (
+                &["raw/"],
+                plan(&[], &["raw/a", "raw/b"]),
+                "Delete 2 new files in raw?",
+            ),
+            (
+                &["a", "b/new.R"],
+                plan(&["a"], &["b/new.R"]),
+                "Throw away the changes to a and delete new.R?",
+            ),
+            (
+                &["a", "b", "raw/"],
+                plan(&["a", "b"], &["raw/c", "raw/d"]),
+                "Throw away the changes to 2 files and delete 2 new files?",
+            ),
+            // A folder that stands where the file was.
+            (
+                &["qc"],
+                plan(&["qc"], &["qc/new.R"]),
+                "Throw away the changes to qc and delete new.R?",
+            ),
+        ];
+        for (files, plan, question) in cases {
+            let files: Vec<String> = files.iter().map(|f| f.to_string()).collect();
+            assert_eq!(discard_words(&files, &plan).0, question);
+        }
+    }
+
+    #[test]
     fn a_question_is_about_what_it_was_asked_about() {
         let before = status(
             "1a",
@@ -590,9 +713,10 @@ mod tests {
             &[("de.R", Some("M")), ("notes.md", Some("?"))],
         );
         let all = before.files.iter().map(|f| f.path.clone()).collect();
-        let de = GitAsk::Discard(vec!["de.R".into()], false);
-        let notes = GitAsk::Discard(vec!["notes.md".into()], true);
-        let every = GitAsk::Discard(all, false);
+        let about = |files| GitAsk::Discard(files, GitDiscardPlan::default());
+        let de = about(vec!["de.R".into()]);
+        let notes = about(vec!["notes.md".into()]);
+        let every = about(all);
         let undo = GitAsk::Undo("Add QC".into(), false);
         let merge = GitAsk::Merge("harmony".into());
         let rebase = GitAsk::Rebase("harmony".into());

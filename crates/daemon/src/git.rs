@@ -25,11 +25,14 @@ use crate::files;
 use crate::patch::{self, Way};
 
 mod action_helpers;
+mod discard;
 mod history_read;
 mod message_helpers;
 mod status_read;
 
 use action_helpers::{apply_lines, check_branch, check_files, check_tag, rewrite, stops};
+use discard::LITERAL;
+pub use discard::discard_plan;
 use history_read::{own, parse_log, parse_name_status};
 use message_helpers::{ask_claude, ask_codex, shorten_patch, split_message};
 use status_read::{count_lines, parse_numstat, parse_status};
@@ -665,8 +668,6 @@ pub async fn run_action(path: &str, action: GitAction) -> Result<GitDone> {
             if files.is_empty() {
                 bail!("name the files to throw away");
             }
-            // The names as they are: `qc[1].R` is no pattern for `qc1.R`.
-            const LITERAL: &str = "--literal-pathspecs";
             let mut args = vec![LITERAL, "ls-files", "-z", "--"];
             args.extend(files.iter().map(String::as_str));
             let known: HashSet<String> = git(dir, &args)

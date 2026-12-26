@@ -67,6 +67,22 @@ async fn throwing_away_reaches_the_files_named_alone(client: &Client, project: &
     thrown.unwrap();
     assert_eq!(read("qc[1].R").as_deref(), Some("x <- 1\n"));
     assert_eq!(read("qc1.R").as_deref(), Some("x <- 2\n"), "not named");
+
+    // The question before it knows of every new file that goes: a folder's,
+    // and those in a folder that stands where a file was, ignored or not.
+    write("data/ctrl.csv", "KLK3,1\n");
+    write("data/raw/enza.csv", "KLK3,2\n");
+    write("data/run.log", "aligned\n");
+    write(".git/info/exclude", "*.log\n");
+    std::fs::remove_file(project.join("de.R")).unwrap();
+    write("de.R/lncap.R", "y <- 1\n");
+    write("de.R/run.log", "fitted\n");
+    let plan = client.git_discard_plan(path, &["data/"]).await.unwrap();
+    assert_eq!((plan.changed.len(), plan.new_files), (0, 2));
+    let plan = client.git_discard_plan(path, &["de.R", "qc1.R"]).await;
+    let plan = plan.unwrap();
+    assert_eq!(plan.changed, ["de.R", "qc1.R"]);
+    assert_eq!((plan.new_files, plan.new_file), (2, None));
 }
 
 #[tokio::test]

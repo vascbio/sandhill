@@ -1413,6 +1413,9 @@ impl Daemon {
             } => {
                 serde_json::to_value(crate::git::diff(&path, &file, staged, sha.as_deref()).await?)?
             }
+            Call::GitDiscardPlan { path, files } => {
+                serde_json::to_value(crate::git::discard_plan(&path, &files).await?)?
+            }
             Call::GitRun { path, action } => {
                 serde_json::to_value(crate::git::run_action(&path, action).await?)?
             }

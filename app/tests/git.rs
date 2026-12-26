@@ -84,7 +84,10 @@ fn a_yes_reaches_only_what_was_asked_about(app: &mut Headless, project: &Path) {
     support::click(app, &format!("id:hunk-discard-{second}"));
     app.wait_for_within(&format!("id:hunk-cancel-{second}"), long)
         .unwrap();
-    assert!(!app.shows("Click again"), "the lines' button asks as well");
+    assert!(
+        !app.shows("Throw away? Click again"),
+        "the lines' button asks as well"
+    );
     app.press("id:diff-discard-lines").unwrap();
     app.wait_for_within("text:Throw away? Click again", soon)
         .expect("the lines chosen were thrown away without asking");
@@ -94,7 +97,10 @@ fn a_yes_reaches_only_what_was_asked_about(app: &mut Headless, project: &Path) {
     // The file changes on disk while it asks: the question goes.
     std::fs::write(&file, genes("KLK2", "NKX3-1")).unwrap();
     app.wait_for_within("text:NKX3-1", long).unwrap();
-    assert!(!app.shows("Click again"), "asked about lines that changed");
+    assert!(
+        !app.shows("Throw away? Click again"),
+        "asked about lines that changed"
+    );
     // Another file's diff opened while it asks: nothing asks in it, nor in
     // the first one's opened again.
     app.press(&format!("id:hunk-discard-{second}")).unwrap();
@@ -185,6 +191,54 @@ fn a_yes_reaches_only_what_was_asked_about(app: &mut Headless, project: &Path) {
     let last = git(project, &["log", "-1", "--format=%s"]);
     assert_eq!(last.trim(), "Plot the QC");
     std::fs::remove_file(&hook).unwrap();
+}
+
+/// A question says which new files a yes deletes, as Git can't bring them
+/// back (Juanjose, 2026-12-26). notes.md is the only change before and after.
+fn a_question_says_which_new_files_go(app: &mut Headless, project: &Path) {
+    let long = Duration::from_secs(60);
+    let (qc, genes) = (project.join("qc.R"), project.join("genes.txt"));
+    let kept = [&qc, &genes].map(|file| std::fs::read_to_string(file).unwrap());
+    std::fs::write(&qc, "y <- 2\n").unwrap();
+    std::fs::create_dir(project.join("data")).unwrap();
+    std::fs::write(project.join("data/ctrl.csv"), "KLK3,1\n").unwrap();
+    std::fs::write(project.join("data/enza.csv"), "KLK3,2\n").unwrap();
+    app.wait_for_within("id:git-file-u-data/", long).unwrap();
+    app.wait_for_within("id:git-file-u-qc.R", long).unwrap();
+    let ask_all = |app: &mut Headless| {
+        app.press("id:git-more").unwrap();
+        app.wait_for_within("text:Throw away all unstaged changes…", long)
+            .unwrap();
+        app.press("text:Throw away all unstaged changes…").unwrap();
+    };
+    // By name while it is one file, then by number, a folder's files too.
+    app.press("id:git-discard-0").unwrap();
+    app.wait_for_within("text:Delete 2 new files in data?", long)
+        .unwrap();
+    app.press("id:git-ask-cancel").unwrap();
+    ask_all(app);
+    app.wait_for_within(
+        "text:Throw away the changes to qc.R and delete 3 new files?",
+        long,
+    )
+    .unwrap();
+    app.press("id:git-ask-cancel").unwrap();
+    std::fs::remove_dir_all(project.join("data")).unwrap();
+    std::fs::write(&genes, "KLK2\n").unwrap();
+    app.wait_for_gone("id:git-file-u-data/", long).unwrap();
+    app.wait_for_within("id:git-file-u-genes.txt", long)
+        .unwrap();
+    ask_all(app);
+    app.wait_for_within(
+        "text:Throw away the changes to 2 files and delete notes.md?",
+        long,
+    )
+    .unwrap();
+    app.press("id:git-ask-cancel").unwrap();
+    std::fs::write(&qc, &kept[0]).unwrap();
+    std::fs::write(&genes, &kept[1]).unwrap();
+    app.wait_for_gone("id:git-file-u-genes.txt", long).unwrap();
+    app.wait_for_gone("id:git-file-u-qc.R", long).unwrap();
 }
 
 #[test]
@@ -354,6 +408,7 @@ fn start_a_repository_stage_commit_and_see_the_history() {
     app.wait_for_gone("id:diff-tab", long).unwrap();
 
     a_yes_reaches_only_what_was_asked_about(&mut app, &project);
+    a_question_says_which_new_files_go(&mut app, &project);
 
     // Delete, for a file that isn't in Git: a double click on its button asks
     // and deletes nothing. One press on the red button deletes it at once.

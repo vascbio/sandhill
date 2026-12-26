@@ -343,6 +343,21 @@ pub enum GitSide {
     Theirs,
 }
 
+/// What throwing away the changes to files does now, as
+/// [`Call::GitDiscardPlan`] asked: the question before it says so.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct GitDiscardPlan {
+    /// The files Git knows, put back as they are staged or committed.
+    #[serde(default)]
+    pub changed: Vec<String>,
+    /// How many new files are deleted, a new folder's files too.
+    #[serde(default)]
+    pub new_files: u64,
+    /// The new file, when it is the only one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_file: Option<String>,
+}
+
 /// What [`Call::GitRun`] did.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct GitDone {

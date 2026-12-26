@@ -268,13 +268,12 @@ fn body(wb: &Workbench, menu: GitMenu) -> View {
                 .filter(|f| !f.conflict)
                 .map(|f| f.path.clone())
                 .collect();
-            let fresh = unstaged.iter().all(|f| f.unstaged.as_deref() == Some("?"));
-            let ask = wb.git.ask;
+            let w = wb.clone();
             rows.push(item(
                 "delete",
                 "Throw away all unstaged changes…".into(),
                 !to_discard.is_empty(),
-                Box::new(move || ask.set(Some(GitAsk::Discard(to_discard.clone(), fresh)))),
+                Box::new(move || asks::ask_discard(&w, to_discard.clone())),
             ));
             rows.push(sep());
             let w = wb.clone();

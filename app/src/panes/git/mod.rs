@@ -22,7 +22,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use nsh_core::prelude::*;
-use sandhill_proto::{Call, GitAction, GitCommitInfo, GitDone, GitFile, GitMessage, GitStatus};
+use sandhill_proto::{
+    Call, GitAction, GitCommitInfo, GitDiscardPlan, GitDone, GitFile, GitMessage, GitStatus,
+};
 
 use crate::icons::icon;
 use crate::layout::{LeftTab, Panel};
@@ -55,7 +57,8 @@ pub enum GitMenu {
 /// A question the pane asks before doing something that can't be undone.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GitAsk {
-    Discard(Vec<String>, bool),
+    /// The files named, and what throwing their changes away does.
+    Discard(Vec<String>, GitDiscardPlan),
     Undo(String, bool),
     /// A file too big for GitHub, before staging it: the files to stage
     /// after, and whether it was Stage all.
@@ -93,6 +96,8 @@ pub(crate) struct Anchors {
 
 struct Inner {
     reading: Cell<bool>,
+    /// Counts the questions about throwing changes away: the last one asks.
+    asking: Cell<u64>,
     polling: Cell<bool>,
     generation: Cell<u64>,
     /// The merge message put in the commit boxes.
@@ -165,6 +170,7 @@ impl Git {
             },
             inner: Rc::new(Inner {
                 reading: Cell::new(false),
+                asking: Cell::new(0),
                 polling: Cell::new(false),
                 generation: Cell::new(0),
                 merge_filled: RefCell::new(None),
@@ -1232,11 +1238,7 @@ pub(crate) fn checks(
             Ok(None)
         }
         "git-discard" => {
-            let fresh = files(false)
-                .iter()
-                .any(|f| f.path == arg && f.unstaged.as_deref() == Some("?"));
-            git.ask
-                .set(Some(GitAsk::Discard(vec![arg.to_string()], fresh)));
+            asks::ask_discard(wb, vec![arg.to_string()]);
             Ok(None)
         }
         "git-answer" => {

@@ -8,8 +8,8 @@ use super::logic::{
     BIG_FILE, MarkKind, file_mark, line_counts, split_path, staged_files, unstaged_files,
 };
 use super::{
-    GitAsk, GitMenu, act, busy_soft, card_button, commit, field, small_button,
-    stage as stage_files, tip_lines, tool_button, unstage,
+    GitMenu, act, asks, busy_soft, card_button, commit, field, small_button, stage as stage_files,
+    tip_lines, tool_button, unstage,
 };
 use crate::icons::{file_icon, folder_icon, picture};
 use crate::look::{self, palette};
@@ -476,12 +476,7 @@ fn file_row(wb: &Workbench, ix: usize, file: &GitFile, staged: bool, resolving: 
                     "Throw away the changes"
                 },
             )
-            .on_press(move || {
-                ask_wb
-                    .git
-                    .ask
-                    .set(Some(GitAsk::Discard(vec![path.clone()], fresh)))
-            }),
+            .on_press(move || asks::ask_discard(&ask_wb, vec![path.clone()])),
         );
     }
     let (toggle_wb, toggle) = (wb.clone(), file.clone());

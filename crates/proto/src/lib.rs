@@ -804,6 +804,12 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sha: Option<String>,
     },
+    /// What [`GitAction::Discard`] would do to `files` now, to ask first.
+    /// Returns [`GitDiscardPlan`].
+    GitDiscardPlan {
+        path: String,
+        files: Vec<String>,
+    },
     /// Changes the repository: stages, commits, pulls, pushes, switches
     /// branch. Runs `git` with the user's own configuration and
     /// credentials. When git or ssh needs a password, a token or a

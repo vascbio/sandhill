@@ -197,6 +197,7 @@ impl Daemon {
             | Call::GitShow { path, .. }
             | Call::GitOwnCommits { path }
             | Call::GitDiff { path, .. }
+            | Call::GitDiscardPlan { path, .. }
             | Call::GitRun { path, .. }
             | Call::GitWriteMessage { path, .. } => (paths([Some(path), None]), "use Git"),
             _ => return Ok(()),
