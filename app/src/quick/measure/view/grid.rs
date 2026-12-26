@@ -138,6 +138,21 @@ impl Moves {
     fn pick(&self, pos: Pos, clicks: u32) {
         self.ui.wants_focus.set(true);
         let here = self.ui.grid.with_untracked(|g| g.active == pos);
+        let waited = self.ui.pressed.get_untracked().is_some();
+        self.ui.pressed.set(None);
+        if self.ui.composing.get_untracked() {
+            if !here && !waited && untracked(|| self.ui.kept.made()) {
+                // What an input method composes is the box's text only once
+                // it has ended: the cell is picked then.
+                self.ui.pressed.set(Some(pos));
+                self.ui.cell_box.commit_composition();
+                return;
+            }
+            if !here {
+                // Its box is gone, and what was composed in it.
+                self.ui.composing.set(false);
+            }
+        }
         let changed = !here && self.ui.keep();
         if !here {
             self.ui.grid.update(|g| g.go(pos));
@@ -174,12 +189,16 @@ impl Moves {
         self.ui.kept.show(cell, clear);
     }
 
-    /// Opens the picked cell's text in the box, the caret at its end.
+    /// Opens the picked cell's text in the box, or what is being typed
+    /// there, the caret at its end.
     fn part(&self) {
-        let text = self
-            .ui
-            .grid
-            .with_untracked(|g| g.text(g.active).to_string());
+        let mut text = self.ui.typed.get_untracked();
+        if text.is_empty() {
+            text = self
+                .ui
+                .grid
+                .with_untracked(|g| g.text(g.active).to_string());
+        }
         self.ui.typed.set(text.clone());
         self.ui.shown.set(text);
         self.ui.part.set(true);
@@ -315,6 +334,7 @@ fn waiting_box(ui: MeasureUi, a: &Actions) -> nsh_core::element::Input {
     // Made again when the box is emptied or opened (tracked here only).
     ui.box_made.get();
     let part = ui.part.get();
+    let moves = Moves { ui, a: a.clone() };
     let typed = a.typed.clone();
     let typing =
         computed(move || ui.part.get() || ui.composing.get() || ui.typed.with(|t| !t.is_empty()));
@@ -329,6 +349,12 @@ fn waiting_box(ui: MeasureUi, a: &Actions) -> nsh_core::element::Input {
         .on_composition_change(move |c: &Composition| {
             if ui.composing.get_untracked() != c.composing {
                 ui.composing.set(c.composing);
+            }
+            if !c.composing
+                && let Some(pos) = ui.pressed.get_untracked()
+            {
+                ui.pressed.set(None);
+                moves.pick(pos, 1);
             }
         })
         .auto_correct(false)
@@ -358,6 +384,29 @@ fn waiting_box(ui: MeasureUi, a: &Actions) -> nsh_core::element::Input {
         field = field.selected_range((end, end));
     }
     field
+}
+
+/// The picked cell with its box, and over what is typed there a view that
+/// takes its presses, as the box would keep them to itself: two clicks open
+/// the text to change part of it. In text that is open a press puts the
+/// caret.
+fn with_box(cell: View, ui: MeasureUi, a: &Actions) -> View {
+    let moves = Moves { ui, a: a.clone() };
+    let typed = computed(move || !ui.part.get() && ui.typed.with(|t| !t.is_empty()));
+    cell.child(waiting_box(ui, a)).child(
+        view()
+            .absolute()
+            .top_0()
+            .left_0()
+            .h_full()
+            .w(move || Length::from(percentage(if typed.get() { 1.0 } else { 0.0 })))
+            .on_press(move |press: &PressEvent| {
+                if press.clicks >= 2 {
+                    moves.part();
+                }
+                moves.box_again();
+            }),
+    )
 }
 
 /// One cell: its text, marked, struck through or picked; the box in the
@@ -476,7 +525,7 @@ fn cell_view(
     if active {
         cell = cell.border_2().border_color(look::accent_mark);
         if editable {
-            cell = cell.child(waiting_box(ui, a));
+            cell = with_box(cell, ui, a);
         }
     }
     cell.test_id(&format!("measure-cell-{}-{}", pos.row, pos.col))
@@ -717,7 +766,7 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                     if active {
                         add = add.border_2().border_color(look::accent_mark);
                         if editable {
-                            add = add.child(waiting_box(head_moves.ui, &head_moves.a));
+                            add = with_box(add, head_moves.ui, &head_moves.a);
                         }
                     }
                     add.test_id("measure-add-group")
@@ -824,7 +873,7 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                     if active {
                         h = h.border_2().border_color(look::accent_mark);
                         if editable {
-                            h = h.child(waiting_box(head_moves.ui, &head_moves.a));
+                            h = with_box(h, head_moves.ui, &head_moves.a);
                         }
                     }
                     h.test_id(&format!("measure-cell-0-{}", c - 1))
@@ -893,6 +942,11 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
         .child(
             view()
                 .w_full()
+                // A press on the table leaves what is being typed open until
+                // the button is up: then `pick` keeps it. Kept as the button
+                // goes down, a first number or a new name draws the page
+                // again, and the cell pressed is gone before the release.
+                .focusable(false)
                 .h(move || {
                     px(row_h * (rows.get().min(MOST_ROWS) + 1 + usize::from(editable)) as f32)
                 })

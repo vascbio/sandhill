@@ -45,6 +45,8 @@ pub fn running_words(facts: &sandhill_proto::MeasureFacts) -> &'static str {
 }
 
 #[cfg(test)]
+mod explored_tests;
+#[cfg(test)]
 mod tests;
 
 use nsh_core::prelude::*;
@@ -292,6 +294,9 @@ pub struct MeasureUi {
     /// An input method is composing in the box (Chinese, Japanese):
     /// the box shows it and the grid's keys wait for it.
     pub composing: Signal<bool>,
+    /// The cell pressed while it does: picked once the text composed has
+    /// ended in the one before.
+    pub pressed: Signal<Option<Pos>>,
     /// The grid as What we know last followed it.
     pub synced: Signal<Grid>,
     /// Options…'s draft while its dialog is open: apart from `panel`, so a
@@ -341,6 +346,7 @@ impl MeasureUi {
             name_problem: signal(None),
             settle: signal(0),
             composing: signal(false),
+            pressed: signal(None),
             synced: signal(grid_copy),
             options: signal(None),
         }

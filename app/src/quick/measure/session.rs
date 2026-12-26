@@ -29,7 +29,7 @@ thread_local! {
 
 /// A table of measurements' entry on the card, typed in Sandhill or read
 /// from its file: told it is measurements by group.
-fn typed_table(name: String, file: String, facts: MeasureFacts) -> QuickCardTable {
+pub(super) fn typed_table(name: String, file: String, facts: MeasureFacts) -> QuickCardTable {
     QuickCardTable {
         name,
         file,

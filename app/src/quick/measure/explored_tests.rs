@@ -1,0 +1,248 @@
+//! A table typed into on Explore a Table's own page, where a change draws
+//! the page again: what is typed goes where the press or the key before it
+//! went, and What we know follows.
+
+use std::sync::Mutex;
+use std::time::Duration;
+
+use nsh_core::geometry::{point, px, size};
+use nsh_core::prelude::*;
+use nsh_core::{EventKind, MountItem, NodeId};
+use nsh_testing::Headless;
+use sandhill_proto::{Known, MeasureFacts, QuickFrom};
+
+use super::grid::{Grid, Pos};
+use super::{MeasureUi, spec};
+use crate::layout::Panel;
+use crate::quick::Quick;
+use crate::workbench::Workbench;
+
+/// The grid, the box's text and What we know as they are now.
+type Now = (Grid, String, MeasureFacts);
+
+static START: Mutex<Option<(Grid, MeasureFacts)>> = Mutex::new(None);
+static NOW: Mutex<Option<Now>> = Mutex::new(None);
+/// The views that hear a press and a drag, the newest last: the table's
+/// layer over its cells is one, which a press on the Mac lands on.
+static LAYERS: Mutex<Vec<NodeId>> = Mutex::new(Vec::new());
+static TURN: Mutex<()> = Mutex::new(());
+
+#[component]
+fn ExploreScreen() -> impl IntoElement {
+    let wb = Workbench::new("local".into());
+    wb.layout.window.set((1500.0, 1100.0));
+    wb.layout.filled.set(Some(Panel::Editor));
+    let (grid, facts) = START.lock().unwrap().clone().unwrap();
+    let ui = MeasureUi::new(grid);
+    let name = "table_1".to_string();
+    let mut q = Quick {
+        card_read: true,
+        shown: Some(name.clone()),
+        inputs: Some(crate::quick::Inputs::new()),
+        ..Quick::default()
+    };
+    let table = super::session::typed_table(name.clone(), "tables/table-1.tsv".into(), facts);
+    q.card.tables.push(table);
+    q.measure = Some((name, ui));
+    wb.quick.set(Some(q));
+    let seen = wb.clone();
+    effect(move || {
+        let facts = seen.with_quick(|q| q.card.tables[0].measure.clone());
+        *NOW.lock().unwrap() = Some((ui.grid.get(), ui.typed.get(), facts.flatten().unwrap()));
+    });
+    view()
+        .size_full()
+        .child(crate::quick::view::explored_guide(&wb))
+}
+
+fn explored(grid: Grid, facts: MeasureFacts, look: impl FnOnce(&mut Headless)) {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    *START.lock().unwrap() = Some((grid, facts));
+    LAYERS.lock().unwrap().clear();
+    let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<ExploreScreen>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    // A Mac's press takes the keyboard from the box it is outside of.
+    config.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+    config.viewport = size(px(1500.0), px(1100.0));
+    let mut app = Headless::start(config).unwrap();
+    app.observe(|_, batch| {
+        for item in &batch.items {
+            if let MountItem::Events { id, events } = item
+                && events.contains(EventKind::Press)
+                && events.contains(EventKind::Touch)
+            {
+                LAYERS.lock().unwrap().push(*id);
+            }
+        }
+    });
+    app.wait_for_within("id:measure-grid", Duration::from_secs(5))
+        .unwrap();
+    look(&mut app);
+}
+
+fn now() -> Now {
+    NOW.lock().unwrap().clone().expect("the page is drawn")
+}
+
+fn cell(pos: Pos) -> String {
+    format!("id:measure-cell-{}-{}", pos.row, pos.col)
+}
+
+/// Presses a cell as the mouse does: on the layer over the cells, held for
+/// half a second, and released on it. A page drawn again meanwhile has
+/// another layer, and the release finds none.
+fn press(app: &mut Headless, pos: Pos) {
+    let at = app.screen().layout(&cell(pos)).unwrap().unwrap().bounds;
+    let layers = LAYERS.lock().unwrap().clone();
+    let (layer, on) = layers
+        .iter()
+        .rev()
+        .find_map(|id| {
+            let layer = format!("view:{id}");
+            let bounds = app.screen().layout(&layer).ok()??.bounds;
+            bounds
+                .contains(&at.center())
+                .then(|| (layer, at.center() - bounds.origin))
+        })
+        .expect("the layer over the cells");
+    let on = point(on.x, on.y);
+    app.long_press_at(&layer, on).unwrap();
+    app.press_at(&layer, on)
+        .unwrap_or_else(|e| panic!("released on {pos:?}: {e}"));
+}
+
+fn keys(app: &mut Headless, keys: &str) {
+    for key in keys.chars() {
+        app.press_key(&key.to_string()).unwrap();
+    }
+}
+
+fn empty() -> (Grid, MeasureFacts) {
+    (Grid::new(3, 5), MeasureFacts::new(Vec::new(), true, true))
+}
+
+/// The first number makes New table into Your numbers, and a name or a
+/// number in a new group changes What we know: each draws the page again.
+/// Kept as the button went down, they took the cell from under the press.
+#[test]
+fn a_press_right_after_typing_picks_the_cell_pressed() {
+    let (grid, facts) = empty();
+    explored(grid, facts, |app| {
+        for (pos, typed) in [
+            (Pos::new(1, 1), "12"),
+            (Pos::new(1, 2), "34"),
+            (Pos::new(2, 2), "56"),
+            (Pos::new(1, 3), "78"),
+        ] {
+            press(app, pos);
+            keys(app, typed);
+            assert_eq!((now().0.active, now().1), (pos, typed.into()));
+        }
+        // A group's name, then a number under another; a row's name, then
+        // a group's.
+        for (pos, typed) in [
+            (Pos::new(0, 1), "abc"),
+            (Pos::new(3, 1), "91"),
+            (Pos::new(2, 0), "xy"),
+            (Pos::new(0, 2), "de"),
+            (Pos::new(4, 2), "6"),
+        ] {
+            press(app, pos);
+            keys(app, typed);
+            assert_eq!((now().0.active, now().1), (pos, typed.into()));
+        }
+        let (grid, _, facts) = now();
+        assert_eq!(grid.groups, ["abc", "de", "Group 3"]);
+        assert_eq!(grid.text(Pos::new(2, 0)), "xy");
+        assert_eq!(grid.text(Pos::new(1, 1)), "12");
+        assert_eq!(grid.text(Pos::new(3, 1)), "91");
+        assert_eq!(facts.groups.value, ["abc", "de", "Group 3"]);
+    });
+}
+
+/// Pressed elsewhere before an input method has ended, what it composed is
+/// kept in its own cell, and the cell pressed is picked.
+#[test]
+fn a_press_while_composing_keeps_what_was_composed() {
+    let (grid, facts) = empty();
+    explored(grid, facts, |app| {
+        let (name, pos) = (Pos::new(0, 2), Pos::new(1, 1));
+        press(app, name);
+        app.compose("id:measure-cell-box", "安").unwrap();
+        assert_eq!(now().1, "");
+        press(app, pos);
+        keys(app, "12");
+        let (grid, typed, _) = now();
+        assert_eq!((grid.active, typed.as_str()), (pos, "12"));
+        assert_eq!(grid.groups, ["Group 1", "安", "Group 3"]);
+        press(app, Pos::new(2, 1));
+        assert_eq!(now().0.text(pos), "12");
+    });
+}
+
+/// A group's new name and a number typed right after it are two changes:
+/// what is compared follows the name at once, and each is undone alone.
+#[test]
+fn a_name_and_the_number_after_it_are_undone_one_by_one() {
+    let mut grid = Grid::new(2, 5);
+    let before = grid.clone();
+    grid.paste("\tVehicle\tR1881\r\nExp 1\t5.2\t39.0\r\nExp 2\t2.3\t17.8\r\nExp 3\t3.3\t30.3\r\n");
+    let mut facts = MeasureFacts::new(Vec::new(), true, true);
+    spec::follow(&mut facts, &before, &grid);
+    facts.left_out.push(sandhill_proto::LeftOut {
+        row: "Exp 2".into(),
+        group: "Vehicle".into(),
+        reason: "below what the kit measures".into(),
+        measure: None,
+    });
+    facts.control = Some(Known {
+        value: "R1881".into(),
+        from: QuickFrom::Told,
+    });
+    explored(grid, facts, |app| {
+        let as_shown = |group: &str, value: &str| {
+            let (grid, typed, facts) = now();
+            assert_eq!(typed, "");
+            assert_eq!(grid.groups, [group, "R1881"]);
+            assert_eq!(grid.text(Pos::new(4, 1)), value);
+            assert_eq!(facts.groups.value, [group, "R1881"]);
+            assert_eq!(facts.control.unwrap().value, "R1881");
+            assert_eq!(facts.left_out[0].group, group);
+        };
+        as_shown("Vehicle", "");
+        press(app, Pos::new(0, 1));
+        keys(app, "dmso");
+        press(app, Pos::new(4, 1));
+        as_shown("dmso", "");
+        keys(app, "3.1");
+        press(app, Pos::new(4, 2));
+        as_shown("dmso", "3.1");
+        app.press_key("mod+z").unwrap();
+        as_shown("dmso", "");
+        app.press_key("mod+z").unwrap();
+        as_shown("Vehicle", "");
+        app.press_key("shift+mod+z").unwrap();
+        as_shown("dmso", "");
+    });
+}
+
+/// Two clicks on the cell being typed in open what is typed, to change part
+/// of it: the arrows move in it, and Escape puts back what was there.
+#[test]
+fn two_clicks_on_the_cell_being_typed_in_open_its_text() {
+    let (grid, facts) = empty();
+    explored(grid, facts, |app| {
+        let pos = Pos::new(1, 2);
+        press(app, pos);
+        keys(app, "12");
+        app.wait(Duration::from_millis(700)).unwrap();
+        app.press(&cell(pos)).unwrap();
+        app.press(&cell(pos)).unwrap();
+        app.press_key("left").unwrap();
+        assert_eq!((now().0.active, now().1), (pos, "12".into()));
+        app.press_key("3").unwrap();
+        app.press_key("escape").unwrap();
+        assert_eq!((now().0.text(pos), now().1.as_str()), ("", ""));
+    });
+}
