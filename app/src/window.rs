@@ -7,6 +7,8 @@
 //! The frames, bars, sizes and pane buttons are here; what each pane shows
 //! is `panes.rs`'s, and the editor's `cells.rs`'s.
 
+use std::time::{Duration, Instant};
+
 use nsh_core::element::{StyleRefinement, desktop};
 use nsh_core::geometry::{Axis, Bounds, Points};
 use nsh_core::prelude::*;
@@ -1311,6 +1313,31 @@ pub fn fills_on_double_click(l: Layout, panel: Panel) -> impl Fn(&PressEvent) + 
     }
 }
 
+/// Longer than a double click takes.
+const DOUBLE_CLICK: Duration = Duration::from_secs(5);
+
+/// Whether `press` is the second of a double click that began before the
+/// button under it `came`: on the one that stood there, so it isn't meant
+/// for this one. The Mac counts the clicks, by its own double-click time and
+/// by the place; a third in a row is meant. A button that was there all
+/// along takes a second click: the first may only have brought the window
+/// forward.
+pub fn began_before(press: &PressEvent, came: Instant) -> bool {
+    press.clicks == 2 && came.elapsed() < DOUBLE_CLICK
+}
+
+/// `press` for a button that comes where the one just pressed stood, as Stop
+/// does where Run was: a double click on that one stops nothing (Juanjose,
+/// 2026-12-25). To be called as the button is made.
+pub fn not_by_double_click(press: impl Fn() + 'static) -> impl Fn(&PressEvent) + 'static {
+    let came = Instant::now();
+    move |e: &PressEvent| {
+        if !began_before(e, came) {
+            press();
+        }
+    }
+}
+
 /// The pane View ▸ Fill the Window fills: the one last clicked in while it
 /// shows, else the editor; while a pane fills the window, the others come
 /// back.
@@ -2340,6 +2367,51 @@ fn labelled_with(
     look::button_look(b, kind)
 }
 
+/// A double click on a button that Stop takes the place of, on a clock that
+/// stands still: for each place that has one.
+#[cfg(test)]
+pub(crate) mod double_click_tests {
+    use std::time::{Duration, SystemTime};
+
+    use nsh_core::prelude::*;
+    use nsh_engine::EngineConfig;
+    use nsh_testing::Headless;
+
+    /// `C` shows the button `start`, then `stop` in its place, and says
+    /// "started N, stopped N".
+    pub(crate) fn stops_only_when_meant<C: nsh_core::element::Component>(
+        start: &str,
+        stop: &str,
+    ) -> Headless
+    where
+        C::Props: Default,
+    {
+        let mut config = EngineConfig::new(nsh_testing::windowed_root::<C>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(400.0), px(200.0));
+        config.clock = nsh_core::time::Clock::manual(SystemTime::now());
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for_within(start, Duration::from_secs(10)).unwrap();
+        app.pause_clock().unwrap();
+        app.press(start).unwrap();
+        said(&app, "started 1, stopped 0");
+        app.press(stop).unwrap();
+        said(&app, "started 1, stopped 0");
+        // Elsewhere on it, so a click of its own: Stop is meant.
+        app.press_at(stop, point(px(3.0), px(3.0))).unwrap();
+        said(&app, "started 1, stopped 1");
+        app
+    }
+
+    pub(crate) fn said(app: &Headless, words: &str) {
+        assert!(
+            app.shows(words),
+            "not {words:?}: {:?}",
+            app.screen().texts()
+        );
+    }
+}
+
 /// A file tab's close button answers in a 20-point area and keeps the
 /// tab's width and look (Juanjose, 2026-11-26).
 #[cfg(test)]
@@ -2411,6 +2483,23 @@ mod tab_close_tests {
 
 #[cfg(test)]
 mod tests {
+    /// Only the second click of a double click that began before the button
+    /// came does nothing: not a key's press (0), a first or a third click,
+    /// nor a second one on a button that was there already.
+    #[test]
+    fn a_double_click_stops_at_the_button_it_began_on() {
+        use std::time::{Duration, Instant};
+        let press = |clicks| nsh_core::PressEvent {
+            clicks,
+            ..Default::default()
+        };
+        let now = Instant::now();
+        let began = [0, 1, 2, 3].map(|clicks| super::began_before(&press(clicks), now));
+        assert_eq!(began, [false, false, true, false]);
+        let long_ago = now.checked_sub(Duration::from_secs(60)).unwrap();
+        assert!(!super::began_before(&press(2), long_ago));
+    }
+
     #[test]
     fn the_trust_card_says_where_the_folder_is() {
         let home = std::env::var("HOME").unwrap();

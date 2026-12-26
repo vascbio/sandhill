@@ -85,7 +85,7 @@ fn a_running_step_is_told_truly_after_another_project_was_in_front() {
     come_back(app, &w);
     wait_for(app, "id:guided-step-running");
     wait_for(app, "id:guided-stop");
-    app.press("id:guided-stop").unwrap();
+    support::click(app, "id:guided-stop");
     wait_for(app, "id:guided-stop-confirm");
     app.press("id:guided-stop-confirm").unwrap();
     wait_for(app, "text:Stopping…");

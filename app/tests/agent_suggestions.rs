@@ -163,7 +163,7 @@ fn picked_suggestions_add_up_in_the_message_box() {
     );
 
     // Sending sends what the box holds and empties it, as before.
-    app.press("id:agent-send").unwrap();
+    support::click(&mut app, "id:agent-send");
     for _ in 0..100 {
         if box_text(&checks, &mut sent).is_empty() {
             break;

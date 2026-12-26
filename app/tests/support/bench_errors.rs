@@ -135,7 +135,7 @@ impl End {
             }
             End::Halted => {
                 wait_for(app, "id:guided-stop");
-                app.press("id:guided-stop").unwrap();
+                super::click(app, "id:guided-stop");
                 wait_for(app, "id:guided-stop-confirm");
                 app.press("id:guided-stop-confirm").unwrap();
                 wait_for(app, "text:Stopping…");

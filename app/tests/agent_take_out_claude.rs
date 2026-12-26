@@ -156,14 +156,14 @@ fn send(app: &mut Headless, text: &str, wait: Duration) {
         s.enabled("id:agent-send") == Ok(true)
     })
     .unwrap();
-    app.press("id:agent-send").unwrap();
+    support::click(app, "id:agent-send");
 }
 
 /// Sends `text`, which runs a step, and stops it.
 fn send_and_stop(app: &mut Headless, text: &str, wait: Duration) {
     send(app, text, wait);
     wait_round(app, "Stop", wait);
-    app.press("id:agent-send").unwrap();
+    support::click(app, "id:agent-send");
     app.wait_for_within(
         "id:agent-take-out >> text:This turn stays until you choose.",
         wait,

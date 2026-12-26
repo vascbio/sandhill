@@ -123,7 +123,7 @@ fn ends(end: End) {
         End::Error => {}
         End::Stop => {
             wait_for(&mut app, "id:images-stop");
-            app.press("id:images-stop").unwrap();
+            support::click(&mut app, "id:images-stop");
             wait_for(&mut app, "id:images-stop-confirm");
             app.press("id:images-stop-confirm").unwrap();
         }

@@ -237,7 +237,7 @@ fn a_conversation_opened_from_history_shows_its_end() {
     .unwrap();
     let last = if has_kernel {
         app.type_text("id:agent-composer", "Make a plot").unwrap();
-        app.press("id:agent-send").unwrap();
+        support::click(&mut app, "id:agent-send");
         app.wait_for_within("text:Made a plot.", wait).unwrap();
         app.wait_for_within("id:agent-made-plot", wait).unwrap();
         "text:Made a plot."

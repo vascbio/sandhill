@@ -489,7 +489,7 @@ fn another_windows_step_in_python_is_followed_stopped_and_joined() {
     python_stand_in(&w, &own);
     let first = start_elsewhere(&mut app, &w, &own);
     open_step(&mut app, &w.project, QUALITY, "id:guided-stop");
-    app.press("id:guided-stop").unwrap();
+    support::click(&mut app, "id:guided-stop");
     wait_for(&mut app, "id:guided-stop-confirm");
     app.press("id:guided-stop-confirm").unwrap();
     wait_for(

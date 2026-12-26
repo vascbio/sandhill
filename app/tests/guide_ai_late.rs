@@ -64,7 +64,7 @@ fn send(app: &mut Headless, text: &str) {
             && screen.enabled("id:agent-send").unwrap_or(false)
     })
     .unwrap_or_else(|err| panic!("{err}\n{}", texts(app)));
-    app.press("id:agent-send").unwrap();
+    support::click(app, "id:agent-send");
 }
 
 /// Everything the agent was given with each message, oldest first.
@@ -195,7 +195,7 @@ fn claude_hears_what_came_of_its_runs_with_the_next_message() {
             signal_r(&root, "-STOP");
             press_run(app);
             wait_for(app, "id:guided-stop");
-            app.press("id:guided-stop").unwrap();
+            support::click(app, "id:guided-stop");
             wait_for(app, "id:guided-stop-confirm");
             app.press("id:guided-stop-confirm").unwrap();
             wait_for(app, "text:Stopping…");
@@ -303,7 +303,7 @@ fn a_stopped_image_job_is_told_with_the_next_message() {
         |app| {
             press_run(app);
             wait_for(app, "id:images-stop");
-            app.press("id:images-stop").unwrap();
+            support::click(app, "id:images-stop");
             wait_for(app, "id:images-stop-confirm");
             app.press("id:images-stop-confirm").unwrap();
             wait_for(app, "text:Checking the images stopped before the end.");

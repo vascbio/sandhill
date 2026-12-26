@@ -145,7 +145,7 @@ fn a_caption_half_typed_stays_while_the_ai_goes_on() {
         ),
     )
     .unwrap();
-    app.press("id:agent-send").unwrap();
+    support::click(app, "id:agent-send");
     write_caption(app, "Mean");
 
     next(app);
@@ -227,7 +227,7 @@ fn a_caption_half_typed_stays_while_the_ai_goes_on() {
         send.and_then(|button| button.label).as_deref() == Some("Send")
     })
     .unwrap();
-    app.press("id:agent-send").unwrap();
+    support::click(app, "id:agent-send");
     wait_for(app, "text:/^two$/");
     app.type_text(CAPTION, "").unwrap();
     types_as_drawn_again(

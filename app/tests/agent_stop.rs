@@ -182,7 +182,7 @@ fn stop_ends_a_claude_code_turn_when_claude_code_says_so() {
     app.wait_for_within("text:Wait 60 seconds", wait)
         .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
     wait_round(&mut app, "Stop", wait);
-    app.press("id:agent-send").unwrap();
+    support::click(&mut app, "id:agent-send");
     app.wait_for_within("text:/Stopped after/", wait)
         .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
     app.wait_for_within(
@@ -196,7 +196,7 @@ fn stop_ends_a_claude_code_turn_when_claude_code_says_so() {
     // The box takes the next message, and it reaches Claude Code.
     std::fs::remove_file(bin.join("stops")).unwrap();
     app.type_text("id:agent-composer", NEXT).unwrap();
-    app.press("id:agent-send").unwrap();
+    support::click(&mut app, "id:agent-send");
     app.wait_until("the next message to reach Claude Code", wait, |_| {
         std::fs::read_to_string(bin.join("received")).is_ok_and(|r| r.contains(NEXT))
     })
@@ -205,8 +205,8 @@ fn stop_ends_a_claude_code_turn_when_claude_code_says_so() {
     // This time Claude Code doesn't stop. Two quick presses send one
     // Escape; a while after, the line under the box (S1 A).
     wait_round(&mut app, "Stop", wait);
-    app.press("id:agent-send").unwrap();
-    app.press("id:agent-send").unwrap();
+    support::click(&mut app, "id:agent-send");
+    support::click(&mut app, "id:agent-send");
     app.wait_for_within(&format!("id:agent-problem >> text:/{NOT_STOPPED}/"), wait)
         .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
     assert_eq!(escapes(&bin), 2);
@@ -216,7 +216,7 @@ fn stop_ends_a_claude_code_turn_when_claude_code_says_so() {
     // ends and the line goes.
     std::thread::sleep(Duration::from_millis(800));
     std::fs::write(bin.join("stops"), "").unwrap();
-    app.press("id:agent-send").unwrap();
+    support::click(&mut app, "id:agent-send");
     wait_round(&mut app, "Send", wait);
     app.wait_for_gone(&format!("text:/{NOT_STOPPED}/"), wait)
         .unwrap();

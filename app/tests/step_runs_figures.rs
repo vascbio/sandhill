@@ -165,7 +165,7 @@ fn stopped_while_its_figures_are_drawn_it_keeps_the_tables() {
     let Some((w, mut app, _, before)) = held_at("-ma-") else {
         return;
     };
-    app.press("id:guided-stop").unwrap();
+    support::click(&mut app, "id:guided-stop");
     wait_for(
         &mut app,
         "text:Stop drawing the plots? Its new tables stay, and its figures can be drawn later.",
@@ -192,7 +192,7 @@ fn stopped_while_its_figures_are_drawn_it_keeps_the_tables() {
 
 /// Stopped between two figures, by the footer.
 fn stops(app: &mut Headless, w: &World) {
-    app.press("id:guided-stop").unwrap();
+    support::click(app, "id:guided-stop");
     wait_for(app, "id:guided-stop-confirm");
     app.press("id:guided-stop-confirm").unwrap();
     wait_for(app, LEFT);
@@ -229,7 +229,7 @@ fn missing_figures_are_drawn_from_the_tables() {
     wait_for(&mut app, "text:Drawing the missing figures");
     wait_for(&mut app, "text:1 of 3");
     assert!(!app.screen().matches(DRAW).unwrap(), "{}", texts(&app));
-    app.press("id:guided-stop").unwrap();
+    support::click(&mut app, "id:guided-stop");
     wait_for(
         &mut app,
         "text:Stop drawing the missing figures? Those drawn by then stay.",
@@ -378,7 +378,7 @@ fn a_finished_step_stopped_before_its_tables_stays_done() {
     wait_for(&mut app, "id:de-filter-count");
     app.type_text("id:de-filter-count", "300").unwrap();
     start_step(&mut app, &w, CHANGED, RUN);
-    app.press("id:guided-stop").unwrap();
+    support::click(&mut app, "id:guided-stop");
     wait_for(
         &mut app,
         "text:Stop finding changed genes? It will need to run again.",
@@ -536,7 +536,7 @@ fn drawn_again(stops: bool) {
     let history = stands(&w, CHANGED);
 
     if stops {
-        app.press("id:guided-stop").unwrap();
+        support::click(&mut app, "id:guided-stop");
         wait_for(
             &mut app,
             "text:Stop drawing the figures again? Those not drawn yet stay as they are.",

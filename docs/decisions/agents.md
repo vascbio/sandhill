@@ -612,7 +612,9 @@ differs, this wins.
 - As a message goes out (2026-12-25, small faults Juanjose asked to have
   mended; how is as built that day): Send takes no press until the turn of
   the message just sent shows, 10 seconds at most, as Stop comes in its
-  place; Return sends meanwhile, as before. Conversations, opened
+  place; Return sends meanwhile, as before. A double click on Send doesn't
+  stop the turn it began, nor does one on Stop send the next message in the
+  box; Stop pressed right after sending still stops at once. Conversations, opened
   meanwhile, stays open as the new conversation begins. The buttons in a
   conversation (a suggested note's, a question's, a step's row) are not
   made again while any agent goes on talking, so a press on one lands. The

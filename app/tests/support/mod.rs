@@ -19,6 +19,7 @@ use std::ffi::OsStr;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 use sandhill_proto::skips;
@@ -237,6 +238,23 @@ fn wait_for_daemon(socket: &Path, serve: &mut Child) {
         "the test daemon didn't listen on {} within a minute",
         socket.display()
     );
+}
+
+/// Presses `selector` with a click of its own, however soon after the last.
+/// The test tool counts clicks as the Mac does, by time and place, and Send,
+/// Run and Stop leave out the second of a double click that began before they
+/// took each other's place. So each press is at the button's top edge, away
+/// from its middle, where `press` goes, and from the last one here.
+#[track_caller]
+pub fn click(app: &mut nsh_testing::Headless, selector: &str) {
+    use nsh_core::geometry::{point, px};
+    static ELSEWHERE: AtomicBool = AtomicBool::new(false);
+    let across = if ELSEWHERE.fetch_xor(true, Relaxed) {
+        6.0
+    } else {
+        18.0
+    };
+    app.press_at(selector, point(px(across), px(2.0))).unwrap();
 }
 
 /// Opens a project from Welcome, where Sandhill starts, using the folder

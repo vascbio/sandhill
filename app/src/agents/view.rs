@@ -3844,10 +3844,19 @@ const NARROW_ROW: f32 = 400.0
 /// is something to send, as KokonutUI's (Juanjose, 2026-12-18, Q1468,
 /// Q1469; it was the accent), faint while the box is empty, a round stop
 /// in the same ink while the agent works; one view throughout, its looks
-/// following `shown`, so a press on it is never lost to a new one.
+/// following `shown`, so a press on it is never lost to a new one. A double
+/// click on Send doesn't stop the turn it began, nor does one on Stop send
+/// what waits in the box (Juanjose, 2026-12-25).
 fn send_button(shown: Memo<Pills>, press: impl Fn() + 'static) -> View {
     let ai = palette().ai;
     let active = move || shown.with(|s| s.active);
+    // When it last turned from Send into Stop, or back.
+    let turned = stored(std::time::Instant::now());
+    let stops = computed(active);
+    effect(move || {
+        stops.get();
+        turned.replace(std::time::Instant::now());
+    });
     let ready = move || shown.with(|s| s.ready);
     let size = move || {
         if active() {
@@ -3902,7 +3911,11 @@ fn send_button(shown: Memo<Pills>, press: impl Fn() + 'static) -> View {
                 }
             }),
         )
-        .on_press(press)
+        .on_press(move |e: &PressEvent| {
+            if !crate::window::began_before(e, turned.get()) {
+                press();
+            }
+        })
 }
 
 /// A tooltip whose words follow `label`.
@@ -4276,6 +4289,57 @@ fn chip_led(mark: Option<Svg>, label: &str) -> View {
 
 #[cfg(test)]
 mod tests {
+    use nsh_core::prelude::*;
+
+    /// The round button alone: a press begins a turn, or stops it. A next
+    /// message waits in the box throughout.
+    #[component]
+    fn SendButton() -> impl IntoElement {
+        let (active, started, stopped) = (signal(false), signal(0), signal(0));
+        let shown = computed(move || super::Pills {
+            kind: "codex".into(),
+            on: true,
+            mode: None,
+            console: false,
+            percent: None,
+            model: String::new(),
+            family: String::new(),
+            level: None,
+            bars: None,
+            active: active.get(),
+            ready: true,
+            missing: None,
+        });
+        let press = move || {
+            let n = if active.get_untracked() {
+                stopped
+            } else {
+                started
+            };
+            n.update(|n| *n += 1);
+            active.update(|a| *a = !*a);
+        };
+        view()
+            .child(view().flex_row().child(super::send_button(shown, press)))
+            .child(text(move || {
+                format!("started {}, stopped {}", started.get(), stopped.get())
+            }))
+    }
+
+    /// A double click on Send begins one turn and doesn't stop it; one on
+    /// Stop doesn't send the next message; Stop pressed right after is
+    /// meant.
+    #[test]
+    fn a_double_click_on_send_or_stop_acts_once() {
+        use crate::window::double_click_tests::{said, stops_only_when_meant};
+        let mut app = stops_only_when_meant::<SendButton>("label:Send", "label:Stop");
+        let corner = point(px(3.0), px(3.0));
+        app.press_at("label:Send", corner).unwrap();
+        said(&app, "started 1, stopped 1");
+        app.press("label:Send").unwrap();
+        said(&app, "started 2, stopped 1");
+    }
+
     #[test]
     fn a_live_table_has_one_starter_with_its_session_reference() {
         let table = serde_json::json!({

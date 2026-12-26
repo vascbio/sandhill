@@ -76,7 +76,7 @@ fn run_and_stop(app: &mut Headless, button: &str, hold: impl Fn(&str)) {
     hold("-STOP");
     app.press(button).unwrap();
     wait_for(app, "id:guided-stop");
-    app.press("id:guided-stop").unwrap();
+    support::click(app, "id:guided-stop");
     wait_for(app, "id:guided-stop-confirm");
     app.press("id:guided-stop-confirm").unwrap();
     // A Stop that comes before the step has reached R ends it at once.
@@ -156,7 +156,7 @@ fn stop_right_after_run_stops_a_single_cell_step() {
 
 fn stop(app: &mut Headless) {
     wait_for(app, "id:guided-stop");
-    app.press("id:guided-stop").unwrap();
+    support::click(app, "id:guided-stop");
     wait_for(app, "id:guided-stop-confirm");
     app.press("id:guided-stop-confirm").unwrap();
 }

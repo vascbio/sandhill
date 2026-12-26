@@ -45,7 +45,7 @@ fn press_round(app: &mut Headless, label: &str, wait: Duration) {
             && s.enabled("id:agent-send") == Ok(true)
     })
     .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
-    app.press("id:agent-send").unwrap();
+    support::click(app, "id:agent-send");
 }
 
 /// What the message box holds, through Select All and Copy (the test's

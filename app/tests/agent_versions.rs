@@ -64,7 +64,7 @@ fn press_round(app: &mut Headless, label: &str, wait: Duration) {
         round(s).as_deref() == Some(label) && s.enabled("id:agent-send") == Ok(true)
     })
     .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
-    app.press("id:agent-send").unwrap();
+    support::click(app, "id:agent-send");
 }
 
 fn send(app: &mut Headless, text: &str, wait: Duration) {

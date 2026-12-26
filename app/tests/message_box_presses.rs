@@ -188,7 +188,7 @@ fn presses_land_while_reports_stream_in() {
     // Stop stops the turn, and turns back into Send in place; the reports
     // go on.
     let stop = app.screen().id("id:agent-send").unwrap();
-    app.press("id:agent-send").unwrap();
+    support::click(&mut app, "id:agent-send");
     app.wait_for_within("label:Send", soon)
         .unwrap_or_else(|err| panic!("the press on Stop was lost: {err}"));
     assert_eq!(
@@ -212,7 +212,7 @@ fn presses_land_while_reports_stream_in() {
             send,
             "typing {words:?} made Send again"
         );
-        app.press("id:agent-send").unwrap();
+        support::click(&mut app, "id:agent-send");
         app.wait_until(&format!("reply {}", n + 1), wait, |s| {
             s.count("text:Local agent reply.") == Ok(n + 1)
         })

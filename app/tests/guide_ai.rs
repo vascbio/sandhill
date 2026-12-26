@@ -78,7 +78,7 @@ fn send(app: &mut Headless) {
             && s.enabled("id:agent-send") == Ok(true)
     })
     .unwrap_or_else(|err| panic!("{err}\n{}", texts(app)));
-    app.press("id:agent-send").unwrap();
+    support::click(app, "id:agent-send");
 }
 
 /// Every message the stand-in was sent, as Codex's input items.

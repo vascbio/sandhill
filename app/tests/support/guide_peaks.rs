@@ -74,7 +74,7 @@ pub fn call(app: &mut Headless, tool: &str, arguments: &Value) {
             && s.enabled("id:agent-send") == Ok(true)
     })
     .unwrap_or_else(|err| panic!("{err}\n{}", texts(app)));
-    app.press("id:agent-send").unwrap();
+    super::click(app, "id:agent-send");
 }
 
 /// Waits on the record, which the window saves after it draws.

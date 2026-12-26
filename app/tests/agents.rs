@@ -43,7 +43,7 @@ fn send(app: &mut Headless, wait: Duration) {
             && s.enabled("id:agent-send") == Ok(true)
     })
     .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
-    app.press("id:agent-send").unwrap();
+    support::click(app, "id:agent-send");
 }
 
 #[test]
