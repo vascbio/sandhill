@@ -5,14 +5,14 @@
 //!
 //! Only the pieces near the screen have views, the output keeps its whole
 //! length in the scroll view around it, scrolling brings later pieces in,
-//! the pieces select together, and the whole text is kept for copies that
-//! reach past the views. In the Console the transcript still ends at the
-//! prompt and a letter typed after a press in the output goes to it.
+//! and the pieces select together: a drag's copy, and Select All's, which
+//! takes the lines no view shows too. In the Console the transcript still
+//! ends at the prompt and a letter typed after a press in the output goes
+//! to it.
 //!
-//! The selection itself is macOS's and the driver has none: a drag, three
-//! clicks, Select All and Shift+Cmd+Up and Down were checked in the app
-//! with the check aid's `selected` (what Copy would take) against the
-//! printed file, and are in the plan.
+//! Three clicks and Shift+Cmd+Up and Down are the Mac's own, which the
+//! driver has not: checked in the app with the check aid's `selected`
+//! (what Copy would take).
 //!
 //! Skips (with a message) without sandhilld, or without a Python with
 //! ipykernel (`SANDHILL_TEST_PYTHON` or `tests/.venv`).
@@ -20,8 +20,7 @@
 use std::{process::Stdio, time::Duration};
 
 use nsh_core::geometry::{point, px};
-use nsh_platform_macos::long_text;
-use nsh_testing::Headless;
+use nsh_testing::{DragOptions, Headless};
 use serde_json::json;
 
 use crate::{common, support};
@@ -162,31 +161,28 @@ fn a_long_output_is_drawn_in_pieces_and_copies_whole() {
         "{whole} points for 3,000 lines of {line}"
     );
     assert!(height(&app, "id:outputs-big") <= sandhill::look::OUTPUT_MAX_HEIGHT + 1.0);
-    // The pieces select together, and each says which piece it is: the
-    // whole text is kept for copies under the same number.
+    // The pieces select together: what is dragged over is copied, and
+    // Select All takes all 3,000 lines, though most have no view.
+    app.drag(
+        "text:/^row 0\\nrow 1\\n/",
+        point(px(0.0), px(line * 3.0)),
+        DragOptions::default(),
+    )
+    .unwrap();
+    app.press_key("mod+c").unwrap();
+    let dragged = app.screen().clipboard().expect("nothing copied").to_owned();
     assert!(
-        app.screen()
-            .in_selectable_view("text:/^row 0\\nrow 1\\n/")
-            .unwrap()
+        dragged.lines().count() >= 3 && printed.contains(&dragged),
+        "a drag copied {dragged:?}"
     );
-    let copies = (1..64)
-        .find(|id| {
-            app.screen()
-                .matches(&format!("id:{}", long_text::piece_id(*id, 0)))
-                .unwrap_or(false)
-        })
-        .expect("the first piece's view names its text");
-    assert_eq!(
-        long_text::whole(copies).as_deref(),
-        Some(printed.trim_end())
+    app.press_key("mod+a").unwrap();
+    app.press_key("mod+c").unwrap();
+    let all = app.screen().clipboard().unwrap_or_default();
+    assert!(
+        all == printed.trim_end(),
+        "Select All copied {} of 3,000 lines",
+        all.lines().count()
     );
-    // From the middle of row 7 in the first piece to row 2,999's end, as
-    // a selection from one to the other copies it: every row between,
-    // though most have no view.
-    let between = long_text::between(copies, (0, 45), (59, u32::MAX)).unwrap();
-    assert!(between.starts_with(" 7\nrow 8\n"), "{:?}", &between[..20]);
-    assert!(between.ends_with("row 2998\nrow 2999"));
-    assert_eq!(between.lines().count(), 2993);
 
     // Scrolled far down its box, later pieces have the views.
     app.wheel("id:outputs-big", point(px(0.0), px(line * 2000.0)))

@@ -11,14 +11,15 @@
 //! pieces are cut at line ends and stack without a gap.
 //!
 //! The pieces select together, as one text did. What is off screen has no
-//! view, so macOS can't copy it from the views: the output's whole text is
-//! kept for the copy under its number ([`nsh_platform_macos::long_text`]),
-//! and each piece's view says which piece of which output it is.
+//! view to copy it from, so the output gives nsh its whole text with where
+//! each piece lies in it ([`SelectionDocument`], what nsh's `DiffView`
+//! copies its lines from), and each piece says which it is.
 
 use std::rc::Rc;
 use std::sync::Arc;
 
 use nsh_core::prelude::*;
+use nsh_core::selection::{DocumentLine, SelectionDocument};
 
 use crate::look;
 
@@ -74,34 +75,47 @@ impl Pieces {
         let piece = &self.text[range[0]..range[1]];
         piece.strip_suffix('\n').unwrap_or(piece)
     }
+
+    /// What a selection takes its text from, with views or not: a line of
+    /// it is a piece.
+    fn document(&self) -> SelectionDocument {
+        let bytes = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
+        let lines = (0..self.count()).map(|index| {
+            let start = self.starts[index];
+            DocumentLine {
+                id: bytes(index),
+                key: bytes(index),
+                source: 0,
+                start: bytes(start),
+                end: bytes(start + self.piece(index).len()),
+            }
+        });
+        SelectionDocument::new(vec![self.text.clone()], lines.collect())
+    }
 }
 
 /// `pieces` as the output's text, in `color`.
 pub fn shown(pieces: Pieces, color: AdaptiveColor) -> AnyElement {
     let pieces = Rc::new(pieces);
     let count = pieces.count();
-    // The whole text, for copies that reach past the pieces on screen.
-    let copies =
-        nsh_platform_macos::long_text::register(pieces.text.clone(), pieces.starts.clone());
-    cleanup(move || nsh_platform_macos::long_text::forget(copies));
     view()
         .selectable(true)
+        .__selection_document(Some(pieces.document()))
         .selection_color(look::text_highlight)
         .child(
             list(count, move |at| {
                 let pieces = pieces.clone();
-                // A view's name can't change, and each piece's says which
-                // piece it is: a cell showing another piece makes its text
-                // again.
+                // A text says once which piece it is: a cell showing
+                // another piece makes its text again.
                 dynamic(move || {
                     let piece = at.index();
                     text(pieces.piece(piece).to_string())
-                        .test_id(&nsh_platform_macos::long_text::piece_id(copies, piece))
                         .font_family(look::mono_family)
                         .text_size(move || px(look::code()))
                         .line_height(move || px(look::code_line()))
                         .text_color(color)
                         .select_text()
+                        .__document_line(u32::try_from(piece).unwrap_or(u32::MAX))
                 })
             })
             .viewport(ListViewport::Parent)
@@ -151,51 +165,17 @@ mod tests {
         }
     }
 
-    /// The copy's side, in Sandhill's copy of nsh's macOS layer: what a
-    /// selection from one piece to another takes from the whole text.
+    /// A selection takes the pieces from the document, a line end between
+    /// two: together they are the text, to the byte.
     #[test]
-    fn a_copy_between_two_pieces_takes_what_is_between_them() {
-        use nsh_platform_macos::long_text::{between, forget, register, whole};
-        // Three pieces: "ab\ncd", "éf\ngh", "ij".
-        let text: Arc<str> = "ab\ncd\néf\ngh\nij".into();
-        let id = register(text.clone(), vec![0, 6, 13, 15]);
-        assert_eq!(
-            between(id, (0, 1), (2, 1)).as_deref(),
-            Some("b\ncd\néf\ngh\ni")
-        );
-        // Backward, and inside one piece; offsets count UTF-16 units.
-        assert_eq!(between(id, (1, 2), (0, 3)).as_deref(), Some("cd\néf"));
-        assert_eq!(between(id, (1, 1), (1, 4)).as_deref(), Some("f\ng"));
-        // A piece's end is before the line end that parts it from the next.
-        assert_eq!(between(id, (0, 5), (1, 0)).as_deref(), Some("\n"));
-        assert_eq!(between(id, (0, 99), (0, 0)).as_deref(), Some("ab\ncd"));
-        // To the text's end, from anywhere.
-        assert_eq!(
-            between(id, (1, 3), (usize::MAX, u32::MAX)).as_deref(),
-            Some("gh\nij")
-        );
-        assert_eq!(whole(id).as_deref(), Some(&*text));
-        forget(id);
-        assert_eq!(between(id, (0, 0), (0, 1)), None);
-        assert_eq!(whole(id), None);
-    }
-
-    /// The pieces as the copy's side is given them: the same starts.
-    #[test]
-    fn the_pieces_starts_are_what_the_copy_is_given() {
-        use nsh_platform_macos::long_text::{between, forget, register};
-        let text = lines(1234);
+    fn a_selection_takes_the_text_from_the_pieces() {
+        let text = lines(1234).replace("line 7\n", "héé 7\n\n");
         let text = text.trim_end_matches('\n');
         let pieces = Pieces::of(text).expect("long");
-        let id = register(pieces.text.clone(), pieces.starts.clone());
-        for piece in [0, 7, pieces.count() - 1] {
-            assert_eq!(
-                between(id, (piece, 0), (piece, u32::MAX)).as_deref(),
-                Some(pieces.piece(piece)),
-                "piece {piece}"
-            );
-        }
-        forget(id);
+        let document = pieces.document();
+        assert_eq!(document.len(), pieces.count());
+        let all: Vec<&str> = (0..document.len()).map(|i| document.line(i)).collect();
+        assert_eq!(all.join("\n"), text);
     }
 
     /// A text's last line end draws no line: a piece that ended with an
