@@ -709,8 +709,7 @@ own <- stats::t.test(doublings[c("R1881_1", "R1881_2", "R1881_3")], doublings[c(
 row <- r$facts$rows
 stopifnot(nrow(row) == 1L, own$p.value > 0, abs(row$p - own$p.value) < 1e-9,
           abs(row$doublings - (own$estimate[[1L]] - own$estimate[[2L]])) < 1e-9,
-          any(grepl("3 samples in each group", r$sentence, fixed = TRUE)) ||
-          any(grepl("3 samples", unlist(lapply(r$checks, `[[`, "text")), fixed = TRUE)))
+          any(grepl("3 samples in each group", vapply(r$facts$checks, `[[`, "", "text"), fixed = TRUE)))
 "#;
     crate::qpcr_r::run_r(root.path(), code, "one sample left out");
 }
