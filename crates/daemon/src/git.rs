@@ -665,7 +665,9 @@ pub async fn run_action(path: &str, action: GitAction) -> Result<GitDone> {
             if files.is_empty() {
                 bail!("name the files to throw away");
             }
-            let mut args = vec!["ls-files", "-z", "--"];
+            // The names as they are: `qc[1].R` is no pattern for `qc1.R`.
+            const LITERAL: &str = "--literal-pathspecs";
+            let mut args = vec![LITERAL, "ls-files", "-z", "--"];
             args.extend(files.iter().map(String::as_str));
             let known: HashSet<String> = git(dir, &args)
                 .await?
@@ -680,12 +682,12 @@ pub async fn run_action(path: &str, action: GitAction) -> Result<GitDone> {
             });
             let mut said = String::new();
             if !tracked.is_empty() {
-                let mut args = vec!["checkout", "-q", "--"];
+                let mut args = vec![LITERAL, "checkout", "-q", "--"];
                 args.extend(tracked.iter().map(|f| f.as_str()));
                 said.push_str(&change(dir, &args, None).await?);
             }
             if !untracked.is_empty() {
-                let mut args = vec!["clean", "-f", "-d", "-q", "--"];
+                let mut args = vec![LITERAL, "clean", "-f", "-d", "-q", "--"];
                 args.extend(untracked.iter().map(|f| f.as_str()));
                 said.push_str(&change(dir, &args, None).await?);
             }

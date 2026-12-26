@@ -9,6 +9,7 @@ use common::daemon::TestDaemon;
 
 use std::path::Path;
 
+use sandhill_proto::client::Client;
 use sandhill_proto::{GitAction, GitStatus, skips};
 
 /// Runs git directly, as the user would in a terminal.
@@ -33,6 +34,39 @@ fn files(status: &GitStatus) -> Vec<(&str, Option<&str>, Option<&str>)> {
         .iter()
         .map(|f| (f.path.as_str(), f.staged.as_deref(), f.unstaged.as_deref()))
         .collect()
+}
+
+/// Throwing changes away touches the files named and no others, whatever
+/// their names hold and whatever stands in their place (Juanjose, 2026-12-26).
+async fn throwing_away_reaches_the_files_named_alone(client: &Client, project: &Path) {
+    let path = project.to_str().unwrap();
+    let write = |file: &str, text: &str| {
+        let file = project.join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    let read = |file: &str| std::fs::read_to_string(project.join(file)).ok();
+    let discard = |files: &[&str]| GitAction::Discard {
+        files: files.iter().map(|f| f.to_string()).collect(),
+    };
+    for file in ["qc[1].R", "qc1.R", "de.R"] {
+        write(file, "x <- 1\n");
+    }
+    git(project, &["init", "-q"]);
+    git(project, &["add", "-A"]);
+    let (name, email) = ("user.name=T", "user.email=t@example.org");
+    git(
+        project,
+        &["-c", name, "-c", email, "commit", "-qm", "Start"],
+    );
+
+    // Brackets are part of a name here, not Git's pattern.
+    write("qc[1].R", "x <- 2\n");
+    write("qc1.R", "x <- 2\n");
+    let thrown = client.git_run(path, discard(&["qc[1].R"])).await;
+    thrown.unwrap();
+    assert_eq!(read("qc[1].R").as_deref(), Some("x <- 1\n"));
+    assert_eq!(read("qc1.R").as_deref(), Some("x <- 2\n"), "not named");
 }
 
 #[tokio::test]
@@ -313,6 +347,8 @@ async fn a_repository_is_made_changed_committed_and_pushed() {
         .await
         .unwrap();
     assert!(client.git_status(path).await.unwrap().files.is_empty());
+
+    throwing_away_reaches_the_files_named_alone(&client, &dir.path().join("thrown")).await;
 
     // A branch with a commit, undone and made again.
     client
