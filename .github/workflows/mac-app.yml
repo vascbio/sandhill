@@ -34,7 +34,7 @@ env:
 jobs:
   macos:
     name: macOS (Apple silicon, app bundle)
-    runs-on: macos-15
+    runs-on: macos-26
     env:
       # Both Clippy and Cargo's test profile use the dev settings. Omit debug
       # info to save time and disk, and let rust-cache key on this setting.

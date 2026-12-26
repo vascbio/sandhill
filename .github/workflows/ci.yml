@@ -87,7 +87,7 @@ jobs:
   macos:
     name: macOS (Apple silicon, Python)
     # The app itself is checked and bundled by mac-app.yml.
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable

@@ -64,7 +64,7 @@ jobs:
   app:
     name: macOS (Apple silicon, app)
     if: inputs.only != 'Kani proofs only'
-    runs-on: macos-15
+    runs-on: macos-26
     env:
       GHOSTTY_VT_FROM_SOURCE: "1"
       MACOSX_DEPLOYMENT_TARGET: "14.0"
