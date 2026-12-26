@@ -2306,8 +2306,7 @@ fn write_phase5_requests() {
             wide: false,
         })
         .collect();
-    let (spec, missing) = super::page::page_spec(&page, &tables, "0.1.0");
-    assert!(missing.is_empty(), "{missing:?}");
+    let spec = super::page::page_spec(&page, drawn_panels(&page));
     let page_request = sandhill_proto::QuickRequest::FigurePage {
         spec: Box::new(spec),
     };
@@ -2388,11 +2387,11 @@ fn survival_in_pairs_says_the_test_inside_each_pair() {
     }
 }
 
-/// A figure page's request: each panel its table's drawn request, in the
-/// page's order; a table not drawn yet is left out and named.
+/// A figure page's panels: each its table's request as the table is now, in
+/// the page's order. A table that has none is left off, with the reason.
 #[test]
-fn a_figure_page_asks_for_each_tables_drawn_figure() {
-    let mut tables = super::made_up::page_tables();
+fn a_figure_page_draws_each_table_as_it_is_now() {
+    use super::page::{drawn_tables, page_spec, panel_of, stem};
     let mut page = sandhill_proto::FigurePage::new("Figure 2".into());
     page.panels = ["remission", "psa-elisa", "docetaxel"]
         .into_iter()
@@ -2401,8 +2400,7 @@ fn a_figure_page_asks_for_each_tables_drawn_figure() {
             wide: t == "remission",
         })
         .collect();
-    let (spec, missing) = super::page::page_spec(&page, &tables, "0.1.0");
-    assert!(missing.is_empty());
+    let spec = page_spec(&page, drawn_panels(&page));
     assert_eq!(spec.panels.len(), 3);
     assert!(spec.panels[0].spec.survival.is_some() && spec.panels[0].wide);
     assert_eq!(spec.panels[1].spec.table, "tables/psa-elisa.tsv");
@@ -2411,19 +2409,74 @@ fn a_figure_page_asks_for_each_tables_drawn_figure() {
         spec.figure.as_ref().map(|f| f.file.as_str()),
         Some("results/figures/figure-2.png")
     );
-    tables[0].measure.as_mut().unwrap().drawn = None;
-    let (spec, missing) = super::page::page_spec(&page, &tables, "0.1.0");
+    let drawn = drawn_tables(&super::made_up::page_tables());
     assert_eq!(
-        (spec.panels.len(), missing),
-        (2, vec!["psa-elisa".to_string()])
-    );
-    let drawn = super::page::drawn_tables(&tables);
-    assert_eq!(drawn.len(), 3);
-    assert_eq!(
-        drawn[0],
+        drawn[1],
         ("docetaxel".to_string(), "Viability by dose".to_string())
     );
-    assert_eq!(super::page::stem("Figure 2"), "figure-2");
+    assert_eq!(stem("Figure 2"), "figure-2");
+
+    // A group has another name since its figure was drawn, and a value is
+    // left out: the panel has both, from the open table and from its file.
+    let (mut grid, mut f) = super::made_up::answered(PSA, "psa-elisa");
+    let file = "tables/psa-elisa.tsv";
+    let mut followed = super::named::Followed::new(grid.clone());
+    followed.follow(&mut f, &grid);
+    let spill = "a spill".to_string();
+    assert!(super::kept::leave_out(
+        &mut f,
+        &mut grid,
+        Pos::new(2, 2),
+        spill
+    ));
+    grid.set(Pos::new(0, 2), "R1881 10 nM");
+    followed.follow(&mut f, &grid);
+    let (mut again, mut read) = (Grid::from_tsv(&grid.tsv()), f.clone());
+    super::session::opened(&mut read, &mut again);
+    for (f, grid) in [(&f, &grid), (&read, &again)] {
+        let now = panel_of(file, f, grid).expect("a panel");
+        let groups: Vec<&str> = now.groups.iter().map(String::as_str).collect();
+        assert_eq!(groups, ["Vehicle", "R1881 10 nM", "R1881 + Enza"]);
+        let left: Vec<_> = now
+            .left_out
+            .iter()
+            .map(|l| (l.row.as_str(), l.group.as_str()))
+            .collect();
+        assert_eq!(left, [("Exp 2", "R1881 10 nM")]);
+    }
+
+    // Left off: an answer or a name is waited for, the result is out of
+    // date, or there is none.
+    let why = |f: &MeasureFacts, grid: &Grid| panel_of(file, f, grid).unwrap_err();
+    let mut unnamed = grid.clone();
+    unnamed.set(Pos::new(0, 3), "Vehicle");
+    assert_eq!(
+        why(&f, &unnamed),
+        "Two groups are named Vehicle: give each its own name."
+    );
+    f.outdated = Some("The result made before counted Exp 2, R1881, which is left out.".into());
+    assert_eq!(
+        why(&f, &grid),
+        "its result is out of date. Open the table: it says why."
+    );
+    f.drawn = None;
+    assert_eq!(why(&f, &grid), "compare it first, then it is drawn here");
+}
+
+/// The drawings' tables as panels of `page`, each as it was drawn.
+fn drawn_panels(page: &sandhill_proto::FigurePage) -> Vec<sandhill_proto::PagePanel> {
+    let tables = super::made_up::page_tables();
+    let drawn = |name: &str| {
+        let table = tables.iter().find(|t| t.name == name)?;
+        table.measure.as_ref()?.drawn.clone()
+    };
+    page.panels
+        .iter()
+        .map(|r| sandhill_proto::PagePanel {
+            spec: *drawn(&r.table).expect("a drawn table"),
+            wide: r.wide,
+        })
+        .collect()
 }
 
 // ---- A table wider than its page (`look::wide`) ----------------------------

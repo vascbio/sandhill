@@ -3,18 +3,26 @@
 //! lettered, each drawn again by its table's own request at its place's
 //! size so every word is one size. A page lives in the session under its
 //! tables (`QuickCard::pages`); its panels are tables whose figure was
-//! drawn (`MeasureFacts::drawn`). The engine draws the page
-//! (`sandhill_page$run`), Save… draws it again at its own size, and
-//! Script and Methods… gives its script and the figure's legend.
+//! drawn once (`MeasureFacts::drawn`), each by the request its table makes
+//! now: a name that has changed since is that name on the page. A table
+//! that waits for an answer, or whose result is out of date, is left off,
+//! and the page says why. The engine draws the page (`sandhill_page$run`),
+//! Save… draws it again at its own size, and Script and Methods… gives its
+//! script and the figure's legend.
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    Call, CompareFigure, FigurePage, FigurePageSpec, PageLetters, PagePanel, PageResult,
-    QuickRequest, QuickResult,
+    Call, CompareFigure, CompareSpec, FigurePage, FigurePageSpec, MeasureFacts, PageLetters,
+    PagePanel, PageResult, QuickCardTable, QuickRequest, QuickResult,
 };
 use serde_json::Value;
 
+use super::grid::Grid;
+use super::{session, spec, words};
 use crate::workbench::Workbench;
+
+/// What a panel says whose table has no figure yet.
+pub const NOT_DRAWN: &str = "compare it first, then it is drawn here";
 
 /// The page shown: its picture and what the engine said.
 #[derive(Clone, Copy)]
@@ -24,6 +32,8 @@ pub struct PageUi {
     pub result: Signal<Option<PageResult>>,
     /// The request the picture was drawn by (for Save… and the script).
     pub drawn: Signal<Option<FigurePageSpec>>,
+    /// The page's tables that it was drawn without, each with why.
+    pub off: Signal<Vec<(String, String)>>,
     pub running: Signal<bool>,
     pub error: Signal<Option<String>>,
     /// Each run's number: only the newest is shown.
@@ -40,6 +50,7 @@ impl PageUi {
             figure: signal(None),
             result: signal(None),
             drawn: signal(None),
+            off: signal(Vec::new()),
             running: signal(false),
             error: signal(None),
             revision: signal(0),
@@ -66,30 +77,26 @@ pub fn stem(name: &str) -> String {
     if s.is_empty() { "figure".into() } else { s }
 }
 
-/// The request for `page`: each panel its table's last drawn request,
-/// the tables not yet drawn left out (with their names).
-pub fn page_spec(
-    page: &FigurePage,
-    tables: &[sandhill_proto::QuickCardTable],
-    sandhill: &str,
-) -> (FigurePageSpec, Vec<String>) {
-    let mut panels = Vec::new();
-    let mut missing = Vec::new();
-    for r in &page.panels {
-        match tables
-            .iter()
-            .find(|t| t.name == r.table)
-            .and_then(|t| t.measure.as_ref())
-            .and_then(|m| m.drawn.as_deref())
-        {
-            Some(spec) => panels.push(PagePanel {
-                spec: spec.clone(),
-                wide: r.wide,
-            }),
-            None => missing.push(r.table.clone()),
-        }
+/// The request a table's panel is drawn by, as the table is now, or why it
+/// is left off the page.
+pub fn panel_of(file: &str, facts: &MeasureFacts, grid: &Grid) -> Result<CompareSpec, String> {
+    if facts.drawn.is_none() {
+        return Err(NOT_DRAWN.into());
     }
-    let spec = FigurePageSpec {
+    if facts.outdated.is_some() {
+        return Err("its result is out of date. Open the table: it says why.".into());
+    }
+    spec::compare_spec(file, facts, grid, env!("CARGO_PKG_VERSION")).ok_or_else(|| {
+        spec::waiting(facts, grid).map_or_else(
+            || "it can’t be compared now. Open the table: it says why.".into(),
+            |w| words::waiting_footer(&w),
+        )
+    })
+}
+
+/// The request for `page` with `panels` on it, in the page's order.
+pub fn page_spec(page: &FigurePage, panels: Vec<PagePanel>) -> FigurePageSpec {
+    FigurePageSpec {
         panels,
         width_mm: page.width_mm,
         columns: page.columns,
@@ -104,13 +111,12 @@ pub fn page_spec(
             label: page.name.clone(),
             relative: String::new(),
         }),
-        sandhill: Some(sandhill.to_string()),
-    };
-    (spec, missing)
+        sandhill: Some(env!("CARGO_PKG_VERSION").to_string()),
+    }
 }
 
 /// The tables whose figure can go on a page: drawn, in the session's order.
-pub fn drawn_tables(tables: &[sandhill_proto::QuickCardTable]) -> Vec<(String, String)> {
+pub fn drawn_tables(tables: &[QuickCardTable]) -> Vec<(String, String)> {
     tables
         .iter()
         .filter_map(|t| {
@@ -274,6 +280,35 @@ impl Workbench {
         .flatten()
     }
 
+    /// [`panel_of`] the table `name`, as it is typed now or, when it isn't
+    /// open, as its file holds it.
+    async fn page_panel(&self, name: &str) -> Result<CompareSpec, String> {
+        let table = self
+            .with_quick_untracked(|q| q.card.tables.iter().find(|t| t.name == name).cloned())
+            .flatten()
+            .ok_or("the session has no such table now")?;
+        let mut facts = table.measure.clone().ok_or(NOT_DRAWN)?;
+        let grid = match self.measure_ui_of(name) {
+            Some(ui) => {
+                let grid = ui.effective_with(&mut facts);
+                // R reads the file, and what was just typed may not be there.
+                self.measure_write(&table.file, &grid)
+                    .await
+                    .map_err(|err| format!("it couldn’t be saved: {err:#}"))?;
+                grid
+            }
+            None => {
+                let mut grid = self
+                    .measure_read(&table)
+                    .await
+                    .map_err(|err| format!("{} can’t be read: {err:#}", table.file))?;
+                session::opened(&mut facts, &mut grid);
+                grid
+            }
+        };
+        panel_of(&table.file, &facts, &grid)
+    }
+
     /// Draws the page shown in the session's R; the newest run's picture
     /// and result are shown.
     pub fn page_run(&self) {
@@ -286,26 +321,35 @@ impl Workbench {
         let Some(Some(session)) = self.with_quick_untracked(|q| q.loaded_in.clone()) else {
             return;
         };
-        let Some(tables) = self.with_quick_untracked(|q| q.card.tables.clone()) else {
-            return;
-        };
-        let (spec, _) = page_spec(&page, &tables, env!("CARGO_PKG_VERSION"));
-        if spec.panels.is_empty() {
-            ui.figure.set(None);
-            ui.result.set(None);
-            ui.error.set(None);
-            ui.running.set(false);
-            return;
-        }
         let mut revision = 0;
         ui.revision.update(|r| {
             *r += 1;
             revision = *r;
         });
-        ui.running.set(true);
+        ui.running.set(!page.panels.is_empty());
         ui.error.set(None);
         let wb = self.clone();
         self.task(async move {
+            let (mut panels, mut off) = (Vec::new(), Vec::new());
+            for r in &page.panels {
+                match wb.page_panel(&r.table).await {
+                    Ok(spec) => panels.push(PagePanel { spec, wide: r.wide }),
+                    Err(why) => off.push((r.table.clone(), why)),
+                }
+            }
+            if wb.project_path().as_deref() != Some(&project)
+                || ui.revision.get_untracked() != revision
+            {
+                return;
+            }
+            ui.off.set(off);
+            if panels.is_empty() {
+                ui.figure.set(None);
+                ui.result.set(None);
+                ui.running.set(false);
+                return;
+            }
+            let spec = page_spec(&page, panels);
             let reply = daemon
                 .call::<QuickResult>(Call::QuickRun {
                     session,
@@ -356,7 +400,14 @@ impl Workbench {
         let tables = self
             .with_quick_untracked(|q| q.card.tables.clone())
             .ok_or("no session")?;
-        let (spec, _) = page_spec(&page, &tables, env!("CARGO_PKG_VERSION"));
+        let drawn = |r: &sandhill_proto::PageRef| {
+            let table = tables.iter().find(|t| t.name == r.table)?;
+            Some(PagePanel {
+                spec: *table.measure.as_ref()?.drawn.clone()?,
+                wide: r.wide,
+            })
+        };
+        let spec = page_spec(&page, page.panels.iter().filter_map(drawn).collect());
         let result: PageResult =
             serde_json::from_value(reply.facts.clone()).map_err(|e| e.to_string())?;
         ui.running.set(false);

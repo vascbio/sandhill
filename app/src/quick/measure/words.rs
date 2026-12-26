@@ -375,11 +375,16 @@ pub fn control_gone(gone: &str, now: &str) -> String {
 }
 
 /// The same of pairs chosen: "R1881 with Vehicle can’t be compared any
-/// more…".
-pub fn pairs_gone(pairs: &[[String; 2]]) -> String {
+/// more…". Change… is beside a result: `compared` once there is one.
+pub fn pairs_gone(pairs: &[[String; 2]], compared: bool) -> String {
     let said: Vec<String> = pairs.iter().map(|[a, b]| format!("{b} with {a}")).collect();
+    let then = if compared {
+        "Choose the pairs again in Change…."
+    } else {
+        "Compare every pair: Change… is beside the result."
+    };
     format!(
-        "{} can’t be compared any more: the table has only one of the two groups, or neither. Choose the pairs again in Change….",
+        "{} can’t be compared any more: the table has only one of the two groups, or neither. {then}",
         list(&said)
     )
 }
@@ -511,7 +516,7 @@ pub fn waiting_footer(w: &Waiting) -> String {
             format!("{row} has a time but no {}: type it, or leave the row out.", what.to_lowercase())
         }
         Waiting::NoPairs => {
-            "The pairs chosen are not in the table any more: choose others in Change….".into()
+            "The pairs chosen are not in the table any more: choose others.".into()
         }
         Waiting::EachCount => "Waiting for one answer: what each count is.".into(),
         Waiting::Cells => "Counts of cells from a few samples are tested as the samples’ shares, in a table of their own.".into(),

@@ -128,13 +128,15 @@ pub(super) fn first(d: &PageData, a: &Actions, ui: MeasureUi) -> Option<View> {
             }
             let pairs = spec::pairs_gone(facts, groups);
             if !pairs.is_empty() {
+                let compared = ui.outcome.with(Option::is_some);
                 let title = if pairs.len() == 1 {
                     "A chosen pair is gone"
                 } else {
                     "Chosen pairs are gone"
                 };
                 said.push(
-                    stop(title.into(), words::pairs_gone(&pairs)).test_id("measure-pairs-gone"),
+                    stop(title.into(), words::pairs_gone(&pairs, compared))
+                        .test_id("measure-pairs-gone"),
                 );
             }
         }

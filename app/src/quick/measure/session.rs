@@ -65,7 +65,22 @@ fn ui_of(q: &Quick, name: &str) -> Option<MeasureUi> {
         .map(|(_, ui)| *ui)
 }
 
+/// A table read from its file, with what What we know says of it.
+pub(super) fn opened(facts: &mut MeasureFacts, grid: &mut Grid) {
+    kept::open(facts, grid);
+    if !facts.typed {
+        // What we know follows the file's cells.
+        facts.row_names = grid.names.iter().any(|n| !n.is_empty());
+        spec::follow(facts, &Grid::new(0, 0), grid);
+    }
+}
+
 impl Workbench {
+    /// The screen state of the table `name`, when it is open.
+    pub(super) fn measure_ui_of(&self, name: &str) -> Option<MeasureUi> {
+        self.with_quick_untracked(|q| ui_of(q, name)).flatten()
+    }
+
     /// The shown table's screen state.
     pub fn measure_ui(&self) -> Option<(String, MeasureUi)> {
         self.with_quick_untracked(|q| {
@@ -171,9 +186,28 @@ impl Workbench {
         });
     }
 
+    /// The cells of `table`, read from its file: one typed in Sandhill as
+    /// it was written, any other (Excel, CSV, TSV, text) as the file holds
+    /// it, each cell through the paste reader.
+    pub(super) async fn measure_read(&self, table: &QuickCardTable) -> anyhow::Result<Grid> {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            anyhow::bail!("not connected");
+        };
+        let path = format!("{project}/{}", table.file);
+        if table.measure.as_ref().is_none_or(|m| m.typed) {
+            let file = daemon.call::<FileText>(Call::ReadFile { path }).await?;
+            Ok(Grid::from_tsv(&file.text))
+        } else {
+            let rows = daemon
+                .call::<Vec<Vec<String>>>(Call::QuickReadCells { path })
+                .await?;
+            Ok(grid_of_cells(&rows))
+        }
+    }
+
     /// Opens the typed table `name`'s grid from its file, once.
     pub fn measure_open(&self, name: String) {
-        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+        let Some(project) = self.project_path() else {
             return;
         };
         let Some(Some(table)) = self.with_quick_untracked(|q| {
@@ -187,21 +221,9 @@ impl Workbench {
         if !OPENING.with(|o| o.borrow_mut().insert(name.clone())) {
             return;
         }
-        let typed = table.measure.as_ref().is_none_or(|m| m.typed);
-        let path = format!("{project}/{}", table.file);
-        let read = if typed {
-            let read = daemon.call::<FileText>(Call::ReadFile { path });
-            Box::pin(async move { read.await.map(|file| Grid::from_tsv(&file.text)) })
-                as std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<Grid>>>>
-        } else {
-            // A table read from its file (Excel, CSV, TSV, text), as the
-            // file holds it, each cell through the paste reader.
-            let read = daemon.call::<Vec<Vec<String>>>(Call::QuickReadCells { path });
-            Box::pin(async move { read.await.map(|rows| grid_of_cells(&rows)) })
-        };
         let wb = self.clone();
         self.task(async move {
-            let read = read.await;
+            let read = wb.measure_read(&table).await;
             OPENING.with(|o| o.borrow_mut().remove(&name));
             if wb.project_path().as_deref() != Some(&project) {
                 return;
@@ -215,12 +237,7 @@ impl Workbench {
             };
             if let Some(mut facts) = wb.measure_facts(&name) {
                 let before = facts.clone();
-                kept::open(&mut facts, &mut grid);
-                if !typed {
-                    // What we know follows the file's cells.
-                    facts.row_names = grid.names.iter().any(|n| !n.is_empty());
-                    spec::follow(&mut facts, &Grid::new(0, 0), &grid);
-                }
+                opened(&mut facts, &mut grid);
                 if facts != before {
                     wb.measure_set_facts(&name, facts);
                     wb.quick_save_card();
@@ -1089,7 +1106,7 @@ impl Workbench {
     }
 
     /// Writes the table's file as the grid shows it now.
-    async fn measure_write(&self, file: &str, grid: &Grid) -> anyhow::Result<()> {
+    pub(super) async fn measure_write(&self, file: &str, grid: &Grid) -> anyhow::Result<()> {
         // Only a table typed in Sandhill is written; one read from its
         // file is never written over (it is the person's own).
         let typed = self

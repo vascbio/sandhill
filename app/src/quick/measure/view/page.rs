@@ -12,7 +12,8 @@ use crate::icons::icon;
 use crate::look;
 use crate::quick::guided::reads::view::{SPINNER, footer_bar};
 use crate::quick::guided::view::{beside_notes, bold, t};
-use crate::quick::measure::page::{PageUi, drawn_tables, page_spec};
+use crate::quick::measure::page::{NOT_DRAWN, PageUi, drawn_tables};
+use crate::quick::measure::{kept, words};
 use crate::quick::view::{gp, line, pill, small_button};
 use crate::welcome::widgets::Kind;
 use crate::workbench::Workbench;
@@ -171,7 +172,11 @@ fn body(
                 ),
                 (None, None, true) => Some(view().child(line("Drawing the page…", p.muted))),
                 (None, None, false) => Some(view().child(line(
-                    "Add the session’s figures to the page: Add a Figure…, below.",
+                    if ui.off.with(Vec::is_empty) {
+                        "Add the session’s figures to the page: Add a Figure…, below."
+                    } else {
+                        "No panel can be drawn now: each says why, below."
+                    },
                     p.muted,
                 ))),
             }
@@ -189,7 +194,13 @@ fn body(
                 )
             })
         }));
-    let panels = panels(wb, page, tables, ui);
+    let panels = {
+        let (wb, page, tables) = (wb.clone(), page.clone(), tables.to_vec());
+        view().child(dynamic(move || {
+            let off = ui.off.get();
+            untracked(|| Some(panels(&wb, &page, &tables, &off)))
+        }))
+    };
     let results = column()
         .gap(px(look::GAP_8))
         .pt(px(look::GAP_6))
@@ -221,11 +232,16 @@ fn page_text(r: &sandhill_proto::PageResult) -> f64 {
 
 /// The panels in order: each with its grip (drag to move), its letter,
 /// its figure's name and table, one column or the whole width, and ×;
-/// then the session's other figures, each to add.
-fn panels(wb: &Workbench, page: &FigurePage, tables: &[QuickCardTable], ui: PageUi) -> View {
+/// then the session's other figures, each to add. The page was drawn
+/// without the tables in `off`, each with why.
+fn panels(
+    wb: &Workbench,
+    page: &FigurePage,
+    tables: &[QuickCardTable],
+    off: &[(String, String)],
+) -> View {
     let p = gp();
     let drawn = drawn_tables(tables);
-    let (_, missing) = page_spec(page, tables, env!("CARGO_PKG_VERSION"));
     let letters: Vec<char> = if page.letters == PageLetters::Upper {
         ('A'..='Z').collect()
     } else {
@@ -235,10 +251,24 @@ fn panels(wb: &Workbench, page: &FigurePage, tables: &[QuickCardTable], ui: Page
     list = list.child(bold("Panels"));
     let mut k = 0;
     for (i, r) in page.panels.iter().enumerate() {
-        let name = drawn
+        let why = off
             .iter()
             .find(|(t, _)| *t == r.table)
+            .map(|(_, why)| why.as_str());
+        let name = drawn
+            .iter()
+            .find(|(t, _)| *t == r.table && why.is_none())
             .map(|(_, l)| l.clone());
+        // Left out by a name that no one value has now: drawn, and counted.
+        let counted = tables
+            .iter()
+            .find(|t| t.name == r.table && name.is_some())
+            .and_then(|t| t.measure.as_ref())
+            .and_then(|m| {
+                kept::unsettled(m)
+                    .first()
+                    .map(|(_, l)| words::value_name(l))
+            });
         let letter = if name.is_some() {
             let l = letters.get(k).copied().unwrap_or('?');
             k += 1;
@@ -278,12 +308,9 @@ fn panels(wb: &Workbench, page: &FigurePage, tables: &[QuickCardTable], ui: Page
                 .child(t(letter).w(px(18.0)))
                 .child(match &name {
                     Some(n) => t(n.clone()).flex_1().min_w(px(0.0)),
-                    None => line(
-                        format!("{}: compare it first, then it is drawn here", r.table),
-                        p.warn,
-                    )
-                    .flex_1()
-                    .min_w(px(0.0)),
+                    None => line(format!("{}: {}", r.table, why.unwrap_or(NOT_DRAWN)), p.warn)
+                        .flex_1()
+                        .min_w(px(0.0)),
                 })
                 .child(line(r.table.clone(), p.muted).w(px(130.0)))
                 .child(
@@ -299,6 +326,12 @@ fn panels(wb: &Workbench, page: &FigurePage, tables: &[QuickCardTable], ui: Page
                         .test_id(&format!("figure-page-remove-{i}")),
                 ),
         );
+        if let Some(value) = counted {
+            list = list.child(line(
+                format!("It counts {value}, which was left out before: open the table and answer."),
+                p.warn,
+            ));
+        }
     }
     if page.panels.is_empty() {
         list = list.child(line("No panels yet.", p.muted));
@@ -323,13 +356,6 @@ fn panels(wb: &Workbench, page: &FigurePage, tables: &[QuickCardTable], ui: Page
                 .test_id("figure-page-add"),
         );
     }
-    if !missing.is_empty() {
-        add = add.child(line(
-            format!("Not drawn yet: {}.", missing.join(", ")),
-            p.muted,
-        ));
-    }
-    let _ = ui;
     list.child(add)
 }
 
@@ -341,11 +367,18 @@ fn page_notes(ui: PageUi) -> View {
             Some("the panels. Each is its table’s latest figure, drawn again here at its place’s size.".into()),
         );
     };
+    let off = ui.off.get().into_iter().map(|(table, _)| {
+        check(
+            format!("{table} is not on the page: its line under Panels says why."),
+            true,
+        )
+    });
     let warnings = r
         .checks
         .iter()
         .filter(|c| c.level == "warn")
         .map(|c| check(c.text.clone(), true))
+        .chain(off)
         .collect();
     let oks = r
         .checks
