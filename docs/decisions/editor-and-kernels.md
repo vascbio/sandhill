@@ -211,8 +211,9 @@ by sentence); where an older plan differs, this wins.
   one text did: a drag across them, two clicks for a word, three for the
   whole output, Select All, and Shift+Cmd+Up or Down to its start or end;
   Copy takes the whole selection from the output's own text, also the
-  pieces that have no view, through Sandhill's change to its copy of
-  nsh's macOS layer (its `SANDHILL.md`). Find still searches the
+  pieces that have no view, through nsh's own selection since 0.11.0
+  (2026-12-25; before that, through Sandhill's change to its copy of
+  nsh's macOS layer, whose `SANDHILL.md` tells what stayed). Find still searches the
   document's source only, never outputs. A run's outputs are built again
   for each event that arrives, so stream text is added in place
   (`crates/daemon/src/outputs.rs`).

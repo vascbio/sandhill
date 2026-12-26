@@ -1,9 +1,10 @@
-# Sandhill's copy of nsh-platform-macos 0.10.0
+# Sandhill's copy of nsh-platform-macos 0.11.0
 
-Source: crates.io release `nsh-platform-macos` 0.10.0
+Source: crates.io release `nsh-platform-macos` 0.11.0
 (<https://github.com/longbridge/nsh>), Apache-2.0 (`LICENSE-APACHE`).
-Used through `[patch.crates-io]` in `app/Cargo.toml`. Updated to 0.10.0
-on 2026-12-16, after 0.9.0 on 2026-12-11 (Q1239).
+Used through `[patch.crates-io]` in `app/Cargo.toml`. Copied again from
+0.11.0 on 2026-12-25 (`docs/design/nsh-0.11.0-upgrade.md`), after 0.10.0
+on 2026-12-16 and 0.9.0 on 2026-12-11 (Q1239).
 
 The release's `tests/` folder and `Cargo.lock` are left out, with the
 `[[test]]` entries of `Cargo.toml` that point into `tests/`
@@ -66,47 +67,45 @@ again when the copy is made from a newer release.
   every font a view uses, the interface's included, and not from the
   window's root down to code alone; so the bit stays, now applied with
   those settings (a feature the settings name keeps their value).
-- `src/long_text.rs` (new), `src/lib.rs` and `src/selectable_view.rs`:
-  a copy from a long output drawn as a virtual list of pieces takes the
-  whole selection (2026-12-13, `docs/design/performance-plan.md`, phase
-  3; `app/src/long_output.rs`). nsh 0.9.0 selects across the texts of a
-  selectable view and keeps the list rows at the selection's two ends
-  rendered, but a copy takes only the texts that have views, and Select
-  All and Shift+Cmd+Up or Down reach only those: with 39,377 lines in
-  pieces of 50, a selection past the screen copied its ends and what was
-  on screen. The app registers the whole text with where each piece
-  starts (`long_text::register`) and names each piece's view
-  (`long_text::piece_id` as its test id). When both ends of a selection
-  are pieces of one registered text, Copy, the Services and Speech take
-  what lies between them from that text; Select All, three clicks and
-  Shift+Cmd+Up or Down are remembered (`Reach`) so that they take all of
-  it, or from the anchor to its start or end, and the pieces that come
-  into view while scrolling are highlighted too. Anything else selected
-  in a selectable view copies as nsh copies it. Checked in the app with
-  the check aid's `selected` against the printed file (the plan has the
-  numbers).
-- `src/popup.rs`: configure the child panel's mouse handling before it
-  appears, and keep `pointerEvents: none` overlays click-through. In
-  nsh 0.10.0 the panel's transparent shadow can take the mouse from a
-  stationary trigger as its tooltip appears. AppKit sends an exit to the
-  trigger's window, the tooltip closes, and the mouse enters again. The
-  plot window's Copy plot made this visible (2026-12-15).
-  See the [unposted upstream issue draft](../../../docs/design/nsh-issue-tooltip-pointer.md).
+- `src/selectable_view.rs`: three clicks on a document of lines
+  (`SelectionDocument`, below) select all of it, as they select a whole
+  text elsewhere (2026-12-25; since 2026-12-13 as part of the change that
+  0.11.0 made needless). The release takes the one line clicked, which in
+  `app/src/long_output.rs` is a piece of 50 of the output's lines.
+- `src/file_requests.rs` and `src/lib.rs`: `folders_too`, a filter that
+  lets an open dialog for files take a folder too (2026-12-25). 0.10.0's
+  `OpenDialog::files_and_folders` did this; 0.11.0's `FileDialog` picks
+  files or folders, not both. Sandhill's choosers that take either (a 10x
+  folder or a file, a skill's folder or its zip) use it.
 
-## What 0.10.0 already provides
+## What went with 0.11.0
+
+- **Copying a long output whole** (`src/long_text.rs`, `Reach` and its
+  calls in `src/selectable_view.rs`). `nsh_core::selection` has a
+  `SelectionDocument`: a selectable view given one copies the lines that
+  have no view, and Select All and Shift+Cmd+Up or Down reach the text's
+  ends (#7388, made for the DiffView). `app/src/long_output.rs` gives its
+  pieces as the document's lines. The two calls it uses
+  (`__selection_document`, `__document_line`) are hidden from nsh's
+  documentation, so look at them first when nsh moves on.
+- **Popups that let the pointer through** (`src/popup.rs`). The release
+  sets the panel's mouse handling before the panel shows, and keeps
+  `pointerEvents: none` overlays click-through. The
+  [issue draft](../../../docs/design/nsh-issue-tooltip-pointer.md) was
+  never posted.
+
+## What 0.11.0 already provides
 
 - `src/view.rs` routes the Edit menu's Copy and Select All through the
   focused child's root. Copy validation and Services also use that root
-  via `menu_surface`. Sandhill dropped its Edit menu patch.
+  via `menu_surface` (since 0.10.0).
 - `system::apply_appearance` sets the appearance of the standalone
-  application, its windows, root and popups. New windows inherit the
-  chosen appearance. Sandhill dropped its window override and retained
-  only the standalone observation and scheme read above.
+  application, its windows, root and popups, and new windows inherit it
+  (since 0.10.0). Only the standalone observation and scheme read above
+  stay.
 
-The non-activating popup panels still set mouse pass-through in `follow`,
-after they can appear, and still test only the overlay's frame there.
 The wheel handoff for AppKit text inputs does not cover scrolling WebKit
-outputs or handing off a nested native scroll view's remaining glide.
-The release still lacks a code-only ligature switch and does not recover
-the intervening virtual rows when copying a long selection. Return to the
-crates.io release once upstream offers these behaviors.
+outputs or handing off a nested native scroll view's remaining glide. The
+release still lacks a code-only ligature switch, an app's own accent
+colour under Multicolor, and a dialog for files and folders at once.
+Return to the crates.io release once upstream offers these behaviors.

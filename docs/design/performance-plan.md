@@ -1025,8 +1025,9 @@ text, as before.
 across the texts of a view). macOS copies from the views, and a piece off
 screen has none, so the whole text is kept for the copy and each piece's
 view says which piece it is: Sandhill's change to its copy of nsh's macOS
-layer (`app/vendor/nsh-platform-macos/src/long_text.rs` and
-`selectable_view.rs`, described in its `SANDHILL.md`). Checked in the app
+layer (`long_text.rs` and `selectable_view.rs`; since nsh 0.11.0,
+2026-12-25, nsh's own selection does this, and the copy keeps only the
+three clicks, see `app/vendor/nsh-platform-macos/SANDHILL.md`). Checked in the app
 with the check aid, which now has `selected` (what Copy would take,
 through a pasteboard of its own, never the clipboard), `select-all` and
 `mouse-click`; each was compared with the printed file by length, lines

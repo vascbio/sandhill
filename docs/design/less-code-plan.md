@@ -786,6 +786,22 @@ section 5 says so:
   constant, already reported in nsh issue #4415.
 - Then `nsh-platform-macos` (71,383) and `nsh-base` (194,499).
 
+*Where it stands (2026-12-25, nsh 0.11.0).* `nsh-engine`'s copy went with
+0.9.0. The other two stay: 0.11.0 took over some of their changes, and each
+`SANDHILL.md` says which (section 3.4 lists them as they were on 0.8.1).
+Sandhill still waits for:
+- in `nsh-platform-macos`, six things: a nested scroll view that hands the
+  rest of a scroll and a glide on at its edge; web views in a notebook that
+  do the same; the Mac's appearance followed while the window is hidden;
+  an app's own accent colour under Multicolor; ligatures off in code alone;
+  one dialog for files and folders. The three clicks on a long output are a
+  seventh, of five lines;
+- in `nsh-base`: the completion list's look; the snippet blanks an app
+  drives; the caret as a text field's; the text view's sizes; typing in
+  read-only code and the composer's keys and clipboard calls; the editor's
+  state and blocks (undo kept, blocks kept, their lines read); and the
+  table's focus event with four calls about its columns and rows.
+
 ## 7. What couldn't be checked without a build
 
 All of these are to confirm when building:

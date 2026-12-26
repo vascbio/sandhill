@@ -1,6 +1,8 @@
 <!--
 Unposted draft for the nsh issue tracker at
 https://github.com/longbridge/nsh/issues. The issue starts below the rule.
+Not needed since nsh 0.11.0 (2026-12-25), which sets the panel's mouse
+handling before it shows; kept as history.
 -->
 
 ---

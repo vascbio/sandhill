@@ -117,12 +117,14 @@ opt-level = 3
 
 # Sandhill's copy of an nsh crate, with its changes listed in its
 # SANDHILL.md; drop it when nsh offers the same:
-# - nsh-base 0.10.0: a hook for the completion list's kind badges and
-#   documentation panel, completion ranges, the conversation composer's
-#   keys, the caret, the TextView's sizes, and typing in read-only code.
-# - nsh-platform-macos 0.10.0: wheel and glide handoff at nested scroll
+# - nsh-base 0.11.0: a hook for the completion list's kind badges and
+#   documentation panel, the snippet blanks, the conversation composer's
+#   keys, the caret, the TextView's sizes, typing in read-only code, what an
+#   editor and its blocks keep, and the table's focus and columns.
+# - nsh-platform-macos 0.11.0: wheel and glide handoff at nested scroll
 #   edges, ligatures turned off in code (General's Ligatures), automatic
-#   appearance, full selection across long outputs, and tooltip pointer routing.
+#   appearance, the app's accent colour, open dialogs for files and folders,
+#   and three clicks on a long output.
 # nsh-engine's copy (a fourth frame buffer per GPU view, for the cell map)
 # was dropped with 0.9.0, which keeps four itself (nsh issue #4415).
 [patch.crates-io]

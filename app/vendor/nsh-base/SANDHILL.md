@@ -1,6 +1,6 @@
-# Sandhill's copy of nsh-base 0.10.0
+# Sandhill's copy of nsh-base 0.11.0
 
-Source: the crates.io release `nsh-base` 0.10.0 (<https://github.com/longbridge/nsh>,
+Source: the crates.io release `nsh-base` 0.11.0 (<https://github.com/longbridge/nsh>,
 <https://nsh.dev>), Apache-2.0 (its `Cargo.toml`; the licence text is
 `LICENSE-APACHE`, beside this file), used through `[patch.crates-io]` in
 `app/Cargo.toml` (first 0.6.1 on 2026-11-24, phase 2 of
@@ -9,7 +9,8 @@ when Sandhill needs a change nsh does not have yet; copied again from 0.7.0
 and the changes re-applied on 2026-11-24; moved to 0.7.1 on 2026-11-25;
 copied again from 0.8.1 and every change re-applied on 2026-12-04;
 copied again from 0.9.0 and every change re-applied on 2026-12-11,
-Q1239), and from 0.10.0 on 2026-12-16.
+Q1239; from 0.10.0 on 2026-12-16), and from 0.11.0 on 2026-12-25
+(`docs/design/nsh-0.11.0-upgrade.md`).
 
 The release's `tests/` folder and `Cargo.lock` are left out, with the
 `[[test]]` entries of `Cargo.toml` that point into `tests/`
@@ -36,18 +37,12 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   list then draws no box of its own) and `picked` the selected item's
   background in place of the accent (2026-11-26, Sandhill's floating
   surface). Without the context the list is exactly as before.
-  Explicit replacement ranges are carried through typing and deletion,
-  including edits made while the server's answer is pending. The range
-  starts before text typed at its start and ends after text typed at its end.
-  0.8 expands snippet items (`snippet.rs`) into that carried range.
-- `src/editor/controller.rs`: passes typing changes to completion so the
-  list can track those ranges. 0.8's step over an auto-closed character
-  makes no edit and passes none.
 - `src/editor/mod.rs`: exports `EditorCompletionLook`; and
   `EditorApi::scroll_offset_tracked`, the scroll offset read reactively,
   so the CSV's pinned header row follows the text's scrolling (added
   2026-11-25; nsh's `scroll_offset` reads it untracked). 0.8 added an
-  `onScroll` event (`EditorEvent::Scroll`), but no tracked read: kept.
+  `onScroll` event (`EditorEvent::Scroll`), but no tracked read, nor has
+  0.11.0: kept.
 - `src/editor/view.rs`: every editor's caret is a text field's, as
   `RichEditor` draws its own (1.5 points on whole device pixels, one em
   tall in the middle of its row), in place of the 2-point bar the row's
@@ -108,12 +103,16 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   line into `inline_image_shift`, which takes the spacing, and sizes
   the stand-in for a long list run it defers by the text's own line.
   0.9 gave headings an `align`; the heading sizes keep it.
-- `src/editor/controller.rs` and `src/editor/mod.rs`: an
-  `EditorReadOnlyTyping` an app gives the editors below it with
-  `provide_context`. A read-only editor hands it what is typed there (a
-  line break excepted) in place of dropping it (2026-12-03: the Console's
-  old runs send typing to its prompt). Without the context, typing in a
-  read-only editor does nothing, as before.
+- `src/editor/controller.rs`, `src/editor/view.rs` and
+  `src/editor/mod.rs`: an `EditorReadOnlyTyping` an app gives the editors
+  below it with `provide_context`. A read-only editor hands it what is
+  typed there (a line break excepted) in place of dropping it (2026-12-03:
+  the Console's old runs send typing to its prompt). Since 0.10.0 the
+  native input under a read-only editor is itself read-only, so nothing
+  typed there reached the editor; with this context that input stays one
+  that takes typing (2026-12-25, with a real key in
+  `app/tests/long_output.rs`). Without the context, typing in a read-only
+  editor does nothing, as before.
 - `src/rich_editor/view/mod.rs`: a `RichEditorShortcuts`, a Rust shortcut
   handler an app gives a RichEditor through its parent context with
   `provide_context`; returning true takes the key before the editor
@@ -129,7 +128,8 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   Sandhill's Edit menu runs these in the chat box instead
   (`app/src/editor/edit_menu.rs`). nsh 0.8.1's ref offers no clipboard
   commands (checked 2026-12-04), nor does 0.9.0's (checked 2026-12-11:
-  its new right-click edit menu has no Rust call).
+  its new right-click edit menu has no Rust call), nor 0.11.0's
+  (checked 2026-12-25).
 - `src/data_table/mod.rs` and `src/data_table/controller.rs`: a
   `DataTable` event, `FocusChange(bool)` (`onFocusChange`), when the table
   takes the keyboard or gives it up (2026-12-04,
@@ -137,27 +137,26 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   the keyboard, and nsh tells an app nothing of it, so Sandhill binds its
   own ⌘C (a block of cells, where nsh copies one cell), ⌘A and Shift-arrows
   for the table only for as long. nsh 0.8.1 has no such event (checked
-  2026-12-04), nor has 0.9.0 (checked 2026-12-11). 0.9.0's table copies a
+  2026-12-04), nor has 0.9.0 (checked 2026-12-11) or 0.11.0 (checked
+  2026-12-25). 0.9.0's table copies a
   block of cells itself, extends it with Shift and the arrows, and leaves
   on Tab at its edges and on Escape; each way out still passes through
   `set_focus`, so the event follows them. Sandhill's own keys are bound
   over the table's (`OverFocused::Always`), as before.
 
-- `src/data_table/mod.rs` and `src/data_table/controller.rs`: seven
+- `src/data_table/mod.rs` and `src/data_table/controller.rs`: four
   `DataTableApi` methods, Rust only (not methods JS sees), for a table
   that Sandhill masks and keeps the place of (2026-12-23,
-  `app/src/look/wide.rs`). `extent_tracked` (the size in view and the
-  whole size), `place_tracked` (how far it is scrolled) and
-  `column_tracked` (where a column starts and ends) are signals: the table
-  draws its cells apart from the layer that scrolls, so nsh's own
+  `app/src/look/wide.rs`; seven until 0.11.0, which has the other three,
+  below). `column_tracked` (where a column starts and ends) is a signal:
+  the table draws its cells apart from the layer that scrolls, so nsh's own
   `fading_edge_length` has nothing to fade, and Sandhill masks the table
-  from these numbers. `makes_tracked` says whether a cell is made, as one
-  scrolled out of view isn't. `place_showing` works out the nearest place
-  that shows a cell whole, a column that has to move stopping clear of the
-  faded edge, and `scroll_to_place` goes there, or puts a table made again
-  back where it was. `reveal_row` is the table's own keys' way to a row:
-  one that shows stays where it is, where `scroll_to_row` brings it to the
-  top. 0.10.0 has none of them (checked 2026-12-23).
+  itself. `makes_tracked` says whether a cell is made, as one scrolled out
+  of view isn't. `place_showing` works out the nearest place that shows a
+  cell whole, a column that has to move stopping clear of the faded edge.
+  `reveal_row` is the table's own keys' way to a row: one that shows stays
+  where it is, where `scroll_to_row` brings it to the top. 0.11.0 has none
+  of the four (checked 2026-12-25).
 
 - `src/editor/mod.rs` and `src/editor/display.rs`: Sandhill can read the
   current lines of its blocks after an edit. The Quarto page uses its run
@@ -178,7 +177,7 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   (2026-12-23). A blink begun under an owner that outlives the editor went
   on after it was gone and wrote a disposed signal, which panics: seen when
   a file being typed in was coloured as another kind, which makes its
-  editor again. The released 0.10.0 still does this.
+  editor again. The released 0.11.0 still does this.
 - `src/editor/mod.rs`, `src/editor/state.rs` and `src/editor/display.rs`:
   `EditorApi::block_lines` reads the line each of the app's blocks is
   beside, which edits carry along, and `EditorApi::put_blocks_back` sets
@@ -201,17 +200,31 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   reactively (2026-12-24). The editor makes blocks a good way past the
   screen's edges; a web page starts only once it can be seen.
 
-## What 0.10.0 already provides
+## What went with 0.11.0
 
-Full-text replacement now ends the active snippet through
-`after_text_replaced`, so Sandhill uses that path for `set_text`. The
-release also keeps read-only completion guards, so the app-driven walk
-uses those where it replaces the upstream snippet session. The rest of
-the completion, snippet and editor changes above still supply Rust hooks
-or rendering the release does not have. The release has no equivalent of
+- **Replacement ranges carried through typing.** The release now carries a
+  completion's range through the edits made while its list is open or its
+  answer is pending (`map_offset` over the changes since the request), so
+  Sandhill's own carrying went, with the typing changes that
+  `src/editor/controller.rs` passed on for it. The release's rule for text
+  typed at a range's two ends is used as it is.
+- **The table's place.** `DataTableEvent::Scroll` gives the offset, the
+  whole size and the size in view, and `scroll_to_offset` goes to a place
+  (#7025). They took the place of `extent_tracked`, `place_tracked` and
+  `scroll_to_place`: `app/src/look/wide.rs` keeps the event's numbers in
+  signals of its own.
+
+## What 0.11.0 already provides
+
+Full-text replacement ends the active snippet through
+`after_text_replaced` (since 0.10.0), so Sandhill uses that path for
+`set_text`. The release also keeps read-only completion guards, so the
+app-driven walk uses those where it replaces the upstream snippet session.
+The rest of the completion, snippet and editor changes above still supply
+Rust hooks or rendering the release does not have. It has no equivalent of
 the code-block and Markdown sizing hooks, the composer's Rust key and
-clipboard hooks, the table focus event, or the table's sideways scroll in
-Rust. The DataTable's own `copy`
-copies its own rectangle. Sandhill still needs the focus event to route
-its table commands separately from the editor and Console. Return to the
-crates.io release once nsh offers the same behavior.
+clipboard hooks, the table's focus event, what an editor keeps when it is
+made again, or the lines and the keeping of its blocks. The DataTable's own
+`copy` copies its own rectangle. Sandhill still needs the focus event to
+route its table commands separately from the editor and Console. Return to
+the crates.io release once nsh offers the same behavior.
