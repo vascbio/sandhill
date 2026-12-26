@@ -1,0 +1,241 @@
+//! Names corrected on the plates after Your samples and Targets were
+//! answered: a tick, a group, a gene's use and the control stay with their
+//! own wells (Juanjose, 2026-12-26).
+
+use std::fs;
+use std::path::PathBuf;
+
+use sandhill_proto::*;
+
+use super::record::{read_analysis, save_plates, save_samples, save_targets};
+
+/// An analysis of two plates, KLK3 and GAPDH, each with the same samples in
+/// the same wells: A1 and B1 the first, A2 and B2 the second.
+pub(super) struct Bench {
+    _dir: tempfile::TempDir,
+    project: PathBuf,
+    edits: QpcrEdits,
+}
+
+impl Bench {
+    pub(super) fn new(samples: &[&str]) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("exports");
+        fs::create_dir(&folder).unwrap();
+        for (gene, base) in [("GAPDH", 18.0), ("KLK3", 25.0)] {
+            let mut csv =
+                String::from(",Well,Fluor,Target,Content,Sample,Biological Set Name,Cq\n");
+            for (i, sample) in samples.iter().enumerate() {
+                for (j, row) in ["A", "B"].iter().enumerate() {
+                    let cq = base + 0.3 * i as f64 + 0.05 * j as f64;
+                    csv += &format!(",{row}{:02},SYBR,{gene},Unkn,{sample},,{cq:.2}\n", i + 1);
+                }
+            }
+            let name = format!("{gene} -  Quantification Cq Results.csv");
+            fs::write(folder.join(name), csv).unwrap();
+        }
+        let parent = dir.path().to_str().unwrap();
+        let project = super::record::create(parent, "bench", &folder).unwrap();
+        let mut bench = Self {
+            _dir: dir,
+            project,
+            edits: QpcrEdits::default(),
+        };
+        bench.plates(true);
+        bench.targets(|_| {});
+        bench.samples(|_| {});
+        bench
+    }
+
+    pub(super) fn analysis(&self) -> GuidedAnalysis {
+        read_analysis(&self.project).unwrap()
+    }
+
+    pub(super) fn qpcr(&self) -> GuidedQpcr {
+        *self.analysis().qpcr.unwrap()
+    }
+
+    fn plates(&mut self, confirm: bool) {
+        let revision = self.qpcr().revision;
+        save_plates(&self.project, revision, self.edits.clone(), confirm).unwrap();
+    }
+
+    /// The wells of these columns named on every plate, or on one.
+    fn name(&mut self, plate: Option<usize>, column: usize, sample: &str) {
+        for (i, id) in self.ids().into_iter().enumerate() {
+            if plate.is_none_or(|p| p == i) {
+                self.edits.wells.push(QpcrWellEdit {
+                    plate: id,
+                    wells: ["A", "B"].map(|r| format!("{r}{column}")).into(),
+                    sample: Some(sample.into()),
+                    target: None,
+                    role: None,
+                    quantity: None,
+                    another_target: false,
+                });
+            }
+        }
+        self.plates(false);
+    }
+
+    /// Another name for a plate's gene.
+    fn gene(&mut self, plate: usize, columns: usize, gene: &str) {
+        let plate = self.ids()[plate].clone();
+        let wells = (1..=columns).flat_map(|c| ["A", "B"].map(|r| format!("{r}{c}")));
+        self.edits.wells.push(QpcrWellEdit {
+            plate,
+            wells: wells.collect(),
+            sample: None,
+            target: Some(gene.into()),
+            role: None,
+            quantity: None,
+            another_target: false,
+        });
+        self.plates(false);
+    }
+
+    fn ids(&self) -> Vec<String> {
+        self.qpcr().plates.iter().map(|p| p.id.clone()).collect()
+    }
+
+    fn targets(&mut self, answer: impl Fn(&mut QpcrTargetChoice)) {
+        let qpcr = self.qpcr();
+        let choices = qpcr.targets.iter().map(|t| {
+            let mut choice = QpcrTargetChoice {
+                target: t.target.clone(),
+                kind: t.kind,
+                efficiency: t.efficiency.clone(),
+            };
+            answer(&mut choice);
+            choice
+        });
+        save_targets(&self.project, qpcr.revision, choices.collect()).unwrap();
+    }
+
+    fn samples(&mut self, answer: impl Fn(&mut ImageSample)) {
+        let qpcr = self.qpcr();
+        let mut samples = qpcr.samples;
+        samples.unit = Some(ImageSampleUnit::IndependentExperiment);
+        samples.rows.iter_mut().for_each(answer);
+        save_samples(&self.project, qpcr.revision, samples).unwrap();
+    }
+
+    /// Every sample with its group, those left out in brackets.
+    fn rows(&self) -> Vec<String> {
+        let rows = self.qpcr().samples.rows.into_iter().map(|r| {
+            let said = format!("{} {}", r.sample, r.factors["group"]);
+            if r.keep { said } else { format!("({said})") }
+        });
+        rows.collect()
+    }
+}
+
+fn leave_out(name: &'static str) -> impl Fn(&mut ImageSample) {
+    move |row| row.keep &= row.sample != name
+}
+
+#[test]
+fn a_sample_left_out_stays_out_when_its_name_is_corrected() {
+    let mut bench = Bench::new(&["Veh_1", "Veh_2", "R1881_1", "R1881_2"]);
+    bench.samples(leave_out("Veh_2"));
+    // One plate, then the other, as a person corrects them.
+    bench.name(Some(0), 2, "Veh_3");
+    assert_eq!(
+        bench.rows(),
+        [
+            "Veh_1 Veh",
+            "(Veh_3 Veh)",
+            "R1881_1 R1881",
+            "R1881_2 R1881",
+            "(Veh_2 Veh)"
+        ]
+    );
+    bench.name(Some(1), 2, "Veh_3");
+    let named = ["Veh_1 Veh", "(Veh_3 Veh)", "R1881_1 R1881", "R1881_2 R1881"];
+    assert_eq!(bench.rows(), named);
+    // The page says so, and Your samples waits to be saved again.
+    let said = bench.qpcr().samples.checks.join("\n");
+    assert!(said.contains("Veh_3"), "{said}");
+    let step = |id| {
+        bench
+            .analysis()
+            .steps
+            .into_iter()
+            .find(|s| s.id == id)
+            .unwrap()
+    };
+    assert_eq!(step(GuidedStepId::Samples).status, GuidedStatus::OutOfDate);
+    // Saved again, there is nothing more to say.
+    bench.plates(true);
+    bench.targets(|_| {});
+    bench.samples(|_| {});
+    assert_eq!(bench.rows(), named);
+    assert!(!bench.qpcr().samples.checks.join("\n").contains("Veh_2"));
+}
+
+#[test]
+fn a_name_emptied_or_doubled_on_the_way_loses_nothing() {
+    let mut bench = Bench::new(&["Veh_1", "Veh_2", "R1881_1", "R1881_2"]);
+    bench.samples(leave_out("Veh_2"));
+    let before = bench.rows();
+    bench.name(None, 2, "");
+    assert_eq!(bench.rows().len(), 3);
+    bench.name(None, 2, "Veh_2");
+    assert_eq!(bench.rows(), before);
+    // Named like another for a moment, then its own name again.
+    bench.name(None, 2, "R1881_2");
+    let said = bench.qpcr().samples.checks.join("\n");
+    assert!(said.contains("R1881_2") && said.contains("Veh_2"), "{said}");
+    bench.name(None, 2, "Veh_2");
+    assert_eq!(bench.rows(), before);
+    // A plate set aside and brought back, with Your samples saved between.
+    for id in bench.ids() {
+        bench.edits.set_aside = vec![id];
+        bench.plates(true);
+        bench.edits.set_aside.clear();
+        bench.plates(true);
+        assert_eq!(bench.rows(), before);
+    }
+}
+
+#[test]
+fn a_group_typed_stays_and_one_read_from_the_name_follows_it() {
+    let mut bench = Bench::new(&["Veh_1", "Veh_2", "R1881_1", "s7"]);
+    bench.samples(|row| {
+        if row.sample == "s7" {
+            row.factors.insert("group".into(), "R1881".into());
+        }
+    });
+    bench.name(None, 4, "s8");
+    bench.name(None, 2, "R1881_4");
+    assert_eq!(
+        bench.rows(),
+        ["Veh_1 Veh", "R1881_4 R1881", "R1881_1 R1881", "s8 R1881"]
+    );
+    // A new name that tells no group leaves the one that is known.
+    bench.name(None, 3, "R1881_1b");
+    assert_eq!(bench.rows()[2], "R1881_1b R1881");
+}
+
+#[test]
+fn a_gene_not_used_stays_so_under_another_name() {
+    let mut bench = Bench::new(&["Veh_1", "Veh_2", "R1881_1", "R1881_2"]);
+    let klk3 = bench
+        .qpcr()
+        .plates
+        .iter()
+        .position(|p| p.wells[0].target == "KLK3");
+    bench.gene(klk3.unwrap(), 1, "KLK2");
+    bench.plates(true);
+    bench.targets(|t| {
+        if t.target == "KLK2" {
+            t.kind = QpcrTargetKind::NotUsed;
+        }
+    });
+    bench.gene(klk3.unwrap(), 1, "KLK2 old primers");
+    let kinds = bench.qpcr().targets.into_iter().map(|t| (t.target, t.kind));
+    let kinds: std::collections::BTreeMap<_, _> = kinds.collect();
+    assert_eq!(kinds["KLK2 old primers"], QpcrTargetKind::NotUsed);
+    assert_eq!(kinds["KLK3"], QpcrTargetKind::Interest);
+    assert_eq!(kinds["GAPDH"], QpcrTargetKind::Reference);
+}

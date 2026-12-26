@@ -2256,6 +2256,14 @@ Q1060; R starts once Replicates and blanks is done).
   chosen and is drawn with it after the comparison, or as the project opens
   when it was closed meanwhile (built with
   `docs/design/done/guide-background-plan.md`, "Old results stay whole").
+- What a person says of a sample in RT-qPCR and Western blot belongs to its
+  wells or its lanes, not to its name: a sample left out stays out, and a
+  group typed stays, when its name is corrected, emptied for a moment or
+  doubled. Your samples then says which names it read anew, and waits for
+  its Continue: Confirm in Lanes no longer settles it by itself. A gene's
+  use, its typed efficiency and a reference gene's tick stay with its wells
+  too. An older analysis whose left-out sample has lost its name says so in
+  Your samples (2026-12-26, after Q1844).
 - Western blot's Normalise table is as wide as its words: every sample and
   group name is whole on one line, and what doesn't fit is reached by
   scrolling the table sideways, as in the other Guides' wide tables. A line

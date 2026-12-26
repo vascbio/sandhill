@@ -385,6 +385,11 @@ pub struct GuidedBlots {
     pub lane_checks: Vec<GuidedCheck>,
     #[serde(default)]
     pub samples: ImageSamples,
+    /// Your samples as last saved, with the lanes of each: what was said
+    /// follows its lanes when a name is corrected. None while only Lanes'
+    /// Confirm has filled the step in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub saved_samples: Vec<crate::bench_samples::BenchSample>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub asks: Vec<BlotAsk>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

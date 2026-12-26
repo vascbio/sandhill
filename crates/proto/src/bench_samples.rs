@@ -1,0 +1,262 @@
+//! What a person said of the samples of an RT-qPCR or a Western blot, and
+//! what follows it through a new name (Juanjose, 2026-12-26).
+//!
+//! A sample's name is typed, corrected and typed again. Its tick, its group
+//! and the choices made for a group belong to the sample itself: to the
+//! wells or the lanes that hold it. So each answer is kept with the places
+//! its samples were in ([`BenchSample`]), and read back by these. It is
+//! always read from the answer as it was given, never from what a change
+//! before left of it, so a name emptied, doubled or typed letter by letter
+//! on the way does no harm.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{BlotLaneHolds, GuidedBlots, GuidedQpcr, ImageComparison, ImageSamples, QpcrRole};
+
+/// A lane as it was on its membrane's pictures.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct BenchLane {
+    /// The pictures the lanes were found on, which tell the membrane.
+    pub on: Vec<String>,
+    /// Degrees they were turned by: edges are told apart only at one turn.
+    #[serde(default)]
+    pub turn: f64,
+    pub left: f64,
+    pub right: f64,
+}
+
+impl BenchLane {
+    /// How much of the narrower lane the two share, from 0 to 1.
+    fn shared(&self, other: &Self) -> f64 {
+        if self.turn != other.turn || !self.on.iter().any(|p| other.on.contains(p)) {
+            return 0.0;
+        }
+        let both = self.right.min(other.right) - self.left.max(other.left);
+        let width = (self.right - self.left).min(other.right - other.left);
+        if width > 0.0 {
+            (both / width).max(0.0)
+        } else {
+            0.0
+        }
+    }
+}
+
+/// A sample as it was when an answer was given.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct BenchSample {
+    pub sample: String,
+    pub keep: bool,
+    /// Its group; its own name when it had none.
+    pub group: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub factors: BTreeMap<String, String>,
+    /// RT-qPCR: its wells, by plate.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub wells: BTreeMap<String, BTreeSet<String>>,
+    /// Western blot: its lanes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lanes: Vec<BenchLane>,
+}
+
+impl BenchSample {
+    /// Whether it is in none of the places a sample can be in.
+    pub fn nowhere(&self) -> bool {
+        self.wells.is_empty() && self.lanes.is_empty()
+    }
+}
+
+/// Which of `then` was in each of the places `now` is in, each once.
+pub fn before<'a>(then: &'a [BenchSample], now: &BenchSample) -> Vec<&'a BenchSample> {
+    let mut found: BTreeSet<usize> = BTreeSet::new();
+    for (plate, wells) in &now.wells {
+        for (i, old) in then.iter().enumerate() {
+            if old.wells.get(plate).is_some_and(|w| !w.is_disjoint(wells)) {
+                found.insert(i);
+            }
+        }
+    }
+    for lane in &now.lanes {
+        // The lane it lies on most, and on by more than half: an edge moved
+        // by hand can reach into its neighbour.
+        let on = |old: &BenchSample| {
+            let each = old.lanes.iter().map(|l| l.shared(lane));
+            each.fold(0.0, f64::max)
+        };
+        let best = then.iter().enumerate().map(|(i, old)| (i, on(old)));
+        let best = best.max_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((i, _)) = best.filter(|(_, shared)| *shared > 0.5) {
+            found.insert(i);
+        }
+    }
+    found.into_iter().map(|i| &then[i]).collect()
+}
+
+/// `then` as it is after an answer about `now`: `now`, and what was said of
+/// places that hold no sample at the moment (a plate set aside, a lane that
+/// isn't used), which may come back.
+pub fn remembered(then: &[BenchSample], now: Vec<BenchSample>) -> Vec<BenchSample> {
+    let mut out = now;
+    let current = out.len();
+    for old in then {
+        let mut rest = old.clone();
+        for sample in &out[..current] {
+            for (plate, wells) in &sample.wells {
+                if let Some(mine) = rest.wells.get_mut(plate) {
+                    mine.retain(|w| !wells.contains(w));
+                }
+            }
+            rest.lanes
+                .retain(|l| sample.lanes.iter().all(|s| s.shared(l) <= 0.5));
+        }
+        rest.wells.retain(|_, wells| !wells.is_empty());
+        if !rest.nowhere() {
+            out.push(rest);
+        }
+    }
+    out
+}
+
+/// What became of a group since an answer named it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GroupNow {
+    /// It is there, under its name.
+    There,
+    /// Its name is there, but none of the samples it had are in it: they are
+    /// in these groups.
+    Others(Vec<String>),
+    /// Its samples are together under another name.
+    Renamed(String),
+    /// None of its samples are compared any more, or they went to more
+    /// groups than one or into one that was there before.
+    Gone,
+}
+
+/// What became of `group`, which an answer given of `then` named. A name
+/// that is still a group's is never taken for another: only when it is gone
+/// does the group's new name stand for it.
+pub fn group_now(then: &[BenchSample], now: &[BenchSample], group: &str) -> GroupNow {
+    // The groups that hold a sample it had, and those that hold another's.
+    let (mut mine, mut others) = (BTreeSet::new(), BTreeSet::new());
+    let mut named = false;
+    for sample in now.iter().filter(|s| s.keep) {
+        named |= sample.group == group;
+        let mut was = before(then, sample);
+        if was.is_empty() {
+            was = then.iter().filter(|o| o.sample == sample.sample).collect();
+        }
+        for old in was.into_iter().filter(|old| old.keep) {
+            let of = if old.group == group {
+                &mut mine
+            } else {
+                &mut others
+            };
+            of.insert(sample.group.as_str());
+        }
+    }
+    if mine.contains(group) || (named && mine.is_empty()) {
+        return GroupNow::There;
+    }
+    if named {
+        return GroupNow::Others(mine.into_iter().map(Into::into).collect());
+    }
+    let was_there = |name: &str| then.iter().any(|old| old.keep && old.group == name);
+    match (mine.pop_first(), mine.is_empty()) {
+        (Some(name), true) if !was_there(name) || !others.contains(name) => {
+            GroupNow::Renamed(name.into())
+        }
+        _ => GroupNow::Gone,
+    }
+}
+
+/// A comparison chosen of `then`, with its groups by their names now. One
+/// that is gone keeps the name it had, which no group answers to.
+pub fn comparison_now(
+    then: &[BenchSample],
+    now: &[BenchSample],
+    mut chosen: ImageComparison,
+) -> ImageComparison {
+    let there: BTreeSet<&str> = now
+        .iter()
+        .filter(|s| s.keep)
+        .map(|s| s.group.as_str())
+        .collect();
+    let follow = |group: &mut String| {
+        if !there.contains(group.as_str())
+            && let GroupNow::Renamed(name) = group_now(then, now, group)
+        {
+            *group = name;
+        }
+    };
+    chosen.reference.iter_mut().for_each(follow);
+    chosen.pairs.iter_mut().flatten().for_each(follow);
+    chosen
+}
+
+/// Your samples' rows, each in the places it has now.
+fn placed(samples: &ImageSamples, place: impl Fn(&mut BenchSample)) -> Vec<BenchSample> {
+    let factor = samples.group_factor.as_deref().unwrap_or("group");
+    let rows = samples.rows.iter().map(|row| {
+        let group = row.factors.get(factor).unwrap_or(&row.sample);
+        let mut sample = BenchSample {
+            sample: row.sample.clone(),
+            keep: row.keep,
+            group: group.clone(),
+            factors: row.factors.clone(),
+            ..BenchSample::default()
+        };
+        place(&mut sample);
+        sample
+    });
+    rows.collect()
+}
+
+impl GuidedQpcr {
+    /// Your samples as they are, with the wells that hold each.
+    pub fn bench_samples(&self) -> Vec<BenchSample> {
+        placed(&self.samples, |sample| {
+            sample.wells =
+                self.wells_of(|well| well.role == QpcrRole::Sample && well.sample == sample.sample);
+        })
+    }
+
+    /// The wells that `held` is true of, by plate.
+    pub fn wells_of(
+        &self,
+        held: impl Fn(&crate::QpcrWell) -> bool,
+    ) -> BTreeMap<String, BTreeSet<String>> {
+        let plates = self.plates.iter().map(|plate| {
+            let wells = plate.wells.iter().filter(|w| held(w));
+            (plate.id.clone(), wells.map(|w| w.well.clone()).collect())
+        });
+        plates
+            .filter(|(_, wells): &(_, BTreeSet<_>)| !wells.is_empty())
+            .collect()
+    }
+}
+
+impl GuidedBlots {
+    /// Your samples as they are, with the lanes that hold each.
+    pub fn bench_samples(&self) -> Vec<BenchSample> {
+        placed(&self.samples, |sample| {
+            sample.lanes = self.lanes_of(&sample.sample);
+        })
+    }
+
+    /// The lanes that hold this sample.
+    pub fn lanes_of(&self, sample: &str) -> Vec<BenchLane> {
+        let each = self.membranes.iter().flat_map(|membrane| {
+            let held = membrane.lanes.iter();
+            let held = held
+                .filter(|lane| lane.holds == BlotLaneHolds::Sample && lane.sample.trim() == sample);
+            held.map(|lane| BenchLane {
+                on: membrane.found_on.clone(),
+                turn: membrane.turn,
+                left: lane.left,
+                right: lane.right,
+            })
+        });
+        each.collect()
+    }
+}

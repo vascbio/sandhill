@@ -1,0 +1,220 @@
+//! Lanes and groups named again after Your samples was saved: a tick, a
+//! group and the control stay with their own lanes, and Your samples is
+//! never settled again without a word (Juanjose, 2026-12-26).
+
+use std::path::PathBuf;
+
+use sandhill_proto::*;
+use serde_json::json;
+
+use super::record::{read_analysis, save_lanes, save_samples};
+
+const SAMPLES: [&str; 6] = ["Veh_1", "R1881_1", "Enza_1", "Veh_2", "R1881_2", "Enza_2"];
+
+/// Two membranes of three lanes, PSA and a stain-free total on each.
+struct Bench {
+    _dir: tempfile::TempDir,
+    project: PathBuf,
+}
+
+impl Bench {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("blots");
+        let (mut pictures, mut membranes) = (Vec::new(), Vec::new());
+        let (mut bands, mut totals) = (Vec::new(), Vec::new());
+        for (i, samples) in SAMPLES.chunks(3).enumerate() {
+            let membrane = i + 1;
+            let file = |shows: &str| format!("data/blot{membrane}_{shows}.tif");
+            for (shows, role) in [("PSA", "interest"), ("StainFree", "loading-total")] {
+                pictures.push(json!({
+                    "id": file(shows), "file": file(shows), "sha256": "0".repeat(64),
+                    "width": 600, "height": 400, "stored_bits": 16, "colour": "grey",
+                    "compression": "none", "brightest": 41260.0, "saturated": 0, "role": role,
+                    "membrane": membrane, "protein": (role == "interest").then_some("PSA")
+                }));
+            }
+            let mut lanes = Vec::new();
+            for (lane, sample) in samples.iter().enumerate() {
+                let left = 60.0 + 160.0 * lane as f64;
+                lanes.push(json!({
+                    "left": left, "right": left + 120.0, "holds": "sample", "sample": sample
+                }));
+                let volume = 1e6 * (1 + lane + 3 * i) as f64;
+                bands.push(json!({
+                    "picture": file("PSA"), "band": 0, "lane": lane, "top": 180.0,
+                    "bottom": 210.0, "peak": 195.0, "volume": volume, "raw": volume,
+                    "background": 0.0, "pixels": 3600, "saturated": 0, "faint": false
+                }));
+                totals.push(json!({"picture": file("StainFree"), "lane": lane, "volume": 1e6}));
+            }
+            membranes.push(json!({
+                "membrane": membrane, "found_on": [file("StainFree")], "lanes": lanes,
+                "found": 3, "confirmed": i == 0
+            }));
+        }
+        let record = json!({
+            "version": 1, "kind": "western-blot", "language": "r", "name": "PSA blots",
+            "inputs": [],
+            "blots": {
+                "revision": 1, "sources": [], "pictures": pictures, "membranes": membranes,
+                "bands": bands, "totals": totals
+            },
+            "steps": [{"id": "blots", "status": "done"}]
+        });
+        let mut analysis: GuidedAnalysis = serde_json::from_value(record).unwrap();
+        analysis.add_missing_steps();
+        let file = project.join(GUIDED_RECORD);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, serde_json::to_vec(&analysis).unwrap()).unwrap();
+        let bench = Self { _dir: dir, project };
+        // "Confirm the Lanes and Samples" fills Your samples in the first time.
+        bench.lanes(2, true, |_| {});
+        assert_eq!(bench.status(GuidedStepId::Samples), GuidedStatus::Done);
+        bench
+    }
+
+    fn analysis(&self) -> GuidedAnalysis {
+        read_analysis(&self.project).unwrap()
+    }
+
+    fn blots(&self) -> GuidedBlots {
+        *self.analysis().blots.unwrap()
+    }
+
+    fn status(&self, id: GuidedStepId) -> GuidedStatus {
+        let steps = self.analysis().steps;
+        steps.iter().find(|s| s.id == id).unwrap().status
+    }
+
+    fn lanes(&self, membrane: u32, confirm: bool, change: impl Fn(&mut Vec<BlotLane>)) {
+        let blots = self.blots();
+        let on = blots.membranes.iter().find(|m| m.membrane == membrane);
+        let mut lanes = on.unwrap().lanes.clone();
+        change(&mut lanes);
+        let revision = blots.revision;
+        save_lanes(
+            &self.project,
+            revision,
+            membrane,
+            lanes,
+            Vec::new(),
+            confirm,
+        )
+        .unwrap();
+    }
+
+    fn samples(&self, answer: impl Fn(&mut ImageSample)) {
+        let blots = self.blots();
+        let mut samples = blots.samples;
+        samples.rows.iter_mut().for_each(answer);
+        save_samples(&self.project, blots.revision, samples).unwrap();
+    }
+
+    /// Every sample with its group, those left out in brackets.
+    fn rows(&self) -> Vec<String> {
+        let rows = self.blots().samples.rows.into_iter().map(|r| {
+            let said = format!("{} {}", r.sample, r.factors["group"]);
+            if r.keep { said } else { format!("({said})") }
+        });
+        rows.collect()
+    }
+
+    fn said(&self) -> String {
+        self.blots().samples.checks.join("\n")
+    }
+}
+
+type Change<'a> = &'a dyn Fn(&mut Vec<BlotLane>);
+
+fn named(lane: usize, name: &'static str) -> impl Fn(&mut Vec<BlotLane>) {
+    move |lanes| lanes[lane].sample = name.into()
+}
+
+fn regrouped(from: &'static str, to: &'static str) -> impl Fn(&mut ImageSample) {
+    move |row| {
+        let group = row.factors.get_mut("group").unwrap();
+        if group == from {
+            *group = to.into();
+        }
+    }
+}
+
+#[test]
+fn a_lane_left_out_stays_out_and_its_new_name_waits_for_the_person() {
+    let bench = Bench::new();
+    bench.samples(|row| row.keep &= row.sample != "Enza_2");
+    let before = bench.rows();
+    // Confirmed again as it is, Your samples stands.
+    bench.lanes(2, true, |_| {});
+    assert_eq!(bench.status(GuidedStepId::Samples), GuidedStatus::Done);
+    assert_eq!(bench.rows(), before);
+
+    // A new name that tells no group or experiment leaves those known.
+    bench.lanes(2, true, named(2, "Enza_2b"));
+    let last = bench.blots().samples.rows.pop().unwrap();
+    assert_eq!(last.factors["experiment"], "2");
+    assert_eq!(bench.rows()[5], "(Enza_2b Enza)");
+
+    bench.lanes(2, true, named(2, "Enza_3"));
+    let now = [
+        "Veh_1 Veh",
+        "R1881_1 R1881",
+        "Enza_1 Enza",
+        "Veh_2 Veh",
+        "R1881_2 R1881",
+    ];
+    assert_eq!(bench.rows()[..5], now);
+    assert_eq!(bench.rows()[5], "(Enza_3 Enza)");
+    assert!(bench.said().contains("Enza_3 (Enza_2)"), "{}", bench.said());
+    assert_eq!(bench.status(GuidedStepId::Samples), GuidedStatus::OutOfDate);
+    bench.samples(|_| {});
+    assert_eq!(bench.status(GuidedStepId::Samples), GuidedStatus::Done);
+    assert_eq!(
+        (bench.rows()[5].as_str(), bench.said().as_str()),
+        ("(Enza_3 Enza)", "")
+    );
+}
+
+#[test]
+fn a_lane_emptied_doubled_moved_or_not_used_for_a_moment_loses_nothing() {
+    let bench = Bench::new();
+    bench.samples(|row| {
+        row.keep &= row.sample != "Enza_2";
+        regrouped("Veh", "Vehicle")(row);
+    });
+    let before = bench.rows();
+    let on_the_way: [Change; 4] = [
+        &named(2, ""),
+        &named(2, "Veh_2"),
+        &|lanes| lanes[2].holds = BlotLaneHolds::NotUsed,
+        &|lanes| {
+            // A lane missed at the left, and an edge drawn into the next lane.
+            lanes.insert(
+                0,
+                BlotLane {
+                    left: 0.0,
+                    right: 50.0,
+                    sample: "New_1".into(),
+                    ..BlotLane::default()
+                },
+            );
+            lanes[3].left -= 50.0;
+        },
+    ];
+    for change in on_the_way {
+        let lanes = bench.blots().membranes[1].lanes.clone();
+        bench.lanes(2, false, change);
+        assert_ne!(bench.rows(), before);
+        bench.lanes(2, false, |now| *now = lanes.clone());
+        assert_eq!(bench.rows(), before);
+    }
+    // The lanes found again have no names, and are typed one after another.
+    bench.lanes(2, false, |lanes| {
+        lanes.iter_mut().for_each(|l| l.sample.clear())
+    });
+    for (lane, name) in SAMPLES[3..].iter().enumerate() {
+        bench.lanes(2, false, named(lane, name));
+    }
+    assert_eq!(bench.rows(), before);
+}

@@ -15,8 +15,8 @@ use sandhill_proto::{
 
 use super::expression::{Measured, genorm, relative_expression, shifts};
 use super::record::{
-    advance, and_list, done, downstream, index, number, qpcr_mut, read_analysis, revision,
-    write_table,
+    advance, and_list, done, downstream, index, number, qpcr_mut, read_analysis, remember_targets,
+    revision, write_table,
 };
 use crate::quick::guided;
 
@@ -577,6 +577,7 @@ pub(crate) fn save_references(
     let method = methods(&refs, qpcr);
     let checks = refs.checks.clone();
     qpcr.references = Some(refs);
+    remember_targets(qpcr);
     let step = &mut analysis.steps[at];
     step.checks = checks.clone();
     step.sentence = Some(sentence);

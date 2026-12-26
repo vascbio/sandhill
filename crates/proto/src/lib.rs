@@ -9,6 +9,7 @@
 
 mod atac;
 mod bench_design;
+pub mod bench_samples;
 mod blots;
 mod bounded;
 mod cellmap;

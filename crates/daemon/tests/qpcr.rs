@@ -576,6 +576,145 @@ fn named_plate(folder: &Path, name: &str, samples: &[(&str, f64)], later: [(&str
     .unwrap();
 }
 
+/// A sample left out in Your samples whose name is then corrected on its
+/// plate: R's numbers are of the others alone, before and after, as R's own
+/// t-test has them (Juanjose, 2026-12-26).
+#[tokio::test]
+async fn a_sample_left_out_is_in_none_of_rs_numbers_under_another_name() {
+    let root = common::tempdir().unwrap();
+    let exports = root.path().join("exports");
+    fs::create_dir(&exports).unwrap();
+    let samples = [
+        ("Veh_1", 28.0),
+        ("Veh_2", 28.2),
+        ("Veh_3", 28.1),
+        ("R1881_1", 23.1),
+        ("R1881_2", 23.3),
+        ("R1881_3", 23.0),
+        ("R1881_4", 27.0),
+    ];
+    // Another GAPDH in each sample, so that no two differ by the same.
+    named_plate(
+        &exports,
+        "plate1",
+        &samples,
+        [("KLK3", 0.0), ("GAPDH", 0.0)],
+    );
+    let file = exports.join("plate1 -  Quantification Cq Results.csv");
+    let uneven = fs::read_to_string(&file).unwrap().replace(
+        "E02,SYBR,GAPDH,Unkn-2,Veh_2,,21.22",
+        "E02,SYBR,GAPDH,Unkn-2,Veh_2,,21.58",
+    );
+    fs::write(&file, uneven.replace(",16.10,", ",16.40,")).unwrap();
+    let (client, _child) = daemon(root.path()).await;
+    let parent = root.path().join("analyses");
+    fs::create_dir(&parent).unwrap();
+    let project: String = client
+        .call(Call::CreateQpcr {
+            parent: parent.to_string_lossy().into_owned(),
+            name: "One left out".into(),
+            folder: exports.to_string_lossy().into_owned(),
+        })
+        .await
+        .unwrap();
+    let plates = async |edits: QpcrEdits| -> GuidedQpcr {
+        let read = Call::ReadQpcr {
+            project: project.clone(),
+        };
+        let qpcr: GuidedQpcr = client.call(read).await.unwrap();
+        let call = Call::SaveQpcrPlates {
+            project: project.clone(),
+            revision: qpcr.revision,
+            edits,
+            confirm: true,
+        };
+        client.call(call).await.unwrap()
+    };
+    // Every step to Reference genes, whose table R reads.
+    let settled = async |answer: fn(&mut ImageSample)| -> String {
+        let read = Call::ReadQpcr {
+            project: project.clone(),
+        };
+        let mut qpcr: GuidedQpcr = client.call(read).await.unwrap();
+        let targets = qpcr.targets.iter().map(|t| QpcrTargetChoice {
+            target: t.target.clone(),
+            kind: t.kind,
+            efficiency: QpcrEfficiency::Assumed,
+        });
+        let call = Call::SaveQpcrTargets {
+            project: project.clone(),
+            revision: qpcr.revision,
+            targets: targets.collect(),
+        };
+        qpcr = client.call(call).await.unwrap();
+        qpcr.samples.unit = Some(ImageSampleUnit::IndependentExperiment);
+        qpcr.samples.rows.iter_mut().for_each(answer);
+        let call = Call::SaveQpcrSamples {
+            project: project.clone(),
+            revision: qpcr.revision,
+            samples: qpcr.samples,
+        };
+        qpcr = client.call(call).await.unwrap();
+        let call = Call::SaveQpcrWells {
+            project: project.clone(),
+            revision: qpcr.revision,
+            left_out: Vec::new(),
+            confirm: true,
+        };
+        qpcr = client.call(call).await.unwrap();
+        let call = Call::SaveQpcrReferences {
+            project: project.clone(),
+            revision: qpcr.revision,
+            used: None,
+            confirm: true,
+        };
+        let _: GuidedQpcr = client.call(call).await.unwrap();
+        fs::read_to_string(Path::new(&project).join(QPCR_SAMPLES)).unwrap()
+    };
+    let edits = plates(QpcrEdits::default()).await.edits;
+    let before = settled(|row| row.keep = row.sample != "R1881_4").await;
+    let mut edits = edits;
+    edits.wells.push(QpcrWellEdit {
+        plate: format!("data/{}", file.file_name().unwrap().to_string_lossy()),
+        wells: ["A7", "B7", "C7", "D7", "E7", "F7"]
+            .map(String::from)
+            .into(),
+        sample: Some("R1881_5".into()),
+        target: None,
+        role: None,
+        quantity: None,
+        another_target: false,
+    });
+    plates(edits).await;
+    let after = settled(|_| {}).await;
+    assert!(
+        !after.contains("R1881_5") && !after.contains("R1881_4"),
+        "{after}"
+    );
+    assert_eq!(after, before);
+
+    fs::write(root.path().join("samples.tsv"), &after).unwrap();
+    let code = r#"
+invisible(sandhill_quick(list(action = "load", file = "samples.tsv", name = "qpcr_samples")))
+r <- sandhill_quick(list(action = "qpcr_compare", table = "qpcr_samples",
+  settings = list(output = "folds", file = file.path(getwd(), "results", "folds.tsv"),
+                  comparison = list(test = "automatic", reference = "Veh", pairs = list(), adjustment = "holm"),
+                  group_levels = list("Veh", "R1881"))))
+# The wells read again from the machine's own file, without R1881_4's.
+wells <- read.csv(file.path("exports", "plate1 -  Quantification Cq Results.csv"))
+wells <- wells[wells$Content != "NTC" & wells$Sample != "R1881_4", ]
+cq <- tapply(as.numeric(wells$Cq), list(wells$Sample, wells$Target), mean)
+doublings <- cq[, "GAPDH"] - cq[, "KLK3"]
+own <- stats::t.test(doublings[c("R1881_1", "R1881_2", "R1881_3")], doublings[c("Veh_1", "Veh_2", "Veh_3")])
+row <- r$facts$rows
+stopifnot(nrow(row) == 1L, own$p.value > 0, abs(row$p - own$p.value) < 1e-9,
+          abs(row$doublings - (own$estimate[[1L]] - own$estimate[[2L]])) < 1e-9,
+          any(grepl("3 samples in each group", r$sentence, fixed = TRUE)) ||
+          any(grepl("3 samples", unlist(lapply(r$checks, `[[`, "text")), fixed = TRUE)))
+"#;
+    crate::qpcr_r::run_r(root.path(), code, "one sample left out");
+}
+
 /// Q1161: KLK3 and GAPDH each on two plates, Veh_1 and R1881_1 on both,
 /// plate 2 planted 0.4 cycles later for KLK3 and 0.2 for GAPDH. Your
 /// plates ties them, says so, and writes calibration.tsv; switched off,

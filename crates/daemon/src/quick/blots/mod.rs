@@ -7,6 +7,8 @@
 
 mod figure;
 mod linear;
+#[cfg(test)]
+mod named_tests;
 mod names;
 mod normalise;
 mod plan;

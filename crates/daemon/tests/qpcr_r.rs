@@ -31,7 +31,7 @@ fn rscript() -> PathBuf {
 
 /// Runs `code` after the templates are defined, in `folder`; `None` with
 /// a message when R or a package is missing.
-fn run_r(folder: &Path, code: &str, test: &str) -> Option<String> {
+pub fn run_r(folder: &Path, code: &str, test: &str) -> Option<String> {
     std::fs::write(folder.join("quick.R"), sandhill_daemon::quick::run::SCRIPT).unwrap();
     let empty = folder.join("no-user-library");
     std::fs::create_dir_all(&empty).unwrap();

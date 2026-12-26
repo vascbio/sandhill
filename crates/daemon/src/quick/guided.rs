@@ -736,6 +736,7 @@ pub fn read(project: &Path) -> Result<GuidedAnalysis> {
     let mut seen = HashSet::new();
     analysis.steps.retain(|step| seen.insert(step.id));
     super::blots::one_control(&mut analysis);
+    super::bench_samples::left_out_before(&mut analysis);
     if analysis.kind == GuidedKind::Immunofluorescence
         && let Some(step) = analysis
             .steps

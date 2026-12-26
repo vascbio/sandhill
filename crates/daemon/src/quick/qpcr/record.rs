@@ -9,9 +9,10 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
+use sandhill_proto::bench_samples::{BenchSample, remembered};
 use sandhill_proto::*;
 
-use super::super::guided;
+use super::super::{bench_samples, guided};
 use super::checks::{self, MELT, median, plate_name};
 use super::{calibrate, plan, read, standards};
 
@@ -325,6 +326,7 @@ fn one_spelling(plates: &mut [QpcrPlate], changed: &Changed) -> Vec<(String, Vec
 /// person's answers: the plates, Your plates' checks, wells of another
 /// target, the targets, the samples and Replicates and blanks.
 fn rebuild(base: &Path, qpcr: &mut GuidedQpcr) -> Result<Changed> {
+    remember_older(qpcr);
     let mut plates = read_plates(base, &qpcr.sources)?;
     plates.retain(|p| !qpcr.edits.set_aside.contains(&p.id));
     ensure!(
@@ -992,51 +994,126 @@ fn update_targets(qpcr: &mut GuidedQpcr) {
             }
         }
     }
-    let saved: HashMap<String, QpcrTarget> = std::mem::take(&mut qpcr.targets)
-        .into_iter()
-        .map(|t| (t.target.clone(), t))
-        .collect();
-    qpcr.targets = names
-        .into_iter()
-        .map(|name| {
-            let fit = points.get(&name).and_then(|p| standards::fit(p));
-            let (n, samples) = wells.remove(&name).unwrap_or_default();
-            match saved.get(&name) {
-                Some(t) => QpcrTarget {
-                    standards: fit,
-                    wells: n,
-                    samples: samples.len() as u32,
-                    efficiency: match (&t.efficiency, &t.standards) {
-                        // Standards gone (a change to the wells): back to 100%.
-                        (QpcrEfficiency::Standards, _)
-                            if points.get(&name).and_then(|p| standards::fit(p)).is_none() =>
-                        {
-                            QpcrEfficiency::Assumed
-                        }
-                        (e, _) => e.clone(),
-                    },
-                    ..t.clone()
-                },
-                None => QpcrTarget {
-                    kind: if qpcr_reference_guess(&name) {
-                        QpcrTargetKind::Reference
-                    } else {
-                        QpcrTargetKind::Interest
-                    },
-                    guessed: true,
-                    efficiency: if fit.is_some() {
-                        QpcrEfficiency::Standards
-                    } else {
-                        QpcrEfficiency::Assumed
-                    },
-                    standards: fit,
-                    wells: n,
-                    samples: samples.len() as u32,
-                    target: name,
-                },
+    let mut ticked = Vec::new();
+    let targets = names.into_iter().map(|name| {
+        let fit = points.get(&name).and_then(|p| standards::fit(p));
+        let (n, samples) = wells.remove(&name).unwrap_or_default();
+        let held = target_wells(qpcr, &name);
+        let was = target_said(&qpcr.saved_targets, &name, &held);
+        if was.is_some_and(|said| said.ticked == Some(true)) {
+            ticked.push(name.clone());
+        }
+        let guess = |name: &str| {
+            if qpcr_reference_guess(name) {
+                QpcrTargetKind::Reference
+            } else {
+                QpcrTargetKind::Interest
             }
+        };
+        QpcrTarget {
+            // A use that only its old name gave is what the new one gives.
+            kind: match was {
+                Some(said) if said.target == name || said.kind != guess(&said.target) => said.kind,
+                _ => guess(&name),
+            },
+            guessed: was.is_none(),
+            efficiency: match was.map(|said| &said.efficiency) {
+                // Standards gone (a change to the wells): back to 100%.
+                Some(QpcrEfficiency::Standards) if fit.is_none() => QpcrEfficiency::Assumed,
+                Some(said) => said.clone(),
+                None if fit.is_some() => QpcrEfficiency::Standards,
+                None => QpcrEfficiency::Assumed,
+            },
+            standards: fit,
+            wells: n,
+            samples: samples.len() as u32,
+            target: name,
+        }
+    });
+    qpcr.targets = targets.collect();
+    let chosen = qpcr.references.as_mut().and_then(|r| r.chosen.as_mut());
+    if let Some(chosen) = chosen
+        && qpcr.saved_targets.iter().any(|said| said.ticked.is_some())
+    {
+        *chosen = ticked;
+    }
+}
+
+/// The wells of a target: its samples' and its standards'.
+fn target_wells(qpcr: &GuidedQpcr, target: &str) -> BTreeMap<String, BTreeSet<String>> {
+    qpcr.wells_of(|well| {
+        well.target == target && matches!(well.role, QpcrRole::Sample | QpcrRole::Standard)
+    })
+}
+
+/// What was said of the target in these wells. Of two made one it is what
+/// was said of the one named like it; without one, only what was said of
+/// both.
+fn target_said<'a>(
+    said: &'a [QpcrTargetSaid],
+    name: &str,
+    wells: &BTreeMap<String, BTreeSet<String>>,
+) -> Option<&'a QpcrTargetSaid> {
+    let shares = |said: &&QpcrTargetSaid| {
+        let mut plates = said.wells.iter();
+        plates.any(|(plate, mine)| wells.get(plate).is_some_and(|w| !w.is_disjoint(mine)))
+    };
+    let was: Vec<&QpcrTargetSaid> = said.iter().filter(shares).collect();
+    let alike = |said: &&QpcrTargetSaid| said.target == name;
+    if let Some(same) = was.iter().copied().find(alike) {
+        return Some(same);
+    }
+    let Some(&first) = was.first() else {
+        return said.iter().find(alike);
+    };
+    let agree = |said: &&QpcrTargetSaid| {
+        (said.kind, &said.efficiency, said.ticked) == (first.kind, &first.efficiency, first.ticked)
+    };
+    was.iter().all(agree).then_some(first)
+}
+
+/// Targets as they are now are what the person said of them. What was said
+/// of wells that no target has now (a plate set aside) stays beside it.
+pub(super) fn remember_targets(qpcr: &mut GuidedQpcr) {
+    let references = qpcr.references.as_ref();
+    let chosen = references.and_then(|r| r.chosen.as_ref());
+    let targets = qpcr.targets.iter().filter(|t| !t.guessed);
+    let mut said: Vec<QpcrTargetSaid> = targets
+        .map(|t| QpcrTargetSaid {
+            target: t.target.clone(),
+            kind: t.kind,
+            efficiency: t.efficiency.clone(),
+            ticked: chosen
+                .filter(|_| t.kind == QpcrTargetKind::Reference)
+                .map(|c| c.contains(&t.target)),
+            wells: target_wells(qpcr, &t.target),
         })
         .collect();
+    let holds = |role| matches!(role, QpcrRole::Sample | QpcrRole::Standard);
+    let held = qpcr.wells_of(|w| !w.target.is_empty() && holds(w.role));
+    for mut old in std::mem::take(&mut qpcr.saved_targets) {
+        for (plate, wells) in &mut old.wells {
+            if let Some(held) = held.get(plate) {
+                wells.retain(|w| !held.contains(w));
+            }
+        }
+        old.wells.retain(|_, wells| !wells.is_empty());
+        if !old.wells.is_empty() {
+            said.push(old);
+        }
+    }
+    qpcr.saved_targets = said;
+}
+
+/// An analysis from before answers were kept with their wells: they are
+/// taken as they stand, before anything is read or named again.
+fn remember_older(qpcr: &mut GuidedQpcr) {
+    if qpcr.saved_targets.is_empty() {
+        remember_targets(qpcr);
+    }
+    if qpcr.saved_samples.is_empty() && qpcr.samples.unit.is_some() {
+        qpcr.saved_samples = qpcr.bench_samples();
+    }
 }
 
 /// "Veh_1" is group Veh; "siLUC-rep5" is siLUC; a name with no number at
@@ -1083,46 +1160,41 @@ fn update_samples(qpcr: &mut GuidedQpcr) {
             }
         }
     }
-    let mut previous: HashMap<String, ImageSample> = std::mem::take(&mut qpcr.samples.rows)
+    let now: Vec<BenchSample> = names
         .into_iter()
-        .map(|r| (r.sample.clone(), r))
+        .map(|sample| BenchSample {
+            wells: qpcr.wells_of(|w| w.role == QpcrRole::Sample && w.sample == sample),
+            sample,
+            ..BenchSample::default()
+        })
         .collect();
+    let guess = |name: &str, sample: &BenchSample| {
+        let mut factors = BTreeMap::new();
+        match experiment.get(&sample.sample) {
+            Some(e) => {
+                let group = name
+                    .strip_suffix(e.as_str())
+                    .map(str::trim)
+                    .filter(|g| !g.is_empty())
+                    .map_or_else(|| group_of(name), str::to_string);
+                factors.insert("group".to_string(), group);
+                factors.insert("experiment".to_string(), e.clone());
+            }
+            None => {
+                factors.insert("group".to_string(), group_of(name));
+            }
+        }
+        factors
+    };
     // Until Your samples is saved, its guesses follow the names as they
     // are now (a swap changes every one of them).
     let fresh = qpcr.samples.unit.is_none();
-    qpcr.samples.rows = names
-        .into_iter()
-        .map(|sample| {
-            let (fields, usable) = counts.get(&sample).copied().unwrap_or_default();
-            let mut row = previous.remove(&sample).unwrap_or_else(|| {
-                let mut factors = BTreeMap::new();
-                match experiment.get(&sample) {
-                    Some(e) => {
-                        let group = sample
-                            .strip_suffix(e.as_str())
-                            .map(str::trim)
-                            .filter(|g| !g.is_empty())
-                            .map_or_else(|| group_of(&sample), str::to_string);
-                        factors.insert("group".to_string(), group);
-                        factors.insert("experiment".to_string(), e.clone());
-                    }
-                    None => {
-                        factors.insert("group".to_string(), group_of(&sample));
-                    }
-                }
-                ImageSample {
-                    sample: sample.clone(),
-                    fields,
-                    usable_fields: usable,
-                    keep: true,
-                    factors,
-                }
-            });
-            row.fields = fields;
-            row.usable_fields = usable;
-            row
-        })
-        .collect();
+    let said = &qpcr.saved_samples;
+    let (mut rows, notes) = bench_samples::rows(said, &now, guess, bench_samples::WELLS);
+    for row in &mut rows {
+        (row.fields, row.usable_fields) = counts.get(&row.sample).copied().unwrap_or_default();
+    }
+    qpcr.samples.rows = rows;
     if fresh {
         qpcr.samples.group_factor = None;
         qpcr.samples.batch_factor = None;
@@ -1145,6 +1217,7 @@ fn update_samples(qpcr: &mut GuidedQpcr) {
         }
     }
     sample_checks(&mut qpcr.samples);
+    qpcr.samples.checks.splice(0..0, notes);
 }
 
 fn sample_checks(samples: &mut ImageSamples) {
@@ -1261,7 +1334,14 @@ pub(crate) fn read_project(project: &Path) -> Result<GuidedQpcr> {
     if analysis_planned(project) {
         qpcr.planned = plan::read_layout(project);
     }
+    let before = qpcr.samples.rows.clone();
     rebuild(&data(project), qpcr)?;
+    let said = |rows: &[ImageSample]| -> Vec<(String, bool, BTreeMap<String, String>)> {
+        let each = rows.iter();
+        each.map(|r| (r.sample.clone(), r.keep, r.factors.clone()))
+            .collect()
+    };
+    let other_samples = said(&before) != said(&qpcr.samples.rows);
     if !qpcr.raw_curves.is_empty() {
         write_rdes(project, qpcr)?;
         qpcr.plate_checks.extend(rdes_checks(qpcr));
@@ -1275,6 +1355,11 @@ pub(crate) fn read_project(project: &Path) -> Result<GuidedQpcr> {
             step.outputs.retain(|o| !o.ends_with(".rdes.tsv"));
             step.outputs.extend(curves);
         }
+    }
+    // The files name other samples than before: what was made of the ones
+    // there were is out of date, from Your samples on.
+    if other_samples && let Ok(at) = index(&analysis, GuidedStepId::Samples) {
+        downstream(&mut analysis, at - 1);
     }
     advance(project, analysis)
 }
@@ -1493,6 +1578,7 @@ pub(crate) fn save_targets(
         target.efficiency = choice.efficiency.clone();
         target.guessed = false;
     }
+    remember_targets(qpcr);
     qpcr.checks = Some(checks::run(
         &qpcr.plates,
         &qpcr.targets,
@@ -1578,6 +1664,7 @@ pub(crate) fn save_samples(
     ensure!(samples.unit.is_some(), "Choose what one sample is.");
     samples.table = None;
     qpcr.samples = samples;
+    qpcr.saved_samples = remembered(&qpcr.saved_samples, qpcr.bench_samples());
     update_samples(qpcr);
     write_sample_groups(project, qpcr)?;
     qpcr.checks = Some(checks::run(

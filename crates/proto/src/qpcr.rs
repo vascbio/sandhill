@@ -530,6 +530,20 @@ pub struct QpcrTargetChoice {
     pub efficiency: QpcrEfficiency,
 }
 
+/// A target as the person last answered for it, with its wells: they tell
+/// it when it has another name (Juanjose, 2026-12-26).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QpcrTargetSaid {
+    pub target: String,
+    pub kind: QpcrTargetKind,
+    pub efficiency: QpcrEfficiency,
+    /// A reference gene's tick, once Reference genes' were chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticked: Option<bool>,
+    /// By plate.
+    pub wells: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+}
+
 /// A well left out, with the person's reason.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QpcrLeftOut {
@@ -726,6 +740,12 @@ pub struct GuidedQpcr {
     pub targets: Vec<QpcrTarget>,
     #[serde(default)]
     pub samples: ImageSamples,
+    /// Targets and Your samples as last saved, with the wells of each: what
+    /// was said follows its wells when a name is corrected.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub saved_targets: Vec<QpcrTargetSaid>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub saved_samples: Vec<crate::bench_samples::BenchSample>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<QpcrLeftOut>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -22,3 +22,6 @@ pub(crate) use record::{
     add_exports, create, find, read_project, save_plates, save_samples, save_targets, save_wells,
 };
 pub(crate) use reference::{control_guess, save_references};
+
+#[cfg(test)]
+mod named_tests;

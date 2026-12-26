@@ -9,6 +9,7 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
+use sandhill_proto::bench_samples::{BenchSample, remembered};
 use sandhill_proto::{
     BLOT_DISPLAY_WARNING, BLOTS_BANDS, BLOTS_LANES, BLOTS_PICTURES, BLOTS_PROFILES,
     BLOTS_SAMPLE_GROUPS, BlotAside, BlotAsk, BlotBackground, BlotBand, BlotEdits, BlotFix,
@@ -20,7 +21,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{names, plan};
-use crate::quick::guided;
+use crate::quick::{bench_samples, guided};
 
 const DISPLAY: &str = ".sandhill/blots/display";
 
@@ -1233,40 +1234,33 @@ fn update_samples(blots: &mut GuidedBlots) {
             *lanes.entry(s.to_string()).or_default() += 1;
         }
     }
-    let mut previous: HashMap<String, ImageSample> = std::mem::take(&mut blots.samples.rows)
+    let now: Vec<BenchSample> = names
         .into_iter()
-        .map(|r| (r.sample.clone(), r))
-        .collect();
-    let fresh = blots.samples.unit.is_none();
-    blots.samples.rows = names
-        .into_iter()
-        .map(|sample| {
-            let n = lanes.get(&sample).copied().unwrap_or(0);
-            let mut row = previous
-                .remove(&sample)
-                .filter(|_| !fresh)
-                .unwrap_or_else(|| {
-                    // Phase 5: the loading order's group, else a guess.
-                    let (group, experiment) = plan::factors(&blots.planned, &sample)
-                        .unwrap_or_else(|| group_and_experiment(&sample));
-                    let mut factors = BTreeMap::new();
-                    factors.insert("group".to_string(), group);
-                    if let Some(e) = experiment {
-                        factors.insert("experiment".to_string(), e);
-                    }
-                    ImageSample {
-                        sample: sample.clone(),
-                        fields: n,
-                        usable_fields: n,
-                        keep: true,
-                        factors,
-                    }
-                });
-            row.fields = n;
-            row.usable_fields = n;
-            row
+        .map(|sample| BenchSample {
+            lanes: blots.lanes_of(&sample),
+            sample,
+            ..BenchSample::default()
         })
         .collect();
+    let guess = |name: &str, _: &BenchSample| {
+        // Phase 5: the loading order's group, else a guess.
+        let (group, experiment) =
+            plan::factors(&blots.planned, name).unwrap_or_else(|| group_and_experiment(name));
+        let mut factors = BTreeMap::from([("group".to_string(), group)]);
+        factors.extend(experiment.map(|e| ("experiment".to_string(), e)));
+        factors
+    };
+    // Until the person has saved Your samples, its guesses follow the names
+    // as they are now.
+    let fresh = blots.saved_samples.is_empty();
+    let said = &blots.saved_samples;
+    let (mut rows, notes) = bench_samples::rows(said, &now, guess, bench_samples::LANES);
+    for row in &mut rows {
+        row.fields = lanes.get(&row.sample).copied().unwrap_or(0);
+        row.usable_fields = row.fields;
+    }
+    blots.samples.rows = rows;
+    blots.samples.checks = notes;
     if fresh {
         let groups: BTreeSet<&String> = blots
             .samples
@@ -1281,6 +1275,30 @@ fn update_samples(blots: &mut GuidedBlots) {
             .iter()
             .any(|r| r.factors.contains_key("experiment"))
             .then(|| "experiment".to_string());
+    }
+}
+
+/// An analysis from before answers were kept with their lanes: they are
+/// taken as they stand, before a lane is named or found again. Lanes'
+/// Confirm fills the step in too, with each sample in and in its name's
+/// group: that is nothing the person said.
+fn remember_older(blots: &mut GuidedBlots) {
+    if !blots.saved_samples.is_empty() || blots.samples.unit.is_none() {
+        return;
+    }
+    let mut guessed = GuidedBlots {
+        membranes: blots.membranes.clone(),
+        planned: blots.planned.clone(),
+        ..GuidedBlots::default()
+    };
+    update_samples(&mut guessed);
+    let said = |rows: &[ImageSample]| -> BTreeMap<String, (bool, BTreeMap<String, String>)> {
+        let each = rows.iter();
+        each.map(|r| (r.sample.clone(), (r.keep, r.factors.clone())))
+            .collect()
+    };
+    if said(&guessed.samples.rows) != said(&blots.samples.rows) {
+        blots.saved_samples = blots.bench_samples();
     }
 }
 
@@ -1579,6 +1597,7 @@ pub(crate) fn save_blots(
     revision(&analysis, expected)?;
     let at = index(&analysis, GuidedStepId::Blots)?;
     let blots = blots_mut(&mut analysis);
+    remember_older(blots);
     let changed = blots.edits != edits;
     blots.edits = edits;
     apply(blots);
@@ -1678,6 +1697,7 @@ pub(crate) fn find_lanes(
     );
     let at = index(&analysis, GuidedStepId::Lanes)?;
     let blots = blots_mut(&mut analysis);
+    remember_older(blots);
     let turn = turn.unwrap_or_else(|| {
         blots
             .membranes
@@ -1744,6 +1764,7 @@ pub(crate) fn save_lanes(
         "Type the marker's sizes from the top, largest first."
     );
     let blots = blots_mut(&mut analysis);
+    remember_older(blots);
     let m = blots
         .membranes
         .iter_mut()
@@ -1805,7 +1826,10 @@ pub(crate) fn save_lanes(
         if blots.samples.unit.is_none() {
             blots.samples.unit = Some(ImageSampleUnit::IndependentExperiment);
         }
-        settle_samples(project, &mut analysis, samples)?;
+        // Samples that aren't as the person left them wait for the person.
+        if blots.samples.checks.is_empty() {
+            settle_samples(project, &mut analysis, samples)?;
+        }
     } else if changed && step.status != GuidedStatus::NotRun {
         step.status = GuidedStatus::OutOfDate;
         downstream(&mut analysis, at);
@@ -1837,6 +1861,7 @@ pub(crate) fn save_samples(
     ensure!(samples.unit.is_some(), "Choose what one sample is.");
     samples.table = None;
     blots.samples = samples;
+    blots.saved_samples = remembered(&blots.saved_samples, blots.bench_samples());
     settle_samples(project, &mut analysis, at)?;
     advance(project, analysis)
 }
