@@ -3,13 +3,16 @@
 //! are R's to judge: `crates/daemon/tests/left_out_r.rs` runs the same
 //! requests (`tests/fixtures/left-out.json`) beside plain R.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use sandhill_proto::{
-    CompareSpec, CurveModel, Known, LeftOut, MeasureFacts, OneRowIs, RepeatIs, XyRepeat,
+    CompareSpec, CurveModel, Known, LeftOut, MeasureFacts, OKABE_ITO_GROUPS, OneRowIs, RepeatIs,
+    XyRepeat,
 };
 
 use super::grid::{Grid, Pos};
 use super::session::grid_of_cells;
-use super::{kept, spec, xy};
+use super::{colours, kept, spec, xy};
 
 /// A table as it is typed, what the person says of it, and the cell that
 /// is left out. Made-up numbers.
@@ -441,6 +444,41 @@ fn an_older_table_leaves_out_what_its_names_fit_and_says_what_they_do_not() {
                 assert_eq!(facts.left_out, new.left_out, "{}", case.name);
                 assert_eq!(kept::asked(&facts, &grid).len(), 1, "{}", case.name);
             }
+        }
+    }
+}
+
+/// The colours picked in Options… go to R by the names that its figure has,
+/// in every kind of table.
+#[test]
+fn every_kind_of_figure_is_asked_for_in_the_colours_picked() {
+    for case in cases() {
+        let (mut facts, grid) = typed(&case);
+        let names = colours::names(&facts, &grid);
+        facts.options.colours = colours::in_order(&names, &OKABE_ITO_GROUPS);
+        let asked = request(case.name, &facts, &grid);
+        let of_xy =
+            |xy: &sandhill_proto::XySpec| xy.series.iter().map(|s| s.name.clone()).collect();
+        let drawn = match (&asked.xy, &asked.survival) {
+            (Some(xy), _) => of_xy(xy),
+            (_, Some(survival)) => survival.groups.clone(),
+            _ => asked.groups.clone(),
+        };
+        let picked: Vec<String> = asked.options.colours.into_keys().collect();
+        assert_eq!(
+            BTreeSet::from_iter(picked),
+            BTreeSet::from_iter(drawn),
+            "{}",
+            case.name
+        );
+        let scheme = colours::scheme(&facts, &facts.options, &names);
+        assert_eq!(scheme, "Colour-blind safe", "{}", case.name);
+        // Until 26 December 2026 an unnamed curve's was kept by no name.
+        if facts.xy.is_some() && names.len() == 1 {
+            let old = BTreeMap::from([(String::new(), "#222222".to_string())]);
+            facts.options.colours = old;
+            let asked = request(case.name, &facts, &grid).options.colours;
+            assert_eq!(asked[&names[0]], "#222222", "{}", case.name);
         }
     }
 }

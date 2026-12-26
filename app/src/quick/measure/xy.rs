@@ -506,10 +506,13 @@ fn column_of(shape: &Shape, col: usize) -> Option<(String, String)> {
     })
 }
 
-/// A series' name as the request sends it ("Y" for an unnamed one).
-fn series_name(s: &Series) -> String {
+/// What the request calls a series without a name.
+pub const UNNAMED: &str = "Y";
+
+/// A series' name as the request sends it.
+pub fn series_name(s: &Series) -> String {
     if s.name.is_empty() {
-        "Y".into()
+        UNNAMED.into()
     } else {
         s.name.clone()
     }

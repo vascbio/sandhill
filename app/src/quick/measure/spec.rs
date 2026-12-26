@@ -11,7 +11,7 @@ use sandhill_proto::{
 
 use super::grid::{Grid, Pos};
 use super::named::Followed;
-use super::{guess, kept};
+use super::{colours, guess, kept};
 
 /// A table's stem as file names take it: `psa-elisa` for
 /// `tables/psa-elisa.tsv`, letters, digits, `-` and `_` only.
@@ -568,14 +568,21 @@ pub fn pairs(facts: &MeasureFacts, groups: &[String]) -> Vec<[String; 2]> {
 }
 
 /// The request Compare Groups sends for `file` (relative to the session),
-/// once nothing waits. "One-way ANOVA without the experiments" chosen in
-/// Change… sends the rows as separate samples.
+/// once nothing waits.
 pub fn compare_spec(
     file: &str,
     facts: &MeasureFacts,
     grid: &Grid,
     sandhill: &str,
 ) -> Option<CompareSpec> {
+    let mut spec = spec_of(file, facts, grid, sandhill)?;
+    spec.options.colours = colours::shown(facts, grid);
+    Some(spec)
+}
+
+/// The same for the table's kind. "One-way ANOVA without the experiments"
+/// chosen in Change… sends the rows as separate samples.
+fn spec_of(file: &str, facts: &MeasureFacts, grid: &Grid, sandhill: &str) -> Option<CompareSpec> {
     if facts.survival.is_some() {
         return super::survival::compare_spec(file, facts, grid, sandhill);
     }

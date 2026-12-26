@@ -10,6 +10,8 @@
 //! - `moved`: which row and column is which after a paste;
 //! - `kept`: what is left out, between the table and What we know;
 //! - `guess`: what one row is and the control, guessed and marked;
+//! - `named`: what is chosen by a group's name, after the group;
+//! - `colours`: which names a figure colours, and its palettes;
 //! - `spec`: the card kept in step with the grid, whether Compare Groups
 //!   waits, and its request;
 //! - `live`: the revisions, so an older result never replaces a newer one;
@@ -18,6 +20,7 @@
 //!   bundle, and the grid;
 //! - `session`: the workbench's side (files, runs, the card).
 
+pub mod colours;
 pub mod counts;
 pub mod grid;
 pub mod guess;

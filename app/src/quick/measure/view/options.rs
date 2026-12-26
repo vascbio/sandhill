@@ -10,20 +10,19 @@
 //! the result's place and drew again half a second after each change,
 //! Q831).
 
-use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use nsh_core::element::desktop::{MenuItem, popup_menu};
 use nsh_core::prelude::*;
-use sandhill_proto::{GroupFigureOptions, Known, NPG_GROUPS, OKABE_ITO_GROUPS, OneRowIs};
+use sandhill_proto::{GroupFigureOptions, Known, OKABE_ITO_GROUPS, OneRowIs};
 
 use super::{Actions, PageData, track};
 use crate::guide::figures;
 use crate::icons::icon;
 use crate::look;
 use crate::quick::guided::view::{bold, column, t};
-use crate::quick::measure::spec;
 use crate::quick::measure::{MeasureUi, OptionsDraft, words};
+use crate::quick::measure::{colours, spec};
 use crate::quick::view::{field, gp, line, options_dialog, pill};
 use crate::welcome::widgets::checkbox;
 use crate::workbench::Workbench;
@@ -77,27 +76,6 @@ pub fn dialog(wb: &Workbench) -> AnyElement {
         })
     })
     .into_element()
-}
-
-/// The groups' colours from a palette, by their order.
-fn palette_colours(groups: &[String], palette: &[&str]) -> BTreeMap<String, String> {
-    groups
-        .iter()
-        .enumerate()
-        .map(|(i, g)| (g.clone(), palette[i % palette.len()].to_string()))
-        .collect()
-}
-
-/// Which colours the options hold: Sandhill's, Colour-blind safe, or the
-/// person's own.
-fn scheme(options: &GroupFigureOptions, groups: &[String]) -> &'static str {
-    if options.colours.is_empty() || options.colours == palette_colours(groups, &NPG_GROUPS) {
-        "Sandhill’s"
-    } else if options.colours == palette_colours(groups, &OKABE_ITO_GROUPS) {
-        "Colour-blind safe"
-    } else {
-        "Your own"
-    }
 }
 
 /// A dropdown's face; its menu of `items`.
@@ -322,7 +300,6 @@ fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
     // dots either.
     let lines_or_bars = d.facts.survival.is_some() || d.facts.counts.is_some();
     let xy = d.facts.xy.is_some() || lines_or_bars;
-    let groups = ui.grid.with(|g| spec::group_names(&d.facts, g));
     let matched = d
         .facts
         .one_row_is
@@ -334,12 +311,11 @@ fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
         Rc::new(move || change(ui, &a, |o| f(o)))
     };
     // Colours, for every figure in this session.
-    let (npg, okabe) = (
-        palette_colours(&groups, &NPG_GROUPS),
-        palette_colours(&groups, &OKABE_ITO_GROUPS),
-    );
-    let now = scheme(&o, &groups);
-    let colours = dropdown(
+    let coloured = ui.grid.with(|g| colours::names(&d.facts, g));
+    let ours = colours::in_order(&coloured, colours::sandhill(&d.facts));
+    let okabe = colours::in_order(&coloured, &OKABE_ITO_GROUPS);
+    let now = colours::scheme(&d.facts, &o, &coloured);
+    let scheme = dropdown(
         now,
         150.0,
         "measure-colours",
@@ -347,7 +323,7 @@ fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
             (
                 "Sandhill’s".into(),
                 now == "Sandhill’s",
-                act(Rc::new(move |o| o.colours = npg.clone())),
+                act(Rc::new(move |o| o.colours = ours.clone())),
             ),
             (
                 "Colour-blind safe".into(),
@@ -361,8 +337,9 @@ fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
         .flex_wrap()
         .items_center()
         .gap(px(look::GAP_6));
-    for (i, g) in groups.iter().enumerate() {
-        let colour = super::grid::group_colour(&d.facts_with(&o), g, i);
+    let shown = (ui.grid).with(|g| colours::shown(&d.facts_with(&o), g));
+    for (i, g) in coloured.iter().enumerate() {
+        let colour = super::grid::group_colour(&d.facts, &shown, g, i);
         swatches = swatches
             .child(crate::quick::guided::images::view::swatch(colour))
             .child(t(g.clone()));
@@ -394,7 +371,7 @@ fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
                 .child(bold("Colours"))
                 .child(t("For every figure in this project").text_color(gp().muted)),
         )
-        .child(colours)
+        .child(scheme)
         .child(swatches)
         .child((!xy).then(|| group("Kind")))
         .child((!xy).then(|| {
@@ -638,6 +615,7 @@ fn names(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
         (groups, draft(ui).map(|d| d.options))
     });
     let now = now?;
+    let shown = untracked(|| ui.grid.with(|g| colours::shown(&d.facts_with(&now), g)));
     let mut col = column().gap(px(look::GAP_4));
     for (i, g) in groups.iter().enumerate() {
         let text = signal(now.names.get(g).cloned().unwrap_or_default());
@@ -658,7 +636,7 @@ fn names(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
                 });
             }
         });
-        let colour = super::grid::group_colour(&d.facts_with(&now), g, i);
+        let colour = super::grid::group_colour(&d.facts, &shown, g, i);
         col = col.child(option_row(
             if i == 0 { "Names" } else { "" },
             view()

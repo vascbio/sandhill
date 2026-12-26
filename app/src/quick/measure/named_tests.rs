@@ -8,13 +8,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sandhill_proto::{
-    CompareSpec, CompareWith, CountIs, Known, MeasureFacts, OneRowIs, RepeatIs, SurvivalTest,
+    CompareSpec, CompareWith, CountIs, Known, MeasureFacts, OKABE_ITO_GROUPS, OneRowIs, RepeatIs,
+    SurvivalTest,
 };
 
 use super::grid::{Grid, Pos};
 use super::named::Followed;
 use super::spec::{self, Waiting};
-use super::{kept, survival};
+use super::{colours, kept, survival};
 
 struct Table {
     grid: Grid,
@@ -155,10 +156,82 @@ fn a_group_emptied_doubled_and_named_anew_is_still_the_one_chosen() {
     let asked = t.asked();
     assert_eq!(asked.pairs, [["DHT".to_string(), "Enza".to_string()]]);
     assert_eq!(t.facts.control, Some(Known::told("DHT".into())));
-    let colours = [("DHT", "#222222"), ("Vehicle", "#111111")];
+    // The one that had none of its own has Sandhill's.
+    let colours = [
+        ("DHT", "#222222"),
+        ("Enza", "#E64B35"),
+        ("Vehicle", "#111111"),
+    ];
     let colours = colours.map(|(g, c)| (g.to_string(), c.to_string()));
     assert_eq!(asked.options.colours, BTreeMap::from(colours));
     assert_eq!(asked.options.names["DHT"], "Androgen");
+}
+
+#[test]
+fn a_group_added_after_the_colours_were_picked_takes_the_next_of_them() {
+    let mut t = groups();
+    let names = colours::names(&t.facts, &t.grid);
+    let safe = colours::in_order(&names, &OKABE_ITO_GROUPS);
+    t.say(|m| m.options.colours = safe);
+    t.paste("\tDMSO\tVehicle\tR1881\tEnza\nExp 1\t5.1\t5.2\t39.0\t12.4\nExp 2\t9.8\t9.9\t17.8\t5.9\nExp 3\t3.2\t3.3\t30.3\t8.1\nExp 4\t3.0\t3.1\t22.9\t10.0\n");
+    let options = t.asked().options;
+    for (i, name) in ["Vehicle", "R1881", "Enza", "DMSO"].iter().enumerate() {
+        assert_eq!(options.colours[*name], OKABE_ITO_GROUPS[i], "{name}");
+    }
+    let names = colours::names(&t.facts, &t.grid);
+    let scheme = colours::scheme(&t.facts, &options, &names);
+    assert_eq!(scheme, "Colour-blind safe");
+}
+
+#[test]
+fn sandhills_colours_are_those_that_each_figure_has_by_itself() {
+    let mut line = Table::pasted("");
+    line.facts.xy = Some(super::xy::picked());
+    line.paste("\tAge\tHbA1c\nPerson 1\t41\t5.1\nPerson 2\t52\t5.9\nPerson 3\t47\t9.9\nPerson 4\t63\t6.4\n");
+    for (table, first) in [
+        (groups(), "#E64B35"),
+        (counts(), "#4DBBD5"),
+        (line, "#4DBBD5"),
+    ] {
+        let names = colours::names(&table.facts, &table.grid);
+        let ours = colours::in_order(&names, colours::sandhill(&table.facts));
+        assert_eq!(ours[&names[0]], first, "{names:?}");
+        let mut options = table.facts.options.clone();
+        for colours in [BTreeMap::new(), ours] {
+            options.colours = colours;
+            assert_eq!(
+                colours::scheme(&table.facts, &options, &names),
+                "Sandhill’s"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_table_of_counts_keeps_the_colours_of_its_outcomes() {
+    let mut t = counts();
+    let names = colours::names(&t.facts, &t.grid);
+    assert_eq!(names, ["Responded", "Did not respond"]);
+    // Before 26 December 2026 they were kept by the rows' names, which the
+    // figure doesn't colour.
+    let rows = t.facts.groups.value.clone();
+    t.say(|m| m.options.colours = colours::in_order(&rows, &OKABE_ITO_GROUPS));
+    t.type_in(0, 1, "Remission");
+    let options = t.asked().options;
+    assert_eq!(options.colours["Remission"], OKABE_ITO_GROUPS[0]);
+    assert_eq!(options.colours["Did not respond"], OKABE_ITO_GROUPS[1]);
+    // One's own follows its column through an empty name, and undo.
+    t.say(|m| {
+        m.options
+            .colours
+            .insert("Remission".into(), "#222222".into());
+    });
+    t.type_in(0, 1, "");
+    t.type_in(0, 1, "Response");
+    assert_eq!(t.asked().options.colours["Response"], "#222222");
+    t.undo();
+    t.undo();
+    assert_eq!(t.asked().options.colours["Remission"], "#222222");
 }
 
 #[test]
@@ -329,6 +402,8 @@ mod any_order {
         Two,
         Several,
         Counts,
+        /// The same with each outcome a group: these have colours only.
+        Outcomes,
     }
 
     /// One thing that the person does. A group is the nth there is, a value
@@ -402,7 +477,7 @@ mod any_order {
                 Shape::Groups => groups(),
                 Shape::Two => two(),
                 Shape::Several => several(),
-                Shape::Counts => {
+                Shape::Counts | Shape::Outcomes => {
                     let mut t = Table::pasted("");
                     t.facts.numbers = Some(Known::told(sandhill_proto::NumbersAre::Counts));
                     t.facts.counts = Some(super::super::counts::picked());
@@ -446,7 +521,7 @@ mod any_order {
 
         fn name_cell(&self, line: usize) -> Pos {
             match self.shape {
-                Shape::Groups | Shape::Two => Pos::new(0, line),
+                Shape::Groups | Shape::Two | Shape::Outcomes => Pos::new(0, line),
                 Shape::Several => Pos::new(line, 1),
                 Shape::Counts => Pos::new(line, 0),
             }
@@ -511,7 +586,7 @@ mod any_order {
         fn number(&mut self, group: usize, value: Option<usize>) -> String {
             self.fresh += 1;
             let text = match self.shape {
-                Shape::Counts => format!("{}", 20 + self.fresh),
+                Shape::Counts | Shape::Outcomes => format!("{}", 20 + self.fresh),
                 _ => format!("{}.5", 100 + self.fresh),
             };
             self.of
@@ -571,6 +646,8 @@ mod any_order {
 
         fn edit(&mut self, edit: &Edit) {
             match *edit {
+                Edit::Control(_) | Edit::Pair(..) if self.shape == Shape::Outcomes => {}
+                Edit::Colour(_) if self.shape == Shape::Counts => {}
                 Edit::Name(g, name, empty) => {
                     let Some(place) = self.nth(g) else { return };
                     for line in place.lines {
@@ -761,7 +838,10 @@ mod any_order {
                 "waits: {:?}",
                 waits
             );
-            let all: Vec<String> = t.facts.groups.value.clone();
+            let all = match self.shape {
+                Shape::Outcomes => colours::names(&t.facts, &t.grid),
+                _ => t.facts.groups.value.clone(),
+            };
             let theirs: BTreeSet<&String> = names.values().collect();
             prop_assert_eq!(&all.iter().collect::<BTreeSet<_>>(), &theirs);
             if let Some(id) = self.control {
@@ -779,10 +859,16 @@ mod any_order {
                 let pair = pair.map(|(a, b)| [a.clone(), b.clone()]);
                 prop_assert_eq!(spec::pairs(&t.facts, &all), Vec::from_iter(pair));
             }
+            let colours = colours::shown(&t.facts, &t.grid);
             for (id, colour) in &self.colours {
                 if let Some(name) = names.get(id) {
-                    prop_assert_eq!(t.facts.options.colours.get(name), Some(colour));
+                    prop_assert_eq!(colours.get(name), Some(colour));
                 }
+            }
+            // The figure is asked for with a colour for each, once one was picked.
+            if self.shape != Shape::Counts && !t.facts.options.colours.is_empty() {
+                let coloured: BTreeSet<&String> = colours.keys().collect();
+                prop_assert_eq!(coloured, names.values().collect::<BTreeSet<_>>());
             }
             Ok(())
         }
@@ -792,7 +878,8 @@ mod any_order {
         #[test]
         fn what_was_chosen_and_left_out_stays_the_groups_own(
             shape in prop_oneof![
-                Just(Shape::Groups), Just(Shape::Two), Just(Shape::Several), Just(Shape::Counts)
+                Just(Shape::Groups), Just(Shape::Two), Just(Shape::Several), Just(Shape::Counts),
+                Just(Shape::Outcomes)
             ],
             edits in prop::collection::vec(edit(), 1..14),
         ) {

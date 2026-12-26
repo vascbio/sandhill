@@ -8,6 +8,7 @@
 //! reader, from the picked cell) and ⌘Z (Sandhill's undo list, a whole
 //! paste at once) itself, while the keyboard is in the grid.
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -20,9 +21,9 @@ use nsh_core::keymap::{OverFocused, When};
 use nsh_core::prelude::*;
 use sandhill_proto::{MeasureFacts, OneRowIs};
 
-use super::super::MeasureUi;
 use super::super::grid::{Cell, Grid, Pos};
 use super::super::spec::Used;
+use super::super::{MeasureUi, colours};
 use super::Actions;
 use crate::icons::icon;
 use crate::look;
@@ -150,20 +151,19 @@ fn picked_cell(grid: &Grid) -> look::wide::CellAt {
     (row, column)
 }
 
-/// The group colours shown over the columns: the card's, else Sandhill's.
-pub fn group_colour(facts: &MeasureFacts, group: &str, index: usize) -> AdaptiveColor {
-    let code = facts
-        .options
-        .colours
+/// The colour that a figure gives a group, the `index`th: the one picked,
+/// else Sandhill's.
+pub fn group_colour(
+    facts: &MeasureFacts,
+    shown: &BTreeMap<String, String>,
+    group: &str,
+    index: usize,
+) -> AdaptiveColor {
+    let palette = colours::sandhill(facts);
+    let colour = shown
         .get(group)
-        .and_then(|c| sandhill_proto::parse_colour(c))
-        .map(|c| c.as_u32())
-        .unwrap_or_else(|| {
-            sandhill_proto::parse_colour(
-                sandhill_proto::NPG_GROUPS[index % sandhill_proto::NPG_GROUPS.len()],
-            )
-            .map_or(0x888888, |c| c.as_u32())
-        });
+        .map_or(palette[index % palette.len()], String::as_str);
+    let code = sandhill_proto::parse_colour(colour).map_or(0x888888, |c| c.as_u32());
     look::both(code, code)
 }
 
@@ -910,8 +910,12 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                 }
                 c => {
                     let pos = Pos::new(0, c - 1);
-                    let (Title { name, dot, words }, active) = (head_moves.ui.grid)
-                        .with(|g| (Title::of(g, &head_facts, pos.col), g.active == pos));
+                    let (Title { name, dot, words }, shown, active) =
+                        (head_moves.ui.grid).with(|g| {
+                            let title = Title::of(g, &head_facts, pos.col);
+                            let shown = title.dot.map(|_| colours::shown(&head_facts, g));
+                            (title, shown.unwrap_or_default(), g.active == pos)
+                        });
                     // A column is a group's only in groups side by side, or
                     // over a column level's first repeat.
                     let dot = dot.map(|ix| {
@@ -919,7 +923,7 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                             .size(px(DOT))
                             .rounded_full()
                             .flex_none()
-                            .bg(group_colour(&head_facts, &name, ix))
+                            .bg(group_colour(&head_facts, &shown, &name, ix))
                     });
                     let mut h = view().relative().flex_row().items_center();
                     h = if words {

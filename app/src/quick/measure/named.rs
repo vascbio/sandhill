@@ -163,6 +163,15 @@ impl Naming {
         }
     }
 
+    /// The outcomes in a table of counts, which its figure colours.
+    fn outcomes(facts: &MeasureFacts, grid: &Grid) -> Option<Self> {
+        let shape = counts::shape(grid, facts.counts.as_ref()?.picked)?;
+        Some(match shape.layout {
+            CountsLayout::People => Self::down(grid, shape.cols[1] + 1),
+            CountsLayout::Counts => Self::over(Kind::Columns, grid, shape.cols.into_iter()),
+        })
+    }
+
     /// What the event's column says of each person.
     fn events(facts: &MeasureFacts, grid: &Grid) -> Option<Self> {
         let picked = facts.survival.as_ref()?.picked;
@@ -387,8 +396,18 @@ impl Chosen<String> {
         Chosen {
             one: control.as_ref().map(|c| c.value.clone()),
             pairs: facts.pairs.clone(),
-            colours: facts.options.colours.clone(),
+            colours: match facts.counts {
+                Some(_) => BTreeMap::new(),
+                None => facts.options.colours.clone(),
+            },
             labels: facts.options.names.clone(),
+        }
+    }
+
+    fn outcomes(facts: &MeasureFacts) -> Self {
+        Chosen {
+            colours: facts.options.colours.clone(),
+            ..Chosen::default()
         }
     }
 
@@ -493,17 +512,28 @@ impl Names {
         }
         let pairs = self.chosen.pairs.iter();
         facts.pairs = pairs.map(|pair| pair.map(|g| self.name(g))).collect();
-        for (names, chosen) in [
-            (&mut facts.options.colours, &self.chosen.colours),
-            (&mut facts.options.names, &self.chosen.labels),
-        ] {
-            // Where two have one name, the one that the table has.
-            let here = |(group, _): &(&usize, &String)| self.groups.all[**group].here;
-            let (here, gone): (Vec<_>, Vec<_>) = chosen.iter().partition(here);
-            let all = gone.into_iter().chain(here);
-            *names = all.map(|(g, v)| (self.name(*g), v.clone())).collect();
+        facts.options.names = self.named(&self.chosen.labels);
+        if facts.counts.is_none() {
+            facts.options.colours = self.named(&self.chosen.colours);
         }
         self.said = Chosen::groups(facts);
+    }
+
+    /// The same of a table of counts' outcomes: their colours.
+    fn say_outcomes(&mut self, facts: &mut MeasureFacts) {
+        let groups = &self.groups;
+        self.chosen.each(|id| groups.same(id));
+        facts.options.colours = self.named(&self.chosen.colours);
+        self.said = Chosen::outcomes(facts);
+    }
+
+    /// `chosen` by the groups' names now.
+    fn named(&self, chosen: &BTreeMap<usize, String>) -> BTreeMap<String, String> {
+        // Where two have one name, the one that the table has.
+        let here = |(group, _): &(&usize, &String)| self.groups.all[**group].here;
+        let (here, gone): (Vec<_>, Vec<_>) = chosen.iter().partition(here);
+        let all = gone.into_iter().chain(here);
+        all.map(|(g, v)| (self.name(*g), v.clone())).collect()
     }
 }
 
@@ -572,6 +602,7 @@ struct Answers {
 pub struct Followed {
     grid: Grid,
     groups: Read,
+    outcomes: Read,
     events: Read,
     /// As the person said, and as What we know had it last.
     strata: Strata,
@@ -604,6 +635,9 @@ impl Followed {
         control(facts);
         // One that was only found is the group's too from here on.
         self.groups.now.choose(Chosen::groups(facts));
+        if facts.counts.is_some() {
+            self.outcomes.now.choose(Chosen::outcomes(facts));
+        }
         self.events.now.said = Chosen::event(facts);
         self.strata_said = strata(facts, grid);
         kept::follow(facts, &self.grid, grid);
@@ -636,9 +670,13 @@ impl Followed {
         let grid = std::mem::take(&mut self.grid);
         self.layout(facts, &grid);
         self.groups.now.choose(Chosen::groups(facts));
+        if facts.counts.is_some() {
+            self.outcomes.now.choose(Chosen::outcomes(facts));
+        }
         // A name undone was the group's for a while only.
         if !now.can_redo() {
             self.groups.now.adopt();
+            self.outcomes.now.adopt();
         }
         self.events.now.choose(Chosen::event(facts));
         let said = strata(facts, &grid);
@@ -653,6 +691,9 @@ impl Followed {
         let groups = Naming::groups(facts, grid);
         self.groups
             .follow(groups, grid.numbers, Chosen::groups(facts));
+        let outcomes = Naming::outcomes(facts, grid);
+        self.outcomes
+            .follow(outcomes, grid.numbers, Chosen::outcomes(facts));
         let events = Naming::events(facts, grid);
         self.events
             .follow(events, grid.numbers, Chosen::event(facts));
@@ -663,6 +704,7 @@ impl Followed {
     fn rename(&mut self, facts: &mut MeasureFacts, grid: &Grid) {
         for (read, now) in [
             (&mut self.groups, Naming::groups(facts, grid)),
+            (&mut self.outcomes, Naming::outcomes(facts, grid)),
             (&mut self.events, Naming::events(facts, grid)),
         ] {
             let names = &mut read.now.groups;
@@ -671,6 +713,9 @@ impl Followed {
             }
         }
         self.groups.now.say(facts);
+        if facts.counts.is_some() {
+            self.outcomes.now.say_outcomes(facts);
+        }
         let events = &self.events.now;
         let event = events.chosen.one.map(|value| &events.groups.all[value]);
         if let (Some(event), Some(s)) = (event.filter(|e| e.here), facts.survival.as_mut()) {
