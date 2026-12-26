@@ -432,6 +432,47 @@ fn what_was_left_out_by_a_shared_name_is_asked_and_left_out_again() {
     });
 }
 
+/// One that went with its column and was pasted back, under another name:
+/// the button is for that value, whichever cell is picked.
+#[test]
+fn a_value_left_out_that_is_back_is_asked_about_by_its_cell() {
+    let (mut grid, mut facts) = empty();
+    let change = |grid: &mut Grid, facts: &mut MeasureFacts, table: &str| {
+        let before = grid.clone();
+        grid.go(Pos::new(0, 0));
+        grid.paste(table);
+        spec::follow(facts, &before, grid);
+    };
+    let psa = "\tVehicle\tR1881\nExp 1\t5.2\t39.0\nExp 2\t9.9\t17.8\nExp 3\t3.3\t30.3\n";
+    change(&mut grid, &mut facts, psa);
+    facts.one_row_is = Some(Known::told(sandhill_proto::OneRowIs::Sample));
+    let spill = "a spill".to_string();
+    assert!(super::kept::leave_out(
+        &mut facts,
+        &mut grid,
+        Pos::new(2, 1),
+        spill
+    ));
+    let before = grid.clone();
+    spec::follow(&mut facts, &before, &grid);
+    let without = "\tR1881\t\nExp 1\t39.0\t\nExp 2\t17.8\t\nExp 3\t30.3\t\n";
+    change(&mut grid, &mut facts, without);
+    change(&mut grid, &mut facts, &psa.replace("Vehicle", "Saline"));
+    explored(grid, facts, |app| {
+        let left_out = || ASKED.lock().unwrap().clone().unwrap().left_out;
+        assert!(left_out().is_empty());
+        let asks = "9.9 (Exp 2, Saline) may be a value that was left out (a spill) and is back in the table: a result counts it until you answer. Leave it out again, or count it.";
+        assert!(app.shows(asks), "{:?}", app.screen().texts());
+        press(app, Pos::new(1, 2));
+        assert!(app.shows("Leave Out 9.9 (Exp 2, Saline)"));
+        app.press("id:measure-settle-out").unwrap();
+        let left = left_out();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].at.as_ref().unwrap().text, "9.9");
+        assert!(!app.shows(asks));
+    });
+}
+
 /// A control that the table has no more: the page says which group takes its
 /// place. Once a group has its name it is the control, and stays it while
 /// another name is typed over that.

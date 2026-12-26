@@ -73,46 +73,46 @@ pub(super) fn first(d: &PageData, a: &Actions, ui: MeasureUi) -> Option<View> {
         }
         for (n, l) in kept::unsettled(facts) {
             let fitting = kept::fitting(l, facts, grid);
-            let at = grid.active;
+            // The cell it may be back in, else the one that the person picks.
+            let back = kept::back_at(l, grid);
+            let at = back.unwrap_or(grid.active);
             let picked = kept::name_at(facts, grid, at)
                 .filter(|_| !grid.text(at).is_empty() && grid.left_out(at).is_none());
             let (out, count) = (a.settle.clone(), a.settle.clone());
+            let many = fitting > 1 && back.is_none();
+            let question = match (back, &picked) {
+                (Some(_), Some(name)) => words::back(name, &l.reason),
+                _ => format!(
+                    "{} Pick the value in the table and leave it out again, or count {}.",
+                    words::unsettled(l, fitting),
+                    if many { "them" } else { "it" }
+                ),
+            };
             let (label, can) = match picked {
                 Some(name) => (format!("Leave Out {name}"), true),
                 None => ("Leave Out the Picked Value".to_string(), false),
             };
             said.push(
-                stop(
-                    "Is this left out?".into(),
-                    format!(
-                        "{} Pick the value in the table and leave it out again, or count {}.",
-                        words::unsettled(l, fitting),
-                        if fitting > 1 { "them" } else { "it" }
-                    ),
-                )
-                .test_id("measure-unsettled")
-                .child(
-                    row()
-                        .gap(px(look::GAP_6))
-                        .pt(px(look::GAP_4))
-                        .child(
-                            small_button(&label, Kind::Primary, can, move || out(n, Some(at)))
-                                .test_id("measure-settle-out"),
-                        )
-                        .child(
-                            small_button(
-                                if fitting > 1 {
-                                    "Count Them"
-                                } else {
-                                    "Count It"
-                                },
-                                Kind::Plain,
-                                true,
-                                move || count(n, None),
+                stop("Is this left out?".into(), question)
+                    .test_id("measure-unsettled")
+                    .child(
+                        row()
+                            .gap(px(look::GAP_6))
+                            .pt(px(look::GAP_4))
+                            .child(
+                                small_button(&label, Kind::Primary, can, move || out(n, Some(at)))
+                                    .test_id("measure-settle-out"),
                             )
-                            .test_id("measure-settle-count"),
-                        ),
-                ),
+                            .child(
+                                small_button(
+                                    if many { "Count Them" } else { "Count It" },
+                                    Kind::Plain,
+                                    true,
+                                    move || count(n, None),
+                                )
+                                .test_id("measure-settle-count"),
+                            ),
+                    ),
             );
         }
         // Not while a name is typed, nor while the table waits for one.

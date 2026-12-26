@@ -220,6 +220,14 @@ pub fn outdated(counted: &[String], over: &[String]) -> Option<String> {
     Some(format!("The result made before {what}."))
 }
 
+/// A value (`name`) that may be one left out that went with its row or
+/// column, and was pasted back.
+pub fn back(name: &str, reason: &str) -> String {
+    format!(
+        "{name} may be a value that was left out ({reason}) and is back in the table: a result counts it until you answer. Leave it out again, or count it."
+    )
+}
+
 /// A value left out by names that fit `fitting` values now, not one.
 pub fn unsettled(l: &LeftOut, fitting: usize) -> String {
     let (now, counts) = match fitting {

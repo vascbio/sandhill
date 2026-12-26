@@ -265,6 +265,12 @@ pub fn waits(l: &LeftOut) -> bool {
     l.at.is_none() || l.gone == Some(Gone::Back)
 }
 
+/// The cell where `l` may be back.
+pub fn back_at(l: &LeftOut, grid: &Grid) -> Option<Pos> {
+    let at = l.at.as_ref().filter(|_| l.gone == Some(Gone::Back))?;
+    grid.at_place(at)
+}
+
 /// What was left out once and is in no cell known now, so the result counts
 /// it: by its number in What we know, with what is known of it. Not one that
 /// left the table with its row or column.
@@ -288,8 +294,7 @@ pub fn fitting(l: &LeftOut, facts: &MeasureFacts, grid: &Grid) -> usize {
 /// None once it is left out in a cell again.
 fn follow_gone(l: &LeftOut, facts: &MeasureFacts, before: &Grid, grid: &Grid) -> Option<LeftOut> {
     let values = Values::of(facts, grid);
-    let known = l.at.as_ref().filter(|_| l.gone == Some(Gone::Back));
-    let known = known.and_then(|at| before.at_place(at));
+    let known = back_at(l, before);
     if let Some(was) = known.filter(|was| !grid.has_line_of(before, *was))
         && !grid.can_redo()
         && grid.may_have(before, was)
