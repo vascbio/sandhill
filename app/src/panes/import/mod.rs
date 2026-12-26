@@ -577,7 +577,8 @@ pub fn run_import(wb: &Workbench) {
             Err(err) => cards.update(|c| {
                 if let Some(c) = c {
                     c.running = false;
-                    c.error = Some(format!("Could not import: {err:#}"));
+                    let why = crate::quick::plain_error(&err);
+                    c.error = Some(format!("Could not import: {why}"));
                 }
             }),
         }

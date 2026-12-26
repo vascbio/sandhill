@@ -170,6 +170,17 @@ impl Daemon {
             .ok_or_else(|| anyhow!("no running session {session}"))
     }
 
+    /// The session, for a run of the user's, once its R or Python has been
+    /// seen to live: it is otherwise looked at only now and then, and what
+    /// is given to one that has just ended is lost.
+    pub(super) async fn takes_runs(&self, session: &str) -> Result<Arc<SessionHandle>> {
+        let info = self.session_info(session)?;
+        match self.live(session) {
+            Ok(handle) if handle.lives().await => Ok(handle),
+            _ => bail!(sandhill_proto::not_run(&info.language)),
+        }
+    }
+
     pub(super) fn session_info(&self, id: &str) -> Result<sandhill_proto::SessionInfo> {
         let record = self
             .journal

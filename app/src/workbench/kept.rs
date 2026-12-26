@@ -408,7 +408,7 @@ impl Workbench {
     }
 
     /// Kernel `id` no longer runs, as the document it ran for says.
-    fn kernel_went(&self, id: &str) {
+    pub(super) fn kernel_went(&self, id: &str) {
         let of = |session: &Session| matches!(session, Session::Ready(s) if s == id);
         let went = || Session::Failed("The kernel stopped".into());
         if self.session.with_untracked(of) {

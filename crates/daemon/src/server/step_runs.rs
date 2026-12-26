@@ -278,7 +278,7 @@ impl Daemon {
         let session = self.session_info(&start.session)?;
         ensure!(
             session.project.as_deref() == Some(&project)
-                && self.live(&session.id).is_ok()
+                && self.takes_runs(&session.id).await.is_ok()
                 && self.of_this_analysis(&session.id, &project),
             "This analysis's {} isn't running.",
             session.language

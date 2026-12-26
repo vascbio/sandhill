@@ -1168,11 +1168,12 @@ impl Daemon {
                     text: quarto_text,
                     lines: chunk_lines,
                 };
-                serde_json::to_value(
-                    self.live(&session)?
-                        .execute(code, cell, quiet, by, Some(document))
-                        .await?,
-                )?
+                let handle = match self.live(&session) {
+                    Ok(handle) => handle,
+                    Err(_) => self.takes_runs(&session).await?,
+                };
+                let run = handle.execute(code, cell, quiet, by, Some(document));
+                serde_json::to_value(run.await?)?
             }
             Call::SessionPlots { session, limit } => {
                 let journal = self.journal.clone();

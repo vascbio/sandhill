@@ -193,6 +193,7 @@ pub fn as_asked(analysis: &GuidedAnalysis, run: Option<&StepRun>) -> GuidedAnaly
 }
 
 /// A run as a window hands it over.
+#[derive(Clone)]
 pub(super) struct Handed {
     /// `None` for samples that are read, and for figures of several steps.
     pub step: Option<GuidedStepId>,
@@ -234,11 +235,17 @@ impl Workbench {
 
     /// The same for new cutoffs, figures drawn again and the Signal's.
     pub(super) fn guided_hand_over(&self, handed: Handed) {
+        self.guided_hands(handed, false);
+    }
+
+    /// `again`: its R or Python was started again for it already.
+    fn guided_hands(&self, handed: Handed, again: bool) {
         let kind = handed.work.kind();
         let begun = match self.guided_begin(handed.step, &handed.words, Some(kind)) {
             Begin::Go(begun) => begun,
             Begin::Again => {
-                return self.guided_begin_again(handed.step, move |wb| wb.guided_hand_over(handed));
+                return self
+                    .guided_begin_again(handed.step, move |wb| wb.guided_hands(handed, true));
             }
             Begin::No => return,
         };
@@ -247,7 +254,7 @@ impl Workbench {
             words,
             requests,
             work,
-        } = handed;
+        } = handed.clone();
         let own = step.filter(|_| kind.is_step());
         if own.is_some_and(|id| id != GuidedStepId::Samples) {
             crate::step_news::ask_once();
@@ -314,7 +321,13 @@ impl Workbench {
                 return;
             }
             if refused.is_some() && wb.guided_session_gone(&begun.session).await {
-                if ours(&wb) {
+                let stops = wb.with_quick_untracked(|q| q.stop == Stop::Stopping) == Some(true);
+                if ours(&wb) && !again && !stops {
+                    // It had stopped before the run, which hasn't begun: as
+                    // Run does for one that is known to have.
+                    wb.guided_stopped(None);
+                    wb.guided_begin_again(step, move |wb| wb.guided_hands(handed, true));
+                } else if ours(&wb) {
                     let step = step.or(kind.is_step().then_some(GuidedStepId::Samples));
                     let language = wb.guided_language().label();
                     wb.guided_stopped(step.filter(|_| kind.is_step()));

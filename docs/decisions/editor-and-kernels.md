@@ -514,6 +514,18 @@ by sentence); where an older plan differs, this wins.
     figure and drop the second (`startup.rs`).
   - Python gives a run no answer when the Stop comes as its code is over. The
     run said "running" for ever; now it ends as stopped after 2 seconds.
+- **A run is never given to an R or Python that has just ended** (Juanjose,
+  2026-12-25: "小毛病也一起修"). Sandhill looks whether the kernel lives only
+  every 2 seconds, and a run within them was lost. It now also looks before
+  each run.
+  - In a document in front and in a Guide the kernel starts again by itself and
+    the run goes there, as Run does for a kernel known to be gone; once for a
+    press.
+  - A cell of Run All behind one that the kernel did take doesn't start it
+    again: the results before it are missing. It says "R has stopped, so this
+    didn’t run."
+  - The Console says the same over the prompt, and the code stands at the
+    prompt still, also at that of the kernel chosen next.
 - **Sandhill's own reads and the user's code don't stop each other**
   (Juanjose, 2026-12-24). A read is what Sandhill asks a session by itself
   (`quiet`): a table's page, Variables, Help, packages, a cell map, a figure

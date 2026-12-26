@@ -8,7 +8,9 @@
 //!   a chunk;
 //! - ⌥- types ` <- ` in a chunk and what the Mac types in the text;
 //! - a result folded is folded when another tab was in front, and the caret,
-//!   the unsaved text and ⌘Z are as they were.
+//!   the unsaved text and ⌘Z are as they were;
+//! - Run All, pressed before anybody noticed that R had stopped, starts it
+//!   again and runs every chunk there.
 //!
 //! The counts are made up and name human genes. Skips (with a message)
 //! without `sandhilld`, or R with Ark.
@@ -16,9 +18,13 @@
 use std::fs;
 use std::time::{Duration, Instant};
 
+use sandhill_proto::{Call, SessionInfo, SessionRuns, SessionStatus};
+
 use crate::{common, support};
 
+use support::guide_world::try_call;
 use support::left::{self, LONG, Screen};
+use support::recovery::signal_those;
 
 const RUN: Duration = Duration::from_secs(120);
 const PAGE: &str = "id:quarto-page";
@@ -182,6 +188,39 @@ fn an_r_markdown_page_is_written_and_run() {
         fs::read_to_string(project.join("counts.Rmd")).unwrap(),
         report
     );
+
+    // R stops with nothing running in it, and Run All is pressed at once.
+    let socket = root.join("state/sandhilld.sock");
+    let call = |call| try_call(&socket, call).unwrap();
+    let running = || {
+        let sessions = call(Call::ListSessions);
+        let sessions: Vec<SessionInfo> = serde_json::from_value(sessions).unwrap();
+        let mut running = sessions.into_iter();
+        running
+            .find(|session| session.status == SessionStatus::Running)
+            .map(|session| session.id)
+    };
+    let first = running().unwrap();
+    signal_those(&root, "--session-mode", "-KILL");
+    s.app.press("id:run-all").unwrap();
+    let end = Instant::now() + RUN;
+    loop {
+        let next = running().filter(|session| *session != first);
+        let ran: Vec<String> = next.map_or_else(Vec::new, |session| {
+            let limit = None;
+            let runs = call(Call::SessionRuns { session, limit });
+            let runs: SessionRuns = serde_json::from_value(runs).unwrap();
+            let ended = runs.runs.into_iter().filter(|run| run.status.is_some());
+            ended.map(|run| run.code).collect()
+        });
+        if let [counts, countz] = ran.as_slice() {
+            assert!(counts.starts_with("counts <- ") && countz.trim() == "countz");
+            break;
+        }
+        assert!(Instant::now() < end, "{ran:?}");
+        s.app.wait(Duration::from_millis(100)).unwrap();
+    }
+    ran(&mut s, "id:run-line-chunk-2 >> text:/failed/");
 
     drop(s);
     let _ = serve.kill();

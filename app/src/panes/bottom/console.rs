@@ -15,7 +15,7 @@ use nsh_core::{KeyEvent, element::input, keyboard::KeyCapture, keymap::Keystroke
 use sandhill_proto::{
     Call, CellRef, EVENT_INPUT_REPLY, EVENT_INPUT_REQUEST, EVENT_RUN_FINISHED, EVENT_RUN_STARTED,
     EVENT_SESSION_ENDED, Event, HistoryPage, IsCompleteReply, RunStarted, SessionInfo, SessionRun,
-    SessionRuns, SessionStatus, Subscribed,
+    SessionRuns, SessionStatus, Subscribed, is_not_run,
 };
 use serde_json::Value;
 
@@ -651,7 +651,26 @@ impl Console {
         });
     }
 
+    /// What stood at the prompt of a kernel that has ended moves to the next
+    /// one's, if that has nothing yet: nothing shows the old one's again.
+    fn move_draft(&self, session: &str) {
+        let ended = self.current.get_untracked();
+        let ended = ended.filter(|id| id != session && self.session_info(id).is_none());
+        let moves = |drafts: &HashMap<String, String>| {
+            !drafts.contains_key(session)
+                && ended.as_ref().is_some_and(|id| drafts.contains_key(id))
+        };
+        if self.drafts.with_untracked(moves) {
+            self.drafts.update(|drafts| {
+                if let Some(code) = ended.as_ref().and_then(|id| drafts.remove(id)) {
+                    drafts.insert(session.to_owned(), code);
+                }
+            });
+        }
+    }
+
     fn select(&self, wb: &Workbench, session: String) {
+        self.move_draft(&session);
         if let Some(info) = self.session_info(&session) {
             wb.remember_console_kernel(&info.kernel);
         }
@@ -750,7 +769,10 @@ impl Console {
             transcript.question.set(None);
             self.live
                 .update(|rows| rows.retain(|s| s.id != event.session));
-            if active {
+            // The run that found it gone may be refused before this comes: its
+            // line says more.
+            let said = |error: &Option<String>| error.as_deref().is_some_and(is_not_run);
+            if active && !self.error.with_untracked(said) {
                 self.error.set(Some("The kernel stopped.".into()));
             }
             return;
@@ -830,6 +852,26 @@ impl Console {
                 drafts.insert(id, code);
             }
         });
+    }
+
+    /// Code that `session` was given at its prompt but didn't run: there
+    /// again, before whatever else is refused after it.
+    fn put_back(&self, session: String, code: &str) {
+        let mut draft = (self.drafts)
+            .with_untracked(|drafts| drafts.get(&session).cloned())
+            .unwrap_or_default();
+        if !draft.is_empty() {
+            draft.push('\n');
+        }
+        draft.push_str(code);
+        if self.current.get_untracked().as_ref() == Some(&session) {
+            // With the caret at its end, as it was.
+            self.set_input(draft);
+        } else {
+            self.drafts.update(|drafts| {
+                drafts.insert(session, draft);
+            });
+        }
     }
 
     fn scroll_to_end(&self) {
@@ -912,7 +954,8 @@ impl Console {
         // The emptied input has no call left for a signature hint, nor a
         // word for the completion list.
         self.close_popups(wb);
-        let error = self.error;
+        let console = self.clone();
+        let sent = (session.clone(), value.clone());
         let state = wb.bottom.clone();
         let epoch = state.epoch();
         in_window(state.owner, async move {
@@ -938,7 +981,13 @@ impl Console {
             if let Err(err) = result
                 && state.epoch() == epoch
             {
-                error.set(Some(format!("{err:#}")));
+                let not_run = crate::quick::not_run(&err);
+                if not_run.is_some() {
+                    console.put_back(sent.0, &sent.1);
+                    console.scroll_to_end();
+                }
+                let why = not_run.unwrap_or_else(|| format!("{err:#}"));
+                console.error.set(Some(why));
             }
         });
     }

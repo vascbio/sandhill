@@ -343,7 +343,7 @@ impl Workbench {
                         ui.figure.set(Some(url));
                     }
                 }
-                Err(err) => ui.error.set(Some(format!("{err:#}"))),
+                Err(err) => ui.error.set(Some(crate::quick::plain_error(&err))),
             }
         });
     }

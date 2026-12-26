@@ -470,6 +470,9 @@ pub struct GeoSymbols {
 /// the Guide's do ("Missing R packages: pheatmap."). Other errors, and the
 /// context added around one, are kept as `{err:#}` gives them.
 pub fn plain_error(err: &anyhow::Error) -> String {
+    if let Some(why) = not_run(err) {
+        return format!("{why} Start it again in the Console.");
+    }
     err.chain()
         .map(
             |cause| match cause.downcast_ref::<sandhill_proto::client::ClientError>() {
@@ -479,6 +482,17 @@ pub fn plain_error(err: &anyhow::Error) -> String {
         )
         .collect::<Vec<_>>()
         .join(": ")
+}
+
+/// Why nothing of a run happened, if the background program found its R or
+/// Python gone before it gave it the run.
+pub fn not_run(err: &anyhow::Error) -> Option<String> {
+    match err.downcast_ref::<sandhill_proto::client::ClientError>()? {
+        sandhill_proto::client::ClientError::Remote(why) => {
+            sandhill_proto::is_not_run(why).then(|| why.clone())
+        }
+        _ => None,
+    }
 }
 
 pub fn is_table(name: &str) -> bool {

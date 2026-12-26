@@ -852,13 +852,14 @@ fn start(wb: &Workbench, step: GuidedStepId) {
     }
 }
 
-/// Whether the step runs, or waits for the R that is starting for it
-/// (RT-qPCR and Western blot need none before their last steps).
+/// Whether the step runs, or waits for the R or Python that is starting for
+/// it: RT-qPCR and Western blot need none before their last steps, and one
+/// that stopped just before the step is started again.
 fn under_way(wb: &Workbench, step: GuidedStepId) -> bool {
     images_at_work(wb)
         || wb.with_quick_untracked(|q| {
             q.running.as_ref().is_some_and(|(_, id)| *id == Some(step))
-                || bench(q.analysis.as_ref()) && q.rerun.is_some() && q.busy.is_some()
+                || q.rerun.is_some() && q.busy.is_some()
         }) == Some(true)
 }
 
@@ -875,30 +876,20 @@ fn not_started(wb: &Workbench, step: GuidedStepId) {
         .flatten()
         .or_else(|| wb.guide.images.with_untracked(|g| g.error.clone()))
         .unwrap_or_else(|| "This step could not start. Check its choices in the Guide.".into());
-    if wb.with_quick_untracked(|q| bench(q.analysis.as_ref())) == Some(true) {
-        // Nothing runs later for a request that was answered.
-        wb.update_quick(|q| q.rerun = None);
-    }
+    // Nothing runs later for a request that was answered.
+    wb.update_quick(|q| q.rerun = None);
     couldnt_begin(wb, step, &error);
 }
 
 /// R is ready, or didn't start, for what waited for it (`stopped`): an
 /// approved step that isn't running now is answered, once.
 pub(crate) fn r_settled(wb: &Workbench) {
-    if wb.with_quick_untracked(|q| bench(q.analysis.as_ref())) != Some(true) {
-        return;
-    }
     let takes = wb.guide.ai_work.with_untracked(|work| work.takes);
     if let Takes::Starts(step) = takes
         && !under_way(wb, step)
     {
         not_started(wb, step);
     }
-}
-
-/// RT-qPCR and Western blot: R starts with the first step that needs it.
-fn bench(analysis: Option<&GuidedAnalysis>) -> bool {
-    analysis.is_some_and(|a| matches!(a.kind, GuidedKind::Rtqpcr | GuidedKind::WesternBlot))
 }
 
 /// An immunofluorescence job runs, or a save or a start is on its way.

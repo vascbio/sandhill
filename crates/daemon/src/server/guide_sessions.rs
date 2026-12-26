@@ -86,16 +86,11 @@ impl Daemon {
         for session in left {
             self.end_left_over(&session.id);
         }
-        let own = guides
-            .into_iter()
-            .rev()
-            .filter(|s| s.kernel == kernel)
-            .find(|s| {
-                self.live(&s.id).is_ok()
-                    && !self.guide_sessions.ending.lock().unwrap().contains(&s.id)
-            });
-        if let Some(own) = own {
-            return Ok(serde_json::to_value(own)?);
+        for own in guides.into_iter().rev().filter(|s| s.kernel == kernel) {
+            let ending = self.guide_sessions.ending.lock().unwrap().contains(&own.id);
+            if !ending && self.takes_runs(&own.id).await.is_ok() {
+                return Ok(serde_json::to_value(own)?);
+            }
         }
         let at = || Some(project.to_owned());
         let started = self.start_session(kernel, at(), at(), true).await?;

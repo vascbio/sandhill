@@ -391,3 +391,20 @@ pub struct RunFinished {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub execution_count: Option<u64>,
 }
+
+/// The end of what a run is refused with whose R or Python had stopped before
+/// it was given the run ([`not_run`]).
+const NOT_RUN: &str = " has stopped, so this didn’t run.";
+
+/// Says that `language` had stopped before a run was given to it: nothing of
+/// the run happened, and it can be run again.
+pub fn not_run(language: &str) -> String {
+    let python = language.eq_ignore_ascii_case("python");
+    let name = if python { "Python" } else { language };
+    format!("{name}{NOT_RUN}")
+}
+
+/// Whether `refusal` is [`not_run`]'s.
+pub fn is_not_run(refusal: &str) -> bool {
+    refusal.ends_with(NOT_RUN)
+}

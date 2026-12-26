@@ -253,23 +253,27 @@ pub fn stop_and_run_again(app: &mut Headless, socket: &Path, project: &str, lang
 }
 
 /// Signals the test's own R: `-STOP` holds it still, `-CONT` lets it go on,
-/// `-KILL` ends it.
+/// `-KILL` ends it, and it is gone afterwards.
 pub fn signal_r(root: &Path, signal: &str) {
     signal_those(root, "IRkernel::main()", signal);
 }
 
 /// The same for each of the test's own programs with `words` in its command.
 pub fn signal_those(root: &Path, words: &str, signal: &str) {
-    let listed = Command::new("/bin/ps")
-        .args(["-ww", "-axo", "pid=,command="])
-        .output()
-        .unwrap();
     let root = root.canonicalize().unwrap().to_string_lossy().into_owned();
-    let found: Vec<String> = String::from_utf8_lossy(&listed.stdout)
-        .lines()
-        .filter(|line| line.contains(&root) && line.contains(words))
-        .filter_map(|line| line.split_whitespace().next().map(str::to_string))
-        .collect();
+    // One that has ended, but that nobody has asked after yet, has no words.
+    let those = || -> Vec<String> {
+        let listed = Command::new("/bin/ps")
+            .args(["-ww", "-axo", "pid=,command="])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&listed.stdout)
+            .lines()
+            .filter(|line| line.contains(&root) && line.contains(words))
+            .filter_map(|line| line.split_whitespace().next().map(str::to_string))
+            .collect()
+    };
+    let found = those();
     assert!(!found.is_empty(), "nothing of the test's runs {words}");
     let sent = Command::new("/bin/kill")
         .arg(signal)
@@ -277,4 +281,10 @@ pub fn signal_those(root: &Path, words: &str, signal: &str) {
         .status()
         .unwrap();
     assert!(sent.success());
+    let start = std::time::Instant::now();
+    while signal == "-KILL" && !those().is_empty() {
+        let waited = start.elapsed().as_secs();
+        assert!(waited < 30, "{words} is still there after {signal}");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
 }

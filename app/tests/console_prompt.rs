@@ -315,6 +315,49 @@ fn the_console_prompt_continues_unfinished_r() {
     app.wait_for_within("id:console-runs >> text:[1] 2", wait)
         .unwrap();
 
+    // R stops with nothing running in it, and Enter is pressed before anybody
+    // has noticed: the code didn't run and stands at the prompt still, also
+    // at that of the R started next.
+    app.type_text("id:console-input", "7 * 6").unwrap();
+    support::recovery::signal_those(&root, "--session-mode", "-KILL");
+    app.press_key("enter").unwrap();
+    app.wait_for_within("text:No kernel running", wait).unwrap();
+    app.wait_until("the code at the prompt", wait, |s| draft(s) == "7 * 6")
+        .unwrap();
+    // Whichever comes first, R's end or the run's refusal; and the line
+    // above it pushes no code out of the full Console.
+    app.wait_for_within("text:R has stopped, so this didn’t run.", wait)
+        .unwrap();
+    app.wait(Duration::from_millis(500)).unwrap();
+    let bottom = |app: &Headless, selector: &str| {
+        let at = app.screen().layout(selector).unwrap().unwrap().bounds;
+        (at.origin.y + at.size.height).0
+    };
+    let (code, place) = (
+        bottom(&app, "id:console-input-box"),
+        bottom(&app, "id:console-transcript"),
+    );
+    assert!(code <= place + 1.0, "{code} {place}");
+    assert!(
+        app.screen()
+            .matches("text:R has stopped, so this didn’t run.")
+            .unwrap()
+    );
+    // The caret is at its end, as it was.
+    app.type_text("id:console-input", " + 0").unwrap();
+    app.wait_until("typed after it", wait, |s| draft(s) == "7 * 6 + 0")
+        .unwrap();
+    app.press("id:console-kernel").unwrap();
+    app.wait_for_within("id:kernel-console-prompt-ark", wait)
+        .unwrap();
+    app.press("id:kernel-console-prompt-ark").unwrap();
+    app.wait_for_within("text:No variables yet.", slow).unwrap();
+    assert_eq!(draft(app.screen()), "7 * 6 + 0");
+    app.type_text("id:console-input", "").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("id:console-runs >> text:[1] 42", slow)
+        .unwrap();
+
     drop(app);
     let _ = serve.kill();
     let _ = serve.wait();

@@ -119,15 +119,18 @@ impl Workbench {
                 }
                 // Nothing starts: the page and the footer say why, with
                 // Open R and Python.
-                Err(refusal) => wb.update_quick(|q| {
-                    started(q, STARTING);
-                    q.rerun = None;
-                    q.not_ready = true;
-                    q.python.unusable = Some(refusal);
-                    if pin.is_none() && probed.is_empty() {
-                        q.error = failed;
-                    }
-                }),
+                Err(refusal) => {
+                    wb.update_quick(|q| {
+                        started(q, STARTING);
+                        q.rerun = None;
+                        q.not_ready = true;
+                        q.python.unusable = Some(refusal);
+                        if pin.is_none() && probed.is_empty() {
+                            q.error = failed;
+                        }
+                    });
+                    crate::quick::guided::ai_work::r_settled(&wb);
+                }
             }
         });
     }
@@ -158,6 +161,7 @@ impl Workbench {
                         q.rerun = None;
                     }
                 });
+                crate::quick::guided::ai_work::r_settled(self);
             }
             return;
         }
@@ -451,8 +455,9 @@ impl Workbench {
         });
         let wb = self.clone();
         self.task(async move {
-            if started.await.is_err() {
-                return wb.quick_fail("The table couldn't be read.");
+            if let Err(err) = started.await {
+                let why = crate::quick::plain_error(&err);
+                return wb.quick_fail(&format!("The table couldn't be read: {why}"));
             }
             // Ten seconds at most for pandas to read it.
             for _ in 0..100 {

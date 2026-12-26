@@ -481,11 +481,10 @@ pub fn as_page(nb: &Notebook, sources: &[String]) -> Notebook {
 pub fn run_keys(wb: &Workbench, keys: &[u64]) {
     let page = &wb.page;
     page.reread(wb);
-    for key in keys {
-        if let Some(chunk) = page.chunk(*key) {
-            wb.set_run_code(&chunk.id, &chunk.code);
-            wb.run_cell(chunk.id);
-        }
+    let chunks = keys.iter().filter_map(|key| page.chunk(*key));
+    for (i, chunk) in chunks.enumerate() {
+        wb.set_run_code(&chunk.id, &chunk.code);
+        wb.run_in_turn(chunk.id, i > 0);
     }
 }
 

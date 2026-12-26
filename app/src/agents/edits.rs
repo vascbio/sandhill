@@ -836,8 +836,9 @@ pub(super) fn explore_table(wb: &Workbench, csv: &str) {
         let run = match run {
             Ok(run) => run,
             Err(err) => {
+                let why = crate::quick::plain_error(&err);
                 wb.notice
-                    .problem(format!("Could not open the table: {err:#}"));
+                    .problem(format!("Could not open the table: {why}"));
                 return;
             }
         };

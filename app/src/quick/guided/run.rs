@@ -499,12 +499,24 @@ impl Workbench {
         requests: Vec<QuickRequest>,
         done: impl AsyncFnOnce(&Workbench, Vec<QuickResult>) + 'static,
     ) {
+        self.guided_runs(busy, requests, done, false);
+    }
+
+    /// `again`: R or Python was started again for it already.
+    fn guided_runs(
+        &self,
+        busy: &str,
+        requests: Vec<QuickRequest>,
+        done: impl AsyncFnOnce(&Workbench, Vec<QuickResult>) + 'static,
+        again: bool,
+    ) {
         let begun = match self.guided_begin(None, busy, None) {
             Begin::Go(begun) => begun,
             Begin::Again => {
-                let again = busy.to_string();
-                return self
-                    .guided_begin_again(None, move |wb| wb.guided_run(&again, requests, done));
+                let busy = busy.to_string();
+                return self.guided_begin_again(None, move |wb| {
+                    wb.guided_runs(&busy, requests, done, true);
+                });
             }
             Begin::No => return,
         };
@@ -519,7 +531,7 @@ impl Workbench {
             session,
             run_no,
         } = begun;
-        let wb = self.clone();
+        let (wb, busy) = (self.clone(), busy.to_string());
         self.task(async move {
             let inputs = if check_inputs {
                 Some(links::check(&daemon, &project).await)
@@ -530,6 +542,7 @@ impl Workbench {
             let mut results = Vec::new();
             let mut failed = None;
             let mut stopped = None;
+            let mut not_run = false;
             let ours = |wb: &Workbench| {
                 wb.project_path().as_deref() == Some(&project)
                     && wb
@@ -538,7 +551,7 @@ impl Workbench {
                         })
                         .unwrap_or(false)
             };
-            for request in requests.into_iter().filter(|_| !blocked) {
+            for request in requests.iter().filter(|_| !blocked) {
                 // The project closing: the next doesn't start.
                 if !ours(&wb) {
                     break;
@@ -546,7 +559,7 @@ impl Workbench {
                 let run = daemon.call::<QuickResult>(Call::QuickRun {
                     session: session.clone(),
                     project: project.clone(),
-                    request,
+                    request: request.clone(),
                     guided_step: None,
                 });
                 match run.await {
@@ -559,10 +572,27 @@ impl Workbench {
                         results.push(result);
                     }
                     Err(err) => {
+                        not_run = results.is_empty() && crate::quick::not_run(&err).is_some();
                         failed = Some(crate::quick::plain_error(&err));
                         break;
                     }
                 }
+            }
+            // It had stopped before the first of them: as for one that is
+            // known to have, also when the session's end was told by now.
+            let still = wb.project_path().as_deref() == Some(&project)
+                && wb.with_quick_untracked(|q| {
+                    let here = q
+                        .loaded_in
+                        .as_ref()
+                        .map_or(q.stopped.is_some(), |s| *s == session);
+                    here && q.run_no == run_no
+                }) == Some(true);
+            if not_run && still && !again {
+                wb.guided_stopped(None);
+                return wb.guided_begin_again(None, move |wb| {
+                    wb.guided_runs(&busy, requests, done, true);
+                });
             }
             // Its kernel stopped: that is said instead of the daemon's
             // error, unless the session's end already did.

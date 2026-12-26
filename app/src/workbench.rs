@@ -189,6 +189,21 @@ pub struct Queued {
     /// The statement of a Quarto chunk that ⌘↵ sent, as it was then: a
     /// second one can wait behind it.
     lines: Option<ChunkLines>,
+    /// Another cell of the same press goes before it.
+    behind: bool,
+    /// Its kernel had stopped before it, and was started again for it.
+    again: bool,
+}
+
+impl Queued {
+    fn new(cell: String) -> Self {
+        Queued {
+            cell,
+            lines: None,
+            behind: false,
+            again: false,
+        }
+    }
 }
 
 /// Some lines of a Quarto chunk, to run under it.
@@ -3034,25 +3049,30 @@ impl Workbench {
             return;
         };
         crate::quick::guided::ai_work::notebook_run_all(self);
-        for cell in notebook
-            .cells
-            .iter()
-            .filter(|cell| cell.kind == notebook::CellKind::Code)
-        {
-            self.run_cell(cell.id.clone());
+        let code = |cell: &&notebook::Cell| cell.kind == notebook::CellKind::Code;
+        for (i, cell) in notebook.cells.iter().filter(code).enumerate() {
+            self.run_in_turn(cell.id.clone(), i > 0);
         }
     }
 
     /// Runs a code cell, starting the notebook's kernel first if need be.
     pub fn run_cell(&self, cell: String) {
-        self.run(Queued { cell, lines: None });
+        self.run_in_turn(cell, false);
+    }
+
+    /// The same, `behind` another cell of the same press.
+    pub(crate) fn run_in_turn(&self, cell: String, behind: bool) {
+        self.run(Queued {
+            behind,
+            ..Queued::new(cell)
+        });
     }
 
     /// Runs some lines of a Quarto page's chunk, as [`Self::run_cell`].
     pub(crate) fn run_lines(&self, lines: ChunkLines) {
         self.run(Queued {
-            cell: lines.id.clone(),
-            lines: Some(lines),
+            lines: Some(lines.clone()),
+            ..Queued::new(lines.id)
         });
     }
 
@@ -3234,45 +3254,72 @@ impl Workbench {
         let Some(nb) = self.notebook.get_untracked() else {
             return;
         };
-        let Queued { cell, lines } = queued;
-        let sending = Sending::new(&nb, &self.inner.sources.borrow(), &cell, lines);
+        let cell = queued.cell.clone();
+        let sending = Sending::new(
+            &nb,
+            &self.inner.sources.borrow(),
+            &cell,
+            queued.lines.clone(),
+        );
         crate::missing_packages::cell_ran(self, &cell);
         self.cell_runs.update(|r| {
             r.insert(cell.clone(), sending.view(&session));
         });
         self.stored.update(|stored| stored.ran(&cell));
-        self.send_run(session, cell, nb.path, sending);
+        self.send_run(session, queued, nb.path, sending);
     }
 
     /// A cell queued in a parked tab, run once its kernel has started: its
     /// text and its run kept in the tab (shown as they are when it is
     /// picked again).
     fn execute_parked(&self, rel: &str, session: String, queued: Queued) {
-        let Queued { cell, lines } = queued;
+        let cell = queued.cell.clone();
         let sending = {
             let mut parked = self.inner.parked.borrow_mut();
             parked.get_mut(rel).and_then(|doc| {
                 let notebook = doc.notebook.as_ref()?;
                 let path = notebook.path.clone();
-                let sending = Sending::new(notebook, &doc.sources, &cell, lines);
+                let sending = Sending::new(notebook, &doc.sources, &cell, queued.lines.clone());
                 doc.cell_runs.insert(cell.clone(), sending.view(&session));
                 doc.stored.ran(&cell);
                 Some((path, sending))
             })
         };
         if let Some((path, sending)) = sending {
-            self.send_run(session, cell, path, sending);
+            self.send_run(session, queued, path, sending);
         }
     }
 
-    /// Asks the daemon to run `sending` as `cell` of the document at
+    /// The daemon found `session`'s kernel gone before it gave it `queued`,
+    /// of the document in front: that starts the kernel again, as Run does
+    /// for one known to be gone. Not after a cell of the same press that the
+    /// kernel did take: it stopped at that one, whose results are missing.
+    fn run_again(&self, session: &str, queued: Queued) -> bool {
+        self.kernel_went(session);
+        let gone = (self.session).with_untracked(|s| matches!(s, Session::Failed(_)));
+        if queued.again || queued.behind && gone {
+            return false;
+        }
+        self.cell_runs.update(|runs| {
+            runs.remove(&queued.cell);
+        });
+        self.run(Queued {
+            again: true,
+            ..queued
+        });
+        true
+    }
+
+    /// Asks the daemon to run `sending` as `queued`'s cell of the document at
     /// `path`; the run is kept with that document, shown or parked by then,
     /// under the id the cell has by then.
-    fn send_run(&self, session: String, cell: String, path: String, sending: Sending) {
+    fn send_run(&self, session: String, queued: Queued, path: String, sending: Sending) {
         let Some(daemon) = self.daemon() else {
             return;
         };
+        let cell = queued.cell.clone();
         let sent_view = sending.view(&session);
+        let sent_to = session.clone();
         let reply = daemon.call_in_order::<RunStarted>(Call::Execute {
             session,
             code: sending.code,
@@ -3305,10 +3352,12 @@ impl Workbench {
                 run.view.session = sent_view.session;
                 run.view.clone()
             };
+            let not_run = reply.as_ref().err().and_then(crate::quick::not_run);
             let failed = |err: anyhow::Error| RunView {
                 outputs: vec![serde_json::json!({
                     "output_type": "error", "ename": "Error",
-                    "evalue": format!("{err:#}"), "traceback": []})],
+                    "evalue": not_run.clone().unwrap_or_else(|| format!("{err:#}")),
+                    "traceback": []})],
                 finished: true,
                 status: Some("error".into()),
                 ..RunView::default()
@@ -3317,6 +3366,13 @@ impl Workbench {
                 .notebook
                 .with_untracked(|n| n.as_ref().is_some_and(|n| n.path == path));
             if shown {
+                let queued = Queued {
+                    cell: cell.clone(),
+                    ..queued
+                };
+                if not_run.is_some() && wb.run_again(&sent_to, queued) {
+                    return;
+                }
                 let view = match reply {
                     Ok(run) => started(&mut wb.inner.runs.borrow_mut(), run),
                     Err(err) => failed(err),

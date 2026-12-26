@@ -89,6 +89,10 @@ enum When {
 }
 
 enum Command {
+    /// Answered only while the kernel lives.
+    Look {
+        reply: oneshot::Sender<()>,
+    },
     Execute {
         code: String,
         cell: Option<CellRef>,
@@ -160,6 +164,7 @@ pub struct Start {
 /// Handle held by the daemon. Dropping it does not stop the kernel.
 pub struct SessionHandle {
     pub id: String,
+    language: String,
     commands: mpsc::Sender<Command>,
     events: broadcast::Sender<Event>,
     task: JoinHandle<()>,
@@ -476,6 +481,7 @@ impl SessionHandle {
         let (commands, command_rx) = mpsc::channel(64);
         let (events, _) = broadcast::channel(1024);
         let id = record.id.clone();
+        let language = record.language.clone();
         let started_with = begin.prelude.clone();
         let taken = Arc::new(AtomicU64::new(0));
         let checker = begin.checker.map(|source| {
@@ -518,6 +524,7 @@ impl SessionHandle {
         let task = tokio::spawn(actor.run());
         SessionHandle {
             id,
+            language,
             commands,
             events,
             task,
@@ -540,6 +547,7 @@ impl SessionHandle {
         document: Option<QuartoRun>,
     ) -> Result<RunStarted> {
         let (reply, rx) = oneshot::channel();
+        let over = || refused(&self.language, quiet);
         self.send(Command::Execute {
             code,
             cell,
@@ -549,8 +557,9 @@ impl SessionHandle {
             by,
             reply,
         })
-        .await?;
-        rx.await.map_err(|_| ended())?
+        .await
+        .map_err(|_| over())?;
+        rx.await.map_err(|_| over())?
     }
 
     /// How many runs the session has taken so far, all but the map's own
@@ -744,6 +753,13 @@ impl SessionHandle {
         !self.task.is_finished()
     }
 
+    /// Whether R or Python still lives, by a look at its process now. The
+    /// session of one that has ended is over from here on.
+    pub(crate) async fn lives(&self) -> bool {
+        let (reply, rx) = oneshot::channel();
+        self.send(Command::Look { reply }).await.is_ok() && rx.await.is_ok()
+    }
+
     /// Stops managing the kernel without touching it, as if the daemon had
     /// exited. A later [`SessionHandle::reattach`] picks it up again.
     pub fn detach(&self) {
@@ -764,6 +780,17 @@ impl SessionHandle {
 
 fn ended() -> anyhow::Error {
     anyhow!("the session has ended")
+}
+
+/// Why a run isn't taken in a session that is over: in words for the user
+/// who pressed Run, and which the app knows it by; `quiet` for a read of
+/// Sandhill's own.
+fn refused(language: &str, quiet: bool) -> anyhow::Error {
+    if quiet {
+        ended()
+    } else {
+        anyhow!(sandhill_proto::not_run(language))
+    }
 }
 
 /// What a session's actor starts with besides its connection.
@@ -1106,8 +1133,23 @@ impl Actor {
         }
     }
 
+    /// Whether the kernel has ended since its process was last looked at.
+    /// Then the session is over.
+    fn found_dead(&mut self) -> bool {
+        let dead = !self.kernel_alive();
+        if dead {
+            self.finish(EXITED);
+        }
+        dead
+    }
+
     async fn on_command(&mut self, command: Command) {
         match command {
+            Command::Look { reply } => {
+                if !self.found_dead() {
+                    let _ = reply.send(());
+                }
+            }
             Command::Execute {
                 code,
                 cell,
@@ -1117,6 +1159,11 @@ impl Actor {
                 by,
                 reply,
             } => {
+                // Given to a kernel that has ended, the run would be lost.
+                if self.found_dead() {
+                    let _ = reply.send(Err(refused(&self.record.language, quiet)));
+                    return;
+                }
                 let changed = matches!(
                     when,
                     When::IdleSince(taken) if taken != self.taken.load(Ordering::Acquire)
@@ -1456,7 +1503,7 @@ impl Actor {
             }
             self.maybe_finish_run(&msg_id);
         } else {
-            self.send_run(msg).await?;
+            self.send_run(msg, quiet).await?;
         }
         Ok(RunStarted {
             run: run_id,
@@ -1467,7 +1514,7 @@ impl Actor {
     /// Sends a run to the kernel. A kernel that has just ended is found here
     /// first, as its process is only looked at now and then: the session is
     /// over then, before anyone hears that the run wasn't sent.
-    async fn send_run(&mut self, msg: JupyterMessage) -> Result<()> {
+    async fn send_run(&mut self, msg: JupyterMessage, quiet: bool) -> Result<()> {
         let Err(err) = self.conn.shell.send(msg).await else {
             return Ok(());
         };
@@ -1479,7 +1526,7 @@ impl Actor {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         self.finish(EXITED);
-        bail!("the session ended");
+        Err(refused(&self.record.language, quiet))
     }
 
     /// When a run being stopped is next to be seen to, if one is.
@@ -1553,7 +1600,7 @@ impl Actor {
             let msg = run_request(run.code.clone(), true, None);
             let msg_id = msg.header.msg_id.clone();
             let sent = match self.journal.set_run_request(&run.run_id, &msg_id) {
-                Ok(()) => self.send_run(msg).await,
+                Ok(()) => self.send_run(msg, true).await,
                 Err(err) => Err(err.into()),
             };
             if self.over {

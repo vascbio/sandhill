@@ -279,6 +279,15 @@ fn a_step_whose_r_stopped_meanwhile_says_so_until_it_runs_again() {
     finished_once(&mut app, &w, 1);
     wait_for(&mut app, "text:Ready to continue");
     assert!(!texts(&app).contains("R stopped"));
+
+    // R stops with nothing running in it, and Run is pressed before anybody
+    // has noticed: once is enough.
+    ready(&mut app);
+    recovery::signal_r(w.dir.path(), "-KILL");
+    app.press(RUN).unwrap();
+    finished_once(&mut app, &w, 2);
+    wait_for(&mut app, "text:Ready to continue");
+    assert!(!texts(&app).contains("R stopped"));
     close(app, w);
 }
 

@@ -119,6 +119,7 @@ impl Daemon {
         // The set-up's own runs end by themselves, so the kernel is free
         // again when this returns.
         let root = PathBuf::from(projects::normalize(&project)?);
+        self.takes_runs(&session).await?;
         let token = uuid::Uuid::new_v4().simple().to_string();
         let staged = Staged(Stage::new(&root, &self.stage_name(&token)));
         let checked = self

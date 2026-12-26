@@ -708,7 +708,10 @@ impl Workbench {
             match started.await {
                 Ok(_) if open => wb.quick_view_output(TABLE.into()),
                 Ok(_) => {}
-                Err(err) => wb.quick_fail(&format!("The sample table couldn't be made: {err:#}")),
+                Err(err) => {
+                    let why = super::plain_error(&err);
+                    wb.quick_fail(&format!("The sample table couldn't be made: {why}"));
+                }
             }
         });
     }

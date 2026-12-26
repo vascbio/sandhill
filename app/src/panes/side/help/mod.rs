@@ -318,7 +318,8 @@ impl Help {
                 let notice = wb.notice;
                 wb.task(async move {
                     if let Err(e) = result.await {
-                        notice.problem(format!("Could not run the example: {e:#}"));
+                        let why = crate::quick::plain_error(&e);
+                        notice.problem(format!("Could not run the example: {why}"));
                     }
                 });
             }

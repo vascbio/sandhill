@@ -1243,7 +1243,7 @@ impl Workbench {
                     }
                     Err(err) => {
                         ui.live.update(|l| l.failed());
-                        ui.error.set(Some(format!("{err:#}")));
+                        ui.error.set(Some(crate::quick::plain_error(&err)));
                     }
                 }
                 if !live && wb.with_quick_untracked(|q| !q.made).unwrap_or(false) {
