@@ -253,7 +253,7 @@ pub(crate) struct Ed {
     /// (`highlighting`) and drop what it held (the parser) for good.
     owner: Owner,
     /// Sandhill: the app's [`EditorReadOnlyTyping`], read when made.
-    read_only_typing: Option<EditorReadOnlyTyping>,
+    pub(crate) read_only_typing: Option<EditorReadOnlyTyping>,
     /// Sandhill: the app's [`super::EditorSnippetKeys`], read when made.
     pub(crate) snippet_keys: Option<super::EditorSnippetKeys>,
 }

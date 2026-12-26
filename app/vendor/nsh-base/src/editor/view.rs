@@ -1824,7 +1824,12 @@ fn sink(ed: Ed) -> impl IntoElement {
         // keep the focus and the selection but raise no soft keyboard
         // (nsh#5492); the editor's keys are its own bindings, not the
         // sink's typing.
-        .readonly(props.read_only)
+        // Sandhill: with an `EditorReadOnlyTyping` it stays an input that
+        // types: the platforms give a read-only one no text to hand on.
+        .readonly({
+            let hands_on = ed.read_only_typing.is_some();
+            move || props.read_only.get() && !hands_on
+        })
         .auto_focus(props.auto_focus)
         .auto_correct(false)
         .auto_capitalize(AutoCapitalize::None)
