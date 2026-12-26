@@ -37,10 +37,9 @@ pub struct DiffTab {
     picked: BTreeSet<usize>,
     anchor: Option<usize>,
     all: bool,
-    /// Throw away the picked lines, once more to do it.
-    confirm: bool,
-    /// The lines that question is about (a hunk asks in its own row).
-    pending: Vec<usize>,
+    /// The lines asked about before they are thrown away: a hunk's, in its
+    /// own row, or those picked, in the bar. A yes for any others asks.
+    asked: Option<Vec<usize>>,
     generation: u64,
     /// An agent's changes under review, not git's: shown as given.
     review: Option<Review>,
@@ -72,6 +71,12 @@ impl DiffTab {
 
     fn pickable(&self) -> bool {
         self.sha.is_none() && self.diff.as_ref().is_some_and(|d| d.lines)
+    }
+
+    /// Whether throwing away `lines` was asked, about them and no others
+    /// (Juanjose, 2026-12-26).
+    fn asks_about(&self, lines: &[usize]) -> bool {
+        self.asked.as_deref() == Some(lines)
     }
 
     /// The changed lines of the hunk whose header is at `at`.
@@ -117,8 +122,7 @@ pub fn open(wb: &Workbench, file: String, staged: bool, sha: Option<String>) {
             picked: BTreeSet::new(),
             anchor: None,
             all: false,
-            confirm: false,
-            pending: Vec::new(),
+            asked: None,
             generation: 0,
             review: None,
         }));
@@ -152,8 +156,7 @@ pub fn open_review(wb: &Workbench, agent: String, files: Vec<(String, String)>, 
         picked: BTreeSet::new(),
         anchor: None,
         all: false,
-        confirm: false,
-        pending: Vec::new(),
+        asked: None,
         generation: 0,
         review: Some(Review { agent, files, at }),
     }));
@@ -215,7 +218,7 @@ pub(super) fn read(wb: &Workbench) {
                             if d.diff.as_ref() != Some(&next) {
                                 // Picks name places in the old text.
                                 d.picked.clear();
-                                d.confirm = false;
+                                d.asked = None;
                                 d.lines = diff_lines(&next.text);
                                 d.diff = Some(next);
                             }
@@ -269,19 +272,17 @@ fn apply_lines(wb: &Workbench, op: LinesOp, ats: Vec<usize>) {
     if ats.is_empty() {
         return;
     }
-    if op == LinesOp::Discard && !tab.confirm {
-        let asked = ats.clone();
+    if op == LinesOp::Discard && !tab.asks_about(&ats) {
         diff.update(|d| {
             if let Some(d) = d {
-                d.confirm = true;
-                d.pending = asked;
+                d.asked = Some(ats);
             }
         });
         return;
     }
     diff.update(|d| {
         if let Some(d) = d {
-            d.confirm = false;
+            d.asked = None;
             d.picked.clear();
         }
     });
@@ -333,7 +334,7 @@ fn pick(wb: &Workbench, at: usize, shift: bool) {
         let Some(tab) = d else {
             return;
         };
-        tab.confirm = false;
+        tab.asked = None;
         match (shift, tab.anchor) {
             (true, Some(anchor)) => {
                 let (low, high) = if anchor < at {
@@ -484,9 +485,10 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
         } else {
             let (w1, stage) = (wb.clone(), ats.clone());
             let (w2, discard) = (wb.clone(), ats.clone());
+            let asks = tab.asks_about(&ats);
             let mut throw = bar_button(
                 "diff-discard-lines",
-                if tab.confirm {
+                if asks {
                     "Throw away? Click again"
                 } else {
                     "Throw away"
@@ -495,7 +497,7 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
             );
             let act = move || apply_lines(&w2, LinesOp::Discard, discard.clone());
             // It asks in its own place: a double click only asks.
-            throw = if tab.confirm {
+            throw = if asks {
                 throw
                     .text_color(p.err)
                     .on_press(crate::window::not_by_double_click(act))
@@ -514,7 +516,7 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
             clear.update(|d| {
                 if let Some(d) = d {
                     d.picked.clear();
-                    d.confirm = false;
+                    d.asked = None;
                 }
             })
         }));
@@ -626,7 +628,7 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
                 } else {
                     let (w1, s) = (wb.clone(), hunk.clone());
                     let (w2, d) = (wb.clone(), hunk.clone());
-                    if tab.confirm && tab.pending == hunk {
+                    if tab.asks_about(&hunk) {
                         // Asked in its row (the shared rules): what will
                         // happen, Cancel, then the red verb; Escape is
                         // Cancel.
@@ -634,8 +636,7 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
                         look::on_escape(move || {
                             cancel.update(|t| {
                                 if let Some(t) = t {
-                                    t.confirm = false;
-                                    t.pending.clear();
+                                    t.asked = None;
                                 }
                             })
                         });
@@ -654,8 +655,7 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
                                     .on_press(move || {
                                         cancel.update(|t| {
                                             if let Some(t) = t {
-                                                t.confirm = false;
-                                                t.pending.clear();
+                                                t.asked = None;
                                             }
                                         })
                                     }),

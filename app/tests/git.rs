@@ -2,7 +2,7 @@
 //! the test's own folder: Start one here, the name and email commits need,
 //! a changed file staged from its row, a commit typed and made, the history
 //! showing it, a file's diff in the editor area, and a change thrown away
-//! after its question.
+//! after its question, which is about that change alone.
 //!
 //! Skips (with a message) when sandhilld isn't built or git isn't
 //! installed. Nothing here reaches a remote.
@@ -25,6 +25,100 @@ fn git(repo: &Path, args: &[&str]) -> String {
         .output()
         .unwrap();
     String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// Twelve lines, whose first and last are two changes when both differ.
+fn genes(first: &str, last: &str) -> String {
+    let between: String = (2..12).map(|n| format!("gene_{n}\n")).collect();
+    format!("{first}\n{between}{last}\n")
+}
+
+/// Which changes of the diff ask "Throw away this change?".
+fn asking(app: &Headless) -> Vec<usize> {
+    let asks = |at: &usize| app.screen().id(&format!("id:hunk-cancel-{at}")).is_ok();
+    (0..40).filter(asks).collect()
+}
+
+/// A yes throws away what was asked about and nothing else (Juanjose, 2026-12-26). notes.md, which isn't in Git, is the only
+/// change before and after.
+fn a_yes_reaches_only_what_was_asked_about(app: &mut Headless, project: &Path) {
+    let (long, soon) = (Duration::from_secs(60), Duration::from_secs(15));
+    let file = project.join("genes.txt");
+    let on_disk = || std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, genes("KLK3", "TMPRSS2")).unwrap();
+    git(project, &["add", "genes.txt"]);
+    git(project, &["commit", "-qm", "List the genes"]);
+    // Changed together, as the pane looks every three seconds.
+    let other = project.join("analysis.R");
+    std::fs::write(&file, genes("KLK2", "FKBP5")).unwrap();
+    std::fs::write(&other, "x <- 5\n").unwrap();
+    app.wait_for_within("id:git-file-u-genes.txt", long)
+        .unwrap();
+    app.press("id:git-file-u-genes.txt").unwrap();
+    app.wait_for_within("text:FKBP5", long).unwrap();
+    let hunks: Vec<usize> = (0..40)
+        .filter(|at| app.screen().id(&format!("id:hunk-discard-{at}")).is_ok())
+        .collect();
+    let [first, second] = hunks[..] else {
+        panic!("two changes, not {hunks:?}")
+    };
+
+    // One change asks and another one's Throw away is pressed: that one
+    // asks, in place of the first.
+    app.press(&format!("id:hunk-discard-{first}")).unwrap();
+    app.wait_for_within(&format!("id:hunk-cancel-{first}"), long)
+        .unwrap();
+    support::click(app, &format!("id:hunk-discard-{second}"));
+    app.wait_for_within(&format!("id:hunk-cancel-{second}"), soon)
+        .expect("another change was thrown away without asking");
+    assert_eq!(asking(app), [second]);
+    // Lines chosen meanwhile weren't asked about: their button asks.
+    app.press(&format!("id:diff-n-{}", first + 1)).unwrap();
+    app.wait_for_within("id:diff-discard-lines", long).unwrap();
+    assert!(
+        asking(app).is_empty(),
+        "asked still, with other lines chosen"
+    );
+    support::click(app, &format!("id:hunk-discard-{second}"));
+    app.wait_for_within(&format!("id:hunk-cancel-{second}"), long)
+        .unwrap();
+    assert!(!app.shows("Click again"), "the lines' button asks as well");
+    app.press("id:diff-discard-lines").unwrap();
+    app.wait_for_within("text:Throw away? Click again", soon)
+        .expect("the lines chosen were thrown away without asking");
+    assert!(asking(app).is_empty());
+    assert_eq!(on_disk(), genes("KLK2", "FKBP5"));
+
+    // The file changes on disk while it asks: the question goes.
+    std::fs::write(&file, genes("KLK2", "NKX3-1")).unwrap();
+    app.wait_for_within("text:NKX3-1", long).unwrap();
+    assert!(!app.shows("Click again"), "asked about lines that changed");
+    // Another file's diff opened while it asks: nothing asks in it, nor in
+    // the first one's opened again.
+    app.press(&format!("id:hunk-discard-{second}")).unwrap();
+    app.wait_for_within(&format!("id:hunk-cancel-{second}"), long)
+        .unwrap();
+    app.press("id:git-file-u-analysis.R").unwrap();
+    app.wait_for_within("text:x <- 5", long).unwrap();
+    assert!(asking(app).is_empty());
+    app.press("id:git-file-u-genes.txt").unwrap();
+    app.wait_for_within("text:NKX3-1", long).unwrap();
+    assert!(asking(app).is_empty());
+    // Yes throws away the change asked about, and only that one.
+    app.press(&format!("id:hunk-discard-{second}")).unwrap();
+    app.wait_for_within(&format!("id:hunk-cancel-{second}"), long)
+        .unwrap();
+    support::click(app, &format!("id:hunk-discard-{second}"));
+    app.wait_until("the second change thrown away", long, |_| {
+        on_disk() == genes("KLK2", "TMPRSS2")
+    })
+    .unwrap();
+    std::fs::write(&file, genes("KLK3", "TMPRSS2")).unwrap();
+    std::fs::write(&other, "x <- 1\n").unwrap();
+    app.press("id:diff-close").unwrap();
+
+    app.wait_for_gone("id:git-file-u-genes.txt", long).unwrap();
+    app.wait_for_gone("id:git-file-u-analysis.R", long).unwrap();
 }
 
 #[test]
@@ -192,6 +286,8 @@ fn start_a_repository_stage_commit_and_see_the_history() {
         .unwrap();
     app.press("id:diff-close").unwrap();
     app.wait_for_gone("id:diff-tab", long).unwrap();
+
+    a_yes_reaches_only_what_was_asked_about(&mut app, &project);
 
     // Delete, for a file that isn't in Git: a double click on its button asks
     // and deletes nothing. One press on the red button deletes it at once.
