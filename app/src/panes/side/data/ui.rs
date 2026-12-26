@@ -118,7 +118,7 @@ pub fn editor(wb: &Workbench, document: View) -> View {
         }))
 }
 
-fn pane(wb: &Workbench, table: &Table, chooser: Signal<Option<FolderDialog>>) -> View {
+pub(super) fn pane(wb: &Workbench, table: &Table, chooser: Signal<Option<FolderDialog>>) -> View {
     let p = look::palette();
     let s = &table.0;
     let shape = s.shape;
@@ -312,17 +312,12 @@ fn pane(wb: &Workbench, table: &Table, chooser: Signal<Option<FolderDialog>>) ->
                                         return;
                                     };
                                     let Ok(col) = key.parse::<u32>() else { return };
-                                    resize.0.view.update(|v| {
-                                        v.widths.insert(col, width.0);
-                                    });
+                                    resize.0.dragged.borrow_mut().insert(col, width.0);
                                     let table = resize.clone();
                                     let width = width.0;
                                     set_timeout(Duration::from_millis(300), move || {
-                                        if table
-                                            .0
-                                            .view
-                                            .with_untracked(|v| v.widths.get(&col) == Some(&width))
-                                        {
+                                        let now = table.0.dragged.borrow().get(&col).copied();
+                                        if now == Some(width) {
                                             table.persist();
                                         }
                                     });
@@ -712,6 +707,7 @@ fn toolbar(wb: &Workbench, table: &Table, chooser: Signal<Option<FolderDialog>>)
                                 }),
                             MenuItem::new("Reset View").on_select(move || {
                                 reset.1.0.search.set(String::new());
+                                reset.1.forget_dragged();
                                 reset
                                     .1
                                     .change(&reset.0, true, |view| *view = ViewState::default());

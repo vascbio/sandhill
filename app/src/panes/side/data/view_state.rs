@@ -9,8 +9,12 @@ pub(super) struct ViewState {
     pub filters: Vec<TableFilter>,
     pub pinned: Vec<u32>,
     pub hidden: BTreeSet<u32>,
-    pub widths: BTreeMap<u32, f32>,
 }
+
+/// The columns' widths that were dragged, by column. Kept beside
+/// [`ViewState`] and not a signal: the grid shows a drag by itself, and
+/// columns made again in the middle of one end it (nsh 0.11).
+pub(super) type Widths = BTreeMap<u32, f32>;
 
 impl ViewState {
     pub fn order(&self, count: usize) -> Vec<u32> {
@@ -53,7 +57,7 @@ struct Width {
 }
 
 impl Saved {
-    pub fn from_live(view: &ViewState, columns: &[TableColumn]) -> Self {
+    pub fn from_live(view: &ViewState, widths: &Widths, columns: &[TableColumn]) -> Self {
         let name = |at: u32| columns.get(at as usize).map(|c| c.name.clone());
         let column = |&column: &u32| {
             Some(Named {
@@ -84,8 +88,7 @@ impl Saved {
                 .collect(),
             hidden: view.hidden.iter().filter_map(column).collect(),
             pinned: view.pinned.iter().filter_map(column).collect(),
-            widths: view
-                .widths
+            widths: widths
                 .iter()
                 .filter_map(|(&column, &width)| {
                     Some(Named {
@@ -97,7 +100,7 @@ impl Saved {
         }
     }
 
-    pub fn to_live(&self, columns: &[TableColumn]) -> ViewState {
+    pub fn to_live(&self, columns: &[TableColumn]) -> (ViewState, Widths) {
         let at = |name: &str, old: u32| {
             if columns.get(old as usize).is_some_and(|c| c.name == name) {
                 return Some(old);
@@ -109,7 +112,10 @@ impl Saved {
         };
         let column = |n: &Named<Column>| at(&n.name, n.key.column);
         let mut pinned = BTreeSet::new();
-        ViewState {
+        let widths = (self.widths.iter())
+            .filter_map(|n| Some((at(&n.name, n.key.column)?, n.key.width)))
+            .collect();
+        let view = ViewState {
             sort: self
                 .sort
                 .iter()
@@ -143,12 +149,8 @@ impl Saved {
                 .filter_map(column)
                 .filter(|index| pinned.insert(*index))
                 .collect(),
-            widths: self
-                .widths
-                .iter()
-                .filter_map(|n| Some((at(&n.name, n.key.column)?, n.key.width)))
-                .collect(),
-        }
+        };
+        (view, widths)
     }
 }
 
@@ -199,7 +201,8 @@ mod tests {
             pinned: vec![0, 1],
             ..ViewState::default()
         };
-        let restored = Saved::from_live(&view, &original).to_live(&original[..1]);
+        let (restored, _) =
+            Saved::from_live(&view, &Widths::new(), &original).to_live(&original[..1]);
         assert_eq!(restored.pinned, vec![0]);
         assert_eq!(restored.order(1), vec![0]);
     }
@@ -216,7 +219,7 @@ mod tests {
                 .filter(|&(_, keep)| *keep)
                 .map(|(col, _)| col.clone())
                 .collect();
-            let restored = Saved::from_live(&view, &original).to_live(&remaining);
+            let (restored, _) = Saved::from_live(&view, &Widths::new(), &original).to_live(&remaining);
             let order = restored.order(remaining.len());
             let unique: BTreeSet<_> = order.iter().collect();
             prop_assert_eq!(order.len(), unique.len(), "original {:?}, keep {:?}", headings, retained);

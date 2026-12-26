@@ -5,6 +5,7 @@ mod copy;
 mod path;
 mod ui;
 mod view_state;
+mod widths;
 
 use std::{
     cell::{Cell, RefCell},
@@ -20,7 +21,7 @@ use sandhill_proto::{
 use serde_json::Value;
 
 use crate::{layout::Panel, look, workbench::Workbench};
-use view_state::ViewState;
+use view_state::{ViewState, Widths};
 
 const PAGE: u32 = 160;
 const COLUMN_BUFFER: usize = 12;
@@ -112,6 +113,7 @@ struct State {
     page: Signal<Option<Buffered>>,
     named_rows: Signal<bool>,
     view: Signal<ViewState>,
+    dragged: RefCell<Widths>,
     search: Signal<String>,
     failure: Signal<Option<String>>,
     loading: Signal<bool>,
@@ -205,49 +207,8 @@ impl Explorer {
         let id = self.next.get_untracked();
         let language = wb.bottom.console.language_of(&session).unwrap_or_default();
         let key = format!("{}:{}", language.to_lowercase(), path.join("\u{1f}"));
-        let make = || {
-            Table(Rc::new(State {
-                id,
-                session,
-                path,
-                project: wb.project_path(),
-                key,
-                columns: signal(Vec::new()),
-                shape: signal((0, 0)),
-                code: signal(String::new()),
-                page: signal(None),
-                named_rows: signal(false),
-                matrix: signal(false),
-                view: signal(ViewState::default()),
-                search: signal(String::new()),
-                failure: signal(None),
-                loading: signal(false),
-                ended: signal(false),
-                request: signal(0),
-                in_flight: RefCell::default(),
-                rows: signal((0, 1)),
-                across: signal((0, 1)),
-                column_panel: signal(
-                    crate::settings::side_preference("deColumnStats")
-                        .as_bool()
-                        .unwrap_or(true),
-                ),
-                column_query: signal(String::new()),
-                summaries: signal(Default::default()),
-                expanded: signal(None),
-                editing: signal(None),
-                selected: signal(None),
-                keys: signal(false),
-                column_anchor: Cell::new(None),
-                copied: signal(None),
-                copying: signal(None),
-                copies: Cell::new(0),
-                copy_note: signal(None),
-                grid: component_ref(),
-                detached: signal(false),
-                window: RefCell::default(),
-            }))
-        };
+        let project = wb.project_path();
+        let make = || Table::new(id, session, path, project, key);
         let table = self.owner.as_ref().expect("the window owner").run(make);
         self.tabs.update(|tabs| tabs.push(table.clone()));
         table.load(wb, true);
@@ -486,6 +447,59 @@ impl Explorer {
 }
 
 impl Table {
+    /// The table at `path` of a session, nothing read yet; its signals are
+    /// the owner's in whose scope it is made.
+    fn new(
+        id: u64,
+        session: String,
+        path: Vec<String>,
+        project: Option<String>,
+        key: String,
+    ) -> Self {
+        Table(Rc::new(State {
+            id,
+            session,
+            path,
+            project,
+            key,
+            columns: signal(Vec::new()),
+            shape: signal((0, 0)),
+            code: signal(String::new()),
+            page: signal(None),
+            named_rows: signal(false),
+            matrix: signal(false),
+            view: signal(ViewState::default()),
+            dragged: RefCell::default(),
+            search: signal(String::new()),
+            failure: signal(None),
+            loading: signal(false),
+            ended: signal(false),
+            request: signal(0),
+            in_flight: RefCell::default(),
+            rows: signal((0, 1)),
+            across: signal((0, 1)),
+            column_panel: signal(
+                crate::settings::side_preference("deColumnStats")
+                    .as_bool()
+                    .unwrap_or(true),
+            ),
+            column_query: signal(String::new()),
+            summaries: signal(Default::default()),
+            expanded: signal(None),
+            editing: signal(None),
+            selected: signal(None),
+            keys: signal(false),
+            column_anchor: Cell::new(None),
+            copied: signal(None),
+            copying: signal(None),
+            copies: Cell::new(0),
+            copy_note: signal(None),
+            grid: component_ref(),
+            detached: signal(false),
+            window: RefCell::default(),
+        }))
+    }
+
     fn show_here(&self) {
         if let Some(window) = self.0.window.borrow_mut().take() {
             window.close();
@@ -761,10 +775,15 @@ impl Table {
                 let saved = if old.is_empty() {
                     s.project.as_ref().and_then(|p| view_state::read(p, &s.key))
                 } else {
-                    Some(view_state::Saved::from_live(&s.view.get_untracked(), &old))
+                    Some(view_state::Saved::from_live(
+                        &s.view.get_untracked(),
+                        &s.dragged.borrow(),
+                        &old,
+                    ))
                 };
                 if let Some(saved) = saved {
-                    let restored = saved.to_live(&page.columns);
+                    let (restored, dragged) = saved.to_live(&page.columns);
+                    *s.dragged.borrow_mut() = dragged;
                     restore = !restored.sort.is_empty() || !restored.filters.is_empty();
                     s.view.set(restored);
                 }
@@ -831,11 +850,30 @@ impl Table {
         }
     }
 
+    /// Each column dragged goes back to the width Sandhill gives it. The
+    /// grid keeps a drag until it is told otherwise.
+    fn forget_dragged(&self) {
+        let dragged = self.0.dragged.take();
+        let Some(grid) = self.0.grid.api::<nsh_base::DataTableApi>() else {
+            return;
+        };
+        for column in untracked(|| self.make_columns()) {
+            if (column.key.parse()).is_ok_and(|col: u32| dragged.contains_key(&col))
+                && let Some(width) = column.width
+            {
+                grid.set_column_width(column.key.to_string(), width);
+            }
+        }
+    }
+
     fn persist(&self) {
         let s = &self.0;
         if let Some(project) = &s.project {
-            let saved =
-                view_state::Saved::from_live(&s.view.get_untracked(), &s.columns.get_untracked());
+            let saved = view_state::Saved::from_live(
+                &s.view.get_untracked(),
+                &s.dragged.borrow(),
+                &s.columns.get_untracked(),
+            );
             view_state::write(project, &s.key, saved);
         }
     }
@@ -924,26 +962,28 @@ impl Table {
                     spec.key = col.to_string().into();
                     spec.title = Some(source.name.clone().into());
                     spec.fixed = view.pinned.contains(&col).into();
-                    spec.width = Some(px(view.widths.get(&col).copied().unwrap_or_else(|| {
-                        // Measure only the first buffered sample, never the whole table.
-                        let chars = s.page.with_untracked(|page| {
-                            let Some(p) = page else {
-                                return source.name.chars().count();
-                            };
-                            let Some(at) = p.columns.iter().position(|i| *i == col) else {
-                                return source.name.chars().count();
-                            };
-                            p.values
-                                .iter()
-                                .take(24)
-                                .filter_map(|r| r.get(at))
-                                .map(|v| cell_text(v).chars().count())
-                                .chain(std::iter::once(source.name.chars().count()))
-                                .max()
-                                .unwrap_or_default()
-                        });
-                        (chars as f32 * look::small() * 0.62 + 34.0).clamp(64.0, 320.0)
-                    })));
+                    spec.width = Some(px(s.dragged.borrow().get(&col).copied().unwrap_or_else(
+                        || {
+                            // Measure only the first buffered sample, never the whole table.
+                            let chars = s.page.with_untracked(|page| {
+                                let Some(p) = page else {
+                                    return source.name.chars().count();
+                                };
+                                let Some(at) = p.columns.iter().position(|i| *i == col) else {
+                                    return source.name.chars().count();
+                                };
+                                p.values
+                                    .iter()
+                                    .take(24)
+                                    .filter_map(|r| r.get(at))
+                                    .map(|v| cell_text(v).chars().count())
+                                    .chain(std::iter::once(source.name.chars().count()))
+                                    .max()
+                                    .unwrap_or_default()
+                            });
+                            (chars as f32 * look::small() * 0.62 + 34.0).clamp(64.0, 320.0)
+                        },
+                    )));
                     spec.align = if source.kind == "number" {
                         DataTableAlign::End
                     } else {
