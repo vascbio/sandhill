@@ -1,9 +1,9 @@
 //! Shift+Return in the AI pane's message box starts a new line in a Claude
 //! Code conversation too, and Claude Code gets the line breaks: in the
 //! first message, which starts it, and in the next, pasted into its
-//! terminal (Juanjose, 2026-12-18: "Shift + Return不管用"). Against a fresh
-//! home, an isolated daemon and a stand-in Claude Code; it never contacts
-//! a provider.
+//! terminal (Juanjose, 2026-12-18: "Shift + Return不管用"). Then its context
+//! panel is typed in as it opens. Against a fresh home, an isolated daemon
+//! and a stand-in Claude Code; it never contacts a provider.
 
 use std::{path::Path, process::Stdio, time::Duration};
 
@@ -110,6 +110,11 @@ fn claude_code_gets_the_lines_of_a_message() {
         serde_json::json!({"daemon": exe, "socket": socket}).to_string(),
     )
     .unwrap();
+    std::fs::write(
+        bin.join("status.json"),
+        r#"{"context_window": {"used_percentage": 46, "context_window_size": 200000}}"#,
+    )
+    .unwrap();
     let search = std::env::join_paths([bin.clone()].into_iter().chain(std::env::split_paths(
         &std::env::var_os("PATH").unwrap_or_default(),
     )))
@@ -175,6 +180,18 @@ fn claude_code_gets_the_lines_of_a_message() {
     assert_eq!(
         messages(&bin),
         ["Say hello\nin two lines", "Say bye\nin two lines too"]
+    );
+
+    // The context panel's field has the keyboard as the panel opens, though
+    // the message box had it: nsh 0.11.0 gives it to nothing by itself.
+    app.wait_for_within("id:agent-context", wait).unwrap();
+    app.press("id:agent-context").unwrap();
+    app.wait_for_within("id:ctx-note", wait).unwrap();
+    app.press_key("k").unwrap();
+    assert_eq!(
+        app.screen().input_text("id:ctx-note"),
+        Ok(Some("k")),
+        "typed as the panel opened"
     );
 
     drop(app);

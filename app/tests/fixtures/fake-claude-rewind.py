@@ -2,7 +2,8 @@
 draws it (docs/design/ui/agent-stop-edit/rewind/), and its memory: a
 rewind holds only while it runs, unless a message is sent after it. A
 message with "wait" in it runs a step until Escape, which stops it with no
-hook, as 2.1.351 does. It only uses the test daemon's own tools.
+hook, as 2.1.351 does. A `status.json` file is what its status line tells
+after a turn. It only uses the test daemon's own tools.
 
 Beside it: claude.json (the daemon and its socket), and what it writes for
 the test: starts.jsonl (each start's arguments), pid, keys.jsonl (the keys
@@ -88,12 +89,16 @@ def write(line):
         f.write(json.dumps(line) + "\n")
 
 
+def tell(what, payload):
+    subprocess.run([CONFIG["daemon"], "--socket", CONFIG["socket"], "terminal-event", what],
+                   input=payload, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                   check=False)
+
+
 def hook(event, **extra):
     payload = {"hook_event_name": event, "session_id": session, "transcript_path": str(RECORD),
                "permission_mode": "default", **extra}
-    subprocess.run([CONFIG["daemon"], "--socket", CONFIG["socket"], "terminal-event", "hook"],
-                   input=json.dumps(payload).encode(), stdout=subprocess.DEVNULL,
-                   stderr=subprocess.DEVNULL, check=False)
+    tell("hook", json.dumps(payload).encode())
 
 
 def save():
@@ -160,6 +165,8 @@ def begin(text):
         hook("MessageDisplay", prompt_id=turn, message_id="m-" + turn[:8], index=0, delta="Done.",
              final=True)
         hook("Stop", prompt_id=turn, last_assistant_message="Done.")
+        if (HERE / "status.json").exists():
+            tell("status", (HERE / "status.json").read_bytes())
         state["mode"] = "prompt"
 
 

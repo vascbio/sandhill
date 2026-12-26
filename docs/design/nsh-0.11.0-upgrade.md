@@ -15,7 +15,7 @@ crates only `taffy` moved in the lock file (0.16 to 0.17).
 | --- | --- |
 | The `OpenDialog` and `SaveDialog` builders are gone; `FileDialog` picks files or folders, not both | `app/src/checks.rs` has an `OpenDialog` of its own over `file_dialog()`. Three choosers take a file or a folder in one panel (Add Data, Start an Analysis, a skill): a small patch, `folders_too`, keeps that. |
 | A table takes the platform's focus as it is pressed, with either button (#6686) | In the numbers table (New Table) the picked cell's box lost the keyboard to the table. `app/src/quick/measure/view/grid.rs` gives it back in the next frame, after a press on a cell or on any heading and after a right-click. The data explorer's keys work as before; the Signal tab's list hears its keys the same way, but was not tried with a track. |
-| An overlay that opens focuses nothing (#7259) | With 0.10.0 the first control of a popup took the keyboard as it opened. With the AI pane's model list open, the message box keeps it now, as `docs/decisions/agents.md` has it: its edge stays dark, and Tab no longer rings "Claude Code". What is typed went to the message box before too, and the arrows move as they did. The one popup with a field, the outline, asks for the keyboard itself. |
+| An overlay that opens focuses nothing (#7259) | With 0.10.0 the first control of a popup took the keyboard as it opened. With the AI pane's model list open, the message box keeps it now, as `docs/decisions/agents.md` has it: its edge stays dark, and Tab no longer rings "Claude Code". What is typed went to the message box before too, and the arrows move as they did. Two popups hold a field. The outline asked for the keyboard itself; the context panel's "Keep in mind" (a conversation with Claude Code) relied on the old way, so what was typed went into the message, and it now asks too (`app/tests/message_box_lines_claude.rs`). A note left there from before has the caret at its end, where 0.10.0 selected it. |
 | Borders are laid out in whole device pixels (#7205) | On a screen that isn't Retina a hairline of half a point takes a whole one. The numbers table counts its frame's lines as drawn. On a Retina screen nothing moves. |
 | Text stays selected while a button is pressed (#7486) | A button beside a selected output no longer clears it. Sandhill's own code reads only its editors' selections, which don't change. |
 | Launch links on macOS come after the app's code has run (#7359) | `app/src/quick/one_file.rs` listens for opened files as long as Sandhill runs, and nsh keeps those that came before. |
@@ -81,10 +81,11 @@ the card a table file opens with and the cell map. The pictures differ in the
 times and the new session's random name they show and, with the model list
 open, in the message box's edge and the ring that Tab gave the list (above).
 The keys were compared too, and are the same, in the data explorer, the ☰
-menu, the device menu, the AI pane's mode menu and the outline, and in the
-numbers table after a press on the heading over the row numbers. In the new
-version's window the Mac's own panels were used: a folder opened as a
-project, a table saved as CSV.
+menu, the device menu, the AI pane's mode menu, the context panel of a
+conversation with Claude Code and the outline, and in the numbers table
+after a press on the heading over the row numbers. In the new version's
+window the Mac's own panels were used: a folder opened as a project, a table
+saved as CSV.
 
 **Speed**, each measured once on the old and once on the new, one after the
 other, with other programs at work on the Mac:

@@ -578,10 +578,12 @@ fn actions(wb: &Workbench, c: &Conversation) -> View {
                     .items_center()
                     .gap(px(look::GAP_8))
                     .child(
-                        view()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .child(widgets::field(a.compact_note, "Keep in mind (optional)")),
+                        view().flex_1().min_w(px(0.)).child(
+                            // Typed in as soon as the panel is open.
+                            widgets::field(a.compact_note, "Keep in mind (optional)")
+                                .auto_focus(true)
+                                .test_id("ctx-note"),
+                        ),
                     )
                     .child(button("Compact", Kind::Ink, "ctx-compact", compact)),
             )
