@@ -82,7 +82,11 @@ wins.
   (`[…](#qc-results)`) goes there with a plain click, as this text isn't
   edited; in a notebook also to a heading of another text cell (Juanjose,
   2026-12-25). A heading's id is the one it has on a Quarto page: one written
-  after it (`{#sec-qc}`), else the one Pandoc gives it.
+  after it (`{#sec-qc}`), else the one Pandoc gives it. A link to a website
+  (`http://`, `https://`) opens in the Mac's browser with a plain click, in
+  Restricted Mode too, as the click is the user's own and nothing loads by
+  itself (Juanjose, 2026-12-25); an e-mail address (`mailto:`) opens in the
+  Mac's mail program, as in Help. No other kind of address opens anything.
 - File history (Juanjose, 2026-11-18): Files and the command palette open a
   tab with saved and opened versions on the left and a diff against the
   current file on the right. Restore is one undoable editor edit, not a

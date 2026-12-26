@@ -9,7 +9,9 @@
 //!
 //! A link of such a text to a heading of it goes there with a plain click,
 //! in a notebook to another cell's too (Juanjose, 2026-12-25), also where the
-//! words for a picture stand above it.
+//! words for a picture stand above it. One to a website goes to the Mac's
+//! browser, also in Restricted Mode, as the click is the user's own; one to
+//! anything else opens nothing. The driver only notes what would be opened.
 
 use std::fs;
 use std::time::{Duration, Instant};
@@ -24,6 +26,7 @@ use support::web::kept;
 
 const MARKDOWN: &str = "id:markdown-page";
 const CELL: &str = "id:text-cell-0";
+const GEO: &str = "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE52778";
 
 /// Presses the link at the top of `text`, and waits for the heading.
 fn to_the_genes(s: &mut Screen, file: &str, text: &str) {
@@ -38,6 +41,20 @@ fn to_the_genes(s: &mut Screen, file: &str, text: &str) {
         assert!(Instant::now() < end, "{file}: the heading is at {at:?}");
         s.app.wait(Duration::from_millis(100)).unwrap();
     }
+}
+
+/// Presses the links of `text` that lead out of it: `times` is how often its
+/// website was opened then.
+fn to_the_data(s: &mut Screen, file: &str, text: &str, times: usize) {
+    for link in ["To a program", "To the data"] {
+        s.app.press(&format!("{text} >> text:{link}")).unwrap();
+    }
+    let end = Instant::now() + LONG;
+    while s.app.screen().opened_urls().len() < times {
+        assert!(Instant::now() < end, "{file}: the website was not opened");
+        s.app.wait(Duration::from_millis(100)).unwrap();
+    }
+    assert_eq!(s.app.screen().opened_urls(), vec![GEO; times], "{file}");
 }
 
 #[test]
@@ -60,7 +77,7 @@ fn no_page_runs_and_no_picture_is_asked_of_the_web_in_a_folder_that_is_not_trust
     // A link, the pictures, and far below them the second heading of that
     // name: in the file, and in the notebook in another cell.
     let top = format!(
-        "[To the genes](#genes-1)\n\n# Genes\n\n![Here](small.png)\n\n![One]({web})\n\n![Two][b]\n\n<img src=\"{web}\" alt=\"Three\">\n\n[b]: {web}\n"
+        "[To the genes](#genes-1)\n\n[To the data]({GEO})\n\n[To a program](file:///bin/ls)\n\n# Genes\n\n![Here](small.png)\n\n![One]({web})\n\n![Two][b]\n\n<img src=\"{web}\" alt=\"Three\">\n\n[b]: {web}\n"
     );
     let words = "GSE52778: airway cells, dexamethasone against untreated.\n\n".repeat(40);
     let below = format!("{words}## 2. *Genes*\n\n{words}");
@@ -99,7 +116,8 @@ fn no_page_runs_and_no_picture_is_asked_of_the_web_in_a_folder_that_is_not_trust
     // rendered Markdown shows its description alone.
     s.app.fail_images("*").unwrap();
     let line = "Restricted Mode: trust this folder to load pictures from the web.";
-    for (file, text) in [("notes.md", MARKDOWN), ("cells.ipynb", CELL)] {
+    let documents = [("notes.md", MARKDOWN), ("cells.ipynb", CELL)];
+    for (before, (file, text)) in documents.into_iter().enumerate() {
         s.app.press(&format!("text:{file}")).unwrap();
         if file == "notes.md" {
             s.wait_for("id:markdown-view");
@@ -111,6 +129,7 @@ fn no_page_runs_and_no_picture_is_asked_of_the_web_in_a_folder_that_is_not_trust
             assert!(!s.shows(&format!("{text} >> text:{alt}")), "{file}");
         }
         s.wait_for(&format!("{text} >> text:Here"));
+        to_the_data(&mut s, file, text, before + 1);
         to_the_genes(&mut s, file, text);
     }
 
@@ -122,6 +141,7 @@ fn no_page_runs_and_no_picture_is_asked_of_the_web_in_a_folder_that_is_not_trust
     s.app.press("id:file-tab-notes.md").unwrap();
     s.wait_for(MARKDOWN);
     s.app.scroll("id:markdown-rendered", px(-9000.0)).unwrap();
+    to_the_data(&mut s, "notes.md, trusted", MARKDOWN, 3);
     to_the_genes(&mut s, "notes.md, trusted", MARKDOWN);
     s.app.press("id:file-tab-pages.qmd").unwrap();
     s.wait_for(&format!("{result} >> id:page"));

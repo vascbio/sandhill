@@ -1,9 +1,10 @@
-//! Links of rendered Markdown to a heading of the same text (`[the
-//! results](#qc-results)`): a click goes there, as this text isn't edited;
-//! in a notebook to a heading of any of its text cells, whose ids go on from
-//! cell to cell (`docs/decisions/files.md`). The ids are a Quarto page's
-//! (`heading_ids`). nsh says which link was pressed, and brings a place in
-//! what a view reads into sight.
+//! Links of rendered Markdown (`docs/decisions/files.md`): a click follows
+//! them, as this text isn't edited. One to a website opens in the Mac's
+//! browser. One to a heading of the same text (`[the results](#qc-results)`)
+//! goes there; in a notebook to a heading of any of its text cells, whose ids
+//! go on from cell to cell. The ids are a Quarto page's (`heading_ids`). nsh
+//! shows where a link goes under the pointer, says which one was pressed, and
+//! brings a place in what a view reads into sight.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -56,9 +57,13 @@ impl Texts {
             .on_link_press(move |press: &TextViewLinkPressEvent| texts.go(&press.url))
     }
 
-    /// Goes where the link to `url` leads, if that is in these texts.
+    /// Goes where the link to `url` leads: in these texts, or outside
+    /// Sandhill.
     fn go(&self, url: &str) {
         let Some(id) = url.strip_prefix('#') else {
+            if opens_outside(url) {
+                drop(open_url(url.to_owned()));
+            }
             return;
         };
         let id = percent_encoding::percent_decode_str(id).decode_utf8_lossy();
@@ -70,6 +75,15 @@ impl Texts {
             view.reveal_range(TextViewRange::new(at, at));
         }
     }
+}
+
+/// Whether the link to `url` opens outside Sandhill: a website in the Mac's
+/// browser, or an e-mail address in its mail program, as in Help. Nothing
+/// else does, such as a file or another app's own kind of address.
+fn opens_outside(url: &str) -> bool {
+    let url = url.to_ascii_lowercase();
+    let mut kinds = ["http://", "https://", "mailto:"].iter();
+    kinds.any(|kind| url.starts_with(kind))
 }
 
 /// The text of `texts`, and the place in what it reads, of the block with
@@ -154,6 +168,27 @@ mod tests {
         ] {
             let expected = expected.map(|(n, line)| (n, line.to_string()));
             assert_eq!(leads(&texts, id), expected, "{id}");
+        }
+    }
+
+    #[test]
+    fn a_website_and_an_email_address_open_outside_and_nothing_else() {
+        for (url, opens) in [
+            ("https://www.ncbi.nlm.nih.gov/gene/7157#summary", true),
+            ("http://example.org", true),
+            ("HTTPS://Example.org/a?b=c", true),
+            ("mailto:someone@example.org", true),
+            ("file:///bin/ls", false),
+            ("javascript:alert(1)", false),
+            ("vscode://file/bin/ls", false),
+            ("ftp://example.org/genes.gtf", false),
+            ("//example.org", false),
+            ("https:", false),
+            ("methods.md", false),
+            ("https/methods.md", false),
+            ("", false),
+        ] {
+            assert_eq!(opens_outside(url), opens, "{url}");
         }
     }
 
