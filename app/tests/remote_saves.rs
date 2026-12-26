@@ -136,6 +136,8 @@ fn three_server_save_actions_use_the_project_chooser() {
         }))
         .unwrap(),
     );
+    let page = sandhill_proto::FigurePage::new("Figure 1".into());
+    card.pages.push(page);
     fs::write(
         explore.join(".sandhill/quick.json"),
         serde_json::to_vec(&card).unwrap(),
@@ -222,6 +224,12 @@ fn three_server_save_actions_use_the_project_chooser() {
     app.press("id:chooser-replace").unwrap();
     app.wait_for_gone("id:chooser-save-name", wait).unwrap();
     assert!(fs::read(&packed).unwrap().starts_with(b"PK"));
+
+    // A figure page opens with a press on its name, which is drawn again
+    // at once: the page's state isn't the button's.
+    app.press("text:Figure 1").unwrap();
+    app.wait_for_within("text:No panels yet.", wait)
+        .expect("a figure page stays open after the press that opened it");
 
     open(&mut app, Path::new(&scratch), true);
     app.wait_for_within("text:Save Session…", wait).unwrap();

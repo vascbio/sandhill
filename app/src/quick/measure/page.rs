@@ -167,8 +167,9 @@ impl Workbench {
 
     /// Shows the page `name` in place of a table, drawn afresh.
     pub fn page_open(&self, name: String) {
+        let ui = self.in_window(PageUi::new);
         self.update_quick(|q| {
-            q.page = Some((name.clone(), PageUi::new()));
+            q.page = Some((name.clone(), ui));
             q.open = None;
         });
         self.page_run();
