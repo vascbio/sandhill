@@ -75,6 +75,12 @@ by sentence); where an older plan differs, this wins.
     file, outside the project, over 50 MB or 100 million pixels, no
     picture. `https://` pictures load as in rendered Markdown, but none in
     Restricted Mode, where the project's own still show.
+  - The chunk options `fig-width` and `fig-height` (`fig.width` and
+    `fig.height` in `.Rmd`), in inches, are the size of the chunk's plots,
+    at most as wide as a plot and as the page (Juanjose, 2026-12-25). One
+    of them alone goes with knitr's 7 × 5. Python chunks follow them too,
+    though Quarto itself doesn't in a document with Python alone: chosen
+    while building, for Juanjose to confirm.
   - After the AI adds, changes or deletes a chunk on a Quarto page
     (`add_cell`, `edit_cell`, `delete_cell`), the file stays unsaved, as
     in today's Source view, so he can look and undo before saving

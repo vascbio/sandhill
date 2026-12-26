@@ -13,6 +13,7 @@ use jupyter_protocol::{
     CommClose, CommId, CommOpen, CompleteRequest, ExecuteRequest, ExecutionState, Header,
     InputReply, InspectRequest, InterruptRequest, IsCompleteReplyStatus, IsCompleteRequest,
     JupyterMessage, JupyterMessageContent, KernelInfoRequest, ReplyStatus, ShutdownRequest,
+    UnknownMessage,
 };
 use sandhill_proto::{
     CELLMAP_BUSY, CellRef, CompletionReply, EVENT_INPUT_REPLY, EVENT_INPUT_REQUEST,
@@ -28,7 +29,7 @@ use crate::journal::{Journal, NewRun, SessionRecord, now_ms};
 use crate::kernel::{self, KernelConnection, KernelMsg};
 use crate::shown_app::App;
 use crate::sidecar::QuartoRun;
-use crate::{startup, view, viewer};
+use crate::{redraw, startup, view, viewer};
 
 /// IOPub message types that are outputs and get journaled.
 const JOURNALED: &[&str] = &[
@@ -1394,26 +1395,23 @@ impl Actor {
         by: Option<String>,
         document: Option<QuartoRun>,
     ) -> Result<RunStarted> {
-        let msg = run_request(code.clone(), quiet);
-        let msg_id = msg.header.msg_id.clone();
         let run_id = uuid::Uuid::new_v4().simple().to_string();
         let cell = cell.map(|cell| CellRef {
             file: self.journal.file_now(&cell.file),
             ..cell
         });
-        let (quarto_source, part) = cell
-            .as_ref()
-            .and_then(|cell| {
-                crate::sidecar::source_for_run(self.journal.blobs(), cell, &code, document)
-            })
-            .unzip();
-        let part = part.flatten();
+        let source = cell.as_ref().and_then(|cell| {
+            crate::sidecar::source_for_run(self.journal.blobs(), cell, &code, document)
+        });
+        let source = source.as_ref();
+        let msg = run_request(code.clone(), quiet, source.and_then(|s| s.figure));
+        let msg_id = msg.header.msg_id.clone();
         let run = NewRun {
             cell: cell.as_ref(),
             quiet,
             by: by.as_deref(),
-            quarto_source: quarto_source.as_deref(),
-            part: part.as_ref(),
+            quarto_source: source.map(|s| s.text.as_str()),
+            part: source.and_then(|s| s.part.as_ref()),
         };
         self.journal
             .insert_run(&run_id, &self.record.id, &msg_id, &code, run)?;
@@ -1540,7 +1538,7 @@ impl Actor {
                 self.end_dropped(&id);
                 continue;
             }
-            let msg = run_request(run.code.clone(), true);
+            let msg = run_request(run.code.clone(), true, None);
             let msg_id = msg.header.msg_id.clone();
             let sent = match self.journal.set_run_request(&run.run_id, &msg_id) {
                 Ok(()) => self.send_run(msg).await,
@@ -2173,7 +2171,9 @@ impl Actor {
 
 /// The execute request of a run. A tool's `quiet` one must never leave the
 /// session waiting for an answer, nor cancel the user's code when it fails.
-fn run_request(code: String, quiet: bool) -> JupyterMessage {
+/// `figure` is the size its plots are asked to have, in inches: the request
+/// says it, so it holds for this run alone, however it ends.
+fn run_request(code: String, quiet: bool, figure: Option<(f64, f64)>) -> JupyterMessage {
     let request = ExecuteRequest {
         code,
         silent: false,
@@ -2182,7 +2182,13 @@ fn run_request(code: String, quiet: bool) -> JupyterMessage {
         allow_stdin: !quiet,
         stop_on_error: !quiet,
     };
-    JupyterMessage::new(request, None)
+    let Some(figure) = figure else {
+        return JupyterMessage::new(request, None);
+    };
+    let mut content = json!(request);
+    content[redraw::ASKED] = redraw::asked(figure);
+    let msg_type = "execute_request".into();
+    JupyterMessage::new(UnknownMessage { msg_type, content }, None)
 }
 
 /// An execute request that runs `code` out of sight: no history, no

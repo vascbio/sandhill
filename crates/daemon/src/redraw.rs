@@ -20,9 +20,19 @@ const TAG: &str = "sandhill_plot";
 /// What `print` says when the file is written.
 const SAVED: &str = "SANDHILL_SAVED";
 
+/// Where a run's request says how large its plots are to be: Ark reads this
+/// field by itself, and `R_KEEP` and `PYTHON_KEEP` do as it does.
+pub const ASKED: &str = "positron";
+
+/// What it says: the width and height in inches, 96 points each.
+pub fn asked((width, height): (f64, f64)) -> Value {
+    serde_json::json!({ "fig-width": width, "fig-height": height })
+}
+
 /// Keeps the recordings of the last plots an IRkernel session showed, so
 /// they can be drawn again: the kernel's `send_plot` is wrapped to keep each
-/// recording in `tools:sandhill` and add its id to the image's metadata.
+/// recording in `tools:sandhill` and add its id to the image's metadata, and
+/// to draw it at the size its run asks for (`ASKED`).
 /// Ark keeps its own, and doesn't have IRkernel's display function.
 pub const R_KEEP: &str = r#"tryCatch(local({
   .display <- getOption("jupyter.base_display_func")
@@ -48,6 +58,12 @@ pub const R_KEEP: &str = r#"tryCatch(local({
       display(data, metadata)
     })
     on.exit(options(was))
+    size <- .self$current_request$content$positron
+    if (is.numeric(size$`fig-width`) && is.numeric(size$`fig-height`)) {
+      attr(plotobj, ".irkernel_width") <- size$`fig-width`
+      attr(plotobj, ".irkernel_height") <- size$`fig-height`
+      attr(plotobj, ".irkernel_ppi") <- 96
+    }
     .send(plotobj)
   }
   attr(send, "sandhill") <- TRUE
@@ -59,7 +75,8 @@ pub const R_KEEP: &str = r#"tryCatch(local({
 /// Keeps the last figures a Python session showed, so they can be drawn
 /// again: IPython's figure formatters are wrapped to remember each figure and
 /// add its id to the image's metadata. Run once, at start, before matplotlib
-/// sets the formatters up.
+/// sets the formatters up. A run that asks for a size (`ASKED`) has it as
+/// matplotlib's own for new figures, unless its code sets another.
 pub const PYTHON_KEEP: &str = r#"def _sandhill_keep_figures():
     try:
         import IPython.core.pylabtools as tools
@@ -100,6 +117,30 @@ pub const PYTHON_KEEP: &str = r#"def _sandhill_keep_figures():
             return data, {**(meta or {}), "sandhill_plot": name}
 
         return drawn
+
+    shell = get_ipython()
+    was = []
+
+    def size(*_):
+        try:
+            asked = shell.kernel.get_parent("shell")["content"]["positron"]
+            asked = [asked["fig-width"], asked["fig-height"]]
+            from matplotlib import rcParams
+        except Exception:
+            return
+        was[:] = [asked, rcParams["figure.figsize"]]
+        rcParams["figure.figsize"] = asked
+
+    def back(*_):
+        if was:
+            from matplotlib import rcParams
+            asked, before = was
+            was.clear()
+            if list(rcParams["figure.figsize"]) == asked:
+                rcParams["figure.figsize"] = before
+
+    shell.events.register("pre_run_cell", size)
+    shell.events.register("post_run_cell", back)
 
     tools.print_figure = keep(tools.print_figure)
     tools.retina_figure = keep(tools.retina_figure)

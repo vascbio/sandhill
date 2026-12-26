@@ -102,16 +102,26 @@ pub struct QuartoRun {
     pub lines: Option<(u32, u32)>,
 }
 
+/// What a run's document says of it.
+pub(crate) struct ChunkSource {
+    /// The blob that keeps the document's text.
+    pub text: String,
+    /// The chunk's whole code, when the run sends only some lines.
+    pub part: Option<ChunkPart>,
+    /// The size its options ask its plots to have (`qmd::figure_size`).
+    pub figure: Option<(f64, f64)>,
+}
+
 /// Capture the source before the kernel starts. Use the editor's unsaved
 /// text when supplied, or the file for a run requested directly from the
 /// daemon. The ID and code must agree before this text can identify the
-/// run. With it, the chunk's whole code when the run sends only some lines.
+/// run.
 pub(crate) fn source_for_run(
     store: &BlobStore,
     cell: &sandhill_proto::CellRef,
     code: &str,
     document: Option<QuartoRun>,
-) -> Option<(String, Option<ChunkPart>)> {
+) -> Option<ChunkSource> {
     let path = Path::new(&cell.file);
     if !path.is_absolute() || !applies_to(path) {
         return None;
@@ -130,7 +140,11 @@ pub(crate) fn source_for_run(
         Some(ChunkPart { lines, code })
     };
     match store.put(text.as_bytes()) {
-        Ok(hash) => Some((hash, part)),
+        Ok(hash) => Some(ChunkSource {
+            text: hash,
+            part,
+            figure: crate::qmd::figure_size(&text, chunk),
+        }),
         Err(err) => {
             tracing::warn!(file = %path.display(), "could not keep Quarto source: {err}");
             None

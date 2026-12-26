@@ -9,6 +9,7 @@ use common::daemon::{TestDaemon, have_kernel};
 use std::path::Path;
 use std::time::Duration;
 
+use sandhill_daemon::outputs::ImageDisplaySize;
 use sandhill_proto::client::Client;
 use sandhill_proto::{
     BLOB_KEY, Call, CellRef, EVENT_RUN_FINISHED, FileWritten, PlotRedraw, RunStarted, skips,
@@ -634,6 +635,122 @@ async fn r_plots_show_under_their_cell() {
         check(&mut client, "after the plot window drew it").await;
         client.shutdown(&session).await.unwrap();
     }
+}
+
+/// A chunk's `fig-width` and `fig-height` (`fig.width` in the header too)
+/// are its plots' size in inches, 96 points each; one alone goes with
+/// Quarto's own 7 by 5. Whether one line runs or it ends in an error, the
+/// next chunk's plots are as they were.
+#[tokio::test]
+async fn a_chunks_plots_have_the_size_its_options_ask_for() {
+    let kernels = common::installed(&["python3", "ark", "ir"]).await;
+    let dir = common::tempdir().unwrap();
+    let daemon = TestDaemon::start(&dir.path().join("state")).await;
+    let mut client = daemon.client().await;
+    // Python's part asks matplotlib for the size of its next figure. Where
+    // it isn't installed, what stands for it is found beside the document.
+    let folder = dir.path().join("work");
+    std::fs::create_dir(&folder).unwrap();
+    let real = common::python().is_some_and(|python| {
+        let mut ask = std::process::Command::new(python);
+        ask.args(["-IBc", "import matplotlib"]);
+        ask.output().is_ok_and(|out| out.status.success())
+    });
+    if !real {
+        let stand_in = "rcParams = {'figure.figsize': [6.4, 4.8]}\n";
+        std::fs::write(folder.join("matplotlib.py"), stand_in).unwrap();
+    }
+    for kernel in kernels {
+        let (language, draw, fail) = match kernel {
+            "python3" => (
+                "python",
+                "import matplotlib; print(*matplotlib.rcParams['figure.figsize'])",
+                "1 / 0",
+            ),
+            _ => ("r", "plot(1:3)", "stop('no')"),
+        };
+        let text = format!(
+            "```{{{language} sized, fig.width=5, fig.height = 3}}\n{draw}\nx = 1\n```\n\n\
+             ```{{{language}}}\n#| label: plain\n{draw}\n```\n\n\
+             ```{{{language}}}\n#| label: fails\n#| fig-height: 3\n{draw}\n{fail}\n```\n"
+        );
+        let file = folder.join(format!("{kernel}.qmd"));
+        std::fs::write(&file, &text).unwrap();
+        let session = client.start_session(kernel, folder.to_str()).await;
+        let session = session.unwrap().id;
+        client.subscribe(&session, None).await.unwrap();
+        let mut shown = Vec::new();
+        for (id, line) in [
+            ("sized", None),
+            ("plain", None),
+            ("fails", None),
+            ("plain", None),
+            ("sized", Some(0)),
+        ] {
+            let chunks = sandhill_daemon::qmd::parse_chunks(&text);
+            let chunk = chunks.iter().find(|c| c.cell_id == id).unwrap();
+            let code = match line {
+                Some(line) => chunk.code.lines().nth(line).unwrap(),
+                None => &chunk.code,
+            };
+            let run: RunStarted = client
+                .call(Call::Execute {
+                    session: session.clone(),
+                    code: code.into(),
+                    cell: Some(CellRef {
+                        file: file.to_string_lossy().into_owned(),
+                        cell_id: id.into(),
+                    }),
+                    quiet: false,
+                    by: None,
+                    quarto_text: Some(text.clone()),
+                    chunk_lines: line.map(|line| (line as u32, line as u32)),
+                })
+                .await
+                .unwrap();
+            let mut size = None;
+            loop {
+                let event = tokio::time::timeout(TIMEOUT, client.next_event()).await;
+                let event = event.expect("timed out").expect("connection closed");
+                if event.run.as_deref() != Some(run.run.as_str()) {
+                    continue;
+                }
+                let content = &event.content;
+                match event.msg_type.as_str() {
+                    "stream" => {
+                        let said = content["text"].as_str().unwrap_or_default();
+                        let mut sides = said.split_whitespace().map(|n| n.parse::<f32>().unwrap());
+                        size = sides.next().zip(sides.next());
+                    }
+                    "display_data" => size = Some(inches(&mut client, content).await),
+                    EVENT_RUN_FINISHED => break,
+                    _ => {}
+                }
+            }
+            shown.push(size.unwrap_or_else(|| panic!("{kernel}: {id} drew nothing")));
+        }
+        let plain = shown[1];
+        assert_ne!(plain, (5.0, 3.0), "{kernel}");
+        let expected = [(5.0, 3.0), plain, (7.0, 3.0), plain, (5.0, 3.0)];
+        assert_eq!(shown, expected, "{kernel}");
+        client.shutdown(&session).await.unwrap();
+    }
+}
+
+/// How large a plot is shown, in inches of 96 points.
+async fn inches(client: &mut Client, content: &serde_json::Value) -> (f32, f32) {
+    let png = &content["data"]["image/png"];
+    let png = match png[BLOB_KEY].as_str() {
+        Some(hash) => client.get_blob(hash).await.unwrap().data,
+        None => png.as_str().unwrap().to_string(),
+    };
+    let bytes = sandhill_proto::decode_base64(&png).unwrap();
+    let at = |i: usize| u32::from_be_bytes(bytes[i..i + 4].try_into().unwrap()) as f32;
+    let asked = ImageDisplaySize::from_metadata(&content["metadata"], "image/png");
+    (
+        asked.width.unwrap_or(at(16)) / 96.0,
+        asked.height.unwrap_or(at(20)) / 96.0,
+    )
 }
 
 /// Retina figures (Macs set this up) show, and can be drawn again:

@@ -312,6 +312,64 @@ fn label_from(header_rest: &str, code: &str) -> Option<String> {
     (!first.is_empty() && !first.contains('=')).then(|| unquote(first))
 }
 
+/// The largest side a plot is asked for, in inches, as `ggsave` has it.
+const MOST_INCHES: f64 = 50.0;
+
+/// The width and height in inches that `chunk`'s options ask its plots to
+/// have: `#| fig-width: 5` under its fence, or `fig.width=5` in it as
+/// knitr's are. One alone goes with Quarto's own 7 by 5, and `fig-asp` says
+/// the height as so much of the width. None without them; one that isn't
+/// written as a number is left out.
+pub fn figure_size(text: &str, chunk: &Chunk) -> Option<(f64, f64)> {
+    let fence = text.get(chunk.from..chunk.code_from).unwrap_or_default();
+    let header = open_fence(fence.trim_end_matches(['\r', '\n']))
+        .and_then(|(_, info)| engine(info))
+        .map_or("", |(_, rest)| rest);
+    let mut sizes = [None; 3];
+    let mut take = |key: &str, value: &str| {
+        let key = key.trim().replace('-', ".");
+        let names = ["fig.width", "fig.height", "fig.asp"];
+        if let Some(at) = names.iter().position(|name| *name == key) {
+            let value = value.split('#').next().unwrap_or_default().trim();
+            let number = value.parse().ok();
+            sizes[at] = number.filter(|n| *n > 0.0 && *n <= MOST_INCHES);
+        }
+    };
+    for (key, value) in arguments(header) {
+        take(key, value);
+    }
+    let mut lines = chunk.code.lines().map(str::trim_start);
+    while let Some(option) = lines.next().and_then(|line| line.strip_prefix("#|")) {
+        match option.split_once(':').filter(|(key, _)| !key.contains('=')) {
+            Some((key, value)) => take(key, value),
+            None => arguments(option).for_each(|(key, value)| take(key, value)),
+        }
+    }
+    let [width, height, asp] = sizes;
+    width.or(height).or(asp)?;
+    let width = width.unwrap_or(7.0);
+    let height = asp.map(|asp| width * asp).or(height).unwrap_or(5.0);
+    Some((width, height.min(MOST_INCHES)))
+}
+
+/// Options written as R's arguments are, `fig.cap="A, b", fig.width=5`: the
+/// name and value of each that has both.
+fn arguments(options: &str) -> impl Iterator<Item = (&str, &str)> {
+    let (mut quote, mut depth) = (None, 0);
+    options
+        .split(move |c| {
+            match (quote, c) {
+                (Some(open), _) => quote = Some(open).filter(|open| *open != c),
+                (None, '"' | '\'') => quote = Some(c),
+                (None, '(') => depth += 1,
+                (None, ')') => depth -= 1,
+                _ => {}
+            }
+            c == ',' && quote.is_none() && depth <= 0
+        })
+        .filter_map(|part| part.split_once('='))
+}
+
 /// An opening fence: up to three spaces, then three or more backticks or
 /// tildes. Returns the fence and the info string after it.
 fn open_fence(line: &str) -> Option<(&str, &str)> {
@@ -449,6 +507,63 @@ mod tests {
             let chunks = parse_chunks(&text);
             prop_assert_eq!(chunks.len(), position);
             prop_assert_ne!(&chunks[preceding].cell_id, &chunks[preceding + 1].cell_id);
+        }
+    }
+
+    fn asked(header: &str, code: &str) -> Option<(f64, f64)> {
+        let text = format!("Text.\n\n```{{{header}}}\n{code}\n```\n");
+        let chunks = parse_chunks(&text);
+        figure_size(&text, &chunks[0])
+    }
+
+    #[test]
+    fn a_chunks_options_say_how_large_its_plots_are() {
+        for (header, code, size) in [
+            ("r", "plot(1)", None),
+            ("r", "#| fig-width: 5\n#| fig-height: 3", Some((5.0, 3.0))),
+            ("python", "#| fig-width: 5.5  # wide", Some((5.5, 5.0))),
+            ("r", "#| label: a\n#| fig-height: 12.5", Some((7.0, 12.5))),
+            ("r, fig.height=3, fig.width = 5", "", Some((5.0, 3.0))),
+            (
+                "r volcano, fig.cap=\"A, fig.width=9\", fig.height=3",
+                "",
+                Some((7.0, 3.0)),
+            ),
+            ("r", "#| fig.width=5, fig.height=3", Some((5.0, 3.0))),
+            ("r, fig.width=9", "#| fig-width: 5", Some((5.0, 5.0))),
+            ("r, fig.width=6, fig.asp=0.5", "", Some((6.0, 3.0))),
+            // R's own expressions, and what is no size, are left out.
+            ("r, fig.width=c(5, 6), fig.height=h", "", None),
+            ("r", "#| fig-width: 0\n#| fig-height: 800", None),
+            ("r", "#| fig-width: inf\n#| fig-height: NaN", None),
+            ("r", "plot(1)\n#| fig-width: 5", None),
+        ] {
+            assert_eq!(asked(header, code), size, "{header} / {code}");
+        }
+    }
+
+    proptest! {
+        /// Whichever way they are written, among whatever else.
+        #[test]
+        fn sizes_are_read_however_they_are_written(
+            width in 1u32..500, height in 1u32..500, header in any::<bool>(), dots in any::<bool>(),
+            other in "[ a-z0-9.\"'(),#:-]{0,12}",
+        ) {
+            let (width, height) = (f64::from(width) / 10.0, f64::from(height) / 10.0);
+            let mark = if dots { '.' } else { '-' };
+            let found = match header {
+                true => asked(&format!("r, fig.width={width}, fig.height={height}, eval=FALSE"), &other),
+                false => asked("r", &format!("#| fig{mark}width: {width}\n#| echo: {other}\n#| fig{mark}height: {height}")),
+            };
+            prop_assert_eq!(found, Some((width, height)));
+        }
+
+        #[test]
+        fn any_options_are_read(header in "[ a-z.,=0-9\"'()-]{0,30}", code in "(#\\| |[ a-z.,=0-9\"'():\n-]){0,30}") {
+            if let Some((width, height)) = asked(&format!("r {header}"), &code) {
+                prop_assert!(width > 0.0 && width <= MOST_INCHES, "{}", width);
+                prop_assert!(height > 0.0 && height <= MOST_INCHES, "{}", height);
+            }
         }
     }
 

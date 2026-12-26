@@ -230,15 +230,13 @@ mod tests {
                 text: Some(text.into()),
                 lines,
             };
-            let (source, part) =
-                source_for_run(self.journal.blobs(), &cell, code, Some(document)).unzip();
-            let part = part.flatten();
+            let source = source_for_run(self.journal.blobs(), &cell, code, Some(document));
             self.runs += 1;
             let run = format!("r{}", self.runs);
             let new = NewRun {
                 cell: Some(&cell),
-                quarto_source: source.as_deref(),
-                part: part.as_ref(),
+                quarto_source: source.as_ref().map(|s| s.text.as_str()),
+                part: source.as_ref().and_then(|s| s.part.as_ref()),
                 ..Default::default()
             };
             let msg = format!("m-{run}");
