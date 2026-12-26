@@ -2641,6 +2641,12 @@ fn a_cell_pressed_again_still_takes_the_keys() {
         settle(app);
         app.press_key("down").unwrap();
         assert_eq!(now().0.active, Pos::new(pos.row + 1, pos.col));
+        // A right-click opens nothing here and leaves the keys as they are.
+        app.right_click(&cell).unwrap();
+        settle(app);
+        app.press_key("7").unwrap();
+        assert_eq!(now().1, "7", "typed after a right-click");
+        app.press_key("escape").unwrap();
         // Two quick presses on a cell not picked before open its text, and
         // Return goes down from it.
         let on = point(px(20.0), px(crate::look::row() / 2.0));
@@ -2652,6 +2658,28 @@ fn a_cell_pressed_again_still_takes_the_keys() {
         assert_eq!(now().0.active, pos, "the caret's in its text");
         app.press_key("enter").unwrap();
         assert_eq!(now().0.active, Pos::new(pos.row + 1, pos.col));
+    });
+}
+
+/// The headings over the row numbers and the names hold nothing to type in:
+/// a press there leaves the keys with the cell picked.
+#[test]
+fn a_press_on_a_heading_without_a_cell_leaves_the_keys() {
+    look_at(wide_grid(6, 5), |app| {
+        app.wait_for("id:measure-cell-3-2").unwrap();
+        for (nth, pos) in [Pos::new(3, 2), Pos::new(4, 3)].into_iter().enumerate() {
+            press_cell(app, pos);
+            app.press(&format!("role:columnheader >> nth={nth}"))
+                .unwrap();
+            // Longer than the box waits for the keyboard to come back.
+            app.wait(Duration::from_millis(700)).unwrap();
+            app.press_key("7").unwrap();
+            assert_eq!(
+                (now().0.active, now().1),
+                (pos, "7".into()),
+                "heading {nth}"
+            );
+        }
     });
 }
 

@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use nsh_base::{
     DataTable, DataTableAlign, DataTableCell, DataTableColumn, DataTableColumnPress,
-    DataTableHeaderCell, DataTablePress, DataTableRows, data_table,
+    DataTableContextMenu, DataTableHeaderCell, DataTablePress, DataTableRows, data_table,
 };
 use nsh_core::keymap::{OverFocused, When};
 use nsh_core::prelude::*;
@@ -148,8 +148,12 @@ impl Moves {
         if clicks >= 2 && pos != Pos::new(0, 0) {
             self.part();
         }
-        // The table takes the keyboard to itself as it is pressed: the
-        // cell's box has it back, once it is made.
+        self.box_again();
+    }
+
+    /// The table takes the keyboard to itself as it is pressed, with either
+    /// button: the cell's box has it back, once it is made.
+    fn box_again(&self) {
         let cell_box = self.ui.cell_box;
         request_animation_frame(move |_| cell_box.focus());
     }
@@ -607,7 +611,7 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
     }
     let (cell_moves, head_moves, cell_facts, head_facts) =
         (moves.clone(), moves.clone(), facts.clone(), facts.clone());
-    let (press, column_press) = (moves.clone(), moves.clone());
+    let (press, column_press, right_press) = (moves.clone(), moves.clone(), moves.clone());
     let row_h = look::row();
     let table_ref = component_ref::<DataTable>();
     let picked = computed(move || ui.grid.with(picked_cell));
@@ -819,8 +823,18 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
             }
         })
         .on_column_press(move |pressed: &DataTableColumnPress| {
-            if editable && pressed.column >= 2 {
+            if !editable {
+                return;
+            }
+            if pressed.column >= 2 {
                 column_press.pick(pos_of(None, pressed.column), pressed.clicks);
+            } else {
+                column_press.box_again();
+            }
+        })
+        .on_context_menu(move |_: &DataTableContextMenu| {
+            if editable {
+                right_press.box_again();
             }
         })
         .accessibility_label(Some(SharedString::from("Your numbers")));

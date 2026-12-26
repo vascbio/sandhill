@@ -14,7 +14,7 @@ crates only `taffy` moved in the lock file (0.16 to 0.17).
 | Release change | Effect on Sandhill |
 | --- | --- |
 | The `OpenDialog` and `SaveDialog` builders are gone; `FileDialog` picks files or folders, not both | `app/src/checks.rs` has an `OpenDialog` of its own over `file_dialog()`. Three choosers take a file or a folder in one panel (Add Data, Start an Analysis, a skill): a small patch, `folders_too`, keeps that. |
-| A table takes the platform's focus as it is pressed (#6686) | In the numbers table (New Table) the picked cell's box lost the keyboard to the table. `app/src/quick/measure/view/grid.rs` gives it back in the next frame. The other tables' keys work as before. |
+| A table takes the platform's focus as it is pressed, with either button (#6686) | In the numbers table (New Table) the picked cell's box lost the keyboard to the table. `app/src/quick/measure/view/grid.rs` gives it back in the next frame. The other tables' keys work as before. |
 | Borders are laid out in whole device pixels (#7205) | On a screen that isn't Retina a hairline of half a point takes a whole one. The numbers table counts its frame's lines as drawn. On a Retina screen nothing moves. |
 | Text stays selected while a button is pressed (#7486) | A button beside a selected output no longer clears it. Sandhill's own code reads only its editors' selections, which don't change. |
 | Launch links on macOS come after the app's code has run (#7359) | `app/src/quick/one_file.rs` listens for opened files as long as Sandhill runs, and nsh keeps those that came before. |
@@ -64,7 +64,7 @@ not looked at again.
 ## Old faults looked at again
 
 - A press or key lost when its view is drawn again as it goes down is still
-  lost: the driver and the Mac behave as in 0.10.0.
+  lost in the tests' driver, as in 0.10.0.
 - A terminal that floods the window (3 million lines) still holds it up once
   for 0.6 to 1 second.
 - The message box's edge now also darkens when Sandhill itself puts the
@@ -77,7 +77,9 @@ taken through the same steps, light and dark: Welcome, Start an Analysis,
 General, Agents, the editor, a notebook, a Quarto page, the AI pane, a
 Guide's step, the numbers table, Variables, the Terminal, a table file and
 the cell map. The pictures differ in the times they show and in the message
-box's edge (above), and in nothing else.
+box's edge (above), and in nothing else. In the new version's window the
+Mac's own panels were used too: a folder opened as a project, a table saved
+as CSV.
 
 **Speed**, each measured once on the old and once on the new, one after the
 other, with other programs at work on the Mac:
@@ -87,11 +89,12 @@ other, with other programs at work on the Mac:
 | Start to Welcome on screen, median of 10 | 292 ms | 305 ms |
 | Start to a project's window on screen, median of 10 | 366 ms | 375 ms |
 | Start to the project's first requests answered, median of 10 | 335 ms | 307 ms |
-| Quarto page of 300 chunks, one turn of the wheel, middle of 150 | 10.4 ms | 12.0 ms |
-| The same page, a key in the text near the top, 8 keys a second | 85.9 ms | 84.3 ms |
-| The same page, a key in a chunk near the end, 8 keys a second | 107.3 ms | 104.8 ms |
+| A report of 300 Quarto chunks, one turn of the wheel, middle of 150 | 10.4 ms | 12.0 ms |
+| The same report, a key in the text near the top, 8 keys a second | 85.9 ms | 84.3 ms |
+| The same report, a key in a chunk near the end, 8 keys a second | 107.3 ms | 104.8 ms |
 
-The start-up runs of each version spread over 50 ms (Welcome) and 60 to 90
-ms (a project), so none of these is a difference. nsh's own gains are for
-tables that change thousands of times a second and for memory, which
-weren't measured here.
+The report has plots and web pages under its chunks; a page of 300 chunks
+with text results came out as even. The start-up runs of each version
+spread over 50 ms (Welcome) and 60 to 90 ms (a project), so none of these
+is a difference. nsh's own gains are for tables that change thousands of
+times a second and for memory, which weren't measured here.
