@@ -510,16 +510,20 @@ fn row(wb: &Workbench) -> View {
                 } else {
                     ("Close", "close")
                 };
-                tools = tools.child(
-                    crate::welcome::widgets::button(
-                        label,
-                        Some(symbol),
-                        crate::welcome::widgets::Kind::Plain,
-                        crate::welcome::widgets::Size::Row,
-                    )
-                    .test_id("viewer-close")
-                    .on_press(move || close_extra(&close_wb, &key)),
-                );
+                let close = move || close_extra(&close_wb, &key);
+                let button = crate::welcome::widgets::button(
+                    label,
+                    Some(symbol),
+                    crate::welcome::widgets::Kind::Plain,
+                    crate::welcome::widgets::Size::Row,
+                )
+                .test_id("viewer-close");
+                tools = tools.child(if item.stoppable {
+                    // It may stand where the page before was just closed.
+                    button.on_press(crate::window::not_by_double_click(close))
+                } else {
+                    button.on_press(close)
+                });
             }
             tools
         }))

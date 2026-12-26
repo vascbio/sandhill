@@ -505,8 +505,12 @@ fn job_row(wb: &Workbench, row: ReadSignal<TerminalInfo>) -> AnyElement {
                 )
                 .child(button("Cancel", false).on_press(move || cancel.set(None)))
                 .child(
-                    crate::window::danger_button(verb)
-                        .on_press(move || wb.bottom.jobs.act(&wb, confirm.clone())),
+                    // Where the Stop or Remove that asked was pressed.
+                    crate::window::danger_button(verb).on_press(
+                        crate::window::not_by_double_click(move || {
+                            wb.bottom.jobs.act(&wb, confirm.clone())
+                        }),
+                    ),
                 );
         }
 
