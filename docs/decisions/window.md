@@ -689,6 +689,8 @@ differs, this wins.
   the keyboard as before. Sandhill's own red buttons are made only with that
   rule in them (`widgets::red_button`, `window::danger_button`); the Mac's
   own dialogs, such as the one that stops a project's kernels, don't have it.
+  "Throw away? Click again" over a diff, which asks in its own place, follows
+  the same rule.
   Stop ends the step at any moment, also before R or Python has taken it
   up, and leaves the line "Stopped by you after 1m 12s" in the step's
   History (Juanjose, 2026-12-22). Whatever ends a run early, the older files

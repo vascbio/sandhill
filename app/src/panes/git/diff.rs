@@ -493,15 +493,21 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
                 },
                 "delete",
             );
-            if tab.confirm {
-                throw = throw.text_color(p.err);
-            }
+            let act = move || apply_lines(&w2, LinesOp::Discard, discard.clone());
+            // It asks in its own place: a double click only asks.
+            throw = if tab.confirm {
+                throw
+                    .text_color(p.err)
+                    .on_press(crate::window::not_by_double_click(act))
+            } else {
+                throw.on_press(act)
+            };
             bar = bar
                 .child(
                     bar_button("diff-stage-lines", &format!("Stage {words}"), "add")
                         .on_press(move || apply_lines(&w1, LinesOp::Stage, stage.clone())),
                 )
-                .child(throw.on_press(move || apply_lines(&w2, LinesOp::Discard, discard.clone())));
+                .child(throw);
         }
         let clear = wb.git.diff;
         bar = bar.child(bar_button("diff-clear", "", "close").on_press(move || {

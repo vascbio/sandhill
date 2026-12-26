@@ -160,6 +160,39 @@ fn start_a_repository_stage_commit_and_see_the_history() {
     app.press("id:diff-close").unwrap();
     app.wait_for_gone("id:diff-tab", long).unwrap();
 
+    // The same change again, by its lines: the button that threw them away
+    // asks in its own place, and a double click on it only asks.
+    std::fs::write(project.join("analysis.R"), "x <- 2\n").unwrap();
+    app.wait_for_within("id:git-file-u-analysis.R", long)
+        .unwrap();
+    app.press("id:git-file-u-analysis.R").unwrap();
+    app.wait_for_within("text:x <- 2", long).unwrap();
+    let numbers: Vec<String> = (0..20)
+        .map(|at| format!("id:diff-n-{at}"))
+        .filter(|number| app.screen().id(number).is_ok())
+        .collect();
+    assert_eq!(numbers.len(), 2, "the old line and the new one");
+    for number in &numbers {
+        app.press(number).unwrap();
+    }
+    app.press("id:diff-discard-lines").unwrap();
+    app.wait_for_within("text:Throw away? Click again", long)
+        .unwrap();
+    support::second_click(&mut app, "id:diff-discard-lines");
+    assert!(
+        app.shows("Throw away? Click again"),
+        "a double click threw the lines away"
+    );
+    app.press("id:diff-discard-lines").unwrap();
+    app.wait_until("the lines thrown away", long, |_| {
+        std::fs::read_to_string(project.join("analysis.R")).is_ok_and(|t| t == "x <- 1\n")
+    })
+    .unwrap();
+    app.wait_for_within("text:No changes left in this file.", long)
+        .unwrap();
+    app.press("id:diff-close").unwrap();
+    app.wait_for_gone("id:diff-tab", long).unwrap();
+
     // Delete, for a file that isn't in Git: a double click on its button asks
     // and deletes nothing. One press on the red button deletes it at once.
     let notes = project.join("notes.md");
