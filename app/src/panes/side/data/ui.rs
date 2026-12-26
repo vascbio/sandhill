@@ -311,13 +311,18 @@ pub(super) fn pane(wb: &Workbench, table: &Table, chooser: Signal<Option<FolderD
                                     else {
                                         return;
                                     };
-                                    let Ok(col) = key.parse::<u32>() else { return };
-                                    resize.0.dragged.borrow_mut().insert(col, width.0);
-                                    let table = resize.clone();
                                     let width = width.0;
+                                    {
+                                        let mut dragged = resize.0.dragged.borrow_mut();
+                                        match key.parse::<u32>() {
+                                            Ok(col) => drop(dragged.columns.insert(col, width)),
+                                            Err(_) => dragged.row_names = Some(width),
+                                        }
+                                    }
+                                    let table = resize.clone();
+                                    let dragged = resize.0.dragged.borrow().clone();
                                     set_timeout(Duration::from_millis(300), move || {
-                                        let now = table.0.dragged.borrow().get(&col).copied();
-                                        if now == Some(width) {
+                                        if *table.0.dragged.borrow() == dragged {
                                             table.persist();
                                         }
                                     });

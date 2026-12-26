@@ -11,10 +11,15 @@ pub(super) struct ViewState {
     pub hidden: BTreeSet<u32>,
 }
 
-/// The columns' widths that were dragged, by column. Kept beside
-/// [`ViewState`] and not a signal: the grid shows a drag by itself, and
-/// columns made again in the middle of one end it (nsh 0.11).
-pub(super) type Widths = BTreeMap<u32, f32>;
+/// The widths that were dragged. Kept beside [`ViewState`] and not a signal:
+/// the grid shows a drag by itself, and columns made again in the middle of
+/// one end it (nsh 0.11).
+#[derive(Clone, Default, PartialEq, Debug)]
+pub(super) struct Widths {
+    /// The row names' column.
+    pub row_names: Option<f32>,
+    pub columns: BTreeMap<u32, f32>,
+}
 
 impl ViewState {
     pub fn order(&self, count: usize) -> Vec<u32> {
@@ -36,6 +41,8 @@ pub(super) struct Saved {
     hidden: Vec<Named<Column>>,
     pinned: Vec<Named<Column>>,
     widths: Vec<Named<Width>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    row_names: Option<f32>,
 }
 
 #[derive(PartialEq, Serialize, Deserialize)]
@@ -88,7 +95,8 @@ impl Saved {
                 .collect(),
             hidden: view.hidden.iter().filter_map(column).collect(),
             pinned: view.pinned.iter().filter_map(column).collect(),
-            widths: widths
+            row_names: widths.row_names,
+            widths: (widths.columns)
                 .iter()
                 .filter_map(|(&column, &width)| {
                     Some(Named {
@@ -112,9 +120,12 @@ impl Saved {
         };
         let column = |n: &Named<Column>| at(&n.name, n.key.column);
         let mut pinned = BTreeSet::new();
-        let widths = (self.widths.iter())
-            .filter_map(|n| Some((at(&n.name, n.key.column)?, n.key.width)))
-            .collect();
+        let widths = Widths {
+            row_names: self.row_names,
+            columns: (self.widths.iter())
+                .filter_map(|n| Some((at(&n.name, n.key.column)?, n.key.width)))
+                .collect(),
+        };
         let view = ViewState {
             sort: self
                 .sort
@@ -202,7 +213,7 @@ mod tests {
             ..ViewState::default()
         };
         let (restored, _) =
-            Saved::from_live(&view, &Widths::new(), &original).to_live(&original[..1]);
+            Saved::from_live(&view, &Widths::default(), &original).to_live(&original[..1]);
         assert_eq!(restored.pinned, vec![0]);
         assert_eq!(restored.order(1), vec![0]);
     }
@@ -219,7 +230,7 @@ mod tests {
                 .filter(|&(_, keep)| *keep)
                 .map(|(col, _)| col.clone())
                 .collect();
-            let (restored, _) = Saved::from_live(&view, &Widths::new(), &original).to_live(&remaining);
+            let (restored, _) = Saved::from_live(&view, &Widths::default(), &original).to_live(&remaining);
             let order = restored.order(remaining.len());
             let unique: BTreeSet<_> = order.iter().collect();
             prop_assert_eq!(order.len(), unique.len(), "original {:?}, keep {:?}", headings, retained);

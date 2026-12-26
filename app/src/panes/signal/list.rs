@@ -8,6 +8,9 @@
 //! 24,316" and ↑ ↓, on the data explorer's table, which draws only the
 //! rows in sight.
 
+use std::borrow::Cow;
+use std::cell::{Cell, RefCell};
+
 use nsh_base::{
     DataTableAlign, DataTableCell, DataTableClasses, DataTableColumn, DataTableRange,
     DataTableRows, DataTableSelection, data_table,
@@ -20,6 +23,7 @@ use super::SignalTab;
 use super::changed::{LIST_LEAST, Listed};
 use super::place;
 use super::ui::{LABEL_W, colour_now, label_cell, row_frame};
+use crate::look::columns::{Face, Sample};
 use crate::look::{self, data, palette};
 use crate::workbench::Workbench;
 
@@ -410,57 +414,81 @@ fn header(wb: &Workbench, tab: &SignalTab) -> View {
         )
 }
 
-fn column(key: &str, title: &str, width: f32, align: DataTableAlign) -> DataTableColumn {
-    let mut c = DataTableColumn::default();
-    c.key = key.to_string().into();
-    c.title = Some(title.to_string().into());
-    c.width = Some(px(width));
-    c.align = align;
-    c
+/// A column's key, its title, the least it is wide, and how its text is
+/// drawn.
+type Drawn = (&'static str, &'static str, f32, fn(Face) -> Face);
+
+const COLUMNS: [Drawn; 7] = [
+    ("change", "Change", 104.0, |face| face),
+    ("fold", "Fold change", 104.0, |face| face),
+    ("padj", "Adjusted p", 118.0, |face| face),
+    ("region", "Region", 250.0, |face| face),
+    ("width", "Width (bases)", 104.0, |face| face),
+    ("gene", "Nearest gene", 168.0, Face::italic),
+    ("where", "Where", 160.0, |face| face),
+];
+
+/// The cells' text (`table`).
+fn face() -> Face {
+    Face::sized(look::label()).digits()
 }
 
-fn columns() -> Vec<DataTableColumn> {
-    let gene = column("gene", "Nearest gene", 168.0, DataTableAlign::Start);
-    let mut place = column("where", "Where", 160.0, DataTableAlign::Start);
-    place.grow = Some(1.0);
-    vec![
-        column("change", "Change", 104.0, DataTableAlign::Start),
-        column("fold", "Fold change", 104.0, DataTableAlign::End),
-        column("padj", "Adjusted p", 118.0, DataTableAlign::End),
-        column("region", "Region", 250.0, DataTableAlign::Start),
-        column("width", "Width (bases)", 104.0, DataTableAlign::End),
-        gene,
-        place,
-    ]
+/// As wide as the titles and the rows first read need (Juanjose,
+/// 2026-12-26); the rows scrolled to later move nothing.
+fn columns(sample: &Sample<&'static str>) -> Vec<DataTableColumn> {
+    COLUMNS
+        .map(|(key, title, least, drawn)| {
+            let mut widest = sample.widest(drawn(face()), &key).unwrap_or_default();
+            if key == "change" {
+                let arrow = look::columns::words();
+                widest += arrow.width("▲").max(arrow.width("▼")) + look::GAP_4;
+            }
+            let title_w = Face::sized(look::label()).width(title);
+            let mut c = DataTableColumn::default();
+            c.key = key.into();
+            c.title = Some(title.into());
+            c.width = Some(px((widest.max(title_w) + 2.0 * look::GAP_6)
+                .ceil()
+                .max(least)));
+            c.align = match key {
+                "fold" | "padj" | "width" => DataTableAlign::End,
+                _ => DataTableAlign::Start,
+            };
+            c.grow = (key == "where").then_some(1.0);
+            c
+        })
+        .to_vec()
+}
+
+/// What the cells of `key`'s column say.
+fn said<'r>(
+    key: &str,
+    rows: &'r [SignalChange],
+    w: sandhill_proto::RegionWords,
+) -> Vec<Cow<'r, str>> {
+    let say = |of: &dyn Fn(&'r SignalChange) -> Cow<'r, str>| rows.iter().map(of).collect();
+    match key {
+        "change" => say(&|r| {
+            Cow::Borrowed(if r.fold > 0.0 {
+                w.up_title()
+            } else {
+                w.down_title()
+            })
+        }),
+        "fold" => say(&|r| place::fold_said(r.fold).into()),
+        "padj" => say(&|r| place::padj_said(r.padj).into()),
+        "region" => say(&|r| place::place_said(&r.chromosome, r.start, r.end).into()),
+        "width" => say(&|r| place::grouped(u64::from(r.end.saturating_sub(r.start))).into()),
+        "gene" => say(&|r| Cow::Borrowed(&r.gene)),
+        _ => say(&|r| Cow::Borrowed(&r.place)),
+    }
 }
 
 /// The rows kept, as the table's cells.
 fn cells(rows: &[SignalChange], w: sandhill_proto::RegionWords) -> DataTableRows {
-    DataTableRows::new(rows.len())
-        .texts(
-            "change",
-            rows.iter().map(|r| {
-                if r.fold > 0.0 {
-                    w.up_title()
-                } else {
-                    w.down_title()
-                }
-            }),
-        )
-        .texts("fold", rows.iter().map(|r| place::fold_said(r.fold)))
-        .texts("padj", rows.iter().map(|r| place::padj_said(r.padj)))
-        .texts(
-            "region",
-            rows.iter()
-                .map(|r| place::place_said(&r.chromosome, r.start, r.end)),
-        )
-        .texts(
-            "width",
-            rows.iter()
-                .map(|r| place::grouped(u64::from(r.end.saturating_sub(r.start)))),
-        )
-        .texts("gene", rows.iter().map(|r| r.gene.clone()))
-        .texts("where", rows.iter().map(|r| r.place.clone()))
+    (COLUMNS.iter()).fold(DataTableRows::new(rows.len()), |cells, (key, ..)| {
+        cells.texts(key, said(key, rows, w))
+    })
 }
 
 fn classes() -> DataTableClasses {
@@ -492,11 +520,27 @@ fn table(wb: &Workbench, tab: &SignalTab) -> View {
     let (pick_wb, pick_tab) = (wb.clone(), tab.clone());
     let colours_wb = wb.clone();
     let w = words(wb);
+    let sample = RefCell::new(Sample::default());
+    let generation = Cell::new(0);
     let grid_view = data_table()
         .component_ref(&grid)
         .test_id("signal-list")
         .size_full()
-        .columns(columns)
+        .columns(move || {
+            let mut sample = sample.borrow_mut();
+            block.with(|b| {
+                let Some(b) = b else { return };
+                // Another filter or order, or the step ran again.
+                if generation.replace(b.generation) != b.generation {
+                    sample.other_rows();
+                }
+                for (key, _, _, drawn) in COLUMNS {
+                    sample.read(drawn(face()), key, said(key, &b.rows, w));
+                }
+                sample.read_all();
+            });
+            columns(&sample)
+        })
         .row_count(move || match listed.get() {
             Listed::Ready(head) => Some(head.total),
             _ => Some(0),
@@ -685,5 +729,46 @@ mod tests {
     fn top_of_list(app: &Headless) -> f32 {
         let list = app.screen().layout("id:signal-list").unwrap().unwrap();
         list.bounds.origin.y.0
+    }
+
+    /// The widest there are of each: an unplaced piece of the human genome,
+    /// the smallest p-value kept, a gene named after its place.
+    #[component]
+    fn Widest() -> impl IntoElement {
+        let (wb, tab) = (Workbench::new("local".into()), SignalTab::new());
+        let region = |fold: f64, padj: f64, chromosome: &str| SignalChange {
+            chromosome: chromosome.into(),
+            start: 111_894_402,
+            end: 111_997_777,
+            fold,
+            padj,
+            gene: "ENSG00000289901.2-AS1-DT".into(),
+            place: "Distal intergenic, 100 kb or more".into(),
+            ..SignalChange::default()
+        };
+        let changes = &tab.inner().changes;
+        changes.listed.set(Listed::Ready(Rc::new(Head {
+            total: 2,
+            ..Head::default()
+        })));
+        changes.block.set(Some(Block {
+            generation: 1,
+            offset: 0,
+            rows: Rc::new(vec![
+                region(20.0, 0.0, "chr14_GL000009v2_random"),
+                region(-1.0, 3e-212, "chr1"),
+            ]),
+        }));
+        view().w(px(2000.0)).h(px(300.0)).child(table(&wb, &tab))
+    }
+
+    #[test]
+    fn the_list_cuts_nothing_at_any_size() {
+        crate::quick::guided::whole_tables::nothing_cut(&["id:signal-list"], || {
+            let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Widest>());
+            config.environment.os = nsh_core::platform::Os::MacOs;
+            config.viewport = nsh_core::geometry::size(px(2000.0), px(400.0));
+            config
+        });
     }
 }

@@ -6,8 +6,11 @@
 //! files, a reason) takes the room there is, with the whole under the
 //! pointer where it ends in "…" ([`cut_text`]).
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::hash::Hash;
+use std::rc::Rc;
 
 use nsh_core::element::measure_text;
 use nsh_core::prelude::*;
@@ -118,11 +121,57 @@ impl Face {
         })
     }
 
+    /// The width of each letter on the keyboard, measured once.
+    pub fn letters(self) -> Letters {
+        thread_local! {
+            static LETTERS: RefCell<HashMap<String, Rc<[f32; 128]>>> = RefCell::default();
+        }
+        let css = self.css();
+        let widths = LETTERS.with_borrow_mut(|known| {
+            let measured = || {
+                Rc::new(std::array::from_fn(|at| {
+                    let letter = char::from(at as u8);
+                    let letter = if letter.is_control() { ' ' } else { letter };
+                    measure_text(&css, letter.encode_utf8(&mut [0; 4])).0
+                }))
+            };
+            (known.entry(css.clone()).or_insert_with(measured)).clone()
+        });
+        Letters { face: self, widths }
+    }
+
     /// The widest of `texts`.
     pub fn widest<T: AsRef<str>>(&self, texts: impl IntoIterator<Item = T>) -> f32 {
         (texts.into_iter())
             .map(|text| self.width(text.as_ref()))
             .fold(0.0, f32::max)
+    }
+}
+
+/// A text's width by its letters', one after the other. Measuring takes 25
+/// microseconds or more a text, half a second for the titles of a table with
+/// 20,000 columns, and this a hundredth of it. Most letters are drawn a
+/// little closer together; a few pairs, as "77" and "rf", stand a fraction
+/// of a point further apart.
+pub struct Letters {
+    face: Face,
+    widths: Rc<[f32; 128]>,
+}
+
+impl Letters {
+    pub fn width(&self, text: &str) -> f32 {
+        // Chinese gets a little space beside Latin letters: measured.
+        if !text.is_ascii() {
+            return self.face.width(text);
+        }
+        (text.bytes())
+            .map(|letter| self.widths[usize::from(letter)])
+            .sum()
+    }
+
+    /// Room for `text` whole, measured.
+    pub fn room(&self, text: &str) -> f32 {
+        self.width(text).max(self.face.width(text))
     }
 }
 
@@ -181,6 +230,93 @@ impl Column {
     /// ([`super::GAP_6`], the Guides' cells' own).
     pub fn width(self) -> f32 {
         (self.widest.ceil() + super::GAP_6).max(self.least)
+    }
+}
+
+/// What the columns of a table read a block of rows at a time are measured
+/// by: the few widest texts in each, of the first rows read that had it. Rows
+/// scrolled to later change nothing, so that no column moves under the
+/// pointer.
+#[derive(Default)]
+pub struct Sample<K> {
+    columns: HashMap<K, Few>,
+    grows: bool,
+}
+
+#[derive(Default)]
+struct Few {
+    /// Whether a block had the column: what is known of it before that
+    /// ([`Sample::add`]) doesn't stand for its rows.
+    read: bool,
+    texts: Vec<String>,
+}
+
+impl<K: Eq + Hash> Sample<K> {
+    /// Other rows come next (a sort, a filter, a run): a column may widen
+    /// for them. It never narrows.
+    pub fn other_rows(&mut self) {
+        self.grows = true;
+    }
+
+    /// The block that came has been read.
+    pub fn read_all(&mut self) {
+        self.grows = false;
+    }
+
+    /// Column `key`'s texts in the block that came, drawn in `face`. Left
+    /// alone where the column was read before.
+    pub fn read<'t>(&mut self, face: Face, key: K, texts: impl IntoIterator<Item = Cow<'t, str>>) {
+        if self.wants(&key) {
+            let few = self.columns.entry(key).or_default();
+            few.read = true;
+            few.add(face, texts);
+        }
+    }
+
+    /// Whether the block that came has something to say of column `key`.
+    pub fn wants(&self, key: &K) -> bool {
+        self.grows || !self.columns.get(key).is_some_and(|few| few.read)
+    }
+
+    /// More texts that column `key` holds, whatever block has them.
+    pub fn add<'t>(&mut self, face: Face, key: K, texts: impl IntoIterator<Item = Cow<'t, str>>) {
+        self.columns.entry(key).or_default().add(face, texts);
+    }
+
+    /// Room for the widest text known of column `key`, drawn in `face`;
+    /// `None` until one is.
+    pub fn widest(&self, face: Face, key: &K) -> Option<f32> {
+        let few = self.columns.get(key)?;
+        let letters = face.letters();
+        let widths = few.texts.iter().map(|text| letters.room(text));
+        Some(widths.fold(0.0, f32::max))
+    }
+}
+
+impl Few {
+    /// How many texts of a column are measured: the widest by their letters.
+    const MOST: usize = 3;
+    /// More letters than any column has room for.
+    const LETTERS: usize = 400;
+
+    fn add<'t>(&mut self, face: Face, texts: impl IntoIterator<Item = Cow<'t, str>>) {
+        let letters = face.letters();
+        let mut widest: Vec<(f32, String)> = (self.texts.drain(..))
+            .map(|text| (letters.width(&text), text))
+            .collect();
+        for text in texts {
+            let text = match text.char_indices().nth(Self::LETTERS) {
+                Some((end, _)) => &text[..end],
+                None => &text,
+            };
+            let width = letters.width(text);
+            let at = widest.partition_point(|(w, _)| *w >= width);
+            if at < Self::MOST && !widest.iter().any(|(_, known)| known == text) {
+                widest.insert(at, (width, text.to_string()));
+                widest.truncate(Self::MOST);
+            }
+        }
+        self.texts = widest.into_iter().map(|(_, text)| text).collect();
     }
 }
 
@@ -319,5 +455,58 @@ mod tests {
         assert!(large["grows"] > small["grows"]);
         assert_eq!((small["least"], large["least"]), (200.0, 200.0));
         assert_eq!((small["typed"], large["typed"]), (120.0, 160.0));
+    }
+
+    /// The few texts measured of a column are as wide as all of them, and
+    /// few however many there are; rows scrolled to change nothing.
+    #[component]
+    fn Sampled() -> impl IntoElement {
+        use proptest::prelude::*;
+        let words = "[ -~]{0,40}|[A-Z]{2,6}[0-9]{1,5}(-[A-Z]{2}[0-9])?|[ -~é-ώ一-十]{0,40}";
+        let mut runner = proptest::test_runner::TestRunner::new(ProptestConfig {
+            source_file: Some(file!()),
+            ..ProptestConfig::default()
+        });
+        let faces = [0, 1].map(|digits| {
+            move |size: f32| match digits {
+                0 => Face::sized(size).weight(500),
+                _ => Face::sized(size).digits(),
+            }
+        });
+        let texts = prop::collection::vec(words, 1..60);
+        let held = runner.run(&(0..2_usize, 10_u8..=18, texts), |(face, size, texts)| {
+            let face = faces[face](size.into());
+            let mut sample = Sample::default();
+            let (first, more) = texts.split_at(texts.len() / 2);
+            let said = |texts: &[String]| -> Vec<Cow<str>> {
+                texts.iter().cloned().map(Cow::Owned).collect()
+            };
+            sample.read(face, 0, said(first));
+            let start = sample.widest(face, &0);
+            // Rows scrolled to change nothing.
+            sample.read_all();
+            sample.read(face, 0, said(more));
+            prop_assert_eq!(sample.widest(face, &0), start);
+            sample.other_rows();
+            sample.read(face, 0, said(more));
+            prop_assert!(sample.columns[&0].texts.len() <= Few::MOST);
+            let (all, few) = (face.widest(&texts), sample.widest(face, &0).unwrap());
+            prop_assert!(all <= few + 1.0, "{few} of {all}");
+            Ok(())
+        });
+        text(held.map_or_else(|e| e.to_string(), |()| "held".to_string()))
+    }
+
+    #[test]
+    fn a_few_texts_are_as_wide_as_all_of_them() {
+        let mut config = EngineConfig::new(nsh_testing::windowed_root::<Sampled>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        let mut app =
+            Headless::start_with_text_engine(config, nsh_platform_macos::CoreTextEngine::default)
+                .unwrap();
+        // The weekly run's 10,000 cases take half a minute.
+        let long = std::time::Duration::from_secs(300);
+        let held = app.wait_for_within("text:held", long);
+        held.unwrap_or_else(|_| panic!("{:?}", app.screen().texts()));
     }
 }

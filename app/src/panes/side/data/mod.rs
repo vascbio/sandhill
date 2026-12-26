@@ -114,6 +114,10 @@ struct State {
     named_rows: Signal<bool>,
     view: Signal<ViewState>,
     dragged: RefCell<Widths>,
+    /// What the columns are measured by; the row names' is `None`.
+    sample: RefCell<look::columns::Sample<Option<u32>>>,
+    /// Raised when a block changes a width, for the grid to have them again.
+    measured: Signal<u64>,
     search: Signal<String>,
     failure: Signal<Option<String>>,
     loading: Signal<bool>,
@@ -470,6 +474,8 @@ impl Table {
             matrix: signal(false),
             view: signal(ViewState::default()),
             dragged: RefCell::default(),
+            sample: RefCell::default(),
+            measured: signal(0),
             search: signal(String::new()),
             failure: signal(None),
             loading: signal(false),
@@ -669,6 +675,7 @@ impl Table {
         let s = &self.0;
         s.request.update(|n| *n += 1);
         s.in_flight.borrow_mut().take();
+        s.sample.borrow_mut().other_rows();
         batch(|| {
             s.page.set(None);
             s.summaries.update(|all| all.clear());
@@ -787,6 +794,9 @@ impl Table {
                     restore = !restored.sort.is_empty() || !restored.filters.is_empty();
                     s.view.set(restored);
                 }
+                if old != page.columns {
+                    s.sample.take();
+                }
                 s.columns.set(page.columns.clone());
                 table.summaries_from(&wb, 0);
             }
@@ -801,8 +811,7 @@ impl Table {
                 s.code.set(page.code);
                 s.matrix.set(page.matrix);
                 s.named_rows.set(page.named_rows);
-                s.page
-                    .set(Some(buffered(offset, cols, page.labels, page.values)));
+                table.show(buffered(offset, cols, page.labels, page.values));
             });
             if restore {
                 table.refresh(&wb, false, false);
@@ -850,22 +859,6 @@ impl Table {
         }
     }
 
-    /// Each column dragged goes back to the width Sandhill gives it. The
-    /// grid keeps a drag until it is told otherwise.
-    fn forget_dragged(&self) {
-        let dragged = self.0.dragged.take();
-        let Some(grid) = self.0.grid.api::<nsh_base::DataTableApi>() else {
-            return;
-        };
-        for column in untracked(|| self.make_columns()) {
-            if (column.key.parse()).is_ok_and(|col: u32| dragged.contains_key(&col))
-                && let Some(width) = column.width
-            {
-                grid.set_column_width(column.key.to_string(), width);
-            }
-        }
-    }
-
     fn persist(&self) {
         let s = &self.0;
         if let Some(project) = &s.project {
@@ -904,6 +897,7 @@ impl Table {
             if let Ok(reply) = request.await
                 && generation == state.0.request.get_untracked()
             {
+                state.measure_ends(&reply.columns);
                 state.0.summaries.update(|all| {
                     all.extend(reply.columns.into_iter().map(|c| (c.column, c)));
                 });
@@ -932,68 +926,12 @@ impl Table {
             if let Ok(reply) = request.await
                 && generation == state.0.request.get_untracked()
             {
+                state.measure_ends(&reply.columns);
                 state.0.summaries.update(|all| {
                     all.extend(reply.columns.into_iter().map(|c| (c.column, c)));
                 });
             }
         });
-    }
-
-    fn make_columns(&self) -> Vec<DataTableColumn> {
-        use nsh_base::DataTableAlign;
-        let s = &self.0;
-        let mut index = DataTableColumn::default();
-        index.key = "_index".into();
-        index.title = Some("#".into());
-        // Room for a million-row index and the padding used in each cell.
-        index.width = Some(px(7.0 * look::label() * 0.66 + 2.0 * look::GAP_8));
-        index.resizable = Some(false);
-        // Row names can be part of a block (Q607, 2026-12-04).
-        index.selectable = Some(true);
-        index.fixed = true.into();
-        index.align = DataTableAlign::End;
-        let mut result = vec![index];
-        let ordered = self.shown_columns(true);
-        s.columns.with(|cols| {
-            s.view.with(|view| {
-                for col in ordered {
-                    let source = &cols[col as usize];
-                    let mut spec = DataTableColumn::default();
-                    spec.key = col.to_string().into();
-                    spec.title = Some(source.name.clone().into());
-                    spec.fixed = view.pinned.contains(&col).into();
-                    spec.width = Some(px(s.dragged.borrow().get(&col).copied().unwrap_or_else(
-                        || {
-                            // Measure only the first buffered sample, never the whole table.
-                            let chars = s.page.with_untracked(|page| {
-                                let Some(p) = page else {
-                                    return source.name.chars().count();
-                                };
-                                let Some(at) = p.columns.iter().position(|i| *i == col) else {
-                                    return source.name.chars().count();
-                                };
-                                p.values
-                                    .iter()
-                                    .take(24)
-                                    .filter_map(|r| r.get(at))
-                                    .map(|v| cell_text(v).chars().count())
-                                    .chain(std::iter::once(source.name.chars().count()))
-                                    .max()
-                                    .unwrap_or_default()
-                            });
-                            (chars as f32 * look::small() * 0.62 + 34.0).clamp(64.0, 320.0)
-                        },
-                    )));
-                    spec.align = if source.kind == "number" {
-                        DataTableAlign::End
-                    } else {
-                        DataTableAlign::Start
-                    };
-                    result.push(spec);
-                }
-            })
-        });
-        result
     }
 }
 
