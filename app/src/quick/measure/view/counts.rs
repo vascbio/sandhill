@@ -12,7 +12,7 @@ use std::rc::Rc;
 use nsh_core::prelude::*;
 use sandhill_proto::{CountIs, CountsFacts, CountsTest, QuickFrom};
 
-use super::xy::table;
+use super::table::{Width::*, table};
 use super::{
     Actions, PageData, check, choice, dimmed, figure_cell_wide, grid_column, layout_cards, note,
     notes, prose, stop, tag, title, track,
@@ -401,9 +401,9 @@ fn shares_table(outcome: &Outcome) -> Option<View> {
             out
         })
         .collect();
-    let mut widths = vec![130.0];
-    widths.extend(ct.columns.iter().map(|_| 90.0));
-    widths.extend([130.0, 130.0]);
+    let mut widths = vec![Least(130.0)];
+    widths.extend(ct.columns.iter().map(|_| Least(90.0)));
+    widths.extend([Least(130.0), Least(130.0)]);
     Some(table(head, rows, &widths, "measure-counts-shares"))
 }
 
@@ -507,7 +507,13 @@ fn measures_table(outcome: &Outcome) -> Option<View> {
             "What it is".into(),
         ],
         rows,
-        &[170.0, 100.0, 120.0, 8.0, 0.0],
+        &[
+            Least(170.0),
+            Least(100.0),
+            Least(120.0),
+            Least(8.0),
+            Sentence,
+        ],
         "measure-counts-measures",
     ))
 }
@@ -541,7 +547,7 @@ fn pairs_table(outcome: &Outcome) -> Option<View> {
             format!("p, {m} pairs (Holm’s)"),
         ],
         rows,
-        &[210.0, 170.0, 120.0, 150.0],
+        &[Least(210.0), Least(170.0), Least(120.0), Least(150.0)],
         "measure-counts-pairs",
     ))
 }

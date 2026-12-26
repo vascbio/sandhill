@@ -11,6 +11,7 @@ use std::rc::Rc;
 use nsh_core::prelude::*;
 use sandhill_proto::{CompareAs, QuickFrom, RepeatIs, TwoWay};
 
+use super::table::{Width::*, full_table};
 use super::{
     Actions, PageData, beside_notes, check, choice, dimmed, figure_cell_wide, grid_column, notes,
     prose, tag, title,
@@ -263,45 +264,7 @@ fn numbers_notes(d: &Rc<PageData>, ui: MeasureUi) -> View {
 
 /// The two-way ANOVA, a line for each term.
 fn anova_table(outcome: &Outcome, tw: &TwoWay) -> View {
-    let p = gp();
-    let row_of = |cells: [String; 4], head: bool| {
-        let mut r = view()
-            .flex_row()
-            .items_center()
-            .px(px(look::GAP_6))
-            .h(move || px(look::row()));
-        for (i, c) in cells.into_iter().enumerate() {
-            let mut x = t(c).number_of_lines(1);
-            if head {
-                x = x.font_weight(FontWeight::SEMIBOLD);
-            }
-            r = r.child(if i == 0 {
-                view().flex_1().min_w(px(0.0)).child(x)
-            } else {
-                view()
-                    .w(px(if i == 3 { 120.0 } else { 90.0 }))
-                    .flex_none()
-                    .items_end()
-                    .child(x.tabular_nums())
-            });
-        }
-        if head {
-            r.bg(p.ink(look::ROW_HOVER))
-        } else {
-            r.border_t(px(look::HAIRLINE)).border_t_color(p.line)
-        }
-    };
-    let mut table = view()
-        .w_full()
-        .rounded(px(look::CONTROL_RADIUS))
-        .border(px(look::HAIRLINE))
-        .border_color(p.line)
-        .overflow_hidden()
-        .test_id("measure-anova")
-        .child(row_of(
-            ["Two-way ANOVA".into(), "F".into(), "df".into(), "p".into()],
-            true,
-        ));
+    let mut rows = Vec::new();
     for a in &outcome.result.anova {
         let name = match a.term.as_str() {
             "interplay" => format!(
@@ -317,76 +280,24 @@ fn anova_table(outcome: &Outcome, tw: &TwoWay) -> View {
             (Some(x), Some(y)) => format!("{}, {}", x as i64, y as i64),
             _ => "—".into(),
         };
-        table = table.child(row_of(
-            [
-                name,
-                a.statistic.map_or("—".into(), |f| format!("{f:.1}")),
-                df,
-                a.p.map_or("—".into(), words::p_value),
-            ],
-            false,
-        ));
+        rows.push(vec![
+            name,
+            a.statistic.map_or("—".into(), |f| format!("{f:.1}")),
+            df,
+            a.p.map_or("—".into(), words::p_value),
+        ]);
     }
-    table
+    let head = vec!["Two-way ANOVA".into(), "F".into(), "df".into(), "p".into()];
+    let widths = [Names, Least(90.0), Least(90.0), Least(120.0)];
+    full_table(head, rows, &widths, "measure-anova")
 }
 
 /// The comparisons inside each row, the row's name on its first line.
 fn comparisons_table(outcome: &Outcome, tw: &TwoWay) -> View {
-    let p = gp();
     let [_, estimate, interval, within] = words::comparison_headers(&outcome.spec, outcome);
-    let rows = outcome.spec.rows.len().max(1);
-    let across = format!("p, {rows} {} (Holm’s)", words::lower_plural(&tw.row_name));
-    let widths = [90.0, 0.0, 100.0, 120.0, 110.0, 170.0];
-    let cell = |s: String, i: usize, head: bool| {
-        let mut x = t(s).number_of_lines(1);
-        if head {
-            x = x.font_weight(FontWeight::SEMIBOLD);
-        }
-        if i == 1 {
-            view().flex_1().min_w(px(0.0)).child(x)
-        } else if i == 0 {
-            view().w(px(widths[0])).flex_none().child(x)
-        } else {
-            view()
-                .w(px(widths[i]))
-                .flex_none()
-                .items_end()
-                .child(x.tabular_nums())
-        }
-    };
-    let row_of = |cells: [String; 6], head: bool| {
-        let mut r = view()
-            .flex_row()
-            .items_center()
-            .px(px(look::GAP_6))
-            .h(move || px(look::row()));
-        for (i, c) in cells.into_iter().enumerate() {
-            r = r.child(cell(c, i, head));
-        }
-        if head {
-            r.bg(p.ink(look::ROW_HOVER))
-        } else {
-            r.border_t(px(look::HAIRLINE)).border_t_color(p.line)
-        }
-    };
-    let mut table = view()
-        .w_full()
-        .rounded(px(look::CONTROL_RADIUS))
-        .border(px(look::HAIRLINE))
-        .border_color(p.line)
-        .overflow_hidden()
-        .test_id("measure-comparisons")
-        .child(row_of(
-            [
-                tw.row_name.clone(),
-                "Comparison".into(),
-                estimate,
-                interval,
-                within,
-                across,
-            ],
-            true,
-        ));
+    let count = outcome.spec.rows.len().max(1);
+    let across = format!("p, {count} {} (Holm’s)", words::lower_plural(&tw.row_name));
+    let mut rows = Vec::new();
     let mut last: Option<String> = None;
     for c in &outcome.result.comparisons {
         let [name, est, ci, pw] = words::comparison_row(&outcome.spec, c);
@@ -398,9 +309,25 @@ fn comparisons_table(outcome: &Outcome, tw: &TwoWay) -> View {
         };
         last = Some(r);
         let pa = c.p_across.map_or("—".into(), words::p_value);
-        table = table.child(row_of([shown, name, est, ci, pw, pa], false));
+        rows.push(vec![shown, name, est, ci, pw, pa]);
     }
-    table
+    let head = vec![
+        tw.row_name.clone(),
+        "Comparison".into(),
+        estimate,
+        interval,
+        within,
+        across,
+    ];
+    let widths = [
+        Least(90.0),
+        Names,
+        Least(100.0),
+        Least(120.0),
+        Least(110.0),
+        Least(170.0),
+    ];
+    full_table(head, rows, &widths, "measure-comparisons")
 }
 
 fn result_prose(outcome: &Outcome, tw: &TwoWay) -> String {

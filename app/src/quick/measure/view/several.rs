@@ -11,6 +11,7 @@ use std::rc::Rc;
 use nsh_core::prelude::*;
 use sandhill_proto::{CompareAs, CompareWith, OneRowIs, QuickFrom, SeveralMeasures};
 
+use super::table::{Width::*, full_table};
 use super::{
     Actions, PageData, asks_one_row, beside_notes, check, choice, dimmed, figure_cell_wide,
     grid_column, notes, prose, tag, title,
@@ -412,61 +413,10 @@ fn result_prose(outcome: &Outcome) -> String {
 /// The comparisons as one table: the measure on each block's first row,
 /// the p inside the measure, and the p across the measures.
 fn comparisons_table(outcome: &Outcome) -> View {
-    let p = gp();
     let n = measures_of(outcome).len();
     let [_, estimate, interval, within] = words::comparison_headers(&outcome.spec, outcome);
     let across = format!("p, {n} measures ({})", across_name(n));
-    let widths = [90.0, 0.0, 100.0, 120.0, 110.0, 170.0];
-    let cell = |s: String, i: usize, head: bool| {
-        let mut x = t(s).number_of_lines(1);
-        if head {
-            x = x.font_weight(FontWeight::SEMIBOLD);
-        }
-        if i == 1 {
-            view().flex_1().min_w(px(0.0)).child(x)
-        } else if i == 0 {
-            view().w(px(widths[0])).flex_none().child(x)
-        } else {
-            view()
-                .w(px(widths[i]))
-                .flex_none()
-                .items_end()
-                .child(x.tabular_nums())
-        }
-    };
-    let row_of = |cells: [String; 6], head: bool| {
-        let mut r = view()
-            .flex_row()
-            .items_center()
-            .px(px(look::GAP_6))
-            .h(move || px(look::row()));
-        for (i, c) in cells.into_iter().enumerate() {
-            r = r.child(cell(c, i, head));
-        }
-        if head {
-            r.bg(p.ink(look::ROW_HOVER))
-        } else {
-            r.border_t(px(look::HAIRLINE)).border_t_color(p.line)
-        }
-    };
-    let mut table = view()
-        .w_full()
-        .rounded(px(look::CONTROL_RADIUS))
-        .border(px(look::HAIRLINE))
-        .border_color(p.line)
-        .overflow_hidden()
-        .test_id("measure-comparisons")
-        .child(row_of(
-            [
-                "Measure".into(),
-                "Comparison".into(),
-                estimate,
-                interval,
-                within,
-                across,
-            ],
-            true,
-        ));
+    let mut rows = Vec::new();
     let mut last: Option<String> = None;
     for c in &outcome.result.comparisons {
         let [name, est, ci, pw] = words::comparison_row(&outcome.spec, c);
@@ -478,9 +428,25 @@ fn comparisons_table(outcome: &Outcome) -> View {
         };
         last = Some(m);
         let pa = c.p_across.map_or("—".into(), words::p_value);
-        table = table.child(row_of([shown, name, est, ci, pw, pa], false));
+        rows.push(vec![shown, name, est, ci, pw, pa]);
     }
-    table
+    let head = vec![
+        "Measure".into(),
+        "Comparison".into(),
+        estimate,
+        interval,
+        within,
+        across,
+    ];
+    let widths = [
+        Least(90.0),
+        Names,
+        Least(100.0),
+        Least(120.0),
+        Least(110.0),
+        Least(170.0),
+    ];
+    full_table(head, rows, &widths, "measure-comparisons")
 }
 
 pub(super) fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {

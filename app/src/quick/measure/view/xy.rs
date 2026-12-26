@@ -13,6 +13,7 @@ use sandhill_proto::{
     CurveModel, OneRowIs, QuickFrom, XIs, XyComparison, XyFacts, XyKind, XyParam, XyRepeat,
 };
 
+use super::table::{Width::*, table};
 use super::{
     Actions, PageData, beside_notes, check, choice, dimmed, figure_cell_wide, grid_column, note,
     notes, prose, tag, title, track,
@@ -550,55 +551,6 @@ fn param_name(p: &str, model: Option<CurveModel>) -> &'static str {
     }
 }
 
-/// A table: a head row, then rows; widths per column (0: the rest).
-pub(super) fn table(head: Vec<String>, rows: Vec<Vec<String>>, widths: &[f32], id: &str) -> View {
-    let p = gp();
-    let row_of = |cells: Vec<String>, is_head: bool| {
-        let mut r = view()
-            .flex_row()
-            .items_center()
-            .gap(px(look::GAP_12))
-            .px(px(look::GAP_6))
-            .h(move || px(look::row()));
-        for (i, c) in cells.into_iter().enumerate() {
-            let mut x = t(c).number_of_lines(1);
-            if is_head {
-                x = x.font_weight(FontWeight::SEMIBOLD);
-            }
-            let w = widths.get(i).copied().unwrap_or(0.0);
-            r = r.child(if w == 0.0 {
-                view().flex_1().min_w(px(0.0)).child(x)
-            } else if i == 0 {
-                view().w(px(w)).flex_none().child(x)
-            } else {
-                view()
-                    .w(px(w))
-                    .flex_none()
-                    .items_end()
-                    .child(x.tabular_nums())
-            });
-        }
-        if is_head {
-            r.bg(p.ink(look::ROW_HOVER))
-        } else {
-            r.border_t(px(look::HAIRLINE)).border_t_color(p.line)
-        }
-    };
-    let mut table = view()
-        .w_full()
-        .max_w(px(1000.0))
-        .rounded(px(look::CONTROL_RADIUS))
-        .border(px(look::HAIRLINE))
-        .border_color(p.line)
-        .overflow_hidden()
-        .test_id(id)
-        .child(row_of(head, true));
-    for r in rows {
-        table = table.child(row_of(r, false));
-    }
-    table
-}
-
 /// A number of the curve as the drawings write it: IC50s and half-lives
 /// to two digits with X's unit, the ends to three (a decay's to two) with
 /// Y's per cent, the slope to three.
@@ -699,7 +651,7 @@ fn params_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
                 "What it is".into(),
             ],
             rows,
-            &[90.0, 100.0, 130.0, 0.0],
+            &[Least(90.0), Least(100.0), Least(130.0), Sentence],
             "measure-xy-params",
         ));
     }
@@ -739,10 +691,9 @@ fn params_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
         .collect();
     // The names take what is left; each number sits right, under its
     // heading.
-    let mut widths = vec![0.0];
+    let mut widths = vec![Names];
     for _ in &series {
-        widths.push(140.0);
-        widths.push(140.0);
+        widths.extend([Least(140.0), Least(140.0)]);
     }
     Some(table(head, rows, &widths, "measure-xy-params"))
 }
@@ -790,7 +741,7 @@ fn comparisons_table(outcome: &Outcome) -> Option<View> {
             ),
         ],
         rows,
-        &[0.0, 170.0, 140.0, 190.0],
+        &[Names, Least(170.0), Least(140.0), Least(190.0)],
         "measure-xy-comparisons",
     ))
 }
@@ -890,7 +841,7 @@ fn line_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
             "What it is".into(),
         ],
         rows,
-        &[100.0, 150.0, 130.0, 0.0],
+        &[Least(100.0), Least(150.0), Least(130.0), Sentence],
         "measure-xy-line",
     ))
 }
@@ -955,7 +906,13 @@ fn unknowns_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
             format!("In the sample (× {})", num(dil)),
         ],
         rows,
-        &[0.0, 190.0, 110.0, 170.0, 190.0],
+        &[
+            Names,
+            Least(190.0),
+            Least(110.0),
+            Least(170.0),
+            Least(190.0),
+        ],
         "measure-xy-unknowns",
     ))
 }

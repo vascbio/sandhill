@@ -11,7 +11,7 @@ use std::rc::Rc;
 use nsh_core::prelude::*;
 use sandhill_proto::{HazardMethod, QuickFrom, SurvivalFacts, SurvivalLayout, SurvivalTest};
 
-use super::xy::table;
+use super::table::{Width::Least, table};
 use super::{
     Actions, PageData, check, choice, dimmed, figure_cell_wide, grid_column, layout_cards, note,
     notes, prose, tag, title, track,
@@ -484,7 +484,7 @@ fn medians_table(outcome: &Outcome) -> Option<View> {
             "95% interval".into(),
         ],
         rows,
-        &[110.0, 64.0, 80.0, 130.0, 110.0, 130.0],
+        &[110.0, 64.0, 80.0, 130.0, 110.0, 130.0].map(Least),
         "measure-survival-medians",
     ))
 }
@@ -544,7 +544,8 @@ fn hazard_table(outcome: &Outcome) -> Option<View> {
                 [190.0, 150.0, 120.0, 150.0]
             } else {
                 [if mh { 230.0 } else { 110.0 }, 170.0, 130.0, 150.0]
-            },
+            }
+            .map(Least),
             "measure-survival-hazard",
         ));
     }
@@ -574,7 +575,7 @@ fn hazard_table(outcome: &Outcome) -> Option<View> {
             format!("p, {m} pairs (Holm’s)"),
         ],
         rows,
-        &[210.0, 110.0, 120.0, 130.0, 150.0],
+        &[210.0, 110.0, 120.0, 130.0, 150.0].map(Least),
         "measure-survival-pairs",
     ))
 }

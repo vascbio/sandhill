@@ -21,6 +21,7 @@ pub(crate) mod options;
 pub mod page;
 mod several;
 mod survival;
+mod table;
 mod two_way;
 mod xy;
 
@@ -29,6 +30,7 @@ use std::rc::Rc;
 use nsh_core::prelude::*;
 use sandhill_proto::{CompareAs, GroupFigureOptions, Known, MeasureFacts, OneRowIs, QuickFrom};
 
+use self::table::{Width, full_table};
 use super::grid::Pos;
 use super::spec::{self, Used, Waiting};
 use super::{ChooseDraft, Layout, MeasureUi, OptionsDraft, Outcome, Panel, words};
@@ -1209,53 +1211,13 @@ fn figure_cell_wide(d: &Rc<PageData>, a: &Actions, ui: MeasureUi, width: f32) ->
 
 /// The comparisons as a table.
 fn comparisons_table(outcome: &Outcome) -> View {
-    let p = gp();
-    let headers = words::comparison_headers(&outcome.spec, outcome);
-    let cell = |s: String, first: bool, head: bool| {
-        let mut x = t(s).number_of_lines(1);
-        if head {
-            x = x.font_weight(FontWeight::SEMIBOLD);
-        }
-        if first {
-            view().flex_1().min_w(px(0.0)).child(x)
-        } else {
-            view()
-                .w(px(150.0))
-                .flex_none()
-                .items_end()
-                .child(x.tabular_nums())
-        }
-    };
-    let row_of = |cells: [String; 4], head: bool| {
-        let [a, b, c, d] = cells;
-        let mut r = view()
-            .flex_row()
-            .items_center()
-            .px(px(look::GAP_6))
-            .h(move || px(look::row()))
-            .child(cell(a, true, head))
-            .child(cell(b, false, head))
-            .child(cell(c, false, head))
-            .child(cell(d, false, head));
-        if head {
-            r = r.bg(p.ink(look::ROW_HOVER));
-        } else {
-            r = r.border_t(px(look::HAIRLINE)).border_t_color(p.line);
-        }
-        r
-    };
-    let mut table = view()
-        .w_full()
-        .rounded(px(look::CONTROL_RADIUS))
-        .border(px(look::HAIRLINE))
-        .border_color(p.line)
-        .overflow_hidden()
-        .test_id("measure-comparisons")
-        .child(row_of(headers, true));
-    for c in &outcome.result.comparisons {
-        table = table.child(row_of(words::comparison_row(&outcome.spec, c), false));
-    }
-    table
+    let head = words::comparison_headers(&outcome.spec, outcome).to_vec();
+    let rows = (outcome.result.comparisons.iter())
+        .map(|c| words::comparison_row(&outcome.spec, c).to_vec())
+        .collect();
+    let widths = [Width::Names].into_iter().chain([Width::Least(150.0); 3]);
+    let widths: Vec<Width> = widths.collect();
+    full_table(head, rows, &widths, "measure-comparisons")
 }
 
 fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
