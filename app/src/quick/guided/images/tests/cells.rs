@@ -1712,6 +1712,35 @@ fn the_superplots_options_open_under_each_figure() {
     }
 }
 
+/// "Undo cell 7 split in two?" asked of the second fix in a field, with the
+/// record read again: as it was, then changed.
+#[nsh_core::prelude::component]
+fn FixesReadAgain() -> impl nsh_core::prelude::IntoElement {
+    let wb = crate::workbench::Workbench::new("local".into());
+    let asked = || {
+        wb.guide
+            .images
+            .with_untracked(|g| g.cells.undo_asked.is_some())
+    };
+    wb.guide
+        .images
+        .update(|g| g.cells.undo_asked = Some(("f1".into(), 1)));
+    wb.images_cells_take(&checked(), false);
+    let same = asked();
+    wb.images_cells_take(&checked(), true);
+    nsh_core::prelude::text(format!("{same}, then {}", asked()))
+}
+
+/// A fix is asked about by its place in the list: once the list has
+/// changed, another fix may have that place.
+#[test]
+fn a_change_takes_the_question_about_a_fix_away() {
+    let config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<FixesReadAgain>());
+    let mut app = nsh_testing::Headless::start(config).unwrap();
+    app.settle();
+    assert_eq!(app.screen().texts(), ["true, then false"]);
+}
+
 // ---- The SuperPlots' Options… dialog (Q1378) --------------------------------
 
 static WRITES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

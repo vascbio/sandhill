@@ -54,6 +54,10 @@ impl Workbench {
         let find = facts::find(analysis);
         let pending = self.cells_with(|c| c.measure_pending);
         self.cells_update(|c| {
+            // "Undo…?" names a fix by its place in the list.
+            if changed {
+                c.undo_asked = None;
+            }
             if !pending && (changed || c.measure.is_none()) {
                 c.measure = Some(measure_of(saved.as_deref(), rows));
             }
