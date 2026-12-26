@@ -210,6 +210,12 @@ by sentence); where an older plan differs, this wins.
 - Plain output/table text owns a local selection invalidation boundary
   (`output_text.rs`); keep drag highlight updates local rather than polling or
   refreshing the whole notebook. Verify while the mouse is still held down.
+- A data frame's table (the Console's, a cell's, a chunk's, an h5ad file's:
+  `cells::output_table`) shows its numbers whole wherever there is room for
+  them, at every text size; "…" stands only where a column has none
+  (Juanjose, 2026-12-26: at interface size 18, 22.8 read "22…"). A column's
+  width is measured in the font and size its text is drawn in, never worked
+  out from a count of letters.
 - A long text output is drawn in pieces (Juanjose, 2026-12-13, Q1281;
   `docs/design/performance-plan.md`, phase 3; `app/src/long_output.rs`).
   An output of more than 500 lines, under a cell or in the Console, is a

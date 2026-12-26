@@ -1102,36 +1102,70 @@ pub(crate) fn plot_with_tools(
     plot(&value, display_size, wb.pictures, Some(tools))
 }
 
-/// The widest and narrowest a table's column is, in characters
-/// (`app/src/editor/output_table.rs`).
-const COLUMN_CHARS: (usize, usize) = (3, 28);
+/// The narrowest and widest a table's column starts, in its text's digits.
+const COLUMN_DIGITS: (f32, f32) = (3.0, 28.0);
+
+/// How wide a table's column starts and how wide it grows into room beside
+/// the table: its widest text's width, at first within `COLUMN_DIGITS`.
+/// `head` is its name's width as drawn; `measure` gives a text's.
+fn column_width<'a>(
+    head: f32,
+    texts: impl Iterator<Item = &'a str>,
+    measure: impl Fn(&str) -> f32,
+) -> (f32, f32) {
+    // The code font's own letters are all as wide: of the plain texts only
+    // the longest is measured, and each with others (é, β, 中).
+    let (plain, others): (Vec<_>, Vec<_>) = texts.partition(|t| t.is_ascii());
+    let longest = plain.into_iter().max_by_key(|t| t.len());
+    let widest = others.into_iter().chain(longest).map(&measure);
+    let [least, most] = [COLUMN_DIGITS.0, COLUMN_DIGITS.1].map(|n| n * measure("0"));
+    let whole = widest.fold(head, f32::max).max(least);
+    (whole.min(most).ceil(), whole.ceil())
+}
+
+/// The table's columns at today's sizes, measured in the font they are
+/// drawn in, with the room at each cell's sides.
+fn column_widths(table: &notebook::html_table::Table) -> Vec<(f32, f32)> {
+    let family = nsh_core::css_font_families(&look::mono_family());
+    let font = |weight: u16| format!("{weight} {}px {family}", look::small());
+    let (normal, semibold) = (font(400), font(600));
+    let measure = |font: &str, text: &str| nsh_core::element::measure_text(font, text).0;
+    let pad = 2.0 * look::GAP_8;
+    (table.columns.iter().enumerate())
+        .map(|(column, name)| {
+            let texts = table.rows.iter().filter_map(|row| row.get(column));
+            let (start, whole) =
+                column_width(measure(&semibold, name), texts.map(String::as_str), |t| {
+                    measure(&normal, t)
+                });
+            (start + pad, whole + pad)
+        })
+        .collect()
+}
 
 /// A data frame under a cell (`app/src/editor/output_table.rs` and
 /// `cell_view.rs` `render_table`): a grid in the code font, its header on
 /// the chunk colour, every other row faintly shaded, the row index muted,
 /// scrolling sideways when wide; the kernel's note of its size under it.
-pub(crate) fn output_table(mut table: notebook::html_table::Table) -> AnyElement {
+/// A long text is cut only where the table fills its place already.
+pub fn output_table(mut table: notebook::html_table::Table) -> AnyElement {
     let p = palette();
-    let widths: Vec<f32> = (0..table.columns.len())
-        .map(|column| {
-            let chars = table
-                .rows
-                .iter()
-                .filter_map(|row| row.get(column))
-                .chain(std::iter::once(&table.columns[column]))
-                .map(|t| t.chars().count())
-                .max()
-                .unwrap_or(0)
-                .clamp(COLUMN_CHARS.0, COLUMN_CHARS.1);
-            chars as f32 * look::code() * 0.6 + 16.0
-        })
-        .collect();
-    let width: f32 = widths.iter().sum();
-    let cell = |value: String, w: f32, muted: bool| {
+    let caption = table.caption.take();
+    if let Some(first) = table.columns.first_mut().filter(|name| name.is_empty()) {
+        *first = "#".to_string();
+    }
+    let table = std::rc::Rc::new(table);
+    // Follows General's sizes and code font, as the text does.
+    let measured = table.clone();
+    let widths = computed(move || column_widths(&measured));
+    let cell = |value: String, column: usize, muted: bool| {
+        let width = move || widths.with(|w| w[column]);
         view()
-            .w(px(w))
+            .w(move || px(width().0))
+            .max_w(move || px(width().1))
             .h(move || px(look::dense_row()))
-            .flex_none()
+            .flex_grow(1.0)
+            .flex_shrink(0.0)
             .justify_center()
             .px(px(look::GAP_8))
             .overflow_hidden()
@@ -1145,7 +1179,8 @@ pub(crate) fn output_table(mut table: notebook::html_table::Table) -> AnyElement
                     .select_text(),
             )
     };
-    let mut grid = view().w(px(width)).min_w(relative(1.0));
+    let all = move || px(widths.with(|w| w.iter().map(|(start, _)| start).sum()));
+    let mut grid = view().w(all).min_w(relative(1.0));
     let mut head = view()
         .flex_row()
         .flex_none()
@@ -1153,13 +1188,8 @@ pub(crate) fn output_table(mut table: notebook::html_table::Table) -> AnyElement
         .border_b(px(0.5))
         .border_b_color(p.line);
     for (column, name) in table.columns.iter().enumerate() {
-        let name = if column == 0 && name.is_empty() {
-            "#".to_string()
-        } else {
-            name.clone()
-        };
         head = head.child(
-            cell(name, widths[column], false).style_with(|s| s.font_weight(FontWeight::SEMIBOLD)),
+            cell(name.clone(), column, false).style_with(|s| s.font_weight(FontWeight::SEMIBOLD)),
         );
     }
     grid = grid.child(head);
@@ -1172,13 +1202,12 @@ pub(crate) fn output_table(mut table: notebook::html_table::Table) -> AnyElement
         if r % 2 == 1 {
             line = line.bg(p.ink(3.0));
         }
-        for (column, w) in widths.iter().enumerate() {
+        for column in 0..table.columns.len() {
             let value = row.get(column).cloned().unwrap_or_default();
-            line = line.child(cell(value, *w, column == 0));
+            line = line.child(cell(value, column, column == 0));
         }
         grid = grid.child(line);
     }
-    let caption = table.caption.take();
     view()
         .w_full()
         .gap(px(4.0))
@@ -1225,6 +1254,42 @@ pub(crate) fn light(wb: &Workbench, id: &str) {
             lit.set(None);
         }
     });
+}
+
+#[cfg(test)]
+mod table_tests {
+    use proptest::prelude::*;
+
+    use super::{COLUMN_DIGITS, column_width};
+
+    /// A text's width in a code font whose plain letters are `letter` wide
+    /// and whose others, from a stand-in font, up to twice that.
+    fn drawn(text: &str, letter: f32) -> f32 {
+        let wide =
+            |c: char| 1.0 + f32::from(u8::from(!c.is_ascii())) * (c as u32 % 11) as f32 / 10.0;
+        text.chars().map(|c| wide(c) * letter).sum()
+    }
+
+    proptest! {
+        /// A column holds every text once it has grown, and from the start
+        /// each of at most 28 digits, at any size of the text (at Interface
+        /// size 18, 22.8 read "22…": Juanjose, 2026-12-26).
+        #[test]
+        fn a_columns_text_fits(
+            texts in prop::collection::vec("[ -~]{0,40}|[ -~é-ώ一-十]{0,40}", 0..12),
+            head in 0.0_f32..400.0,
+            letter in 5.0_f32..15.0,
+        ) {
+            let (start, whole) =
+                column_width(head, texts.iter().map(String::as_str), |t| drawn(t, letter));
+            let (least, most) = (COLUMN_DIGITS.0 * letter, COLUMN_DIGITS.1 * letter);
+            prop_assert!(least <= start && start <= whole && start <= most.ceil());
+            for width in texts.iter().map(|t| drawn(t, letter)).chain([head]) {
+                prop_assert!(width <= whole + 0.01, "{width} of {whole}");
+                prop_assert!(width.min(most) <= start + 0.01, "{width} of {start}");
+            }
+        }
+    }
 }
 
 #[cfg(test)]

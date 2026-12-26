@@ -157,6 +157,7 @@ mod start_reopen;
 mod step_news;
 mod step_runs;
 mod step_runs_figures;
+mod table_columns;
 mod tabs_back;
 mod tabs_keep_place;
 mod terminal_bar;
