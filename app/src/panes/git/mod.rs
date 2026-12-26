@@ -302,6 +302,7 @@ pub(crate) fn read_status(wb: &Workbench) {
                 let repo = !next.repo.is_empty();
                 // Polling mostly reads the same again; only a change redraws.
                 if git.status.with_untracked(|s| s.as_ref() != Some(&next)) {
+                    asks::drop_if_changed(&git, &next);
                     git.status.set(Some(next));
                 }
                 fill_merge_message(&git, merge);

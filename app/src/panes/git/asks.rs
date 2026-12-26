@@ -2,10 +2,10 @@
 //! cards over the history (`app/src/git/pane/asks.rs`).
 
 use nsh_core::prelude::*;
-use sandhill_proto::{Call, FileText, GitAction};
+use sandhill_proto::{Call, FileText, GitAction, GitStatus};
 
 use super::logic::{branch_name, split_path, too_big};
-use super::{GitAsk, GitPrompt, accent_soft, act, card_button, credential_note, field};
+use super::{Git, GitAsk, GitPrompt, accent_soft, act, card_button, credential_note, field};
 use crate::look::{self, palette};
 use crate::welcome::widgets::{Kind, Size, red_button};
 use crate::workbench::Workbench;
@@ -82,6 +82,41 @@ fn answer_big(wb: &Workbench, choice: &str) {
     }
 }
 
+/// Whether what `ask` is about is, in the state read `now`, as it was in
+/// the one `before`: a yes reaches only what was asked about (Juanjose,
+/// 2026-12-26). The commit an Undo names is still the last one, on the same
+/// branch, a merge goes into the branch the card names, and a file whose
+/// changes would be thrown away isn't one that would be deleted.
+fn still_about(ask: &GitAsk, before: &GitStatus, now: &GitStatus) -> bool {
+    fn change<'a>(status: &'a GitStatus, path: &str) -> Option<&'a str> {
+        let file = status.files.iter().find(|f| f.path == path)?;
+        file.unstaged.as_deref()
+    }
+    match ask {
+        GitAsk::Discard(files, _) => files.iter().all(|f| change(before, f) == change(now, f)),
+        GitAsk::Undo(..) => before.head == now.head && before.branch == now.branch,
+        GitAsk::Merge(_) | GitAsk::Rebase(_) => before.branch == now.branch,
+        // By name.
+        GitAsk::Big(..) | GitAsk::Tag(_) => true,
+    }
+}
+
+/// The question goes when what it is about isn't as it was, in the state
+/// just read (`next`, not shown yet).
+pub(super) fn drop_if_changed(git: &Git, next: &GitStatus) {
+    let changed = git.ask.with_untracked(|ask| {
+        git.status.with_untracked(|before| {
+            let (Some(ask), Some(before)) = (ask, before) else {
+                return false;
+            };
+            !still_about(ask, before, next)
+        })
+    });
+    if changed {
+        git.ask.set(None);
+    }
+}
+
 /// The answer to a question, by the button pressed.
 fn answer(wb: &Workbench, choice: &'static str) {
     let Some(ask) = wb.git.ask.get_untracked() else {
@@ -94,7 +129,47 @@ fn answer(wb: &Workbench, choice: &'static str) {
     if let GitAsk::Big(..) = ask {
         return answer_big(wb, choice);
     }
+    // While the pane's own commit, switch or unstage runs, Git can still
+    // read as before it: the question stays until that has ended.
+    if wb.git.busy.get_untracked().is_some() {
+        return;
+    }
     wb.git.ask.set(None);
+    let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
+        return;
+    };
+    // The pane reads Git every few seconds: an agent or a terminal may have
+    // committed or switched branches since.
+    let before = wb.git.status.get_untracked().unwrap_or_default();
+    wb.git.busy.set(Some("answer"));
+    let read = daemon.call::<GitStatus>(Call::GitStatus {
+        path: project.clone(),
+    });
+    let wb2 = wb.clone();
+    wb.task(async move {
+        let read = read.await;
+        wb2.git.busy.set(None);
+        if wb2.project_path().as_deref() != Some(&project) {
+            return;
+        }
+        match read {
+            Ok(now) if still_about(&ask, &before, &now) => run(&wb2, ask, choice),
+            Ok(_) => {
+                super::read_status(&wb2);
+                wb2.git.set_note(CHANGED.into(), true);
+            }
+            Err(err) => wb2
+                .git
+                .set_note(format!("Could not read Git: {err:#}"), true),
+        }
+    });
+}
+
+/// What the pane says when a yes came too late to be about what was asked.
+const CHANGED: &str = "Git changed after this was asked, so nothing was done.";
+
+/// Does what the question asked.
+fn run(wb: &Workbench, ask: GitAsk, choice: &'static str) {
     let into = wb
         .git
         .status
@@ -484,4 +559,84 @@ pub(super) fn prompt_card(wb: &Workbench) -> AnyElement {
         Some(card(title, detail.map(str::to_string), row))
     })
     .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use sandhill_proto::{GitFile, GitStatus};
+
+    use super::{GitAsk, still_about};
+
+    /// `files`: a path and its change not staged ("?": not in Git).
+    fn status(head: &str, branch: &str, files: &[(&str, Option<&str>)]) -> GitStatus {
+        let files = files.iter().map(|(path, unstaged)| GitFile {
+            path: (*path).into(),
+            unstaged: unstaged.map(Into::into),
+            ..GitFile::default()
+        });
+        GitStatus {
+            head: Some(head.into()),
+            branch: Some(branch.into()),
+            files: files.collect(),
+            ..GitStatus::default()
+        }
+    }
+
+    #[test]
+    fn a_question_is_about_what_it_was_asked_about() {
+        let before = status(
+            "1a",
+            "main",
+            &[("de.R", Some("M")), ("notes.md", Some("?"))],
+        );
+        let all = before.files.iter().map(|f| f.path.clone()).collect();
+        let de = GitAsk::Discard(vec!["de.R".into()], false);
+        let notes = GitAsk::Discard(vec!["notes.md".into()], true);
+        let every = GitAsk::Discard(all, false);
+        let undo = GitAsk::Undo("Add QC".into(), false);
+        let merge = GitAsk::Merge("harmony".into());
+        let rebase = GitAsk::Rebase("harmony".into());
+        let tag = GitAsk::Tag("v1.0".into());
+        let asks = [&de, &notes, &every, &undo, &merge, &rebase, &tag];
+        let (m, new) = (Some("M"), Some("?"));
+        // What Git says next, and which of the questions stay.
+        let cases: [(&str, GitStatus, [bool; 7]); 7] = [
+            ("nothing changed", before.clone(), [true; 7]),
+            (
+                "another file changed",
+                status("1a", "main", &[("de.R", m), ("notes.md", new), ("qc.R", m)]),
+                [true; 7],
+            ),
+            (
+                "a commit made",
+                status("2b", "main", &[("de.R", m), ("notes.md", new)]),
+                [true, true, true, false, true, true, true],
+            ),
+            (
+                "another branch",
+                status("1a", "exp", &[("de.R", m), ("notes.md", new)]),
+                [true, true, true, false, false, false, true],
+            ),
+            (
+                "de.R no longer in Git: a yes would delete it",
+                status("1a", "main", &[("de.R", new), ("notes.md", new)]),
+                [false, true, false, true, true, true, true],
+            ),
+            (
+                "notes.md staged",
+                status("1a", "main", &[("de.R", m), ("notes.md", None)]),
+                [true, false, false, true, true, true, true],
+            ),
+            (
+                "notes.md gone",
+                status("1a", "main", &[("de.R", m)]),
+                [true, false, false, true, true, true, true],
+            ),
+        ];
+        for (what, now, stay) in cases {
+            for (ask, stays) in asks.into_iter().zip(stay) {
+                assert_eq!(still_about(ask, &before, &now), stays, "{what}: {ask:?}");
+            }
+        }
+    }
 }

@@ -414,7 +414,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   something, and never by the second click of a double click
   (`docs/decisions/window.md`); Escape is Cancel (Jobs, Usage, Kernels' "didn't
   stop", the diff's Throw away and Git's questions put right,
-  2026-11-26; Plots' question went with Plots, 2026-12-07, question 847). Escape is Cancel for every question, in a row or on a
+  2026-11-26; Plots' question went with Plots, 2026-12-07, question 847). A
+  yes reaches only what was asked about (Juanjose, 2026-12-26): the question
+  goes when that changes or another one is asked, as in Git's diff and
+  pane, where a yes also reads Git again first. Escape is Cancel for every question, in a row or on a
   card, wherever the keyboard is, a text box included (`look::on_escape`;
   Git asked while the commit message kept the keys, 2026-11-26); the
   Files delete and Welcome's sample and Recent deletes took the neutral

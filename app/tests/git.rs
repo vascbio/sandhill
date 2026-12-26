@@ -7,9 +7,10 @@
 //! Skips (with a message) when sandhilld isn't built or git isn't
 //! installed. Nothing here reaches a remote.
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Stdio;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nsh_testing::Headless;
 use sandhill_proto::skips;
@@ -39,7 +40,8 @@ fn asking(app: &Headless) -> Vec<usize> {
     (0..40).filter(asks).collect()
 }
 
-/// A yes throws away what was asked about and nothing else (Juanjose, 2026-12-26). notes.md, which isn't in Git, is the only
+/// A yes throws away, deletes or undoes what was asked about and nothing
+/// else (Juanjose, 2026-12-26). notes.md, which isn't in Git, is the only
 /// change before and after.
 fn a_yes_reaches_only_what_was_asked_about(app: &mut Headless, project: &Path) {
     let (long, soon) = (Duration::from_secs(60), Duration::from_secs(15));
@@ -117,8 +119,72 @@ fn a_yes_reaches_only_what_was_asked_about(app: &mut Headless, project: &Path) {
     std::fs::write(&other, "x <- 1\n").unwrap();
     app.press("id:diff-close").unwrap();
 
+    // "Throw away the changes" of a new file, which is unstaged while it
+    // asks: a yes would delete the file now, so the question goes.
+    let new = project.join("de.R");
+    std::fs::write(&new, "a <- 1\n").unwrap();
+    git(project, &["add", "de.R"]);
+    std::fs::write(&new, "a <- 2\n").unwrap();
     app.wait_for_gone("id:git-file-u-genes.txt", long).unwrap();
     app.wait_for_gone("id:git-file-u-analysis.R", long).unwrap();
+    app.wait_for_within("id:git-toggle-s-de.R", long).unwrap();
+    app.wait_for_within("id:git-file-u-de.R", long).unwrap();
+    app.press("id:git-discard-0").unwrap();
+    app.wait_for_within("text:Throw away the changes to de.R?", long)
+        .unwrap();
+    app.press("id:git-toggle-s-de.R").unwrap();
+    app.wait_for_gone("text:Throw away the changes to de.R?", soon)
+        .expect("a yes would delete the file, which wasn't asked");
+    assert_eq!(std::fs::read_to_string(&new).unwrap(), "a <- 2\n");
+    std::fs::remove_file(&new).unwrap();
+
+    // Undo, with another commit made elsewhere once it asks: that one stays.
+    // The question may have gone by itself before the press.
+    app.press("id:git-undo").unwrap();
+    app.wait_for_within("text:Undo “List the genes”?", long)
+        .unwrap();
+    git(project, &["commit", "-q", "--allow-empty", "-m", "Add QC"]);
+    let _ = app.press("id:git-ask-undo");
+    app.wait_for_within("text:Add QC", soon)
+        .expect("a commit made after the question was undone");
+    assert_eq!(git(project, &["log", "-1", "--format=%s"]).trim(), "Add QC");
+    assert!(!app.shows("Undo “List the genes”?"));
+    app.wait_for_gone("id:git-file-u-de.R", long).unwrap();
+
+    // Undo, with the pane's own commit still running when yes is pressed
+    // (its hook waits for a file here): the new commit stays.
+    let (waits, go) = (project.join(".git/waits"), project.join(".git/go"));
+    let hook = project.join(".git/hooks/pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    let wait = "#!/bin/sh\ntouch .git/waits\nn=0\n\
+        while [ ! -f .git/go ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done\n";
+    std::fs::write(&hook, wait).unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(project.join("qc.R"), "y <- 1\n").unwrap();
+    git(project, &["add", "qc.R"]);
+    app.wait_for_within("id:git-toggle-s-qc.R", long).unwrap();
+    app.type_text("id:git-summary", "Plot the QC").unwrap();
+    app.press("id:git-undo").unwrap();
+    app.wait_for_within("text:Undo “Add QC”?", long).unwrap();
+    app.press("id:git-commit").unwrap();
+    let began = Instant::now();
+    while !waits.exists() {
+        assert!(began.elapsed() < soon, "the commit never ran its hook");
+        app.wait(Duration::from_millis(50)).unwrap();
+    }
+    app.press("id:git-ask-undo").unwrap();
+    // Nothing is undone in the second that the commit is held up.
+    app.wait(Duration::from_secs(1)).unwrap();
+    let last = git(project, &["log", "-1", "--format=%s"]);
+    assert_eq!(last.trim(), "Add QC", "undone while a commit was running");
+    std::fs::write(&go, "").unwrap();
+    app.wait_for_within("text:Plot the QC", soon)
+        .expect("a commit still running was undone, or stopped");
+    app.wait_for_gone("text:Undo “Add QC”?", long).unwrap();
+    app.wait_for_gone("id:git-toggle-s-qc.R", long).unwrap();
+    let last = git(project, &["log", "-1", "--format=%s"]);
+    assert_eq!(last.trim(), "Plot the QC");
+    std::fs::remove_file(&hook).unwrap();
 }
 
 #[test]
