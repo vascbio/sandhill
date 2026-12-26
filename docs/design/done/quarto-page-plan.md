@@ -502,7 +502,9 @@ Where this differs from the text above, this is what the app does.
 - **Letting go** (`Call::LetGoCellOutputs`): only results set aside for a
   deleted chunk, only when the page closes as it is on disk. Discarding
   changes lets go of nothing. After Sandhill ended without closing a page,
-  they go when it is next closed. One set aside only because it was in
+  they go when it is next closed, also when the text on disk still has the
+  chunk but with other code than made the result (found by the property
+  test, 2026-12-25). One set aside only because it was in
   another's way goes a close later, once an opening has looked for its
   chunk.
 - **Renaming** a file or folder in Files takes its results along since

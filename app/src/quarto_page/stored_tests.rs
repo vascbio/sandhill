@@ -559,6 +559,38 @@ fn a_chunk_back_on_disk_has_its_result_at_the_next_opening() {
     assert_eq!(page.shows().unwrap(), HashSet::from([1]));
 }
 
+/// What the property below found: a labelled chunk edited, run and deleted,
+/// none of it saved, when Sandhill ended. The text has the chunk again with
+/// its code from before, which didn't make that result: it isn't shown, and
+/// goes as the page closes.
+#[test]
+fn a_deleted_chunks_result_goes_though_the_text_has_its_older_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = journal(dir.path());
+    let mut page = opened(&journal, &dir.path().join("counts.qmd"));
+    let chunk = |name: usize, code: &str| Typed {
+        name,
+        labelled: name == 1,
+        code: format!("{code}_{name}\nplot({code}_{name})"),
+    };
+    page.change(vec![chunk(2, "TP53"), chunk(1, "TP53")]);
+    page.save();
+    page.change(vec![chunk(2, "TP53"), chunk(1, "GAPDH")]);
+    page.run(1, false);
+    page.change(vec![chunk(2, "TP53")]);
+    // Before a run every result goes to its chunk's id, this one aside.
+    page.run(0, false);
+    assert_eq!(page.set_aside(), HashSet::from([1]));
+    // Ended, and opened again.
+    page.open();
+    let other = HashSet::from([2]);
+    assert_eq!(page.shows().unwrap(), other);
+    assert_eq!(page.set_aside(), HashSet::from([1]));
+    page.close_and_open();
+    assert_eq!(page.shows().unwrap(), other);
+    assert_eq!(page.set_aside(), HashSet::new());
+}
+
 #[test]
 fn a_result_is_never_shown_under_another_chunk() {
     let dir = tempfile::tempdir().unwrap();

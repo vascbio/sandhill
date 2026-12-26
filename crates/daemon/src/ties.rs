@@ -106,7 +106,9 @@ pub struct SavedTies {
     pub legacy: Vec<(usize, usize)>,
     /// Chunks with an ambiguous older result and no result of their own.
     pub rerun: Vec<usize>,
-    /// Results whose chunks were deleted and are nowhere in the document.
+    /// Results of deleted chunks that are shown under none: the chunk is
+    /// nowhere in the document, or it is there with other code than made
+    /// the result, or with a later one.
     pub left_over: Vec<usize>,
 }
 
@@ -123,7 +125,7 @@ pub fn tie_saved<S: Saved>(
     }
     let mut runs = vec![None; found.len()];
     let mut source_matches = HashMap::new();
-    let mut left_over = Vec::new();
+    let mut deleted = Vec::new();
     for (i, result) in saved.iter().enumerate() {
         let Some(hash) = result.quarto_source() else {
             continue;
@@ -149,8 +151,8 @@ pub fn tie_saved<S: Saved>(
                 .collect::<HashMap<_, _>>()
         });
         let place = by_id.get(result.chunk_id()).copied();
-        if result.deleted() && place.is_none() {
-            left_over.push(i);
+        if result.deleted() {
+            deleted.push(i);
         }
         if let Some((current, same)) = place
             && (same || !result.set_aside())
@@ -161,6 +163,8 @@ pub fn tie_saved<S: Saved>(
             runs[current] = Some(i);
         }
     }
+    let shown = |i: &usize| runs.contains(&Some(*i));
+    let left_over = deleted.into_iter().filter(|i| !shown(i)).collect();
     let same = |chunk: &qmd::Chunk, s: &S| {
         s.code()
             .is_some_and(|c| same_code(chunk.code.trim_end_matches(['\n', '\r']), c))
