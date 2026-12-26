@@ -10,8 +10,10 @@
 //! A link of such a text to a heading of it goes there with a plain click,
 //! in a notebook to another cell's too (Juanjose, 2026-12-25), also where the
 //! words for a picture stand above it. One to a website goes to the Mac's
-//! browser, also in Restricted Mode, as the click is the user's own; one to
-//! anything else opens nothing. The driver only notes what would be opened.
+//! browser, also in Restricted Mode, as the click is the user's own; one to a
+//! file of the project opens in a tab, its path counted from the document's
+//! folder, and says so when there is none; one to anything else opens
+//! nothing. The driver only notes what would be opened.
 
 use std::fs;
 use std::time::{Duration, Instant};
@@ -57,6 +59,43 @@ fn to_the_data(s: &mut Screen, file: &str, text: &str, times: usize) {
     assert_eq!(s.app.screen().opened_urls(), vec![GEO; times], "{file}");
 }
 
+/// Presses the links of `text` to files: those that lead to none say so and
+/// leave `file` shown, the last one opens in a tab, and so does a link in
+/// that. Then back to `file`.
+fn to_the_methods(s: &mut Screen, file: &str, text: &str) {
+    for (link, says) in [
+        ("To nothing", "No such file in this project: docs/gone.md"),
+        (
+            "To the outside",
+            "Outside this project, so not opened: ../outside.md",
+        ),
+        ("To the folder", "docs is a folder."),
+    ] {
+        s.app.press(&format!("{text} >> text:{link}")).unwrap();
+        let says = support::literal(says);
+        s.wait_for(&format!("id:problem-card >> text:{says}"));
+        s.app.press("id:dismiss-problem").unwrap();
+        (s.app.wait_for_gone("id:problem-card", LONG)).unwrap();
+        assert!(s.shows(&format!("{text} >> text:{link}")), "{file}: {link}");
+    }
+    assert!(!s.shows("id:file-tab-docs/gone.md"), "{file}");
+    let link = format!("{text} >> text:To the methods");
+    s.app.press(&link).unwrap();
+    s.wait_for("id:document >> text:/The counts/");
+    s.app.press("id:markdown-view").unwrap();
+    let link = format!("{MARKDOWN} >> text:The counts");
+    s.wait_for(&link);
+    s.app.press(&link).unwrap();
+    s.wait_for("id:document >> text:/TSC22D3/");
+    // Closed again: many tabs are shown as icons alone.
+    for _ in 0..2 {
+        s.keys("mod+w", 1);
+    }
+    s.app.press(&format!("id:file-{file}")).unwrap();
+    s.wait_for(&format!("{text} >> text:To the genes"));
+    assert!(!s.shows("id:file-tab-docs/my methods.md"), "{file}");
+}
+
 #[test]
 fn no_page_runs_and_no_picture_is_asked_of_the_web_in_a_folder_that_is_not_trusted() {
     let Some(exe) = support::sandhilld() else {
@@ -74,10 +113,18 @@ fn no_page_runs_and_no_picture_is_asked_of_the_web_in_a_folder_that_is_not_trust
     );
     fs::write(project.join("pages.qmd"), &text).unwrap();
     fs::write(project.join("other.txt"), "GAPDH\n").unwrap();
+    // A file beside another document than the one of its name.
+    let docs = project.join("docs");
+    fs::create_dir(&docs).unwrap();
+    let methods = "# Cells\n\n[The counts](counts.txt)\n";
+    fs::write(docs.join("my methods.md"), methods).unwrap();
+    fs::write(docs.join("counts.txt"), "TSC22D3 of the airway\n").unwrap();
+    fs::write(project.join("counts.txt"), "Not these\n").unwrap();
+    fs::write(root.join("outside.md"), "Outside\n").unwrap();
     // A link, the pictures, and far below them the second heading of that
     // name: in the file, and in the notebook in another cell.
     let top = format!(
-        "[To the genes](#genes-1)\n\n[To the data]({GEO})\n\n[To a program](file:///bin/ls)\n\n# Genes\n\n![Here](small.png)\n\n![One]({web})\n\n![Two][b]\n\n<img src=\"{web}\" alt=\"Three\">\n\n[b]: {web}\n"
+        "[To the genes](#genes-1)\n\n[To the data]({GEO})\n\n[To a program](file:///bin/ls)\n\n[To the methods](docs/my%20methods.md#cells)\n\n[To nothing](docs/gone.md)\n\n[To the outside](../outside.md)\n\n[To the folder](docs)\n\n# Genes\n\n![Here](small.png)\n\n![One]({web})\n\n![Two][b]\n\n<img src=\"{web}\" alt=\"Three\">\n\n[b]: {web}\n"
     );
     let words = "GSE52778: airway cells, dexamethasone against untreated.\n\n".repeat(40);
     let below = format!("{words}## 2. *Genes*\n\n{words}");
@@ -130,6 +177,7 @@ fn no_page_runs_and_no_picture_is_asked_of_the_web_in_a_folder_that_is_not_trust
         }
         s.wait_for(&format!("{text} >> text:Here"));
         to_the_data(&mut s, file, text, before + 1);
+        to_the_methods(&mut s, file, text);
         to_the_genes(&mut s, file, text);
     }
 

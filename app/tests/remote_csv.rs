@@ -1,4 +1,5 @@
-//! Save as CSV in a server project, with a test-owned daemon behind SSH.
+//! Save as CSV in a server project, with a test-owned daemon behind SSH, and
+//! a rendered text's links to files of it.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
@@ -190,6 +191,26 @@ fn a_server_table_saves_in_its_project_and_asks_before_replacing() {
     app.press("id:chooser-replace").unwrap();
     app.wait_for_gone("id:chooser-save-name", wait).unwrap();
     assert_eq!(fs::read_to_string(&file).unwrap(), exported);
+    // Links to files count from the document's folder, on the server.
+    let docs = project.join("docs");
+    fs::create_dir(&docs).unwrap();
+    fs::write(docs.join("cells.txt"), "Airway muscle\n").unwrap();
+    let links = "[The cells](docs/cells.txt)\n\n[Gone](docs/gone.txt)\n";
+    fs::write(project.join("links.md"), links).unwrap();
+    app.wait_for_within("id:file-links.md", wait).unwrap();
+    app.press("id:file-links.md").unwrap();
+    app.wait_for_within("id:markdown-view", wait).unwrap();
+    app.press("id:markdown-view").unwrap();
+    let page = "id:markdown-page";
+    app.wait_for_within(&format!("{page} >> text:Gone"), wait)
+        .unwrap();
+    app.press(&format!("{page} >> text:Gone")).unwrap();
+    let says = support::literal("No such file in this project: docs/gone.txt");
+    app.wait_for_within(&format!("id:problem-card >> text:{says}"), wait)
+        .unwrap();
+    app.press(&format!("{page} >> text:The cells")).unwrap();
+    app.wait_for_within("id:document >> text:/Airway muscle/", wait)
+        .unwrap();
     let _: serde_json::Value = support::recovery::call(
         &socket,
         Call::Shutdown {

@@ -86,7 +86,13 @@ wins.
   (`http://`, `https://`) opens in the Mac's browser with a plain click, in
   Restricted Mode too, as the click is the user's own and nothing loads by
   itself (Juanjose, 2026-12-25); an e-mail address (`mailto:`) opens in the
-  Mac's mail program, as in Help. No other kind of address opens anything.
+  Mac's mail program, as in Help. A link to a file of the project
+  (`[methods](methods.md)`) opens it in a tab with a plain click, as a click
+  on it in Files does, for a project on a server too; its path counts from
+  the document's folder. One that isn't there, or is outside the project,
+  says so and opens nothing (Juanjose, 2026-12-25). What follows a `#` is
+  looked for only when the link names the document it stands in; another
+  file opens as it does from Files. No other kind of address opens anything.
 - File history (Juanjose, 2026-11-18): Files and the command palette open a
   tab with saved and opened versions on the left and a diff against the
   current file on the right. Restore is one undoable editor edit, not a

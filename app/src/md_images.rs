@@ -79,7 +79,7 @@ impl MdImages {
                 false => Parser::new().markdown(&written),
             }
         };
-        let view = self.texts.linked(place, view, shows);
+        let view = self.texts.linked(wb, place, view, shows);
         view.markdown(markdown).document(document)
     }
 

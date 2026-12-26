@@ -1,10 +1,10 @@
 //! Links of rendered Markdown (`docs/decisions/files.md`): a click follows
-//! them, as this text isn't edited. One to a website opens in the Mac's
-//! browser. One to a heading of the same text (`[the results](#qc-results)`)
-//! goes there; in a notebook to a heading of any of its text cells, whose ids
-//! go on from cell to cell. The ids are a Quarto page's (`heading_ids`). nsh
-//! shows where a link goes under the pointer, says which one was pressed, and
-//! brings a place in what a view reads into sight.
+//! them (`doc_links`), as this text isn't edited. One to a heading of the
+//! same text (`[the results](#qc-results)`) goes there; in a notebook to a
+//! heading of any of its text cells, whose ids go on from cell to cell. The
+//! ids are a Quarto page's (`heading_ids`). nsh shows where a link goes under
+//! the pointer, says which one was pressed, and brings a place in what a view
+//! reads into sight.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -15,7 +15,9 @@ use nsh_base::{TextView, TextViewApi, TextViewElement, TextViewLinkPressEvent};
 use nsh_core::element::cleanup;
 use nsh_core::prelude::*;
 
+use crate::doc_links;
 use crate::heading_ids::{self, Ids};
+use crate::workbench::Workbench;
 
 /// The rendered texts on screen, by their place in the document: a file's
 /// one, or each of a notebook's text cells.
@@ -34,6 +36,7 @@ impl Texts {
     /// with its links.
     pub fn linked(
         &self,
+        wb: &Workbench,
         place: usize,
         view: TextViewElement,
         shows: impl Fn() -> Document + 'static,
@@ -52,38 +55,23 @@ impl Texts {
                 texts.remove(&place);
             }
         });
-        let texts = self.clone();
-        view.component_ref(&own)
-            .on_link_press(move |press: &TextViewLinkPressEvent| texts.go(&press.url))
+        let (texts, wb) = (self.clone(), wb.clone());
+        let pressed = move |press: &TextViewLinkPressEvent| {
+            doc_links::follow(&wb, &press.url, |id| texts.go(id));
+        };
+        view.component_ref(&own).on_link_press(pressed)
     }
 
-    /// Goes where the link to `url` leads: in these texts, or outside
-    /// Sandhill.
-    fn go(&self, url: &str) {
-        let Some(id) = url.strip_prefix('#') else {
-            if opens_outside(url) {
-                drop(open_url(url.to_owned()));
-            }
-            return;
-        };
-        let id = percent_encoding::percent_decode_str(id).decode_utf8_lossy();
+    /// Goes to the heading of these texts that `id` names.
+    fn go(&self, id: &str) {
         let texts: Vec<Text> = self.0.borrow().values().cloned().collect();
         let shown = texts.iter().map(|text| (text.shows)());
-        if let Some((n, at)) = place(shown, &id)
+        if let Some((n, at)) = place(shown, id)
             && let Some(view) = texts[n].view.api::<TextViewApi>()
         {
             view.reveal_range(TextViewRange::new(at, at));
         }
     }
-}
-
-/// Whether the link to `url` opens outside Sandhill: a website in the Mac's
-/// browser, or an e-mail address in its mail program, as in Help. Nothing
-/// else does, such as a file or another app's own kind of address.
-fn opens_outside(url: &str) -> bool {
-    let url = url.to_ascii_lowercase();
-    let mut kinds = ["http://", "https://", "mailto:"].iter();
-    kinds.any(|kind| url.starts_with(kind))
 }
 
 /// The text of `texts`, and the place in what it reads, of the block with
@@ -168,27 +156,6 @@ mod tests {
         ] {
             let expected = expected.map(|(n, line)| (n, line.to_string()));
             assert_eq!(leads(&texts, id), expected, "{id}");
-        }
-    }
-
-    #[test]
-    fn a_website_and_an_email_address_open_outside_and_nothing_else() {
-        for (url, opens) in [
-            ("https://www.ncbi.nlm.nih.gov/gene/7157#summary", true),
-            ("http://example.org", true),
-            ("HTTPS://Example.org/a?b=c", true),
-            ("mailto:someone@example.org", true),
-            ("file:///bin/ls", false),
-            ("javascript:alert(1)", false),
-            ("vscode://file/bin/ls", false),
-            ("ftp://example.org/genes.gtf", false),
-            ("//example.org", false),
-            ("https:", false),
-            ("methods.md", false),
-            ("https/methods.md", false),
-            ("", false),
-        ] {
-            assert_eq!(opens_outside(url), opens, "{url}");
         }
     }
 
