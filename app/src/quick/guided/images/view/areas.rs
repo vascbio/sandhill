@@ -19,7 +19,8 @@ use super::positive::{histogram_view, share_above};
 use super::{Actions, Mark, Page, WIDE, bar, makes, mark_line, muted, split, tile};
 use crate::look;
 use crate::quick::guided::count;
-use crate::quick::guided::reads::view::{ok_line, scrolling_table, table_box, table_row, title};
+use crate::quick::guided::fitted::{Fitted, col, headed, said};
+use crate::quick::guided::reads::view::{ok_line, table_box, table_row, title};
 use crate::quick::guided::view::{column, look_at_note, prose, row, t};
 use crate::quick::view::{field, gp, line, small_button};
 use crate::welcome::widgets::Kind;
@@ -1100,66 +1101,40 @@ fn sample_table(page: &Page, tb: &AreaTables) -> Option<View> {
     if tb.by_sample.is_empty() {
         return None;
     }
-    // Each column is as wide as its longest text, as drawn, so the
-    // table fits beside the notes instead of being cut off.
-    let fit = |texts: &[&str], least: f32| {
-        let longest = texts.iter().map(|s| s.chars().count()).max().unwrap_or(0);
-        (longest as f32 * look::body() * 0.56 + 2.0 * look::GAP_8).max(least)
-    };
     let m = markers(page);
-    let head = |s: String| t(s).font_weight(FontWeight::SEMIBOLD);
-    let samples: Vec<&str> = tb.by_sample.iter().map(|(s, _)| s.as_str()).collect();
-    let sample = fit(&[&samples[..], &["Sample"]].concat(), 72.0);
-    let mut names = Vec::new();
+    let mut columns = vec![col("Sample", 72.0)];
     for c in &m {
-        names.push(format!("{}+ area", label(page, c.channel)));
+        columns.push(headed(said(format!("{}+ area", label(page, c.channel))), 72.0).number());
     }
     for c in m.iter().filter(|c| c.vessels) {
-        names.push("Vessels per mm²".to_string());
+        columns.push(headed(said("Vessels per mm²"), 72.0).number());
         if c.coverage.is_some() {
-            names.push("Covered".to_string());
+            columns.push(headed(said("Covered"), 72.0).number());
         }
     }
-    let widths: Vec<f32> = names
-        .iter()
-        .map(|n| fit(&[n.as_str(), "100.0%"], 72.0))
-        .collect();
-    let width = sample + widths.iter().sum::<f32>();
-    let mut header = table_row(true, false).child(super::cell(Some(sample), head("Sample".into())));
-    for (n, w) in names.into_iter().zip(&widths) {
-        header = header.child(super::number_cell(*w, n));
-    }
-    let mut b = table_box().child(header);
+    let mut table = Fitted::new(columns);
+    let or_dash = |s: Option<String>| said(s.unwrap_or_else(|| "—".into()));
     for (i, (name, sum)) in tb.by_sample.iter().enumerate() {
-        let mut r = table_row(false, i % 2 == 1)
-            .child(super::cell(Some(sample), super::cell_text(name.clone())));
-        let mut w = widths.iter().copied();
+        let mut cells = vec![said(name.clone())];
         for c in &m {
-            r = r.child(super::number_cell(
-                w.next().unwrap_or(72.0),
-                sum.share(c.channel).map(pct).unwrap_or_else(|| "—".into()),
-            ));
+            cells.push(or_dash(sum.share(c.channel).map(pct)));
         }
         for c in m.iter().filter(|c| c.vessels) {
-            r = r.child(super::number_cell(
-                w.next().unwrap_or(72.0),
+            cells.push(or_dash(
                 tb.density(c.channel, Some(name))
-                    .map(|d| count(d.round() as u64))
-                    .unwrap_or_else(|| "—".into()),
+                    .map(|d| count(d.round() as u64)),
             ));
             if c.coverage.is_some() {
-                r = r.child(super::number_cell(
-                    w.next().unwrap_or(72.0),
+                cells.push(or_dash(
                     tb.vessels_of(c.channel, Some(name))
                         .covered_share()
-                        .map(|s| format!("{:.0}%", s * 100.0))
-                        .unwrap_or_else(|| "—".into()),
+                        .map(|s| format!("{:.0}%", s * 100.0)),
                 ));
             }
         }
-        b = b.child(r);
+        table.row(table_row(false, i % 2 == 1), cells);
     }
-    Some(scrolling_table(b, width))
+    Some(table.draw(table_box().test_id("areas-by-sample"), 0.0))
 }
 
 // ---- Footer and rail -------------------------------------------------------------

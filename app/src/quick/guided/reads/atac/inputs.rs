@@ -8,7 +8,7 @@ use sandhill_proto::{GuidedOutcome, ReadsOrganism, ReadsSample};
 use super::{CONFIRM_FIRST, Draft};
 use crate::look::{
     self,
-    columns::{column as fits, cut_text, letters, words as words_face},
+    columns::{column as fits, cut_text, words as words_face},
 };
 use crate::quick::guided::copying::{typed, yes_no};
 use crate::quick::guided::reads::{
@@ -313,24 +313,15 @@ fn table(page: &Page, a: &ReadsActions, edited: &Act, editable: bool) -> View {
     let h = look::dense_row();
     let guess = draft.pending && !draft.edited && draft.selection.sample_sheet.is_none();
     let used = |sample: &ReadsSample| used(page, sample);
-    // What a row's fields say once they are words; a field the user types
-    // in has room for as many letters at every size, and never grows.
-    let said = |value: fn(&super::GroupField) -> Signal<String>| -> Vec<String> {
-        (samples.iter())
-            .filter(|sample| !(editable && used(sample)))
-            .filter_map(|sample| draft.groups.iter().find(|g| g.sample == sample.name))
-            .map(|group| value(group).get_untracked())
-            .collect()
-    };
     let use_w = use_width(h);
     let sample_w = sample_width(samples, guess, h * 6.0);
-    let group_w = fits("Group")
-        .words(said(|g| g.group))
-        .least(letters(h * 4.6))
-        .width();
+    let held = |value: fn(&super::GroupField) -> Signal<String>, least: f32| {
+        let values = draft.groups.iter().map(|g| value(g).get_untracked());
+        look::columns::field(values, least)
+    };
+    let group_w = fits("Group").holds(held(|g| g.group, h * 4.3)).width();
     let replicate_w = fits("Replicate")
-        .words(said(|g| g.replicate))
-        .least(letters(h * 3.5))
+        .holds(held(|g| g.replicate, h * 3.2))
         .width();
     let reads_w = reads_width(samples, h * 4.8);
     let size_w = size_width(samples, h * 2.8);

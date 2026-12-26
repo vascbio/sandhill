@@ -19,7 +19,7 @@ use super::Draft;
 use super::inputs::{self, Page};
 use crate::look::{
     self,
-    columns::{column as fits, letters, words as words_face},
+    columns::{column as fits, words as words_face},
 };
 use crate::quick::guided::copying::{typed, yes_no};
 use crate::quick::guided::reads::{
@@ -896,31 +896,20 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
     let h = look::dense_row();
     let guess = draft.pending && !draft.edited && draft.selection.sample_sheet.is_none();
     let controls = included_controls(draft);
-    // As in ATAC-seq's table: words whole, a field the user types in with
-    // room for as many letters at every size.
-    let said = |value: fn(&super::GroupField) -> Signal<String>| -> Vec<String> {
-        (samples.iter())
-            .filter(|sample| !(editable && inputs::used(page, sample)))
-            .filter_map(|sample| draft.groups.iter().find(|f| f.sample == sample.name))
-            .filter(|fields| !fields.is_control())
-            .map(|fields| value(fields).get_untracked())
-            .collect()
+    let held = |value: fn(&super::GroupField) -> Signal<String>, least: f32| {
+        let samples = draft.groups.iter().filter(|f| !f.is_control());
+        look::columns::field(samples.map(|f| value(f).get_untracked()), least)
     };
     let use_w = inputs::use_width(h);
     let sample_w = inputs::sample_width(samples, guess, h * 7.4);
-    let group_w = fits("Group")
-        .words(said(|f| f.group))
-        .least(letters(h * 4.0))
-        .width();
+    let group_w = fits("Group").holds(held(|f| f.group, h * 3.7)).width();
     let replicate_w = fits("Replicate")
-        .words(said(|f| f.replicate))
-        .least(letters(h * 3.3))
+        .holds(held(|f| f.replicate, h * 3.0))
         .width();
     let antibody_w = fits("Antibody")
         // The antibody's own cell, then the arrow's place.
-        .holds(words_face().widest(said(|f| f.antibody)) + look::GAP_6 + h)
+        .holds(held(|f| f.antibody, h * 3.3) + look::GAP_6 + h)
         .holds(menu_width(["Input DNA", "IgG"]))
-        .least(letters(h * 4.6))
         .width();
     let control_w = fits("Control")
         .holds(menu_width(
@@ -1203,7 +1192,7 @@ fn menu_width<'a>(labels: impl IntoIterator<Item = &'a str>) -> f32 {
     words_face().widest(labels).ceil()
         + look::GAP_2
         + look::icon_small()
-        + 2.0 * (look::GAP_4 + look::HAIRLINE)
+        + look::columns::edged(look::GAP_4)
 }
 
 /// A file the guesses gave no row: drawn as a sample to type in.

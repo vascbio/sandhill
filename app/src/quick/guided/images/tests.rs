@@ -15,6 +15,7 @@ use super::{ImagesGuide, words};
 use crate::quick::guided::whole_tables;
 
 mod cells;
+mod widths;
 
 fn channel(name: &str, em: f64, gain: &str) -> ImageChannel {
     ImageChannel {
@@ -576,6 +577,13 @@ fn look_at_words(
     });
 }
 
+fn config_of((width, height): (f32, f32)) -> nsh_engine::EngineConfig {
+    let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(width), px(height));
+    config
+}
+
 fn look_now<T>(
     (width, height): (f32, f32),
     drawn: Drawn,
@@ -584,10 +592,7 @@ fn look_now<T>(
     *STATE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(drawn);
-    let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
-    config.environment.os = nsh_core::platform::Os::MacOs;
-    config.viewport = nsh_core::geometry::size(px(width), px(height));
-    let mut app = crate::quick::guided::fading_tables::start(config);
+    let mut app = crate::quick::guided::fading_tables::start(config_of((width, height)));
     app.wait_for_within("id:guided-footer", std::time::Duration::from_secs(5))
         .unwrap();
     look(&mut app)

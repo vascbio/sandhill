@@ -14,13 +14,14 @@ use super::super::area_facts;
 use super::super::areas::{QUPATH_INTO, QuPathPreview, QuPathScope, class_default};
 use super::super::words;
 use super::corrections::{ask_row, panel};
-use super::{Act, Actions, Mark, Page, cell, dropdown_with, mark_line, muted, number_cell};
+use super::{Act, Actions, Mark, Page, dropped_with, mark_line, muted};
 use crate::look;
 use crate::quick::guided::count;
-use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row};
+use crate::quick::guided::fitted::{self, Fitted, Held, col, headed, said, tinted};
+use crate::quick::guided::reads::view::{table_box, table_row};
 use crate::quick::guided::view::{bold, column, row, t};
 use crate::quick::view::{gp, line, pill, small_button};
-use crate::welcome::widgets::{Kind, checkbox};
+use crate::welcome::widgets::{self, Kind, checkbox};
 
 /// A path's last part.
 fn file_name(path: &str) -> &str {
@@ -89,16 +90,11 @@ pub fn import_card(page: &Page, a: &Actions) -> Option<View> {
     ));
 
     // The files: each one's field and what it holds.
-    const FILE: f32 = 230.0;
-    const FIELD: f32 = 170.0;
-    const HOLDS: f32 = 230.0;
-    let heading = |s: &str| t(s.to_string()).font_weight(FontWeight::SEMIBOLD);
-    let mut b = table_box().child(
-        table_row(true, false)
-            .child(cell(Some(FILE), heading("File")))
-            .child(cell(Some(FIELD), heading("Field")))
-            .child(cell(Some(HOLDS), heading("Holds"))),
-    );
+    let mut b = Fitted::new(vec![
+        col("File", 230.0),
+        col("Field", 170.0),
+        col("Holds", 230.0),
+    ]);
     let mut left_out = Vec::new();
     for (i, f) in q.files.iter().enumerate() {
         let (field, what, tone) = match &f.preview {
@@ -122,14 +118,12 @@ pub fn import_card(page: &Page, a: &Actions) -> Option<View> {
                 ("—".into(), "Left out".into(), p.warn)
             }
         };
-        b = b.child(
-            table_row(false, i % 2 == 1)
-                .child(cell(Some(FILE), t(file_name(&f.path).to_string())))
-                .child(cell(Some(FIELD), t(field)))
-                .child(cell(Some(HOLDS), line(what, tone))),
+        b.row(
+            table_row(false, i % 2 == 1),
+            vec![said(file_name(&f.path)), said(field), tinted(what, tone)],
         );
     }
-    v = v.child(scrolling_table(b, FILE + FIELD + HOLDS));
+    v = v.child(b.draw(table_box().test_id("qupath-files"), 0.0));
 
     // QuPath's classes, from every file, and what each becomes.
     let mut classes: BTreeMap<String, (u64, u64)> = BTreeMap::new();
@@ -147,15 +141,11 @@ pub fn import_card(page: &Page, a: &Actions) -> Option<View> {
                 .child(view().flex_1())
                 .child(line("From the files; change what each becomes.", p.muted)),
         );
-        const CLASS: f32 = 170.0;
-        const BECOMES: f32 = 200.0;
-        const OBJECTS: f32 = 90.0;
-        let mut b = table_box().child(
-            table_row(true, false)
-                .child(cell(Some(CLASS), heading("Class in QuPath")))
-                .child(cell(Some(BECOMES), heading("Becomes")))
-                .child(number_cell(OBJECTS, "Objects")),
-        );
+        let mut b = Fitted::new(vec![
+            col("Class in QuPath", 170.0),
+            col("Becomes", 200.0),
+            headed(said("Objects"), 90.0).number(),
+        ]);
         let names: BTreeSet<String> = q
             .classes
             .values()
@@ -170,8 +160,8 @@ pub fn import_card(page: &Page, a: &Actions) -> Option<View> {
             .collect();
         for (i, (class, (annotations, cells))) in classes.iter().enumerate() {
             let shown = if class.is_empty() { "No class" } else { class };
-            let becomes: View = if *annotations == 0 {
-                view().child(line("Kept as a column", p.muted))
+            let becomes = if *annotations == 0 {
+                fitted::muted("Kept as a column")
             } else {
                 let now = q
                     .classes
@@ -198,16 +188,14 @@ pub fn import_card(page: &Page, a: &Actions) -> Option<View> {
                 items.push(None);
                 items.push(item("Excluded".into(), "Excluded".into()));
                 items.push(item("Left out".into(), String::new()));
-                dropdown_with(&value, 180.0, "qupath-class", items)
+                dropped_with(&value, 180.0, "qupath-class", items)
             };
-            b = b.child(
-                table_row(false, i % 2 == 1)
-                    .child(cell(Some(CLASS), t(shown.to_string())))
-                    .child(cell(Some(BECOMES), becomes))
-                    .child(number_cell(OBJECTS, count(annotations + cells))),
+            b.row(
+                table_row(false, i % 2 == 1),
+                vec![said(shown), becomes, said(count(annotations + cells))],
             );
         }
-        v = v.child(scrolling_table(b, CLASS + BECOMES + OBJECTS));
+        v = v.child(b.draw(table_box().test_id("qupath-classes"), 0.0));
     }
 
     let joined: u64 = previews(q).map(|p| p.joined).sum();
@@ -347,21 +335,13 @@ pub fn region_fixes(page: &Page, a: &Actions) -> Option<View> {
     if fixes.is_empty() {
         return None;
     }
-    let p = gp();
-    const FIX: f32 = 130.0;
-    const FIELD: f32 = 170.0;
-    const WHAT: f32 = 160.0;
-    const MADE: f32 = 90.0;
-    const BUTTON: f32 = 110.0;
-    let heading = |s: &str| t(s.to_string()).font_weight(FontWeight::SEMIBOLD);
-    let mut b = table_box().child(
-        table_row(true, false)
-            .child(cell(Some(FIX), heading("Fix")))
-            .child(cell(Some(FIELD), heading("Field")))
-            .child(cell(Some(WHAT), heading("What")))
-            .child(cell(Some(MADE), heading("Made")))
-            .child(cell(Some(BUTTON), heading(""))),
-    );
+    let mut b = Fitted::new(vec![
+        col("Fix", 130.0),
+        col("Field", 170.0),
+        col("What", 160.0),
+        col("Made", 90.0),
+        headed(Held::nothing(), 110.0),
+    ]);
     // The newest fix of each region: only it can be taken back.
     let newest: BTreeMap<String, String> = fixes
         .iter()
@@ -387,28 +367,28 @@ pub fn region_fixes(page: &Page, a: &Actions) -> Option<View> {
         let undo = a
             .cells
             .act(move |wb| wb.images_qupath_undo_region(id.clone()));
-        b = b.child(
-            table_row(false, i % 2 == 1)
-                .child(cell(Some(FIX), t(kind)))
-                .child(cell(Some(FIELD), t(field_label(page, field))))
-                .child(cell(Some(WHAT), t(name)))
-                .child(cell(Some(MADE), line("in QuPath", p.muted)))
-                .child(cell(
-                    Some(BUTTON),
-                    small_button(
-                        "Take Back",
-                        Kind::Plain,
-                        last && !page.sending(),
-                        move || undo(),
-                    )
-                    .select_none()
-                    .tooltip(look::tip(if last {
-                        "Takes this change back"
-                    } else {
-                        "Take back the newer change to this region first"
-                    }))
-                    .test_id("qupath-region-undo"),
-                )),
+        let take_back = small_button(
+            "Take Back",
+            Kind::Plain,
+            last && !page.sending(),
+            move || undo(),
+        )
+        .select_none()
+        .tooltip(look::tip(if last {
+            "Takes this change back"
+        } else {
+            "Take back the newer change to this region first"
+        }))
+        .test_id("qupath-region-undo");
+        b.row(
+            table_row(false, i % 2 == 1),
+            vec![
+                said(kind),
+                said(field_label(page, field)),
+                said(name),
+                fitted::muted("in QuPath"),
+                Held::new(take_back, widgets::row_button_width("Take Back")),
+            ],
         );
     }
     Some(
@@ -418,7 +398,7 @@ pub fn region_fixes(page: &Page, a: &Actions) -> Option<View> {
             .child(muted(
                 "Changes made in QuPath came back as fixes. Take Back undoes one; a region’s newer change goes first.",
             ))
-            .child(scrolling_table(b, FIX + FIELD + WHAT + MADE + BUTTON)),
+            .child(b.draw(table_box().test_id("qupath-fixes"), 0.0)),
     )
 }
 

@@ -85,7 +85,11 @@ pub fn nothing_cut<T: AsRef<str>>(tables: &[T], page: impl Fn() -> EngineConfig)
     let sizes = crate::settings::UI_SIZES;
     let mut cuts = Vec::new();
     for size in *sizes.start() as u8..=*sizes.end() as u8 {
-        let mut app = Headless::start_with_text_engine(page(), move || {
+        let mut config = page();
+        // A Retina Mac's: a text is cut where its room is a whole pixel
+        // short, half a point, and less is only the layout's rounding.
+        config.environment.pixel_ratio = 2.0;
+        let mut app = Headless::start_with_text_engine(config, move || {
             crate::look::draw_at(size.into());
             CoreTextEngine::default()
         })
@@ -133,11 +137,13 @@ fn cut(app: &Headless, table: &str) -> Vec<String> {
         if let Some(text) = &node.text {
             texts += 1;
             let drawn = engine.prepare(&text.text);
-            let needs = engine.measure(&drawn, None).width.0;
+            let whole = engine.measure(&drawn, None);
+            let needs = whole.width.0;
             let has = node.bounds.size.width.0;
-            // A sentence on several lines is whole.
-            let wrapped = engine.measure(&drawn, Some(node.bounds.size.width));
-            let wraps = wrapped.height.0 <= node.bounds.size.height.0 + 0.5;
+            // A sentence on several lines is whole; one kept to a line isn't.
+            let lines = engine.measure(&drawn, Some(node.bounds.size.width));
+            let wraps = lines.height.0 > whole.height.0 + 0.5
+                && lines.height.0 <= node.bounds.size.height.0 + 0.5;
             if has + 0.5 < needs && !wraps && !around.iter().any(|v| named(v, "cut-text")) {
                 cut.push(format!("{:?} has {has} of {needs}", text.text.text));
             }

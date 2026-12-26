@@ -90,7 +90,7 @@ pub fn row_button_width(label: &str) -> f32 {
     look::columns::Face::sized(look::label())
         .width(label)
         .ceil()
-        + 2.0 * (look::GAP_8 + look::HAIRLINE)
+        + look::columns::edged(look::GAP_8)
 }
 
 fn labelled(label: &str, icon_name: Option<&str>, kind: look::ButtonKind, size: Size) -> View {

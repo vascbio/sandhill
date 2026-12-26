@@ -13,9 +13,8 @@ use super::super::{Work, run, words};
 use super::{Actions, Mark, Page, WIDE, bar, makes, mark_line, muted, plain_bar, running_footer};
 use crate::images::small::Paper;
 use crate::look;
-use crate::quick::guided::reads::view::{
-    scrolling_table, table_box, table_frame, table_row, title,
-};
+use crate::quick::guided::fitted::{Fitted, col, said};
+use crate::quick::guided::reads::view::{table_box, table_frame, table_row, title};
 use crate::quick::guided::view::{bold, column, prose, row, t};
 use crate::quick::view::{gp, line, pill, small_button};
 use crate::welcome::widgets::Kind;
@@ -259,12 +258,11 @@ fn paper(page: &Page, a: &Actions, report: &ReportFacts) -> View {
         ),
     };
     // Each channel's range, the same in every group.
-    let mut ranges = table_box().test_id("report-ranges").child(
-        table_row(true, false)
-            .child(super::cell(Some(140.0), bold("Channel")))
-            .child(super::cell(Some(180.0), bold("Range, every group")))
-            .child(super::cell(Some(200.0), bold("Shown as"))),
-    );
+    let mut ranges = Fitted::new(vec![
+        col("Channel", 140.0),
+        col("Range, every group", 180.0),
+        col("Shown as", 200.0),
+    ]);
     if let Some(first) = report.panels.first() {
         for (i, ch) in first.channels.iter().enumerate() {
             let range = ch
@@ -278,11 +276,13 @@ fn paper(page: &Page, a: &Actions, report: &ReportFacts) -> View {
                     )
                 })
                 .unwrap_or_else(|| "—".into());
-            ranges = ranges.child(
-                table_row(false, i % 2 == 1)
-                    .child(super::cell(Some(140.0), t(ch.marker.clone())))
-                    .child(super::cell(Some(180.0), t(range)))
-                    .child(super::cell(Some(200.0), t("grey; its colour in the merge"))),
+            ranges.row(
+                table_row(false, i % 2 == 1),
+                vec![
+                    said(ch.marker.clone()),
+                    said(range),
+                    said("grey; its colour in the merge"),
+                ],
             );
         }
     }
@@ -302,7 +302,7 @@ fn paper(page: &Page, a: &Actions, report: &ReportFacts) -> View {
         .child(pictures)
         .child(muted(why))
         .children(vessel_choice(page, a, report))
-        .child(scrolling_table(ranges, 520.0))
+        .child(ranges.draw(table_box().test_id("report-ranges"), 0.0))
         .child(muted(
             "Each channel in grey with the same range in every group, and the merge; a 50 µm scale bar. Saved as TIFF and PNG at full resolution, and as PDF, in results/figures/. Brightness here never changes a number.",
         ))

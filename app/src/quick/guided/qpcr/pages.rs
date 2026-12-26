@@ -20,15 +20,14 @@ use super::select::{self, Line};
 use super::{Asking, ColourBy, Efficiency, QpcrGuide};
 use crate::look::{self, FieldLook as _};
 use crate::quick::guided::copying::{copied, typed, yes_no};
+use crate::quick::guided::fitted::{self, Fitted, Held, col, listed, said, strong};
 use crate::quick::guided::images::view::{
-    Act, Do, Mark, bar, card, cell, cell_text, dropdown, mark_line, muted, plain_bar, split, tile,
+    Act, Do, Mark, bar, card, dropdown, dropped, mark_line, muted, plain_bar, split, tile,
 };
-use crate::quick::guided::reads::view::{
-    scrolling_table, sideways, table_box, table_row, tick, title,
-};
+use crate::quick::guided::reads::view::{sideways, table_box, table_row, tick, title};
 use crate::quick::guided::view::{bold, column, look_at_note, prose, row, t};
 use crate::quick::view::{field, gp, line, pill, red_button, small_button};
-use crate::welcome::widgets::Kind;
+use crate::welcome::widgets::{self, Kind};
 
 /// What a page is drawn from.
 pub struct Page<'a> {
@@ -262,15 +261,18 @@ pub fn parse_layout_on(
 }
 
 fn guess_tag() -> View {
+    tag_of("Guess").test_id("qpcr-guess")
+}
+
+fn tag_of(words: &str) -> View {
     let p = gp();
     view()
         .px(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
         .bg(p.ink(look::ROW_HOVER))
         .flex_none()
-        .test_id("qpcr-guess")
         .child(
-            text("Guess")
+            text(words.to_string())
                 .select_none()
                 .text_size(move || px(look::caption()))
                 .font_weight(FontWeight::SEMIBOLD)
@@ -457,25 +459,26 @@ fn swap_box(page: &Page, d: &Do) -> Option<View> {
 fn files_table(page: &Page, d: &Do) -> View {
     let q = page.qpcr;
     let pending = !swap_pending(q, page.g).is_empty();
-    let mut table = table_box()
-        .w_full()
-        .test_id("qpcr-files")
-        .max_w(px(1000.0))
-        .child(
-            table_row(true, false)
-                .child(cell(None, bold("File")))
-                .child(cell(Some(150.0), bold("Read as")))
-                .child(cell(Some(80.0), bold("Wells")))
-                .child(cell(
-                    Some(180.0),
-                    bold(if pending {
-                        "The Target column holds"
-                    } else {
-                        "Targets"
-                    }),
-                ))
-                .child(cell(Some(200.0), bold("Target on this plate"))),
-        );
+    let holding = if pending {
+        "The Target column holds"
+    } else {
+        "Targets"
+    };
+    let mut table = Fitted::new(vec![
+        col("File", 140.0).grows(),
+        col("Read as", 150.0),
+        col("Wells", 80.0),
+        col(holding, 180.0),
+        col("Target on this plate", 200.0),
+    ]);
+    // The targets typed so far whole in their fields.
+    let typed_w = look::columns::field(
+        (q.plates.iter())
+            .filter_map(|plate| page.g.plate_target(&plate.id))
+            .map(|value| value.get_untracked())
+            .chain(["Type its target".into()]),
+        120.0,
+    );
     for (i, plate) in q.plates.iter().enumerate() {
         let targets: Vec<String> = {
             let mut seen: Vec<String> = Vec::new();
@@ -500,36 +503,31 @@ fn files_table(page: &Page, d: &Do) -> View {
                 .and_then(|a| a.target.clone());
             let guessed = saved.is_none() && plate.target_guess.is_some();
             let submit = d.act(|wb| wb.qpcr_save_targets_typed());
-            row()
-                .gap(px(look::GAP_4))
-                .child(
-                    field(field_value, "Type its target")
-                        .w(px(120.0))
-                        .test_id(&format!("qpcr-plate-target-{}", i + 1))
-                        .on_submit(move |_: &str| submit()),
-                )
-                .child(typed(field_value))
-                .children(guessed.then(guess_tag))
+            let target = field(field_value, "Type its target")
+                .w(px(typed_w))
+                .test_id(&format!("qpcr-plate-target-{}", i + 1))
+                .on_submit(move |_: &str| submit());
+            let mut target = vec![Held::new(target, typed_w).and(typed(field_value))];
+            if guessed {
+                target.push(fitted::guess(guess_tag()));
+            }
+            Held::line(target)
         });
-        let wells = plate.wells.len().to_string();
-        let mut r = table_row(false, i % 2 == 1)
-            .child(cell(
-                None,
-                cell_text(match &plate.sheet {
+        table.row(
+            table_row(false, i % 2 == 1),
+            vec![
+                fitted::file(match &plate.sheet {
                     Some(sheet) => format!("{} · {sheet}", file_name(&plate.file)),
                     None => file_name(&plate.file).to_string(),
                 }),
-            ))
-            .child(cell(Some(150.0), cell_text(plate.layout.label())))
-            .child(cell(Some(80.0), cell_text(wells)))
-            .child(cell(Some(180.0), cell_text(holds)));
-        r = match typed {
-            Some(v) => r.child(cell(Some(200.0), v)),
-            None => r.child(cell(Some(200.0), t("–").text_color(gp().muted))),
-        };
-        table = table.child(r);
+                said(plate.layout.label()),
+                said(plate.wells.len().to_string()),
+                listed(holds, gp().text).at_least(look::columns::letters(180.0)),
+                typed.unwrap_or_else(|| fitted::muted("–")),
+            ],
+        );
     }
-    scrolling_table(table, 750.0)
+    table.draw(table_box().test_id("qpcr-files"), 1000.0)
 }
 
 fn plate_pills(page: &Page, d: &Do) -> View {
@@ -1149,13 +1147,12 @@ fn table_chooser(page: &Page, plate: &QpcrPlate, table: &QpcrTable, d: &Do) -> V
                 .child(layouts)
                 .children((!answer.confirmed).then(guess_tag)),
         );
-    let mut rows = table_box().w_full().max_w(px(800.0)).child(
-        table_row(true, false)
-            .child(cell(Some(160.0), bold("Column in the file")))
-            .child(cell(Some(200.0), bold("First values")))
-            .child(cell(Some(190.0), bold("It holds")))
-            .child(cell(None, bold("Target"))),
-    );
+    let mut rows = Fitted::new(vec![
+        col("Column in the file", 160.0),
+        col("First values", 200.0).grows(),
+        col("It holds", 190.0),
+        col("Target", 120.0),
+    ]);
     for (i, column_) in answer.columns.iter().enumerate() {
         let first = table
             .columns
@@ -1178,26 +1175,27 @@ fn table_chooser(page: &Page, plate: &QpcrPlate, table: &QpcrTable, d: &Do) -> V
             (Some(target), QpcrColumnRole::Cq, QpcrTableLayout::PerTarget) => target.clone(),
             _ => "–".into(),
         };
-        rows = rows.child(
-            table_row(false, i % 2 == 1)
-                .child(cell(Some(160.0), cell_text(column_.name.clone())))
-                .child(cell(Some(200.0), cell_text(first)))
-                .child(cell(
-                    Some(190.0),
-                    row()
-                        .gap(px(look::GAP_4))
-                        .child(dropdown(
-                            role_label(column_.role),
-                            140.0,
-                            &format!("qpcr-column-{i}"),
-                            items,
-                        ))
-                        .children((!answer.confirmed).then(guess_tag)),
-                ))
-                .child(cell(None, cell_text(target))),
+        let holds = dropped(
+            role_label(column_.role),
+            140.0,
+            &format!("qpcr-column-{i}"),
+            items,
+        );
+        let mut holds = vec![holds];
+        if !answer.confirmed {
+            holds.push(fitted::guess(guess_tag()));
+        }
+        rows.row(
+            table_row(false, i % 2 == 1),
+            vec![
+                said(column_.name.clone()),
+                listed(first, gp().text),
+                Held::line(holds),
+                said(target),
+            ],
         );
     }
-    v = v.child(scrolling_table(rows, 670.0));
+    v = v.child(rows.draw(table_box().test_id("qpcr-table-columns"), 800.0));
     if answer.layout == QpcrTableLayout::PerReplicate {
         let cqs: Vec<String> = answer
             .columns
@@ -1268,28 +1266,26 @@ fn table_chooser(page: &Page, plate: &QpcrPlate, table: &QpcrTable, d: &Do) -> V
         )
     }));
     if !plate.wells.is_empty() {
-        let mut first = table_box().max_w(px(560.0)).child(
-            table_row(true, false)
-                .child(cell(Some(150.0), bold("Well")))
-                .child(cell(Some(160.0), bold("Sample")))
-                .child(cell(Some(120.0), bold("Target")))
-                .child(cell(Some(80.0), bold("Cq"))),
-        );
+        let mut first = Fitted::new(vec![
+            col("Well", 150.0),
+            col("Sample", 160.0),
+            col("Target", 120.0),
+            col("Cq", 80.0),
+        ]);
         for (i, w) in plate.wells.iter().take(6).enumerate() {
-            first = first.child(
-                table_row(false, i % 2 == 1)
-                    .child(cell(Some(150.0), cell_text(w.well.clone())))
-                    .child(cell(Some(160.0), cell_text(w.sample.clone())))
-                    .child(cell(Some(120.0), cell_text(w.target.clone())))
-                    .child(cell(
-                        Some(80.0),
-                        cell_text(w.cq.map_or_else(|| "–".into(), hu)),
-                    )),
+            first.row(
+                table_row(false, i % 2 == 1),
+                vec![
+                    said(w.well.clone()),
+                    said(w.sample.clone()),
+                    said(w.target.clone()),
+                    said(w.cq.map_or_else(|| "–".into(), hu)),
+                ],
             );
         }
         v = v
             .child(muted("Rows with the same sample are its wells, measured again. The first wells, as Sandhill reads them:"))
-            .child(scrolling_table(first, 510.0));
+            .child(first.draw(table_box().test_id("qpcr-first-wells"), 0.0));
     }
     let (confirm, aside) = (id.clone(), id);
     v.child(
@@ -1460,51 +1456,40 @@ fn calibration_view(page: &Page, d: &Do) -> Option<View> {
             }
         }
     }
-    let mut table = table_box()
-        .w_full()
-        .test_id("qpcr-calibrated")
-        .max_w(px(1000.0))
-        .child(
-            table_row(true, false)
-                .child(cell(Some(110.0), bold("Target")))
-                .child(cell(None, bold("Shared sample")))
-                .child(cell(Some(130.0), bold("Mean Cq, first")))
-                .child(cell(Some(130.0), bold("Mean Cq, later")))
-                .child(cell(Some(130.0), bold("Later − first"))),
-        );
+    let mut table = Fitted::new(vec![
+        col("Target", 110.0),
+        col("Shared sample", 200.0).grows(),
+        col("Mean Cq, first", 130.0),
+        col("Mean Cq, later", 130.0),
+        col("Later − first", 130.0),
+    ]);
     for c in &q.calibration {
         for (i, s) in c.shared.iter().enumerate() {
-            table = table.child(
-                table_row(false, false)
-                    .child(cell(
-                        Some(110.0),
-                        t(if i == 0 {
-                            c.target.clone()
-                        } else {
-                            String::new()
-                        }),
-                    ))
-                    .child(cell(None, t(s.sample.clone())))
-                    .child(cell(Some(130.0), t(qpcr_half_up(s.against, 2))))
-                    .child(cell(Some(130.0), t(qpcr_half_up(s.plate, 2))))
-                    .child(cell(Some(130.0), t(format!("{:+.2}", s.plate - s.against)))),
+            table.row(
+                table_row(false, false),
+                vec![
+                    said(if i == 0 { c.target.as_str() } else { "" }),
+                    said(s.sample.clone()),
+                    said(qpcr_half_up(s.against, 2)),
+                    said(qpcr_half_up(s.plate, 2)),
+                    said(format!("{:+.2}", s.plate - s.against)),
+                ],
             );
         }
-        table = table.child(
-            table_row(false, false)
-                .child(cell(Some(110.0), t(String::new())))
-                .child(cell(
-                    None,
-                    muted(format!(
-                        "{} against {}: {} by",
-                        upper(&name(&c.plate)),
-                        name(&c.against),
-                        if c.offset >= 0.0 { "later" } else { "earlier" }
-                    )),
-                ))
-                .child(cell(Some(130.0), t(String::new())))
-                .child(cell(Some(130.0), t(String::new())))
-                .child(cell(Some(130.0), bold(qpcr_half_up(c.offset.abs(), 2)))),
+        table.row(
+            table_row(false, false),
+            vec![
+                said(""),
+                fitted::muted(format!(
+                    "{} against {}: {} by",
+                    upper(&name(&c.plate)),
+                    name(&c.against),
+                    if c.offset >= 0.0 { "later" } else { "earlier" }
+                )),
+                said(""),
+                said(""),
+                strong(qpcr_half_up(c.offset.abs(), 2)),
+            ],
         );
     }
     Some(
@@ -1529,7 +1514,7 @@ fn calibration_view(page: &Page, d: &Do) -> Option<View> {
                         shared.join(", ")
                     ))),
             )
-            .child(scrolling_table(table, 700.0)),
+            .child(table.draw(table_box().test_id("qpcr-calibrated"), 1000.0)),
     )
 }
 
@@ -1631,84 +1616,84 @@ pub fn targets_body(page: &Page, d: &Do) -> View {
     if let Some(error) = &page.g.error {
         results = results.child(line(error.clone(), gp().err).max_w(px(760.0)));
     }
-    let mut table = table_box()
-        .w_full()
-        .test_id("qpcr-targets")
-        .max_w(px(1000.0))
-        .child(
-            table_row(true, false)
-                .child(cell(Some(110.0), bold("Target")))
-                .child(cell(Some(320.0), bold("It is")))
-                .child(cell(Some(130.0), bold("Measured in")))
-                .child(cell(None, bold("Efficiency"))),
-        );
+    // The fields of a typed efficiency, whose room is there before they
+    // are: a press on Typed in leaves the table as wide as it was.
+    let typed = || page.g.targets.iter();
+    let percent_w = look::columns::field(typed().map(|r| r.percent.get_untracked()), 60.0);
+    let source_w = look::columns::field(typed().map(|r| r.source.get_untracked()), 220.0);
+    let typed_w = percent_w
+        + source_w
+        + look::columns::words().width("%").ceil()
+        + 2.0 * look::GAP_4
+        + look::GAP_6;
+    let mut table = Fitted::new(vec![
+        col("Target", 110.0),
+        col("It is", 320.0),
+        col("Measured in", 130.0),
+        col("Efficiency", typed_w.max(300.0)).grows(),
+    ]);
     for (i, r) in page.g.targets.iter().enumerate() {
         let saved = q.targets.iter().find(|t| t.target == r.target);
-        let mut kinds = row().gap(px(look::GAP_2));
-        for kind in [
+        let kinds = [
             QpcrTargetKind::Interest,
             QpcrTargetKind::Reference,
             QpcrTargetKind::NotUsed,
-        ] {
+        ];
+        let kinds = fitted::pills(kinds.map(|kind| {
             let act = d.act(move |wb| wb.qpcr_target_kind(i, kind));
-            kinds = kinds.child(pill(kind_word(kind), r.kind == kind, move || act()));
+            let word = kind_word(kind);
+            (
+                word,
+                pill(word, r.kind == kind, move || act()).select_none(),
+            )
+        }));
+        let mut it_is = vec![kinds.and(copied(kind_word(r.kind)))];
+        if saved.is_some_and(|t| t.guessed) {
+            it_is.push(fitted::guess(guess_tag()));
         }
-        let guessed = saved.is_some_and(|t| t.guessed);
         let has_fit = saved.and_then(|t| t.standards.as_ref()).is_some();
-        let mut effs = row().gap(px(look::GAP_2));
-        for (label, e, on) in [
+        let effs = [
             ("100%", Efficiency::Assumed, true),
             ("From the standards", Efficiency::Standards, has_fit),
             ("Typed in", Efficiency::Typed, true),
-        ] {
-            if !on {
-                continue;
-            }
+        ];
+        let effs = effs.into_iter().filter(|(.., on)| *on).map(|(word, e, _)| {
             let act = d.act(move |wb| wb.qpcr_target_efficiency(i, e));
-            effs = effs.child(pill(label, r.efficiency == e, move || act()));
-        }
-        let mut eff = column().gap(px(look::GAP_4)).child(effs);
+            (word, pill(word, r.efficiency == e, move || act()))
+        });
+        let mut effs = vec![fitted::pills(effs)];
         if r.efficiency == Efficiency::Typed {
-            eff = eff.child(
-                row()
-                    .gap(px(look::GAP_4))
-                    .child(
-                        field(r.percent, "95")
-                            .w(px(60.0))
-                            .test_id(&format!("qpcr-percent-{i}")),
-                    )
-                    .child(t("%"))
-                    .child(
-                        field(r.source, "Where it comes from")
-                            .w(px(220.0))
-                            .test_id(&format!("qpcr-source-{i}")),
-                    ),
-            );
+            let percent = field(r.percent, "95")
+                .w(px(percent_w))
+                .test_id(&format!("qpcr-percent-{i}"));
+            let source = field(r.source, "Where it comes from")
+                .w(px(source_w))
+                .test_id(&format!("qpcr-source-{i}"));
+            effs.push(Held::line(vec![
+                Held::new(percent, percent_w),
+                said("%"),
+                Held::new(source, source_w),
+            ]));
         }
         if let Some(fit) = saved.and_then(|t| t.standards.as_ref()) {
-            eff = eff.child(muted(fit_line(fit)));
+            effs.push(Held::wrapped(fit_line(fit)));
         }
         let taller = r.efficiency == Efficiency::Typed || has_fit;
         let measured = saved.map_or_else(String::new, |t| {
             format!("{} wells, {} samples", t.wells, t.samples)
         });
-        table = table.child(
+        table.row(
             table_row(false, i % 2 == 1)
-                .h(move || px(look::row() * if taller { 2.4 } else { 1.25 }))
-                .child(cell(Some(110.0), bold(r.target.clone())))
-                .child(cell(
-                    Some(320.0),
-                    row()
-                        .gap(px(look::GAP_4))
-                        .child(kinds.select_none())
-                        .child(copied(kind_word(r.kind)))
-                        .children(guessed.then(guess_tag)),
-                ))
-                .child(cell(Some(130.0), cell_text(measured)))
-                .child(cell(None, eff.select_none()).child(copied(efficiency_word(r)))),
+                .h(move || px(look::row() * if taller { 2.4 } else { 1.25 })),
+            vec![
+                strong(r.target.clone()),
+                Held::line(it_is),
+                said(measured),
+                Held::under(effs, |all| all.select_none()).and(copied(efficiency_word(r))),
+            ],
         );
     }
-    results = results.child(scrolling_table(table, 860.0));
+    results = results.child(table.draw(table_box().test_id("qpcr-targets"), 1000.0));
     let assumed: Vec<&str> = page
         .g
         .targets
@@ -1833,18 +1818,15 @@ pub fn samples_body(page: &Page, d: &Do) -> View {
             .child(t("One sample is"))
             .child(units),
     );
-    let mut table = table_box()
-        .w_full()
-        .test_id("qpcr-samples")
-        .max_w(px(900.0))
-        .child(
-            table_row(true, false)
-                .child(cell(Some(60.0), bold("Keep")))
-                .child(cell(Some(180.0), bold("Sample")))
-                .child(cell(Some(140.0), bold("Wells")))
-                .child(cell(Some(180.0), bold("Group")))
-                .child(cell(None, bold("Experiment"))),
-        );
+    let mut table = Fitted::new(fitted::samples_columns("Wells", 140.0));
+    let group_w = look::columns::field(
+        page.g.samples.iter().map(|r| r.group.get_untracked()),
+        160.0,
+    );
+    let experiment_w = look::columns::field(
+        page.g.samples.iter().map(|r| r.experiment.get_untracked()),
+        160.0,
+    );
     for (i, r) in page.g.samples.iter().enumerate() {
         let saved = q.samples.rows.iter().find(|s| s.sample == r.sample);
         let wells = saved.map_or_else(String::new, |s| {
@@ -1858,43 +1840,30 @@ pub fn samples_body(page: &Page, d: &Do) -> View {
                     .with_untracked(|g| g.samples.get(i).is_some_and(|r| r.keep)),
             )
         });
-        table = table.child(
-            table_row(false, i % 2 == 1)
-                .child(
-                    cell(
-                        Some(60.0),
-                        tick(
-                            Some(r.keep),
-                            true,
-                            &format!("Keep {}", r.sample),
-                            move |_| keep(),
-                        ),
-                    )
-                    .child(yes_no(r.keep)),
-                )
-                .child(cell(Some(180.0), cell_text(r.sample.clone())))
-                .child(cell(Some(140.0), cell_text(wells)))
-                .child(
-                    cell(
-                        Some(180.0),
-                        field(r.group, "Its group")
-                            .w(px(160.0))
-                            .test_id(&format!("qpcr-group-{i}")),
-                    )
-                    .child(typed(r.group)),
-                )
-                .child(
-                    cell(
-                        None,
-                        field(r.experiment, "Optional")
-                            .w(px(160.0))
-                            .test_id(&format!("qpcr-experiment-{i}")),
-                    )
-                    .child(typed(r.experiment)),
-                ),
+        let kept = tick(
+            Some(r.keep),
+            true,
+            &format!("Keep {}", r.sample),
+            move |_| keep(),
+        );
+        let group = field(r.group, "Its group")
+            .w(px(group_w))
+            .test_id(&format!("qpcr-group-{i}"));
+        let experiment = field(r.experiment, "Optional")
+            .w(px(experiment_w))
+            .test_id(&format!("qpcr-experiment-{i}"));
+        table.row(
+            table_row(false, i % 2 == 1),
+            vec![
+                Held::new(kept, look::icon()).and(yes_no(r.keep)),
+                said(r.sample.clone()),
+                said(wells),
+                Held::new(group, group_w).and(typed(r.group)),
+                Held::new(experiment, experiment_w).and(typed(r.experiment)),
+            ],
         );
     }
-    results = results.child(scrolling_table(table, 730.0));
+    results = results.child(table.draw(table_box().test_id("qpcr-samples"), 900.0));
     let checks: Vec<GuidedCheck> = q
         .samples
         .checks
@@ -2045,7 +2014,7 @@ pub fn wells_body(page: &Page, d: &Do) -> View {
         )
         .child(spread_figure(q));
     // The wells that need a look, each with Leave out (Q1029).
-    let listed: Vec<&QpcrFinding> = checks
+    let findings: Vec<&QpcrFinding> = checks
         .findings
         .iter()
         .filter(|f| {
@@ -2055,22 +2024,17 @@ pub fn wells_body(page: &Page, d: &Do) -> View {
             )
         })
         .collect();
-    let mut table = table_box()
-        .w_full()
-        .test_id("qpcr-findings")
-        .max_w(px(1100.0))
-        .child(
-            table_row(true, false)
-                .child(cell(Some(64.0), bold("Plate")))
-                .child(cell(Some(56.0), bold("Well")))
-                .child(cell(Some(90.0), bold("Holds")))
-                .child(cell(Some(80.0), bold("Target")))
-                .child(cell(Some(60.0), bold("Cq")))
-                .child(cell(Some(190.0), bold("Beside it")))
-                .child(cell(None, bold("Why it is listed")))
-                .child(cell(Some(230.0), bold("In the results"))),
-        );
-    for (i, f) in listed.iter().enumerate() {
+    let mut table = Fitted::new(vec![
+        col("Plate", 64.0),
+        col("Well", 56.0),
+        col("Holds", 90.0),
+        col("Target", 80.0),
+        col("Cq", 60.0),
+        col("Beside it", 190.0),
+        col("Why it is listed", 230.0).grows(),
+        col("In the results", 230.0),
+    ]);
+    for (i, f) in findings.iter().enumerate() {
         let well = f.wells.first().cloned().unwrap_or_default();
         let left = q
             .left_out
@@ -2092,23 +2056,23 @@ pub fn wells_body(page: &Page, d: &Do) -> View {
                     .join(" and ")
             ),
         };
-        let results_cell: View = if about_a_blank(f.kind) {
-            view().child(muted("Not a sample"))
+        let results_cell = if about_a_blank(f.kind) {
+            fitted::muted("Not a sample")
         } else if let Some(l) = left {
             let (plate, w) = (l.plate.clone(), l.well.clone());
-            row()
-                .gap(px(look::GAP_4))
-                .child(t(format!("Left out: {}", l.reason)).number_of_lines(1))
-                .child(
-                    button(
-                        "Bring Back",
-                        Kind::Plain,
-                        !page.g.sending,
-                        &format!("qpcr-restore-{i}"),
-                        d.act(move |wb| wb.qpcr_restore(plate.clone(), w.clone())),
-                    )
-                    .select_none(),
-                )
+            let back = button(
+                "Bring Back",
+                Kind::Plain,
+                !page.g.sending,
+                &format!("qpcr-restore-{i}"),
+                d.act(move |wb| wb.qpcr_restore(plate.clone(), w.clone())),
+            )
+            .select_none();
+            Held::line(vec![
+                listed(format!("Left out: {}", l.reason), p.text)
+                    .at_least(look::columns::letters(300.0)),
+                Held::new(back, widgets::row_button_width("Bring Back")),
+            ])
         } else if f.suggest
             || matches!(
                 f.kind,
@@ -2122,31 +2086,24 @@ pub fn wells_body(page: &Page, d: &Do) -> View {
             let (plate, w, reason) = (f.plate.clone(), well.clone(), leave_reason(f));
             let ask =
                 d.act(move |wb| wb.qpcr_leave_out_ask(plate.clone(), w.clone(), reason.clone()));
-            row()
-                .gap(px(look::GAP_4))
-                .child(tick(
-                    Some(false),
-                    !page.g.sending,
-                    &format!("Leave out {well}"),
-                    move |_| ask(),
-                ))
-                .child(t("Leave out").select_none())
-                .child(copied("Counted"))
-                .children(f.suggest.then(|| {
-                    view()
-                        .px(px(look::GAP_4))
-                        .rounded(px(look::CONTROL_RADIUS))
-                        .bg(p.ink(look::ROW_HOVER))
-                        .child(
-                            text("Suggested")
-                                .select_none()
-                                .text_size(move || px(look::caption()))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.muted),
-                        )
-                }))
+            let leave = tick(
+                Some(false),
+                !page.g.sending,
+                &format!("Leave out {well}"),
+                move |_| ask(),
+            );
+            let words = t("Leave out").select_none();
+            let words_w = look::columns::words().width("Leave out");
+            let mut counted = vec![
+                Held::new(leave, look::icon()),
+                Held::new(words, words_w).and(copied("Counted")),
+            ];
+            if f.suggest {
+                counted.push(fitted::tag("Suggested", tag_of("Suggested")));
+            }
+            Held::line(counted)
         } else {
-            view().child(muted("Counted"))
+            fitted::muted("Counted")
         };
         // Leave Out a Well…: asked in the well's own row, which keeps its
         // height, with its reason (UI rules). The question and its reason
@@ -2165,7 +2122,7 @@ pub fn wells_body(page: &Page, d: &Do) -> View {
             });
             let leave = d.act(|wb| wb.qpcr_leave_out());
             let submit = leave.clone();
-            table = table.child(
+            table.whole(
                 table_row(false, i % 2 == 1)
                     .gap(px(look::GAP_8))
                     .test_id("qpcr-leave-out")
@@ -2194,23 +2151,22 @@ pub fn wells_body(page: &Page, d: &Do) -> View {
             );
             continue;
         }
-        table = table.child(
-            table_row(false, i % 2 == 1)
-                .child(cell(Some(64.0), cell_text(plate_label(q, &f.plate))))
-                .child(cell(Some(56.0), cell_text(f.wells.join(", "))))
-                .child(cell(Some(90.0), cell_text(f.sample.clone())))
-                .child(cell(Some(80.0), cell_text(f.target.clone())))
-                .child(cell(
-                    Some(60.0),
-                    cell_text(f.cq.map_or_else(|| "–".into(), hu)),
-                ))
-                .child(cell(Some(190.0), cell_text(beside)))
-                .child(cell(None, cell_text(why(f))))
-                .child(cell(Some(230.0), results_cell)),
+        table.row(
+            table_row(false, i % 2 == 1),
+            vec![
+                said(plate_label(q, &f.plate)),
+                said(f.wells.join(", ")),
+                said(f.sample.clone()),
+                said(f.target.clone()),
+                said(f.cq.map_or_else(|| "–".into(), hu)),
+                said(beside),
+                listed(why(f), p.text),
+                results_cell,
+            ],
         );
     }
-    if !listed.is_empty() {
-        results = results.child(scrolling_table(table, 1000.0));
+    if !findings.is_empty() {
+        results = results.child(table.draw(table_box().test_id("qpcr-findings"), 1100.0));
     }
     let mut notes = column()
         .gap(px(look::GAP_6))

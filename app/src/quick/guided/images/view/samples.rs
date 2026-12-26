@@ -10,15 +10,14 @@ use sandhill_proto::{GuidedStatus, GuidedStepId, ImageSampleUnit};
 
 use super::super::run::samples_of;
 use super::super::{SamplesDraft, words};
-use super::{
-    Act, Actions, Mark, Page, WIDE, bar, card, cell, dropdown_with, mark_line, muted, number_cell,
-};
-use crate::look;
+use super::{Act, Actions, Mark, Page, WIDE, bar, card, dropped_with, mark_line, muted};
+use crate::look::{self, columns::letters};
 use crate::quick::guided::copying::{typed, yes_no};
-use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, tick, title};
+use crate::quick::guided::fitted::{Fitted, Held, col, headed, said, strong};
+use crate::quick::guided::reads::view::{table_box, table_row, tick, title};
 use crate::quick::guided::view::{bold, column, prose, row, t};
 use crate::quick::view::{field, gp, line, pill, small_button};
-use crate::welcome::widgets::Kind;
+use crate::welcome::widgets::{self, Kind};
 
 /// The draft differs from what the record has.
 pub fn changed(page: &Page) -> bool {
@@ -128,28 +127,21 @@ fn unit_row(d: &SamplesDraft, a: &Actions) -> View {
         .child(muted(words::UNIT_NOTE))
 }
 
-const KEEP: f32 = 64.0;
-const SAMPLE: f32 = 120.0;
-const FIELDS: f32 = 54.0;
+/// A factor's column at the usual text size.
 const FACTOR: f32 = 112.0;
-const ADD: f32 = 96.0;
 
 fn table(page: &Page, a: &Actions, d: &SamplesDraft) -> View {
     let p = gp();
-    let head = |s: &str| t(s.to_string()).font_weight(FontWeight::SEMIBOLD);
     let all = d.rows.iter().all(|(_, keep, _)| *keep);
-    let mut header = table_row(true, false)
-        .child(cell(
-            Some(KEEP),
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(look::GAP_4))
-                .child(tick(Some(all), false, "Keep every sample", |_| {}))
-                .child(head("Keep")),
-        ))
-        .child(cell(Some(SAMPLE), head("Sample")))
-        .child(number_cell(FIELDS, "Fields"));
+    let keep_all = tick(Some(all), false, "Keep every sample", |_| {});
+    let mut columns = vec![
+        headed(
+            Held::line(vec![Held::new(keep_all, look::icon()), strong("Keep")]),
+            64.0,
+        ),
+        col("Sample", 120.0),
+        headed(said("Fields"), 54.0).number(),
+    ];
     for (ix, name) in d.factors.iter().enumerate() {
         let (group, pairs) = (a.group.clone(), a.pairs.clone());
         let is_group = d.group == Some(ix);
@@ -173,48 +165,50 @@ fn table(page: &Page, a: &Actions, d: &SamplesDraft) -> View {
         } else {
             "factor"
         };
-        header = header.child(cell(
-            Some(FACTOR),
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(look::GAP_2))
-                .child(
-                    field(*name, "Factor")
-                        .w(px(FACTOR - 34.0))
-                        .test_id(&format!("samples-factor-{ix}")),
-                )
-                .child(typed(*name))
-                .child(
-                    view()
-                        .role(AccessibilityRole::Button)
-                        .label(format!("How this factor is used: {role}"))
-                        .test_id(&format!("samples-factor-menu-{ix}"))
-                        .on_press(move || {
-                            use nsh_core::element::desktop::{MenuItem, popup_menu};
-                            let items = menu
-                                .iter()
-                                .map(|(label, on, act)| {
-                                    let act = act.clone();
-                                    MenuItem::new(label.clone())
-                                        .checked(*on)
-                                        .on_select(move || act())
-                                })
-                                .collect();
-                            drop(popup_menu(items));
-                        })
-                        .child(crate::icons::icon("chevron.down", look::icon_tick, p.muted)),
-                ),
+        let name_w = letters(FACTOR - 34.0);
+        let how = view()
+            .role(AccessibilityRole::Button)
+            .label(format!("How this factor is used: {role}"))
+            .test_id(&format!("samples-factor-menu-{ix}"))
+            .on_press(move || {
+                use nsh_core::element::desktop::{MenuItem, popup_menu};
+                let items = menu
+                    .iter()
+                    .map(|(label, on, act)| {
+                        let act = act.clone();
+                        MenuItem::new(label.clone())
+                            .checked(*on)
+                            .on_select(move || act())
+                    })
+                    .collect();
+                drop(popup_menu(items));
+            })
+            .child(crate::icons::icon("chevron.down", look::icon_tick, p.muted));
+        let heading = view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_2))
+            .child(
+                field(*name, "Factor")
+                    .w(px(name_w))
+                    .test_id(&format!("samples-factor-{ix}")),
+            )
+            .child(typed(*name))
+            .child(how);
+        columns.push(headed(
+            Held::new(heading, name_w + look::GAP_2 + look::icon_tick()),
+            FACTOR,
         ));
     }
     let add = a.add_factor.clone();
-    header = header.child(cell(
-        Some(ADD),
-        small_button("+ Factor", Kind::Plain, true, move || add())
-            .select_none()
-            .test_id("samples-add-factor"),
+    let add = small_button("+ Factor", Kind::Plain, true, move || add())
+        .select_none()
+        .test_id("samples-add-factor");
+    columns.push(headed(
+        Held::new(add, widgets::row_button_width("+ Factor")),
+        96.0,
     ));
-    let mut b = table_box().child(header);
+    let mut b = Fitted::new(columns);
     for (ix, (sample, keep, values)) in d.rows.iter().enumerate() {
         let fields = page
             .imaging
@@ -224,26 +218,20 @@ fn table(page: &Page, a: &Actions, d: &SamplesDraft) -> View {
             .find(|r| r.sample == *sample)
             .map_or(0, |r| r.usable_fields);
         let set = a.keep.clone();
-        let mut r = table_row(false, ix % 2 == 1)
-            .child(
-                cell(
-                    Some(KEEP),
-                    tick(Some(*keep), true, "Keep this sample", move |on| set(ix, on)),
-                )
-                .child(yes_no(*keep)),
-            )
-            .child(cell(Some(SAMPLE), t(sample.clone())))
-            .child(number_cell(FIELDS, fields.to_string()));
+        let kept = tick(Some(*keep), true, "Keep this sample", move |on| set(ix, on));
+        let mut cells = vec![
+            Held::new(kept, look::icon()).and(yes_no(*keep)),
+            said(sample.clone()),
+            said(fields.to_string()),
+        ];
         for (j, value) in values.iter().enumerate() {
-            r = r.child(cell(Some(FACTOR), value_cell(d, a, ix, j, *value)));
+            cells.push(value_cell(d, a, ix, j, *value));
         }
-        r = r.child(cell(Some(ADD), view()));
-        b = b.child(if *keep { r } else { r.opacity(0.55) });
+        cells.push(Held::nothing());
+        let row = table_row(false, ix % 2 == 1);
+        b.row(if *keep { row } else { row.opacity(0.55) }, cells);
     }
-    scrolling_table(
-        b,
-        KEEP + SAMPLE + FIELDS + FACTOR * d.factors.len() as f32 + ADD,
-    )
+    b.draw(table_box().test_id("samples-table"), 0.0)
 }
 
 /// A factor's value in a sample's row (drawn as dropdowns in `p-page`):
@@ -255,18 +243,19 @@ fn value_cell(
     row: usize,
     col: usize,
     value: Signal<String>,
-) -> View {
+) -> Held {
     let id = format!("samples-value-{row}-{col}");
+    let width = letters(FACTOR - 10.0);
     if d.typing == Some((row, col)) {
         let (done, blur, escape) = (
             a.factor_typing.clone(),
             a.factor_typing.clone(),
             a.factor_typing.clone(),
         );
-        return view()
+        let typing = view()
             .child(
                 field(value, "New value")
-                    .w(px(FACTOR - 10.0))
+                    .w(px(width))
                     .auto_focus(true)
                     .on_submit(move |_: &str| done(None))
                     .on_blur(move || blur(None))
@@ -278,6 +267,7 @@ fn value_cell(
                     .test_id(&id),
             )
             .child(typed(value));
+        return Held::new(typing, width);
     }
     // Read untracked, so the page isn't drawn again while a value is typed
     // (the field keeps the keyboard); the typing's end draws it again.
@@ -315,7 +305,7 @@ fn value_cell(
         now.trim().is_empty(),
         Rc::new(move || empty(row, col, String::new())) as Act,
     )));
-    dropdown_with(&now, FACTOR - 10.0, &id, items)
+    dropped_with(&now, FACTOR - 10.0, &id, items)
 }
 
 fn cards(page: &Page, a: &Actions, d: &SamplesDraft) -> View {

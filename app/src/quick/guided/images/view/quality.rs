@@ -10,12 +10,13 @@ use sandhill_proto::{GuidedStatus, GuidedStepId, ImageCheck, ImageCheckStatus, I
 
 use super::super::areas::Correction;
 use super::super::{Detail, Work, run, words};
-use super::corrections;
 use super::{
-    Actions, Mark, Page, WIDE, bar, cell, mark, mark_line, muted, plain_bar, running_footer, tile,
+    Actions, Mark, Page, WIDE, bar, corrections, mark, mark_line, muted, plain_bar, running_footer,
+    tile,
 };
 use crate::look;
-use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, tick, title};
+use crate::quick::guided::fitted::{self, Fitted, Held, col, headed, listed};
+use crate::quick::guided::reads::view::{table_box, table_row, tick, title};
 use crate::quick::guided::view::{bold, column, prose, row, t};
 use crate::quick::view::{field, gp, line, red_button, small_button};
 use crate::welcome::widgets::Kind;
@@ -372,7 +373,6 @@ pub(super) fn leave_out_row(
 
 /// "The microscope’s settings by group, from the files".
 fn settings_by_group(page: &Page, quality: &ImageQuality) -> View {
-    let p = gp();
     let groups: Vec<String> = quality
         .settings_by_group
         .iter()
@@ -380,10 +380,7 @@ fn settings_by_group(page: &Page, quality: &ImageQuality) -> View {
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
         .collect();
-    let head = |s: String| t(s).font_weight(FontWeight::SEMIBOLD);
-    const SETTING: f32 = 170.0;
-    const VALUE: f32 = 170.0;
-    let mut header = table_row(true, false).child(cell(Some(SETTING), head("Setting".into())));
+    let mut columns = vec![col("Setting", 170.0)];
     for g in &groups {
         // "Normal (12 fields)": the most fields any setting was read in.
         let fields = quality
@@ -392,16 +389,16 @@ fn settings_by_group(page: &Page, quality: &ImageQuality) -> View {
             .filter_map(|s| s.values.get(g).map(|v| v.values().sum::<u32>()))
             .max()
             .unwrap_or(0);
-        header = header.child(cell(
-            Some(VALUE),
-            head(format!(
-                "{g} ({})",
-                words::n(fields as usize, "field", "fields")
-            )),
-        ));
+        columns.push(
+            col(
+                &format!("{g} ({})", words::n(fields as usize, "field", "fields")),
+                170.0,
+            )
+            .grows(),
+        );
     }
-    header = header.child(cell(Some(24.0), view()));
-    let mut b = table_box().child(header);
+    columns.push(headed(Held::nothing(), 24.0));
+    let mut table = Fitted::new(columns);
     for (ix, s) in quality.settings_by_group.iter().enumerate() {
         let name = match s.channel {
             Some(c) => {
@@ -416,8 +413,7 @@ fn settings_by_group(page: &Page, quality: &ImageQuality) -> View {
             }
             None => words::setting_name(&s.setting),
         };
-        let mut r =
-            table_row(false, ix % 2 == 1).child(cell(Some(SETTING), t(name).text_color(p.muted)));
+        let mut row = vec![fitted::muted(name)];
         for g in &groups {
             let values = s
                 .values
@@ -435,25 +431,20 @@ fn settings_by_group(page: &Page, quality: &ImageQuality) -> View {
                     }
                 })
                 .unwrap_or_else(|| "unknown".into());
-            r = r.child(cell(Some(VALUE), t(values)));
+            row.push(listed(values, gp().text));
         }
-        r = r.child(cell(
-            Some(24.0),
-            mark(if s.differs_by_group {
-                Mark::Warn
-            } else {
-                Mark::Ok
-            }),
-        ));
-        b = b.child(r);
+        let differs = mark(if s.differs_by_group {
+            Mark::Warn
+        } else {
+            Mark::Ok
+        });
+        row.push(Held::new(differs, look::icon_small()));
+        table.row(table_row(false, ix % 2 == 1), row);
     }
     column()
         .gap(px(look::GAP_6))
         .child(bold("The microscope’s settings by group, from the files"))
-        .child(scrolling_table(
-            b,
-            SETTING + VALUE * groups.len() as f32 + 24.0,
-        ))
+        .child(table.draw(table_box().test_id("quality-settings"), 0.0))
         .child(muted(words::SETTINGS_BY_GROUP_NOTE))
 }
 

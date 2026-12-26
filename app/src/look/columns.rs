@@ -196,11 +196,25 @@ pub fn with_insets(columns: f32) -> f32 {
 }
 
 /// `width` given for text at the usual size, at today's: room for as many
-/// letters. For what the user types in, whose column must not grow as they
-/// type.
+/// letters.
 pub fn letters(width: f32) -> f32 {
     let usual = super::Role::Small.at(crate::settings::DEFAULT_SIZE);
     (width * super::small() / usual).max(width).ceil()
+}
+
+/// What a control with a hairline has around its words, `pad` on each side:
+/// the hairline is a whole point where the display isn't Retina.
+pub fn edged(pad: f32) -> f32 {
+    2.0 * (pad + 1.0)
+}
+
+/// How wide a field of a table is: what each of the column's fields holds
+/// now, whole, and never less than [`letters`]. Read the values untracked,
+/// so that typing doesn't draw the page again.
+pub fn field<T: AsRef<str>>(values: impl IntoIterator<Item = T>, least: f32) -> f32 {
+    // Its padding, its edge, and room for the caret.
+    let around = edged(super::GAP_8) + super::GAP_2;
+    (words().widest(values).ceil() + around).max(letters(least))
 }
 
 /// `s` on one line in the room it is given. Where that cuts it, it ends in

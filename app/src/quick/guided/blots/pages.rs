@@ -14,10 +14,11 @@ use sandhill_proto::{
 use super::{BlotsGuide, thousands};
 use crate::look;
 use crate::quick::guided::copying::{typed, yes_no};
+use crate::quick::guided::fitted::{self, Fitted, Held, col, listed, said, strong, tinted};
 use crate::quick::guided::images::view::{
-    Act, Do, Mark, bar, card, cell, cell_text, dropdown, mark_line, muted, plain_bar, split,
+    Act, Do, Mark, bar, card, dropped, mark_line, muted, plain_bar, split,
 };
-use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, tick, title};
+use crate::quick::guided::reads::view::{table_box, table_row, tick, title};
 use crate::quick::guided::view::{bold, column, look_at_note, prose, row, t};
 use crate::quick::single_cell::python::download::decimal_size;
 use crate::quick::view::{field, gp, line, pill, small_button};
@@ -233,46 +234,39 @@ fn explained(blots: &GuidedBlots) -> String {
 
 // ---- Your blots ------------------------------------------------------------
 
-fn brightest(p: &BlotPicture) -> View {
-    let pal = gp();
-    if p.saturated > 0 {
-        let top = p.top.unwrap_or(p.brightest);
-        let words = format!(
-            "{} · {} {}",
-            thousands(top as i64),
-            thousands(p.saturated as i64),
-            if p.saturated == 1 { "pixel" } else { "pixels" }
-        );
-        view().child(line(words, pal.warn).w_full().text_right())
-    } else {
-        view().child(
-            t(thousands(p.brightest.round() as i64))
-                .w_full()
-                .text_right(),
-        )
+fn brightest(p: &BlotPicture) -> Held {
+    if p.saturated == 0 {
+        return said(thousands(p.brightest.round() as i64));
     }
+    let top = p.top.unwrap_or(p.brightest);
+    let words = format!(
+        "{} · {} {}",
+        thousands(top as i64),
+        thousands(p.saturated as i64),
+        if p.saturated == 1 { "pixel" } else { "pixels" }
+    );
+    tinted(words, gp().warn)
 }
-
-const PICTURE: f32 = 140.0;
-const SHOWS: f32 = 160.0;
-const IT_IS: f32 = 214.0;
-const MEMBRANE: f32 = 74.0;
-const PIXELS: f32 = 100.0;
-const DEPTH: f32 = 70.0;
-const TABLE: f32 = PICTURE + SHOWS + IT_IS + MEMBRANE + PIXELS + DEPTH + 150.0;
 
 fn pictures_table(page: &Page, d: &Do) -> View {
     let b = page.blots;
     let membranes = b.pictures.iter().map(|p| p.membrane).max().unwrap_or(1);
-    let mut table = table_box().w_full().child(
-        table_row(true, false)
-            .child(cell(Some(PICTURE), bold("Picture")))
-            .child(cell(Some(SHOWS), bold("Shows")))
-            .child(cell(Some(IT_IS), bold("It is")))
-            .child(cell(Some(MEMBRANE), bold("Membrane")))
-            .child(cell(Some(PIXELS), bold("Pixels").w_full().text_right()))
-            .child(cell(Some(DEPTH), bold("Depth").pl(px(look::GAP_12))))
-            .child(cell(None, bold("Brightest pixel").w_full().text_right())),
+    let mut table = Fitted::new(vec![
+        col("Picture", 140.0),
+        col("Shows", 160.0),
+        col("It is", 214.0),
+        col("Membrane", 74.0),
+        col("Pixels", 100.0).number(),
+        col("Depth", 70.0),
+        col("Brightest pixel", 150.0).number().grows(),
+    ]);
+    // The proteins whole in their fields.
+    let shows_w = look::columns::field(
+        (b.pictures.iter())
+            .filter_map(|p| page.g.protein(&p.id))
+            .map(|name| name.get_untracked())
+            .chain(["What it shows".into()]),
+        96.0,
     );
     for (i, p) in b.pictures.iter().enumerate() {
         let id = p.id.clone();
@@ -297,72 +291,51 @@ fn pictures_table(page: &Page, d: &Do) -> View {
                 )
             })
             .collect();
-        let mut shows_cell = row().gap(px(look::GAP_4)).items_center();
-        shows_cell = match page.g.protein(&p.id) {
-            Some(name) => shows_cell
-                .child(
-                    field(name, "What it shows")
-                        .w(px(SHOWS - 64.0))
-                        .test_id(&format!("blots-shows-{i}")),
-                )
-                .child(typed(name)),
-            None => shows_cell.child(cell_text(p.protein.clone().unwrap_or_default())),
-        };
+        let mut shows = vec![match page.g.protein(&p.id) {
+            Some(name) => {
+                let shows = field(name, "What it shows")
+                    .w(px(shows_w))
+                    .test_id(&format!("blots-shows-{i}"));
+                Held::new(shows, shows_w).and(typed(name))
+            }
+            None => said(p.protein.clone().unwrap_or_default()),
+        }];
         if p.guessed && p.protein.is_some() {
-            shows_cell = shows_cell.child(guess_tag());
+            shows.push(fitted::guess(guess_tag()));
         }
-        table = table.child(
-            table_row(false, i % 2 == 1)
-                .child(cell(
-                    Some(PICTURE),
-                    cell_text(file_name(&p.file).to_string()),
-                ))
-                .child(cell(Some(SHOWS), shows_cell))
-                .child(cell(
-                    Some(IT_IS),
-                    dropdown(
-                        p.role.label(),
-                        IT_IS - look::GAP_12,
-                        &format!("blots-role-{i}"),
-                        roles,
-                    ),
-                ))
-                .child(cell(
-                    Some(MEMBRANE),
-                    dropdown(
-                        &p.membrane.to_string(),
-                        56.0,
-                        &format!("blots-membrane-{i}"),
-                        homes,
-                    ),
-                ))
-                .child(cell(
-                    Some(PIXELS),
-                    t(format!(
-                        "{} × {}",
-                        thousands(i64::from(p.width)),
-                        thousands(i64::from(p.height))
-                    ))
-                    .w_full()
-                    .text_right(),
-                ))
-                .child(cell(Some(DEPTH), t(depth(p)).pl(px(look::GAP_12))))
-                .child(cell(None, brightest(p))),
+        table.row(
+            table_row(false, i % 2 == 1),
+            vec![
+                fitted::file(file_name(&p.file)),
+                Held::line(shows),
+                dropped(p.role.label(), 202.0, &format!("blots-role-{i}"), roles),
+                dropped(
+                    &p.membrane.to_string(),
+                    56.0,
+                    &format!("blots-membrane-{i}"),
+                    homes,
+                ),
+                said(format!(
+                    "{} × {}",
+                    thousands(i64::from(p.width)),
+                    thousands(i64::from(p.height))
+                )),
+                said(depth(p)),
+                brightest(p),
+            ],
         );
     }
     if !b.aside.is_empty() {
         let figure = b.aside.iter().all(|a| a.display_copy);
-        table = table.child(
-            table_row(true, false)
-                .child(cell(Some(PICTURE), bold("Set aside")))
-                .child(cell(
-                    None,
-                    cell_text(if figure {
-                        "Saved for a figure: the brightness was changed when it was saved, so it can’t be measured.".to_string()
-                    } else {
-                        "Not measured: each with why.".to_string()
-                    }),
-                )),
+        let why = if figure {
+            "Saved for a figure: the brightness was changed when it was saved, so it can’t be measured."
+        } else {
+            "Not measured: each with why."
+        };
+        table.across(
+            table_row(true, false),
+            strong("Set aside"),
+            listed(why, gp().text),
         );
         for (i, a) in b.aside.iter().enumerate() {
             let why = if figure {
@@ -373,17 +346,15 @@ fn pictures_table(page: &Page, d: &Do) -> View {
             } else {
                 a.reason.clone()
             };
-            table = table.child(
-                table_row(false, i % 2 == 1)
-                    .child(cell(
-                        Some(PICTURE),
-                        line(file_name(&a.file).to_string(), gp().muted).number_of_lines(1),
-                    ))
-                    .child(cell(None, line(why, gp().muted).number_of_lines(1))),
+            let muted = gp().muted;
+            table.across(
+                table_row(false, i % 2 == 1),
+                fitted::file_in(file_name(&a.file), muted),
+                listed(why, muted),
             );
         }
     }
-    scrolling_table(table, TABLE)
+    table.draw(table_box().test_id("blots-pictures"), 0.0)
 }
 
 fn thumbnails(page: &Page) -> View {
@@ -466,39 +437,38 @@ fn only_picture(page: &Page, d: &Do) -> Option<View> {
 
 fn antibodies_box(page: &Page, d: &Do) -> Option<View> {
     let rows = page.g.antibodies.as_ref()?;
-    let mut table = table_box()
-        .w_full()
-        .test_id("blots-antibodies-table")
-        .max_w(px(1000.0))
-        .child(
-            table_row(true, false)
-                .child(cell(Some(120.0), bold("Protein")))
-                .child(cell(Some(160.0), bold("Maker")))
-                .child(cell(Some(150.0), bold("Catalogue number")))
-                .child(cell(Some(120.0), bold("Lot")))
-                .child(cell(Some(150.0), bold("RRID")))
-                .child(cell(None, bold("Dilution"))),
-        );
+    let mut table = Fitted::new(vec![
+        col("Protein", 120.0),
+        col("Maker", 160.0),
+        col("Catalogue number", 150.0),
+        col("Lot", 120.0),
+        col("RRID", 150.0),
+        col("Dilution", 110.0).grows(),
+    ]);
+    // Each field with all that the column's fields hold, and its hint.
+    let fits = |value: fn(&super::AntibodyRow) -> Signal<String>, hint: &str, least: f32| {
+        let values = rows.iter().map(|r| value(r).get_untracked());
+        look::columns::field(values.chain([hint.to_string()]), least)
+    };
+    let maker_w = fits(|r| r.maker, "Cell Signaling", 148.0);
+    let catalogue_w = fits(|r| r.catalogue, "5365", 138.0);
+    let lot_w = fits(|r| r.lot, "Optional", 108.0);
+    let rrid_w = fits(|r| r.rrid, "AB_10695057", 138.0);
+    let dilution_w = fits(|r| r.dilution, "1:1000", 100.0);
+    let typing = |value: Signal<String>, hint: &str, width: f32| {
+        Held::new(field(value, hint).w(px(width)), width).and(typed(value))
+    };
     for (i, r) in rows.iter().enumerate() {
-        table = table.child(
-            table_row(false, i % 2 == 1)
-                .child(cell(Some(120.0), cell_text(r.protein.clone())))
-                .child(
-                    cell(Some(160.0), field(r.maker, "Cell Signaling").w(px(148.0)))
-                        .child(typed(r.maker)),
-                )
-                .child(
-                    cell(Some(150.0), field(r.catalogue, "5365").w(px(138.0)))
-                        .child(typed(r.catalogue)),
-                )
-                .child(cell(Some(120.0), field(r.lot, "Optional").w(px(108.0))).child(typed(r.lot)))
-                .child(
-                    cell(Some(150.0), field(r.rrid, "AB_10695057").w(px(138.0)))
-                        .child(typed(r.rrid)),
-                )
-                .child(
-                    cell(None, field(r.dilution, "1:1000").w(px(100.0))).child(typed(r.dilution)),
-                ),
+        table.row(
+            table_row(false, i % 2 == 1),
+            vec![
+                said(r.protein.clone()),
+                typing(r.maker, "Cell Signaling", maker_w),
+                typing(r.catalogue, "5365", catalogue_w),
+                typing(r.lot, "Optional", lot_w),
+                typing(r.rrid, "AB_10695057", rrid_w),
+                typing(r.dilution, "1:1000", dilution_w),
+            ],
         );
     }
     Some(
@@ -509,7 +479,7 @@ fn antibodies_box(page: &Page, d: &Do) -> Option<View> {
             .child(muted(
                 "For the methods, as journals ask: “catalog, lot and RRID numbers where appropriate”.",
             ))
-            .child(scrolling_table(table, 810.0))
+            .child(table.draw(table_box().test_id("blots-antibodies-table"), 1000.0))
             .child(
                 row()
                     .gap(px(look::GAP_8))
@@ -719,18 +689,15 @@ pub fn samples_body(page: &Page, d: &Do) -> View {
             .child(t("One sample is"))
             .child(units),
     );
-    let mut table = table_box()
-        .w_full()
-        .test_id("blots-samples")
-        .max_w(px(900.0))
-        .child(
-            table_row(true, false)
-                .child(cell(Some(60.0), bold("Keep")))
-                .child(cell(Some(180.0), bold("Sample")))
-                .child(cell(Some(100.0), bold("Lanes")))
-                .child(cell(Some(180.0), bold("Group")))
-                .child(cell(None, bold("Experiment"))),
-        );
+    let mut table = Fitted::new(fitted::samples_columns("Lanes", 100.0));
+    let group_w = look::columns::field(
+        page.g.samples.iter().map(|r| r.group.get_untracked()),
+        160.0,
+    );
+    let experiment_w = look::columns::field(
+        page.g.samples.iter().map(|r| r.experiment.get_untracked()),
+        160.0,
+    );
     for (i, r) in page.g.samples.iter().enumerate() {
         let lanes = b
             .samples
@@ -746,43 +713,30 @@ pub fn samples_body(page: &Page, d: &Do) -> View {
                     .with_untracked(|g| g.samples.get(i).is_some_and(|r| r.keep)),
             )
         });
-        table = table.child(
-            table_row(false, i % 2 == 1)
-                .child(
-                    cell(
-                        Some(60.0),
-                        tick(
-                            Some(r.keep),
-                            true,
-                            &format!("Keep {}", r.sample),
-                            move |_| keep(),
-                        ),
-                    )
-                    .child(yes_no(r.keep)),
-                )
-                .child(cell(Some(180.0), cell_text(r.sample.clone())))
-                .child(cell(Some(100.0), cell_text(lanes.to_string())))
-                .child(
-                    cell(
-                        Some(180.0),
-                        field(r.group, "Its group")
-                            .w(px(160.0))
-                            .test_id(&format!("blots-group-{i}")),
-                    )
-                    .child(typed(r.group)),
-                )
-                .child(
-                    cell(
-                        None,
-                        field(r.experiment, "Optional")
-                            .w(px(160.0))
-                            .test_id(&format!("blots-experiment-{i}")),
-                    )
-                    .child(typed(r.experiment)),
-                ),
+        let kept = tick(
+            Some(r.keep),
+            true,
+            &format!("Keep {}", r.sample),
+            move |_| keep(),
+        );
+        let group = field(r.group, "Its group")
+            .w(px(group_w))
+            .test_id(&format!("blots-group-{i}"));
+        let experiment = field(r.experiment, "Optional")
+            .w(px(experiment_w))
+            .test_id(&format!("blots-experiment-{i}"));
+        table.row(
+            table_row(false, i % 2 == 1),
+            vec![
+                Held::new(kept, look::icon()).and(yes_no(r.keep)),
+                said(r.sample.clone()),
+                said(lanes.to_string()),
+                Held::new(group, group_w).and(typed(r.group)),
+                Held::new(experiment, experiment_w).and(typed(r.experiment)),
+            ],
         );
     }
-    results = results.child(scrolling_table(table, 690.0));
+    results = results.child(table.draw(table_box().test_id("blots-samples"), 900.0));
     let checks: Vec<GuidedCheck> = b
         .samples
         .checks

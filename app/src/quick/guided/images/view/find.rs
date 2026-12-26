@@ -15,15 +15,14 @@ use super::super::facts::{self, CellProgress, CellRun, Failure, FindFacts};
 use super::super::{Work, words};
 use super::addon::{self, AddOnActions};
 use super::{
-    Actions, Mark, Page, WIDE, bar, cell, makes, mark_line, muted, plain_bar, running_footer,
-    split, tile, toggle,
+    Actions, Mark, Page, WIDE, bar, makes, mark_line, muted, plain_bar, running_footer, split,
+    tile, toggle,
 };
 use crate::images::outlines::OutlineSpec;
 use crate::look;
 use crate::quick::guided::count;
-use crate::quick::guided::reads::view::{
-    ok_line, scrolling_table, table_box, table_row, title, top,
-};
+use crate::quick::guided::fitted::{self, Fitted, Held, col, said};
+use crate::quick::guided::reads::view::{ok_line, table_box, table_row, title, top};
 use crate::quick::guided::view::{bold, column, look_at_note, prose, row, t};
 use crate::quick::single_cell::python::download::decimal_size;
 use crate::quick::view::{field, gp, line, pill, red_button, small_button, stop_button};
@@ -364,26 +363,12 @@ fn time_left(progress: &CellProgress) -> Option<String> {
 
 /// A row per sample: its state, its fields and its cells.
 fn sample_rows(progress: &CellProgress) -> View {
-    let p = gp();
-    const SAMPLE: f32 = 150.0;
-    const STATE: f32 = 140.0;
-    const FIELDS: f32 = 80.0;
-    const CELLS: f32 = 90.0;
-    let head = |s: &str| t(s.to_string()).font_weight(FontWeight::SEMIBOLD);
-    let right = |w: f32, s: Text| {
-        view()
-            .w(px(w))
-            .flex_none()
-            .pr(px(look::GAP_8))
-            .child(s.w_full().text_right())
-    };
-    let mut table = table_box().test_id("find-rows").child(
-        table_row(true, false)
-            .child(cell(Some(SAMPLE), head("Sample")))
-            .child(cell(Some(STATE), head("State")))
-            .child(right(FIELDS, head("Fields")))
-            .child(right(CELLS, head("Cells"))),
-    );
+    let mut table = Fitted::new(vec![
+        col("Sample", 150.0),
+        col("State", 140.0),
+        col("Fields", 80.0).number(),
+        col("Cells", 90.0).number(),
+    ]);
     for (i, r) in progress.samples().iter().enumerate() {
         let (m, state) = match r.state {
             "done" => (Mark::Ok, "Found"),
@@ -406,26 +391,23 @@ fn sample_rows(progress: &CellProgress) -> View {
         } else {
             String::new()
         };
-        let state_text = if r.state == "waiting" {
-            line(state, p.muted)
+        let state = if r.state == "waiting" {
+            fitted::muted(state)
         } else {
-            t(state)
+            said(state)
         };
-        table = table.child(
-            table_row(false, i % 2 == 1)
-                .child(cell(Some(SAMPLE), t(name)))
-                .child(cell(
-                    Some(STATE),
-                    row()
-                        .gap(px(look::GAP_4))
-                        .child(super::mark(m))
-                        .child(state_text),
-                ))
-                .child(right(FIELDS, t(fields)))
-                .child(right(CELLS, t(cells))),
+        let mark = Held::new(super::mark(m), look::icon_small());
+        table.row(
+            table_row(false, i % 2 == 1),
+            vec![
+                said(name),
+                Held::line(vec![mark, state]),
+                said(fields),
+                said(cells),
+            ],
         );
     }
-    scrolling_table(table, SAMPLE + STATE + FIELDS + CELLS)
+    table.draw(table_box().test_id("find-rows"), 0.0)
 }
 
 /// A failure, in its own words, with one way forward (question 506 for the

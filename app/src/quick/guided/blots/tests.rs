@@ -1513,3 +1513,41 @@ fn the_samples_and_the_antibodies_scroll_to_their_last_column() {
         crate::quick::guided::fading_tables::goes_on(&mut app, table);
     }
 }
+
+/// Every step's table, whole at every Interface size with long names
+/// (Juanjose, 2026-12-26).
+#[test]
+fn every_steps_table_cuts_nothing_at_any_size() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut long = long_names();
+    for picture in &mut long.pictures {
+        picture.file = "data/2026-11-20_LNCaP_R1881_blot1_60s.tif".into();
+        (picture.width, picture.height) = (12_288, 10_240);
+    }
+    let table: fn(&mut BlotsGuide) = |g| {
+        g.antibodies = Some(vec![AntibodyRow {
+            protein: "phospho-AR (Ser81)".into(),
+            maker: signal("Cell Signaling Technology".into()),
+            catalogue: signal("07-1375-EMD-100UL".into()),
+            lot: signal("GR3275890-12".into()),
+            rrid: signal("AB_10695057".into()),
+            dilution: signal("1:1000 in 5% BSA".into()),
+        }]);
+    };
+    for (step, tables) in [
+        (
+            GuidedStepId::Blots,
+            vec!["id:blots-pictures", "id:blots-antibodies-table"],
+        ),
+        (GuidedStepId::Samples, vec!["id:blots-samples"]),
+        (GuidedStepId::Normalise, vec!["id:blots-normalised"]),
+    ] {
+        whole_tables::nothing_cut(&tables, || {
+            *SHOW.lock().unwrap() = Some((long.clone(), table, step));
+            let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
+            config.environment.os = nsh_core::platform::Os::MacOs;
+            config.viewport = nsh_core::geometry::size(px(1200.), px(2000.));
+            config
+        });
+    }
+}

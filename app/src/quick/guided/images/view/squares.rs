@@ -11,10 +11,11 @@ use nsh_core::prelude::*;
 
 use super::super::area_facts::{self, AreaFacts, HandCounts, SQUARES, SavedSquare};
 use super::super::words;
-use super::{Actions, Mark, Page, WIDE, cell, cell_text, mark_line, muted, plain_bar};
+use super::{Actions, Mark, Page, WIDE, mark_line, muted, plain_bar};
 use crate::look;
 use crate::quick::guided::count;
-use crate::quick::guided::reads::view::{ok_line, scrolling_table, table_box, table_row, top};
+use crate::quick::guided::fitted::{Column, Fitted, headed, said, tinted};
+use crate::quick::guided::reads::view::{ok_line, table_box, table_row, top};
 use crate::quick::guided::view::{column, row, t};
 use crate::quick::view::{gp, line, small_button};
 use crate::welcome::widgets::Kind;
@@ -161,23 +162,28 @@ fn marker_squares(
 
 /// Placed, not counted: where each square is.
 fn placed_table(page: &Page, a: &Actions, squares: &[SavedSquare]) -> View {
-    let mut table = table_box().test_id("areas-squares-table").child(
-        table_row(true, false)
-            .child(cell(Some(60.0), t("Square")))
-            .child(cell(Some(180.0), t("Field")))
-            .child(cell(Some(140.0), t("Region"))),
-    );
+    let mut table = Fitted::new(vec![
+        plain("Square", 60.0),
+        plain("Field", 180.0),
+        plain("Region", 140.0),
+    ]);
     for (i, s) in squares.iter().enumerate() {
         let open = a.cells.open_square(s);
-        table = table.child(
-            table_row(false, i % 2 == 1)
-                .on_press(move || open())
-                .child(cell(Some(60.0), cell_text(format!("{}", i + 1))))
-                .child(cell(Some(180.0), cell_text(field_name(page, &s.field))))
-                .child(cell(Some(140.0), cell_text(region_name(page, s)))),
+        table.row(
+            table_row(false, i % 2 == 1).on_press(move || open()),
+            vec![
+                said(format!("{}", i + 1)),
+                said(field_name(page, &s.field)),
+                said(region_name(page, s)),
+            ],
         );
     }
-    scrolling_table(table, 380.0)
+    table.draw(table_box().test_id("areas-squares-table"), 0.0)
+}
+
+/// These tables' headings aren't bold.
+fn plain(heading: &str, least: f32) -> Column {
+    headed(said(heading), least)
 }
 
 /// Counted: Sandhill's count beside the hand count in each square.
@@ -188,16 +194,17 @@ fn counted_table(page: &Page, a: &Actions, squares: &[SavedSquare], h: &HandCoun
         .collect::<std::collections::BTreeSet<_>>()
         .len();
     let several = fields > 1;
-    let mut head = table_row(true, false).child(cell(Some(60.0), t("Square")));
+    let mut columns = vec![plain("Square", 60.0)];
     if several {
-        head = head.child(cell(Some(160.0), t("Field")));
+        columns.push(plain("Field", 160.0));
     }
-    head = head
-        .child(cell(Some(120.0), t("Region")))
-        .child(cell(Some(80.0), t("Sandhill")))
-        .child(cell(Some(80.0), t("By hand")))
-        .child(cell(Some(130.0), t("Difference")));
-    let mut table = table_box().test_id("areas-squares-table").child(head);
+    columns.extend([
+        plain("Region", 120.0),
+        plain("Sandhill", 80.0),
+        plain("By hand", 80.0),
+        plain("Difference", 130.0),
+    ]);
+    let mut table = Fitted::new(columns);
     for (i, r) in h.squares.iter().enumerate() {
         let square = squares.iter().find(|s| s.id == r.square);
         let field = square.map(|s| s.field.clone()).unwrap_or_default();
@@ -210,35 +217,24 @@ fn counted_table(page: &Page, a: &Actions, squares: &[SavedSquare], h: &HandCoun
             .clone()
             .or_else(|| square.map(|s| region_name(page, s)))
             .unwrap_or_else(|| "Whole tissue".into());
-        let mut tr = table_row(false, i % 2 == 1)
-            .on_press(move || open())
-            .child(cell(Some(60.0), cell_text(format!("{}", i + 1))));
+        let mut cells = vec![said(format!("{}", i + 1))];
         if several {
-            tr = tr.child(cell(
-                Some(160.0),
-                cell_text(
-                    r.field_name
-                        .clone()
-                        .unwrap_or_else(|| field_name(page, &field)),
-                ),
-            ));
+            let named = r.field_name.clone();
+            cells.push(said(named.unwrap_or_else(|| field_name(page, &field))));
         }
-        let diff = cell_text(difference(r));
-        tr = tr
-            .child(cell(Some(120.0), cell_text(region)))
-            .child(cell(Some(80.0), cell_text(count(r.sandhill))))
-            .child(cell(Some(80.0), cell_text(count(r.by_hand))))
-            .child(cell(
-                Some(130.0),
-                if r.within_15_percent {
-                    diff
-                } else {
-                    diff.text_color(gp().warn)
-                },
-            ));
-        table = table.child(tr);
+        let p = gp();
+        cells.extend([
+            said(region),
+            said(count(r.sandhill)),
+            said(count(r.by_hand)),
+            tinted(
+                difference(r),
+                if r.within_15_percent { p.text } else { p.warn },
+            ),
+        ]);
+        table.row(table_row(false, i % 2 == 1).on_press(move || open()), cells);
     }
-    scrolling_table(table, if several { 630.0 } else { 470.0 })
+    table.draw(table_box().test_id("areas-squares-table"), 0.0)
 }
 
 /// Whether Sandhill is within 15% of the hand count in every square, and

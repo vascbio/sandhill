@@ -10,12 +10,13 @@ use sandhill_proto::{ImageField, ImageProjection, ReadsToolsState};
 use super::super::review::{ReviewActions, ReviewPage, review_view};
 use super::super::{Work, run, sample_groups, words};
 use super::{
-    Actions, Mark, Page, WIDE, bar, card, cell, cell_text, dropdown, mark, mark_line, muted,
-    number_cell, plain_bar, running_footer,
+    Actions, Mark, Page, WIDE, bar, card, dropped, mark, mark_line, muted, plain_bar,
+    running_footer,
 };
 use crate::look;
 use crate::quick::guided::copying::{typed, yes_no};
-use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, tick, title};
+use crate::quick::guided::fitted::{Fitted, Held, col, headed, listed, said, strong};
+use crate::quick::guided::reads::view::{table_box, table_row, tick, title};
 use crate::quick::guided::view::{bold, column, prose, row, t};
 use crate::quick::single_cell::python::download::decimal_size;
 use crate::quick::view::{field, gp, line, pill, red_button, small_button};
@@ -282,11 +283,6 @@ fn after_pixel(page: &Page, make: impl Fn(bool) -> View + 'static) -> View {
     }))
 }
 
-/// The joined table's Field and Sample columns: wide enough for an
-/// ImageXpress plate, well and site.
-const JOINED_FIELD: f32 = 230.0;
-const JOINED_SAMPLE: f32 = 190.0;
-
 /// Channels in separate files (drawn as `f-sep`): how they were joined,
 /// a row per joined field, and Change the Endings… for names Sandhill
 /// doesn't know.
@@ -311,41 +307,29 @@ fn joined_section(page: &Page, a: &Actions) -> Option<View> {
     }
     if !joined.is_empty() {
         const SHOWN: usize = 6;
-        let head = |s: &str| t(s.to_string()).font_weight(FontWeight::SEMIBOLD);
         let confirmed = page.confirmed();
-        let mut b = table_box().child(
-            table_row(true, false)
-                .child(cell(Some(JOINED_FIELD), head("Field")))
-                .child(cell(Some(JOINED_SAMPLE), head("Sample")))
-                .child(cell(None, head("Channel files")))
-                .child(cell(Some(120.0), head("Joined by"))),
-        );
+        let mut b = Fitted::new(vec![
+            col("Field", 230.0),
+            col("Sample", 190.0),
+            col("Channel files", 240.0).grows(),
+            col("Joined by", 120.0),
+        ]);
         for (ix, j) in joined.iter().take(SHOWN).enumerate() {
-            let mut sample = view()
-                .flex_row()
-                .items_center()
-                .gap(px(look::GAP_4))
-                .w_full()
-                .min_w(px(0.0))
-                .child(cell_text(j.field.sample.clone()).min_w(px(0.0)));
+            let mut sample = vec![said(j.field.sample.clone())];
             if !confirmed {
-                sample = sample.child(guess_tag());
+                sample.push(guessed());
             }
-            b = b.child(
-                table_row(false, ix % 2 == 1)
-                    .child(cell(Some(JOINED_FIELD), cell_text(j.field.name.clone())))
-                    .child(cell(Some(JOINED_SAMPLE), sample))
-                    .child(cell(
-                        None,
-                        cell_text(j.files.join(", ")).text_color(p.muted),
-                    ))
-                    .child(cell(Some(120.0), cell_text(j.endings.join(", ")))),
+            b.row(
+                table_row(false, ix % 2 == 1),
+                vec![
+                    said(j.field.name.clone()),
+                    Held::line(sample),
+                    listed(j.files.join(", "), p.muted),
+                    said(j.endings.join(", ")),
+                ],
             );
         }
-        section = section.child(scrolling_table(
-            b,
-            JOINED_FIELD + JOINED_SAMPLE + 240.0 + 120.0,
-        ));
+        section = section.child(b.draw(table_box().test_id("images-joined-table"), 0.0));
         if joined.len() > SHOWN {
             section = section.child(muted(format!(
                 "And {} more; Each field lists every field.",
@@ -629,14 +613,6 @@ fn table(page: &Page, a: &Actions) -> View {
     column().child(pills).child(table)
 }
 
-const USE: f32 = 58.0;
-const SAMPLE: f32 = 178.0;
-const ROLE: f32 = 168.0;
-const FIELDS: f32 = 54.0;
-const SLICES: f32 = 72.0;
-const SIZE: f32 = 76.0;
-const MORE: f32 = 30.0;
-
 /// A row per sample: Use, the name (a guess until confirmed), Role, the
 /// fields, files, slices and size, and its menu.
 fn by_sample(page: &Page, a: &Actions) -> View {
@@ -650,32 +626,22 @@ fn by_sample(page: &Page, a: &Actions) -> View {
     let all_used = groups
         .iter()
         .all(|(_, _, fields)| fields.iter().all(|f| f.exclusion.is_none()));
-    let mut b = table_box().child(
-        table_row(true, false)
-            .child(cell(
-                Some(USE),
-                row()
-                    .gap(px(look::GAP_4))
-                    .child(tick(Some(all_used), false, "Use every sample", |_| {}))
-                    .child(t("Use").font_weight(FontWeight::SEMIBOLD)),
-            ))
-            .child(cell(
-                Some(SAMPLE),
-                t("Sample").font_weight(FontWeight::SEMIBOLD),
-            ))
-            .child(cell(
-                Some(ROLE),
-                t("Role").font_weight(FontWeight::SEMIBOLD),
-            ))
-            .child(number_cell(FIELDS, "Fields").font_weight(FontWeight::SEMIBOLD))
-            .child(cell(None, t("Files").font_weight(FontWeight::SEMIBOLD)))
-            .child(cell(
-                Some(SLICES),
-                t("Slices").font_weight(FontWeight::SEMIBOLD),
-            ))
-            .child(number_cell(SIZE, "Size"))
-            .child(cell(Some(MORE), view())),
-    );
+    let use_all = tick(Some(all_used), false, "Use every sample", |_| {});
+    let mut b = Fitted::new(vec![
+        headed(
+            Held::line(vec![Held::new(use_all, look::icon()), strong("Use")]),
+            58.0,
+        ),
+        col("Sample", 178.0),
+        col("Role", 168.0),
+        col("Fields", 54.0).number(),
+        col("Files", 200.0).grows(),
+        col("Slices", 72.0),
+        headed(said("Size"), 76.0).number(),
+        headed(Held::nothing(), 30.0),
+    ]);
+    // The names whole in their fields.
+    let name_w = look::columns::field(draft.rows.iter().map(|r| r.name.get_untracked()), 112.0);
     for (ix, row_draft) in draft.rows.iter().enumerate() {
         let fields: Vec<&ImageField> = row_draft
             .fields
@@ -700,70 +666,56 @@ fn by_sample(page: &Page, a: &Actions) -> View {
         let open = a.open_field.clone();
         let first = fields.first().map(|f| f.id.clone());
         let slices = words::span(fields.iter().map(|f| f.slices)).unwrap_or_default();
-        let mut name = view()
-            .flex_row()
-            .items_center()
-            .gap(px(look::GAP_4))
-            .child(
-                field(row_draft.name, "Sample")
-                    .w(px(112.0))
-                    .test_id(&format!("images-sample-{ix}")),
-            )
-            .child(typed(row_draft.name));
+        let name = field(row_draft.name, "Sample")
+            .w(px(name_w))
+            .test_id(&format!("images-sample-{ix}"));
+        let mut name = vec![Held::new(name, name_w).and(typed(row_draft.name))];
         if !confirmed {
-            name = name.child(guess_tag());
+            name.push(guessed());
         }
-        let row_view = table_row(false, ix % 2 == 1)
-            .child(
-                cell(
-                    Some(USE),
-                    tick(Some(used), !busy, "Use this sample", move |on| {
-                        use_sample(ix, on)
-                    }),
-                )
-                .child(yes_no(used)),
-            )
-            .child(cell(Some(SAMPLE), name))
-            .child(cell(
-                Some(ROLE),
-                dropdown(
+        let use_it = tick(Some(used), !busy, "Use this sample", move |on| {
+            use_sample(ix, on)
+        });
+        let look_at = view()
+            .role(AccessibilityRole::Button)
+            .label("Look at the fields".to_string())
+            .test_id(&format!("images-look-{ix}"))
+            .on_press(move || {
+                if let Some(id) = &first {
+                    open(id.clone());
+                }
+            })
+            .child(crate::icons::icon("more", look::icon, p.muted));
+        let row = table_row(false, ix % 2 == 1);
+        b.row(
+            if used { row } else { row.opacity(0.55) },
+            vec![
+                Held::new(use_it, look::icon()).and(yes_no(used)),
+                Held::line(name),
+                dropped(
                     words::role_label(role_now),
                     150.0,
                     &format!("images-role-{ix}"),
                     roles,
                 ),
-            ))
-            .child(number_cell(FIELDS, fields.len().to_string()))
-            .child(cell(
-                None,
-                cell_text(words::files_cell(&fields)).text_color(p.muted),
-            ))
-            .child(cell(Some(SLICES), cell_text(slices)))
-            .child(number_cell(SIZE, decimal_size(words::row_bytes(&fields))))
-            .child(cell(
-                Some(MORE),
-                view()
-                    .role(AccessibilityRole::Button)
-                    .label("Look at the fields".to_string())
-                    .test_id(&format!("images-look-{ix}"))
-                    .on_press(move || {
-                        if let Some(id) = &first {
-                            open(id.clone());
-                        }
-                    })
-                    .child(crate::icons::icon("more", look::icon, p.muted)),
-            ));
-        b = b.child(if used {
-            row_view
-        } else {
-            row_view.opacity(0.55)
-        });
+                said(fields.len().to_string()),
+                listed(words::files_cell(&fields), p.muted),
+                said(slices),
+                said(decimal_size(words::row_bytes(&fields))),
+                Held::new(look_at, look::icon()),
+            ],
+        );
     }
-    scrolling_table(
-        b,
-        USE + SAMPLE + ROLE + FIELDS + 200.0 + SLICES + SIZE + MORE,
-    )
+    b.draw(table_box().test_id("images-by-sample-table"), 0.0)
 }
+
+fn guessed() -> Held {
+    let face = look::columns::Face::sized(GUESS).weight(600);
+    Held::new(guess_tag(), face.width("Guess").ceil() + 8.0)
+}
+
+/// The tag's text size.
+const GUESS: f32 = 10.0;
 
 fn guess_tag() -> View {
     let p = gp();
@@ -775,7 +727,7 @@ fn guess_tag() -> View {
         .child(
             text("Guess")
                 .select_none()
-                .text_size(px(10.0))
+                .text_size(px(GUESS))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.muted),
         )
@@ -784,19 +736,17 @@ fn guess_tag() -> View {
 /// Each field, as fields.tsv keeps them.
 fn each_field(page: &Page) -> View {
     let p = gp();
-    let head = |s: &str| t(s.to_string()).font_weight(FontWeight::SEMIBOLD);
-    let mut b = table_box().child(
-        table_row(true, false)
-            .child(cell(None, head("File")))
-            .child(cell(Some(62.0), head("Series")))
-            .child(cell(Some(96.0), head("Sample")))
-            .child(cell(Some(72.0), head("Channels")))
-            .child(cell(Some(56.0), head("Slices")))
-            .child(cell(Some(100.0), head("Pixels")))
-            .child(cell(Some(96.0), head("µm per pixel")))
-            .child(cell(Some(58.0), head("Bits")))
-            .child(number_cell(70.0, "Size")),
-    );
+    let mut b = Fitted::new(vec![
+        col("File", 200.0),
+        col("Series", 62.0),
+        col("Sample", 96.0),
+        col("Channels", 72.0),
+        col("Slices", 56.0),
+        col("Pixels", 100.0),
+        col("µm per pixel", 96.0),
+        col("Bits", 58.0),
+        headed(said("Size"), 70.0).number(),
+    ]);
     let series_count = |file: &str| {
         page.imaging
             .fields
@@ -815,30 +765,28 @@ fn each_field(page: &Page) -> View {
             .first()
             .map(|c| format!("{}-bit", c.bit_depth.unwrap_or(c.stored_bits)))
             .unwrap_or_default();
-        let r = table_row(false, ix % 2 == 1)
-            .child(cell(None, cell_text(words::file_name(&file).to_string())))
-            .child(cell(
-                Some(62.0),
-                cell_text(format!("{series} of {}", series_count(&file).max(1))),
-            ))
-            .child(cell(Some(96.0), cell_text(f.sample.clone())))
-            .child(cell(Some(72.0), cell_text(f.channels.len().to_string())))
-            .child(cell(Some(56.0), cell_text(f.slices.to_string())))
-            .child(cell(
-                Some(100.0),
-                cell_text(format!("{} × {}", f.width, f.height)),
-            ))
-            .child(cell(Some(96.0), cell_text(um)))
-            .child(cell(Some(58.0), cell_text(bits)))
-            .child(number_cell(70.0, decimal_size(f.bytes)));
-        b = b.child(if f.exclusion.is_some() {
-            r.opacity(0.55)
-        } else {
-            r
-        });
+        let row = table_row(false, ix % 2 == 1);
+        b.row(
+            if f.exclusion.is_some() {
+                row.opacity(0.55)
+            } else {
+                row
+            },
+            vec![
+                said(words::file_name(&file)),
+                said(format!("{series} of {}", series_count(&file).max(1))),
+                said(f.sample.clone()),
+                said(f.channels.len().to_string()),
+                said(f.slices.to_string()),
+                said(format!("{} × {}", f.width, f.height)),
+                said(um),
+                said(bits),
+                said(decimal_size(f.bytes)),
+            ],
+        );
     }
     column()
-        .child(scrolling_table(b, 200.0 + 62.0 + 96.0 + 72.0 + 56.0 + 100.0 + 96.0 + 58.0 + 70.0))
+        .child(b.draw(table_box().test_id("images-each-field-table"), 0.0))
         .child(line(
             "fields.tsv in results/images holds the same, a row per field, with each file’s SHA-256 and every setting read.",
             p.muted,

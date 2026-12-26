@@ -2599,6 +2599,11 @@ pub fn tab(label: &str, picked: bool) -> View {
     tab_with_icon(label, picked, None)
 }
 
+/// How wide a [`tab`] is with `label` whole.
+pub fn tab_width(label: &str) -> f32 {
+    columns::Face::sized(self::label()).width(label).ceil() + 2.0 * TAB_PAD
+}
+
 /// A tab led by an icon (a document's, in the title bar).
 pub fn tab_with_icon(label: &str, picked: bool, lead: Option<AnyElement>) -> View {
     tab_as(label, picked, lead, None, true)

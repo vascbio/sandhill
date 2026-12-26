@@ -22,9 +22,8 @@ use super::{Actions, Mark, Page, WIDE, bar, mark_line, muted, split, tile};
 use crate::images::outlines::OutlineSpec;
 use crate::look;
 use crate::quick::guided::count;
-use crate::quick::guided::reads::view::{
-    numeric_cell, ok_line, scrolling_table, table_box, table_row, title,
-};
+use crate::quick::guided::fitted::{Fitted, col, said};
+use crate::quick::guided::reads::view::{ok_line, table_box, table_row, title};
 use crate::quick::guided::view::{bold, column, look_at_note, prose, row, t};
 use crate::quick::view::{field, gp, line, pill, small_button};
 use crate::welcome::widgets::Kind;
@@ -761,16 +760,11 @@ pub fn shares_table(page: &Page, saved: &PositiveFacts) -> Option<View> {
     };
     let group_head = s.group_factor.clone();
     // Narrow enough that a marker pair and both fit beside the checks.
-    let (sample_w, group_w, cells_w, share_w) = (96.0, 72.0, 64.0, 108.0);
-    let mut head = table_row(true, false).child(super::cell(Some(sample_w), bold("Sample")));
-    if let Some(g) = &group_head {
-        head = head.child(super::cell(Some(group_w), bold(g.clone())));
-    }
-    head = head.child(numeric_cell(cells_w, bold("Cells")));
-    for (_, label) in &measures {
-        head = head.child(numeric_cell(share_w, bold(label.clone())));
-    }
-    let mut table = table_box().test_id("positive-shares").child(head);
+    let mut columns = vec![col("Sample", 96.0)];
+    columns.extend(group_head.as_ref().map(|g| col(g, 72.0)));
+    columns.push(col("Cells", 64.0).number());
+    columns.extend((measures.iter()).map(|(_, label)| col(label, 108.0).number()));
+    let mut table = Fitted::new(columns);
     for (i, sample) in samples.iter().enumerate() {
         let of = |id: &str| {
             shares
@@ -784,35 +778,22 @@ pub fn shares_table(page: &Page, saved: &PositiveFacts) -> Option<View> {
             .find_map(|(id, _)| of(id))
             .map(|x| count(x.denominator))
             .unwrap_or_else(|| "—".into());
-        let mut r = table_row(false, i % 2 == 1).child(super::cell(
-            Some(sample_w),
-            super::cell_text(sample.clone()),
-        ));
+        let mut row = vec![said(sample.clone())];
         if group_head.is_some() {
-            r = r.child(super::cell(
-                Some(group_w),
-                super::cell_text(group_of(sample).unwrap_or_default()),
-            ));
+            row.push(said(group_of(sample).unwrap_or_default()));
         }
-        r = r.child(numeric_cell(cells_w, t(cells)));
+        row.push(said(cells));
         for (id, _) in &measures {
-            let v = of(id)
-                .and_then(|x| x.share)
-                .map(pct)
-                .unwrap_or_else(|| "—".into());
-            r = r.child(numeric_cell(share_w, t(v)));
+            let share = of(id).and_then(|x| x.share).map(pct);
+            row.push(said(share.unwrap_or_else(|| "—".into())));
         }
-        table = table.child(r);
+        table.row(table_row(false, i % 2 == 1), row);
     }
-    let width = sample_w
-        + if group_head.is_some() { group_w } else { 0.0 }
-        + cells_w
-        + share_w * measures.len() as f32;
     Some(
         column()
             .gap(px(look::GAP_4))
             .child(t("Each sample").font_weight(FontWeight::MEDIUM))
-            .child(scrolling_table(table, width)),
+            .child(table.draw(table_box().test_id("positive-shares"), 0.0)),
     )
 }
 

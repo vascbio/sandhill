@@ -18,6 +18,7 @@ pub mod carried;
 pub(crate) mod copying;
 pub mod design;
 pub mod figure_options;
+pub(crate) mod fitted;
 pub mod images;
 pub mod links;
 pub mod qpcr;

@@ -19,12 +19,13 @@ use super::super::area_facts::{self, Calibration};
 use super::super::areas::Correction;
 use super::super::words;
 use super::lines::pct;
-use super::{Actions, Mark, Page, WIDE, cell, mark_line, muted, number_cell, swatch};
+use super::{Actions, Mark, Page, SWATCH, WIDE, mark_line, muted, swatch};
 use crate::look;
-use crate::quick::guided::reads::view::{ok_line, scrolling_table, table_box, table_row};
+use crate::quick::guided::fitted::{self, Fitted, Held, col, headed, said, strong};
+use crate::quick::guided::reads::view::{ok_line, table_box, table_row};
 use crate::quick::guided::view::{bold, column, row, t};
 use crate::quick::view::{gp, line, pill, red_button, small_button};
-use crate::welcome::widgets::Kind;
+use crate::welcome::widgets::{self, Kind};
 
 /// The corrections asked for so far.
 pub fn calibration(page: &Page) -> Option<Calibration> {
@@ -662,16 +663,11 @@ fn references(page: &Page) -> BTreeMap<String, sandhill_proto::ImageFlatReferenc
 /// Each channel's bright and dark pictures, each chosen on the analysis's
 /// device (question 535).
 fn own_pictures(page: &Page, a: &Actions) -> View {
-    let p = gp();
-    const CHANNEL: f32 = 130.0;
-    const PICTURE: f32 = 230.0;
-    let heading = |s: &str| t(s.to_string()).font_weight(FontWeight::SEMIBOLD);
-    let mut b = table_box().child(
-        table_row(true, false)
-            .child(cell(Some(CHANNEL), heading("Channel")))
-            .child(cell(Some(PICTURE), heading("Bright slide")))
-            .child(cell(Some(PICTURE), heading("Dark picture"))),
-    );
+    let mut b = Fitted::new(vec![
+        col("Channel", 130.0),
+        col("Bright slide", 230.0),
+        col("Dark picture", 230.0),
+    ]);
     let name = |path: &Option<String>| -> Option<String> {
         path.as_deref()
             .map(|p| p.rsplit('/').next().unwrap_or(p).to_string())
@@ -682,40 +678,35 @@ fn own_pictures(page: &Page, a: &Actions) -> View {
         }
         let c = i as u32;
         let chosen = page.g.areas.flat_refs.get(&c).cloned().unwrap_or_default();
-        let picture = |path: Option<String>, bright: bool| -> View {
+        let picture = |path: Option<String>, bright: bool| -> Held {
             let pick = a.cells.act(move |wb| wb.images_area_flat_pick(c, bright));
             let label = if path.is_some() {
                 "Change…"
             } else {
                 "Choose…"
             };
-            row()
-                .child(
-                    line(path.unwrap_or_else(|| "Estimated".into()), p.muted)
-                        .flex_1()
-                        .min_w(px(0.0)),
-                )
-                .child(
-                    small_button(label, Kind::Plain, true, move || pick())
-                        .select_none()
-                        .test_id(if bright {
-                            "quality-flat-bright"
-                        } else {
-                            "quality-flat-dark"
-                        }),
-                )
+            let button = small_button(label, Kind::Plain, true, move || pick())
+                .select_none()
+                .test_id(if bright {
+                    "quality-flat-bright"
+                } else {
+                    "quality-flat-dark"
+                });
+            Held::line(vec![
+                fitted::muted(path.unwrap_or_else(|| "Estimated".into())),
+                Held::new(button, widgets::row_button_width(label)),
+            ])
         };
-        b = b.child(
-            table_row(false, i % 2 == 1)
-                .child(cell(
-                    Some(CHANNEL),
-                    row()
-                        .gap(px(look::GAP_4))
-                        .child(swatch(colour(page, c)))
-                        .child(t(label(page, c))),
-                ))
-                .child(cell(Some(PICTURE), picture(name(&chosen.bright), true)))
-                .child(cell(Some(PICTURE), picture(name(&chosen.dark), false))),
+        b.row(
+            table_row(false, i % 2 == 1),
+            vec![
+                Held::line(vec![
+                    Held::new(swatch(colour(page, c)), SWATCH),
+                    said(label(page, c)),
+                ]),
+                picture(name(&chosen.bright), true),
+                picture(name(&chosen.dark), false),
+            ],
         );
     }
     let half: Vec<String> = page
@@ -728,7 +719,7 @@ fn own_pictures(page: &Page, a: &Actions) -> View {
         .collect();
     let mut v = column()
         .gap(px(look::GAP_4))
-        .child(scrolling_table(b, CHANNEL + 2.0 * PICTURE));
+        .child(b.draw(table_box().test_id("quality-flat-table"), 0.0));
     if !half.is_empty() {
         v = v.child(mark_line(
             Mark::Warn,
@@ -788,17 +779,12 @@ fn bleed_card(page: &Page, a: &Actions) -> View {
         a,
     ));
     // Control | Its marker | Seen in each other marker's channel.
-    const CONTROL: f32 = 200.0;
-    const DYE: f32 = 130.0;
-    const SEEN: f32 = 130.0;
-    let head = |s: String| t(s).font_weight(FontWeight::SEMIBOLD);
-    let mut header = table_row(true, false)
-        .child(cell(Some(CONTROL), head("Control".into())))
-        .child(cell(Some(DYE), head("Its marker".into())));
-    for m in &markers {
-        header = header.child(number_cell(SEEN, format!("Seen in {}’s", label(page, *m))));
-    }
-    let mut b = table_box().child(header);
+    let mut columns = vec![col("Control", 200.0), col("Its marker", 130.0)];
+    columns.extend(markers.iter().map(|m| {
+        let seen = format!("Seen in {}’s", label(page, *m));
+        headed(said(seen), 130.0).number()
+    }));
+    let mut b = Fitted::new(columns);
     let stains = stains(page);
     let pairs = cal
         .as_ref()
@@ -820,19 +806,11 @@ fn bleed_card(page: &Page, a: &Actions) -> View {
                 )
             })
             .collect();
-        let mut r = table_row(false, i % 2 == 1)
-            .child(cell(Some(CONTROL), super::cell_text(place)))
-            .child(cell(
-                Some(DYE),
-                super::dropdown(
-                    &stained
-                        .map(|s| label(page, s))
-                        .unwrap_or_else(|| "Choose".into()),
-                    116.0,
-                    &format!("quality-stain-{i}"),
-                    choices,
-                ),
-            ));
+        let dye = stained.map_or_else(|| "Choose".into(), |s| label(page, s));
+        let mut row = vec![
+            said(place),
+            super::dropped(&dye, 116.0, &format!("quality-stain-{i}"), choices),
+        ];
         for m in &markers {
             let seen = if Some(*m) == *stained {
                 "—".to_string()
@@ -848,14 +826,11 @@ fn bleed_card(page: &Page, a: &Actions) -> View {
                     .map(pct)
                     .unwrap_or_else(|| "—".into())
             };
-            r = r.child(number_cell(SEEN, seen));
+            row.push(said(seen));
         }
-        b = b.child(r);
+        b.row(table_row(false, i % 2 == 1), row);
     }
-    v = v.child(scrolling_table(
-        b,
-        CONTROL + DYE + SEEN * markers.len() as f32,
-    ));
+    v = v.child(b.draw(table_box().test_id("quality-stains"), 0.0));
     let flagged: Vec<_> = pairs.iter().filter(|p| p.suggested()).collect();
     for pr in &flagged {
         v = v.child(mark_line(
@@ -1046,18 +1021,12 @@ pub fn regions_box(page: &Page, a: &Actions) -> View {
         Some((_, Ok(t))) => Some(t),
         _ => None,
     };
-    const NAME: f32 = 150.0;
-    const WHERE: f32 = 150.0;
-    const TISSUE: f32 = 100.0;
-    const FROM: f32 = 200.0;
-    let head = |s: &str| t(s.to_string()).font_weight(FontWeight::SEMIBOLD);
-    let mut b = table_box().child(
-        table_row(true, false)
-            .child(cell(Some(NAME), head("Region")))
-            .child(cell(Some(WHERE), head("Where")))
-            .child(number_cell(TISSUE, "Tissue"))
-            .child(cell(Some(FROM), head("From"))),
-    );
+    let mut b = Fitted::new(vec![
+        col("Region", 150.0),
+        col("Where", 150.0),
+        headed(said("Tissue"), 100.0).number(),
+        col("From", 200.0),
+    ]);
     for (i, (n, exclude)) in names.iter().enumerate() {
         let of: Vec<_> = regions
             .iter()
@@ -1073,18 +1042,17 @@ pub fn regions_box(page: &Page, a: &Actions) -> View {
             .and_then(|t| t.by_region.iter().find(|(name, _)| name == n))
             .map(|(_, s)| format!("{} mm²", words::number(s.tissue_um2 / 1e6, 2)))
             .unwrap_or_else(|| "—".into());
-        b = b.child(
-            table_row(false, i % 2 == 1)
-                .child(cell(Some(NAME), bold(n.clone())))
-                .child(cell(
-                    Some(WHERE),
-                    super::cell_text(words::n(fields, "field", "fields")),
-                ))
-                .child(number_cell(TISSUE, mm2))
-                .child(cell(Some(FROM), line(from, p.muted))),
+        b.row(
+            table_row(false, i % 2 == 1),
+            vec![
+                strong(n.clone()),
+                said(words::n(fields, "field", "fields")),
+                said(mm2),
+                fitted::muted(from),
+            ],
         );
     }
-    v.child(scrolling_table(b, NAME + WHERE + TISSUE + FROM))
+    v.child(b.draw(table_box().test_id("quality-regions"), 0.0))
         .child(muted(
             "Regions only split the numbers; they never move a line. Changing one puts the numbers for each region out of date, not the lines.",
         ))

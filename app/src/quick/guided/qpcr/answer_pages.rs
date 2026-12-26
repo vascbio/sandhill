@@ -15,10 +15,11 @@ use super::answer::stability_skipped;
 use super::pages::Page;
 use crate::look;
 use crate::quick::guided::copying::yes_no;
+use crate::quick::guided::fitted::{Fitted, Held, col, said, tinted};
 use crate::quick::guided::images::view::{
-    Act, Do, Mark, bar, card, cell, cell_text, comparisons_table, dropdown, mark_line, muted, split,
+    Act, Do, Mark, bar, card, comparisons_table, dropdown, mark_line, muted, split,
 };
-use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, tick, title};
+use crate::quick::guided::reads::view::{table_box, table_row, tick, title};
 use crate::quick::guided::view::{bold, column, look_at_note, prose, row, t};
 use crate::quick::guided::{finished, step};
 use crate::quick::view::{gp, line, pill, small_button};
@@ -258,70 +259,48 @@ pub fn references_body(page: &Page, d: &Do, figures: Option<View>, drawing: bool
         }
         seen
     };
-    let mut header = table_row(true, false)
-        .child(cell(Some(150.0), bold("Reference gene")))
-        .child(cell(Some(90.0), bold("Mean Cq").text_right()));
-    for group in &others {
-        header = header.child(cell(
-            Some(140.0),
-            bold(format!("Shift with {group}")).text_right(),
-        ));
-    }
-    header = header
-        .child(cell(Some(110.0), bold("Stability (M)").text_right()))
-        .child(cell(Some(50.0), bold("Use")));
-    let mut table = table_box()
-        .test_id("qpcr-references")
-        .w_full()
-        .max_w(px(1100.0))
-        .child(header);
+    let mut columns = vec![
+        col("Reference gene", 150.0).grows(),
+        col("Mean Cq", 90.0).number(),
+    ];
+    columns
+        .extend((others.iter()).map(|group| col(&format!("Shift with {group}"), 140.0).number()));
+    columns.extend([col("Stability (M)", 110.0).number(), col("Use", 50.0)]);
+    let mut table = Fitted::new(columns);
     for (i, g) in r.genes.iter().enumerate() {
-        let mut line_row = table_row(false, i % 2 == 1)
-            .test_id(&format!("qpcr-reference-{i}"))
-            .child(cell(Some(150.0), cell_text(g.gene.clone())))
-            .child(cell(
-                Some(90.0),
-                cell_text(g.mean_cq.map_or_else(|| "–".into(), |c| qpcr_half_up(c, 2)))
-                    .text_right(),
-            ));
+        let mut cells = vec![
+            said(g.gene.clone()),
+            said(g.mean_cq.map_or_else(|| "–".into(), |c| qpcr_half_up(c, 2))),
+        ];
         for group in &others {
             let shift = g.shifts.iter().find(|(n, _)| n == group).map(|s| s.1);
-            let text = cell_text(shift.map_or_else(|| "–".into(), signed)).text_right();
-            let text = if shift.is_some_and(|s| s.abs() > 0.5) {
-                text.text_color(p.warn)
-            } else {
-                text
+            let colour = match shift {
+                Some(shift) if shift.abs() > 0.5 => p.warn,
+                _ => p.text,
             };
-            line_row = line_row.child(cell(Some(140.0), text));
+            cells.push(tinted(shift.map_or_else(|| "–".into(), signed), colour));
         }
         let gene = g.gene.clone();
         let use_it = d.act(move |wb| wb.qpcr_reference_use(gene.clone(), true));
         let gene = g.gene.clone();
         let drop_it = d.act(move |wb| wb.qpcr_reference_use(gene.clone(), false));
-        line_row = line_row
-            .child(cell(
-                Some(110.0),
-                cell_text(g.m.map_or_else(|| "–".into(), |m| qpcr_half_up(m, 2))).text_right(),
-            ))
-            .child(
-                cell(
-                    Some(50.0),
-                    tick(
-                        Some(g.used),
-                        !page.g.sending,
-                        &format!("Use {}", g.gene),
-                        move |on| {
-                            if on { use_it() } else { drop_it() }
-                        },
-                    )
-                    .test_id(&format!("qpcr-reference-use-{i}")),
-                )
-                .child(yes_no(g.used)),
-            );
-        table = table.child(line_row);
+        let used = tick(
+            Some(g.used),
+            !page.g.sending,
+            &format!("Use {}", g.gene),
+            move |on| {
+                if on { use_it() } else { drop_it() }
+            },
+        )
+        .test_id(&format!("qpcr-reference-use-{i}"));
+        cells.push(said(g.m.map_or_else(|| "–".into(), |m| qpcr_half_up(m, 2))));
+        cells.push(Held::new(used, look::icon()).and(yes_no(g.used)));
+        table.row(
+            table_row(false, i % 2 == 1).test_id(&format!("qpcr-reference-{i}")),
+            cells,
+        );
     }
-    let columns = 400.0 + 140.0 * others.len() as f32;
-    results = results.child(scrolling_table(table, columns));
+    results = results.child(table.draw(table_box().test_id("qpcr-references"), 1100.0));
     if r.genes.len() >= 2 {
         results = results.child(muted(format!(
             "Shift: how far the gene’s Cq moves between {reference} and the group, measured against the other {} reference {}, in cycles.",

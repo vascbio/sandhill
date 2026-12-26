@@ -18,11 +18,12 @@ use super::super::cells_words as cw;
 use super::super::facts::{self, Bleed, CellRun, CheckFacts};
 use super::super::words;
 use super::find::{find_again_bar, low_fields};
-use super::{Actions, Mark, Page, WIDE, bar, cell, mark, muted, tile, toggle};
+use super::{Actions, Mark, Page, WIDE, bar, mark, muted, tile, toggle};
 use crate::images::outlines::OutlineSpec;
 use crate::look;
 use crate::quick::guided::count;
-use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, title, top};
+use crate::quick::guided::fitted::{Fitted, col, said};
+use crate::quick::guided::reads::view::{table_box, table_row, title, top};
 use crate::quick::guided::view::{bold, column, prose, row, t};
 use crate::quick::view::{gp, line, red_button, small_button};
 use crate::welcome::widgets::Kind;
@@ -509,37 +510,17 @@ fn bleed_detail(check: &CheckFacts) -> View {
         } else {
             "The pair".into()
         };
-        const SAMPLE: f32 = 150.0;
-        const VALUE: f32 = 140.0;
-        let head = |s: String| t(s).font_weight(FontWeight::SEMIBOLD);
-        let mut table = table_box().child(
-            table_row(true, false)
-                .child(cell(Some(SAMPLE), head("Sample".into())))
-                .child(
-                    view()
-                        .w(px(VALUE))
-                        .flex_none()
-                        .pr(px(look::GAP_8))
-                        .child(head(name.clone()).w_full().text_right()),
-                ),
-        );
+        let mut table = Fitted::new(vec![col("Sample", 150.0), col(&name, 140.0).number()]);
         for (i, (sample, value)) in pair.by_sample.iter().enumerate() {
-            table = table.child(
-                table_row(false, i % 2 == 1)
-                    .child(cell(Some(SAMPLE), t(sample.clone())))
-                    .child(
-                        view()
-                            .w(px(VALUE))
-                            .flex_none()
-                            .pr(px(look::GAP_8))
-                            .child(t(format!("{value:.2}")).w_full().text_right()),
-                    ),
+            table.row(
+                table_row(false, i % 2 == 1),
+                vec![said(sample.clone()), said(format!("{value:.2}"))],
             );
         }
         let second = pair.markers.get(1).cloned().unwrap_or_default();
         v = v
             .child(super::mark_line(Mark::Warn, bleed_line(pair), true))
-            .child(scrolling_table(table, SAMPLE + VALUE))
+            .child(table.draw(table_box().test_id("check-bleed-table"), 0.0))
             .child(muted(
                 "Each cell’s brightness in two channels, after background. Markers that sit in different places shouldn’t rise together in every cell of every sample. Single-stained controls would settle it; correcting from them comes in the next version.",
             ))

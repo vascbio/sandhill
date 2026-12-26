@@ -258,8 +258,12 @@ pub fn normalise_body(page: &Page, d: &Do, step: &GuidedStep, figures: Option<Vi
         numeric_column_width(heading, words.iter().map(String::as_str)).max(drawn)
     };
     let each = |words: &dyn Fn(&BlotNormalised) -> String| rows.iter().map(|r| words(r)).collect();
-    let membrane_w = if several { 70.0 } else { 0.0 };
-    let lane_w = 44.0;
+    let membrane_w = if several {
+        fits(70.0, "Membrane", each(&|r| r.membrane.to_string()))
+    } else {
+        0.0
+    };
+    let lane_w = fits(44.0, "Lane", each(&|r| (r.lane + 1).to_string()));
     let sample_w = fits(96.0, "Sample", each(&|r| r.sample.clone()));
     // The dot and its gap come before a group's name.
     let group_w = fits(96.0, "Group", each(&|r| r.group.clone())) + look::BUSY_DOT + look::GAP_4;
@@ -285,7 +289,11 @@ pub fn normalise_body(page: &Page, d: &Do, step: &GuidedStep, figures: Option<Vi
     if let Some(folds) = &folds {
         header = header.child(cell(Some(fold_w), bold(folds.clone()).text_right()));
     }
-    let mut table = table_box().w_full().max_w(px(1100.0)).child(header);
+    let mut table = table_box()
+        .w_full()
+        .max_w(px(1100.0))
+        .test_id("blots-normalised")
+        .child(header);
     for (i, r) in rows.iter().enumerate() {
         let mut line_row = table_row(false, i % 2 == 1).test_id(&format!("blots-normalised-{i}"));
         if several {

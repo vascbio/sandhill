@@ -23,7 +23,7 @@ fn ready(a: &mut GuidedAnalysis) {
     }
 }
 
-fn step(a: &mut GuidedAnalysis, id: GuidedStepId) -> &mut sandhill_proto::GuidedStep {
+pub(super) fn step(a: &mut GuidedAnalysis, id: GuidedStepId) -> &mut sandhill_proto::GuidedStep {
     a.steps.iter_mut().find(|s| s.id == id).unwrap()
 }
 
@@ -445,7 +445,7 @@ fn channels_say_what_each_marker_is_measured_as() {
 
 /// Cells found in every sample field, with fixes, a region and a pair
 /// rising together.
-fn checked() -> GuidedAnalysis {
+pub(super) fn checked() -> GuidedAnalysis {
     let i = imaging();
     let mut a = analysis(&i, true);
     ready(&mut a);
@@ -625,7 +625,7 @@ fn histogram(peak: usize) -> super::super::facts::Histogram {
     }
 }
 
-fn marker_line(
+pub(super) fn marker_line(
     channel: u32,
     label: &str,
     method: &str,
@@ -654,7 +654,7 @@ fn histogram_json(peak: usize) -> serde_json::Value {
 }
 
 /// Cells checked, so Positive cells opens.
-fn lines_ready() -> GuidedAnalysis {
+pub(super) fn lines_ready() -> GuidedAnalysis {
     let mut a = checked();
     step(&mut a, GuidedStepId::CheckCells).status = GuidedStatus::Done;
     a
@@ -1003,7 +1003,7 @@ fn saved_lines_show_the_shares_and_the_double_positive() {
 }
 
 /// Lines saved, so Compare groups opens.
-fn compared_ready() -> GuidedAnalysis {
+pub(super) fn compared_ready() -> GuidedAnalysis {
     let mut a = lines_ready();
     let s = step(&mut a, GuidedStepId::PositiveCells);
     s.status = GuidedStatus::Done;
@@ -1967,7 +1967,7 @@ fn the_report_offers_vessel_outlines_and_the_html() {
 
 /// Measured vessels on a field 2,000 pixels (620 µm) across, with five
 /// squares placed on it.
-fn squares_ready(counted: bool) -> (GuidedImaging, GuidedAnalysis) {
+pub(super) fn squares_ready(counted: bool) -> (GuidedImaging, GuidedAnalysis) {
     let mut i = imaging();
     i.quality = Some(super::quality());
     i.fields[0].width = 2000;
@@ -2069,18 +2069,10 @@ fn counting_vessels_by_hand_shows_one_square_at_a_time() {
     assert!(!texts.iter().any(|t| t == "By hand"), "{texts:?}");
 }
 
-#[test]
-fn the_rail_says_cell_finding_is_being_added() {
-    use super::super::view::{self as pages, Page};
-    let i = imaging();
-    let mut a = analysis(&i, true);
-    ready(&mut a);
-    let mut g = ImagesGuide {
-        imaging: Some(i.clone()),
-        ..ImagesGuide::default()
-    };
+/// The Guide at `work`, as while its job runs.
+pub(super) fn at_work(g: &mut ImagesGuide, work: super::super::Work) {
     g.running = Some(super::super::Running {
-        work: super::super::Work::Tools,
+        work,
         job: crate::welcome::install_job::Job::new(
             serde_json::from_value(json!({
                 "id": "j1", "kind": "job", "title": "Add cell finding", "cwd": "/",
@@ -2094,6 +2086,19 @@ fn the_rail_says_cell_finding_is_being_added() {
         stop_asked: false,
         stopped: false,
     });
+}
+
+#[test]
+fn the_rail_says_cell_finding_is_being_added() {
+    use super::super::view::{self as pages, Page};
+    let i = imaging();
+    let mut a = analysis(&i, true);
+    ready(&mut a);
+    let mut g = ImagesGuide {
+        imaging: Some(i.clone()),
+        ..ImagesGuide::default()
+    };
+    at_work(&mut g, super::super::Work::Tools);
     g.cells.after_tools = Some(super::super::cells::AfterTools::Find);
     let page = Page {
         analysis: &a,

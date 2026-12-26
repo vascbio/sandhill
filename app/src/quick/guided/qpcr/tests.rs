@@ -492,8 +492,8 @@ fn selected_wells_offer_another_target_with_the_guess() {
     assert!(has("The plates are read. Continue to the targets."));
 }
 
-#[test]
-fn a_table_with_a_column_for_each_replicate_asks_what_they_are() {
+/// A table of Cq with a column for each experiment, not confirmed yet.
+fn by_experiment() -> GuidedQpcr {
     let mut qpcr = swapped_record();
     let guess = QpcrTableAnswer {
         plate: "data/qPCR_by_experiment.csv".into(),
@@ -543,6 +543,12 @@ fn a_table_with_a_column_for_each_replicate_asks_what_they_are() {
         notes: Vec::new(),
     }];
     qpcr.waiting = vec!["Confirm how qPCR_by_experiment.csv is laid out.".into()];
+    qpcr
+}
+
+#[test]
+fn a_table_with_a_column_for_each_replicate_asks_what_they_are() {
+    let qpcr = by_experiment();
     let texts = texts(qpcr, |_| {}, GuidedStepId::Plates, "id:qpcr-replicates-ask");
     let has = |s: &str| texts.iter().any(|t| t.contains(s));
     assert!(has("This file is a table, not a machine’s export."));
@@ -1317,5 +1323,124 @@ fn a_table_scrolled_to_its_last_column_stays_there_when_pressed() {
     assert_eq!(
         crate::quick::guided::fading_tables::edges(&app, table),
         (1.0, 0.0)
+    );
+}
+
+/// Every step's table, whole at every Interface size with long names
+/// (Juanjose, 2026-12-26).
+#[test]
+fn every_steps_table_cuts_nothing_at_any_size() {
+    use GuidedStepId as Id;
+    const TARGET: &str = "KLK3 exon 2–3";
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let whole =
+        |qpcr: &dyn Fn() -> GuidedQpcr, set: fn(&mut QpcrGuide), step: Id, tables: &[&str]| {
+            whole_tables::nothing_cut(tables, || {
+                *SHOW.lock().unwrap() = Some((qpcr(), set, |_| {}, step));
+                let mut config =
+                    nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
+                config.environment.os = nsh_core::platform::Os::MacOs;
+                config.viewport = nsh_core::geometry::size(px(1200.), px(2000.));
+                config
+            });
+        };
+    let plates = || {
+        let mut q = calibrated();
+        q.calibration[0].target = TARGET.into();
+        for (shared, sample) in q.calibration[0].shared.iter_mut().zip(whole_tables::LONG) {
+            shared.sample = sample.into();
+        }
+        for plate in &mut q.plates {
+            plate.target_guess = Some(TARGET.into());
+        }
+        q
+    };
+    let nothing: fn(&mut QpcrGuide) = |_| {};
+    whole(
+        &plates,
+        nothing,
+        Id::Plates,
+        &["id:qpcr-files", "id:qpcr-calibrated"],
+    );
+    let table = || {
+        let mut q = by_experiment();
+        let plate = &mut q.plates[0];
+        let table = plate.table.as_mut().unwrap();
+        table.guess.columns[0].name = "Treatment and time point".into();
+        table.columns[0].name = "Treatment and time point".into();
+        plate.wells = (whole_tables::LONG.iter())
+            .map(|sample| well("row 118, Exp 3", sample, TARGET, Some(36.41)))
+            .collect();
+        q
+    };
+    let read = ["id:qpcr-table-columns", "id:qpcr-first-wells"];
+    whole(&table, nothing, Id::Plates, &read);
+    let targets = || {
+        let mut q = swapped_record();
+        q.targets = klk3_and_gapdh();
+        q.targets[0].target = TARGET.into();
+        (q.targets[0].wells, q.targets[0].samples) = (384, 128);
+        q.targets[0].standards = Some(sandhill_proto::QpcrStandardFit {
+            slope: -3.36,
+            intercept: 38.1,
+            efficiency: 98.4,
+            low: Some(95.1),
+            high: Some(101.9),
+            r2: 0.998,
+            steps: 5,
+            logs: 4.0,
+            wells: 15,
+        });
+        q
+    };
+    let rows: fn(&mut QpcrGuide) = |g| {
+        g.targets = super::run::target_rows(g.qpcr.as_ref().unwrap());
+        g.targets[0].efficiency = super::Efficiency::Typed;
+        g.targets[0].percent = signal("98.4".into());
+        g.targets[0].source = signal("a dilution series of 2026-11-02, plate 4".into());
+    };
+    whole(&targets, rows, Id::Targets, &["id:qpcr-targets"]);
+    let samples: fn(&mut QpcrGuide) = |g| {
+        g.samples = (whole_tables::LONG.iter())
+            .map(|sample| super::SampleRow {
+                sample: sample.to_string(),
+                keep: true,
+                group: signal("R1881 1 nM + enzalutamide 10 µM".into()),
+                experiment: signal("2026-11-20, passage 14".into()),
+            })
+            .collect();
+    };
+    whole(&swapped_record, samples, Id::Samples, &["id:qpcr-samples"]);
+    let wells = || {
+        let mut q = far_well().0;
+        let plate = q.plates[0].id.clone();
+        let findings = &mut q.checks.as_mut().unwrap().findings;
+        for finding in findings.iter_mut() {
+            finding.sample = whole_tables::LONG[0].into();
+            finding.target = TARGET.into();
+        }
+        let mut left = findings[0].clone();
+        left.wells = vec!["C10".into()];
+        findings.push(left);
+        q.left_out = vec![sandhill_proto::QpcrLeftOut {
+            plate,
+            well: "C10".into(),
+            reason: "a pipetting slip, seen at the bench".into(),
+        }];
+        q
+    };
+    whole(&wells, nothing, Id::WellChecks, &["id:qpcr-findings"]);
+    let references = || {
+        let mut q = referenced();
+        for gene in &mut q.references.as_mut().unwrap().genes {
+            gene.shifts[1].0 = "R1881 1 nM + enzalutamide 10 µM".into();
+        }
+        q
+    };
+    whole(
+        &references,
+        nothing,
+        Id::ReferenceGenes,
+        &["id:qpcr-references"],
     );
 }

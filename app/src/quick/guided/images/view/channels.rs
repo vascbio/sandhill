@@ -18,12 +18,13 @@ use super::super::run::template;
 use super::super::words::number;
 use super::super::{ChannelRow, facts, usable, words};
 use super::{
-    Act, Actions, COLOURS, Mark, Page, WIDE, bar, cell, cell_text, channel_colour, data_colour,
-    dropdown, mark_line, muted, swatch,
+    Act, Actions, COLOURS, Mark, Page, SWATCH, WIDE, bar, cell, cell_text, channel_colour,
+    data_colour, dropped, face_width, mark_line, muted, swatch,
 };
 use crate::look;
 use crate::quick::guided::copying::{copied, typed};
-use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, title};
+use crate::quick::guided::fitted::{self, Fitted, Held, col, headed, said, strong, tinted};
+use crate::quick::guided::reads::view::{table_box, table_row, title};
 use crate::quick::guided::view::{column, prose, row, t};
 use crate::quick::view::{field, gp, line, small_button};
 use crate::welcome::widgets::Kind;
@@ -202,14 +203,6 @@ fn mini(page: &Page, a: &Actions, field: &ImageField) -> View {
         )
 }
 
-const NUM: f32 = 28.0;
-const NAME: f32 = 120.0;
-const LIGHT: f32 = 120.0;
-const COLOUR: f32 = 64.0;
-const MARKER: f32 = 120.0;
-const USE: f32 = 118.0;
-const MEASURE: f32 = 250.0;
-
 /// Each row's areas and vessels now, and whether each is a guess.
 fn area_choices(page: &Page, rows: &[ChannelRow]) -> Vec<(AreaChoice, bool)> {
     let picks = page.g.areas.picks.clone().unwrap_or_default();
@@ -234,14 +227,11 @@ fn measure_cell(
     r: &ChannelRow,
     rows: &[ChannelRow],
     areas: &[(AreaChoice, bool)],
-) -> View {
-    let p = gp();
+) -> Held {
     match r.use_as {
-        ImageChannelUse::Nuclei => {
-            return view().child(line("Finds the cells and the tissue", p.muted));
-        }
+        ImageChannelUse::Nuclei => return fitted::muted("Finds the cells and the tissue"),
         ImageChannelUse::Marker => {}
-        _ => return view().child(line("—", p.muted)),
+        _ => return fitted::muted("—"),
     }
     let m = page
         .g
@@ -333,18 +323,15 @@ fn measure_cell(
         },
     ));
     let summary = words::measure_summary(now, area.area, area.vessels);
-    let face = menu_face(&summary, 186.0, &format!("channels-measure-{ix}"), menu);
-    let mut cell = view()
-        .flex_row()
-        .items_center()
-        .gap(px(look::GAP_4))
-        .child(face);
+    let width = face_width([summary.as_str()]).max(186.0);
+    let face = menu_face(&summary, width, &format!("channels-measure-{ix}"), menu);
+    let mut cell = vec![Held::new(face, width)];
     let shows_guess = (guess && now == Some(CellCompartment::Nucleus))
         || (area_guess && (area.area || area.vessels));
     if shows_guess {
-        cell = cell.child(guess_tag());
+        cell.push(guessed());
     }
-    cell
+    Held::line(cell)
 }
 
 /// One line of a menu with headers: a faint header, a ticked item or a
@@ -401,6 +388,12 @@ fn menu_face(value: &str, width: f32, id: &str, items: Vec<MenuEntry>) -> View {
         .child(crate::icons::icon("chevron.down", look::icon_tick, p.muted))
 }
 
+/// [`guess_tag`] in a table's cell.
+pub fn guessed() -> Held {
+    let face = look::columns::Face::sized(look::caption()).weight(600);
+    Held::new(guess_tag(), face.width("Guess").ceil() + 2.0 * look::GAP_4)
+}
+
 /// The small "Guess" capsule beside a guessed choice.
 pub fn guess_tag() -> View {
     let p = gp();
@@ -421,17 +414,16 @@ pub fn guess_tag() -> View {
 fn channel_table(page: &Page, a: &Actions, rows: &[ChannelRow], template: &ImageField) -> View {
     let p = gp();
     let areas = area_choices(page, rows);
-    let head = |s: &str| t(s.to_string()).font_weight(FontWeight::SEMIBOLD);
-    let mut b = table_box().child(
-        table_row(true, false)
-            .child(cell(Some(NUM), head("#")))
-            .child(cell(Some(NAME), head("In the files")))
-            .child(cell(Some(LIGHT), head("Light (in / out)")))
-            .child(cell(Some(COLOUR), head("Colour")))
-            .child(cell(Some(MARKER), head("Marker")))
-            .child(cell(Some(USE), head("Use")))
-            .child(cell(Some(MEASURE), head("Measure"))),
-    );
+    let mut b = Fitted::new(vec![
+        col("#", 28.0),
+        col("In the files", 120.0),
+        col("Light (in / out)", 120.0),
+        col("Colour", 64.0),
+        col("Marker", 120.0),
+        col("Use", 118.0),
+        col("Measure", 250.0),
+    ]);
+    let marker_w = look::columns::field(rows.iter().map(|r| r.marker.get_untracked()), 104.0);
     let off: Vec<bool> = rows
         .iter()
         .map(|r| r.use_as == ImageChannelUse::NotUsed)
@@ -498,54 +490,39 @@ fn channel_table(page: &Page, a: &Actions, rows: &[ChannelRow], template: &Image
             })
             .child(swatch(data_colour(&colour).unwrap_or(p.muted)))
             .child(crate::icons::icon("chevron.down", look::icon_tick, p.muted));
-        let row_view = table_row(false, ix % 2 == 1)
-            .child(cell(Some(NUM), t((ix + 1).to_string())))
-            .child(cell(
-                Some(NAME),
-                cell_text(channel.map_or_else(
+        let row = table_row(false, ix % 2 == 1);
+        let picked = COLOURS
+            .iter()
+            .find(|(_, hex)| r.colour.as_deref() == Some(*hex))
+            .map_or("From the Wavelength", |(name, _)| *name);
+        let marker = field(r.marker, "Name")
+            .w(px(marker_w))
+            .test_id(&format!("channels-marker-{ix}"));
+        b.row(
+            if off { row.opacity(0.6) } else { row },
+            vec![
+                said((ix + 1).to_string()),
+                said(channel.map_or_else(
                     || format!("Channel {}", ix + 1),
                     |c| words::channel_name(c, ix),
                 )),
-            ))
-            .child(cell(
-                Some(LIGHT),
-                cell_text(channel.map_or_else(|| "unknown".into(), words::light)),
-            ))
-            .child(
-                cell(Some(COLOUR), colour_face).child(copied(
-                    COLOURS
-                        .iter()
-                        .find(|(_, hex)| r.colour.as_deref() == Some(*hex))
-                        .map_or("From the Wavelength", |(name, _)| *name),
-                )),
-            )
-            .child(
-                cell(
-                    Some(MARKER),
-                    field(r.marker, "Name")
-                        .w(px(104.0))
-                        .test_id(&format!("channels-marker-{ix}")),
-                )
-                .child(typed(r.marker)),
-            )
-            .child(cell(
-                Some(USE),
-                dropdown(
+                said(channel.map_or_else(|| "unknown".into(), words::light)),
+                Held::new(colour_face, SWATCH + look::GAP_4 + look::icon_tick())
+                    .and(copied(picked)),
+                Held::new(marker, marker_w).and(typed(r.marker)),
+                dropped(
                     words::use_label(r.use_as),
                     104.0,
                     &format!("channels-use-{ix}"),
                     uses,
                 ),
-            ))
-            .child(cell(
-                Some(MEASURE),
                 measure_cell(page, a, ix, r, rows, &areas),
-            ));
-        b = b.child(if off { row_view.opacity(0.6) } else { row_view });
+            ],
+        );
     }
     let fold = a.channels_all.clone();
     if folded > 0 {
-        b = b.child(
+        b.whole(
             table_row(false, false).opacity(0.6).child(cell(
                 None,
                 row()
@@ -559,7 +536,7 @@ fn channel_table(page: &Page, a: &Actions, rows: &[ChannelRow], template: &Image
             )),
         );
     } else if page.g.channels_all && rows.len() > FOLD {
-        b = b.child(
+        b.whole(
             table_row(false, false).child(cell(
                 None,
                 small_button("Fold the Not Used", Kind::Plain, true, move || fold(false))
@@ -568,7 +545,7 @@ fn channel_table(page: &Page, a: &Actions, rows: &[ChannelRow], template: &Image
             )),
         );
     }
-    scrolling_table(b, NUM + NAME + LIGHT + COLOUR + MARKER + USE + MEASURE)
+    b.draw(table_box().test_id("channels-table"), 0.0)
 }
 
 /// Each in-use channel's settings across the sample fields, then the
@@ -584,11 +561,7 @@ fn settings_table(page: &Page, rows: &[ChannelRow]) -> View {
         .enumerate()
         .filter(|(_, r)| r.use_as != ImageChannelUse::NotUsed)
         .collect();
-    const SETTING: f32 = 120.0;
-    const VALUE: f32 = 130.0;
-    let head = |s: String| t(s).font_weight(FontWeight::SEMIBOLD);
-    let mut header =
-        table_row(true, false).child(cell(Some(SETTING), head("From the files".into())));
+    let mut columns = vec![col("From the files", 120.0)];
     for (ix, r) in &shown {
         let colour = channel_colour(
             template.and_then(|t| t.channels.get(*ix)),
@@ -596,24 +569,24 @@ fn settings_table(page: &Page, rows: &[ChannelRow]) -> View {
             *ix,
         );
         let name = r.marker.get();
-        header = header.child(cell(
-            Some(VALUE),
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(look::GAP_4))
-                .child(swatch(data_colour(&colour).unwrap_or(p.muted)))
-                .child(head(if name.trim().is_empty() {
-                    format!("Channel {}", ix + 1)
-                } else {
-                    name
-                })),
+        let name = if name.trim().is_empty() {
+            format!("Channel {}", ix + 1)
+        } else {
+            name
+        };
+        let swatch = swatch(data_colour(&colour).unwrap_or(p.muted));
+        columns.push(headed(
+            Held::line(vec![Held::new(swatch, SWATCH), strong(name)]),
+            130.0,
         ));
     }
-    let mut b = table_box().child(header);
+    if shown.is_empty() {
+        columns.push(headed(Held::nothing(), 130.0));
+    }
+    let mut b = Fitted::new(columns);
     let mut odd = false;
     for (key, label) in words::CHANNEL_SETTINGS {
-        let mut r = table_row(false, odd).child(cell(Some(SETTING), t(label).text_color(p.muted)));
+        let mut cells = vec![fitted::muted(label)];
         odd = !odd;
         for (ix, _) in &shown {
             let values: Vec<&str> = fields
@@ -621,30 +594,33 @@ fn settings_table(page: &Page, rows: &[ChannelRow]) -> View {
                 .filter_map(|f| f.channels.get(*ix))
                 .filter_map(|c| c.settings.get(key).map(String::as_str))
                 .collect();
-            r = r.child(cell(Some(VALUE), setting_text(&words::setting(&values))));
+            cells.push(setting_text(&words::setting(&values)));
         }
-        b = b.child(r);
+        if shown.is_empty() {
+            cells.push(Held::nothing());
+        }
+        b.row(table_row(false, odd), cells);
     }
     for (label, value) in words::field_settings(page.imaging) {
-        b = b.child(
-            table_row(false, odd)
-                .child(cell(Some(SETTING), t(label).text_color(p.muted)))
-                .child(cell(
-                    Some(VALUE * shown.len().max(1) as f32),
-                    setting_text(&value),
-                )),
+        b.across(
+            table_row(false, odd),
+            fitted::muted(label),
+            setting_text(&value),
         );
         odd = !odd;
     }
-    scrolling_table(b, SETTING + VALUE * shown.len().max(1) as f32)
+    b.draw(table_box().test_id("channels-settings"), 0.0)
 }
 
-fn setting_text(value: &words::Setting) -> Text {
+fn setting_text(value: &words::Setting) -> Held {
     let p = gp();
     match value {
-        words::Setting::One(v) => cell_text(v.clone()),
-        words::Setting::Differs(v) => cell_text(v.clone()).text_color(p.warn),
-        words::Setting::Unknown => cell_text("unknown").text_color(p.muted).italic(),
+        words::Setting::One(v) => said(v.clone()),
+        words::Setting::Differs(v) => tinted(v.clone(), p.warn),
+        words::Setting::Unknown => {
+            let width = look::columns::words().italic().width("unknown");
+            Held::new(cell_text("unknown").text_color(p.muted).italic(), width)
+        }
     }
 }
 

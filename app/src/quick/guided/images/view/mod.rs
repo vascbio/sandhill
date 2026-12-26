@@ -42,6 +42,7 @@ pub use samples::{samples_body, samples_footer};
 use super::{Detail, ImagesGuide};
 use crate::icons::icon;
 use crate::look;
+use crate::quick::guided::fitted::Held;
 use crate::quick::guided::reads::view::{
     numeric_column_width, scrolling_table, table_box, table_row,
 };
@@ -628,6 +629,31 @@ pub fn dropdown_compact(
     dropdown_drawn(word, full, width, id, items, true).tooltip(look::tip(full))
 }
 
+/// [`dropdown`] in a table: as wide as its longest choice, `least` at least.
+pub fn dropped(value: &str, least: f32, id: &str, items: Vec<(String, bool, Act)>) -> Held {
+    dropped_with(value, least, id, items.into_iter().map(Some).collect())
+}
+
+/// [`dropped`] with separators in its menu.
+pub fn dropped_with(
+    value: &str,
+    least: f32,
+    id: &str,
+    items: Vec<Option<(String, bool, Act)>>,
+) -> Held {
+    let choices = items.iter().flatten().map(|(label, ..)| label.as_str());
+    let width = face_width(choices.chain([value])).max(least);
+    Held::new(dropdown_with(value, width, id, items), width)
+}
+
+/// How wide a dropdown's face is with the widest of `words` whole.
+pub fn face_width<'a>(words: impl IntoIterator<Item = &'a str>) -> f32 {
+    look::columns::words().widest(words).ceil()
+        + look::columns::edged(look::GAP_6)
+        + look::GAP_4
+        + look::icon_tick()
+}
+
 fn dropdown_drawn(
     value: &str,
     full: &str,
@@ -732,10 +758,13 @@ pub fn split(wide: bool, head: View, results: View, notes: View) -> View {
     crate::quick::guided::view::beside_notes(wide, head, results, notes)
 }
 
+/// A [`swatch`]'s side.
+pub const SWATCH: f32 = 12.0;
+
 /// A colour square for a channel.
 pub fn swatch(colour: AdaptiveColor) -> View {
     view()
-        .size(px(12.0))
+        .size(px(SWATCH))
         .flex_none()
         .rounded(px(3.0))
         .bg(colour)
@@ -883,15 +912,6 @@ pub(in crate::quick::guided) fn comparisons_table(
         );
     }
     scrolling_table(table, least.iter().sum())
-}
-
-/// A number cell's text, right-aligned.
-pub fn number_cell(width: f32, s: impl Into<String>) -> View {
-    view()
-        .w(px(width))
-        .flex_none()
-        .pr(px(look::GAP_8))
-        .child(t(s.into()).w_full().text_right())
 }
 
 /// The footer while a job runs: its line, Show Log and Stop (asked in
