@@ -4,7 +4,8 @@
 //! reports. Before, every report and every key typed made the row again,
 //! and a press that reached a pill just replaced was lost (the full test
 //! run lost a press on Send that way). So do the cards' buttons in the
-//! conversation (Juanjose, 2026-12-25). Against a fresh home, an isolated
+//! conversation, and a conversation that begins leaves the list
+//! of conversations open (Juanjose, 2026-12-25). Against a fresh home, an isolated
 //! daemon and a Codex stand-in; it never contacts a provider.
 
 use std::{
@@ -94,11 +95,34 @@ fn presses_land_while_reports_stream_in() {
     app.press("id:trust-folder").unwrap();
     app.wait_for_within("id:agent-composer", wait).unwrap();
 
-    // A turn that runs while Codex's reports stream in.
+    // The list of conversations, opened just after the first message went,
+    // stays open as that conversation begins: the daemon is held still until
+    // the list shows, and Codex is slow to start.
+    let slow = bin.join("slow-start");
+    std::fs::write(&slow, "").unwrap();
     app.type_text("id:agent-composer", "Stream reports")
         .unwrap();
+    let daemon = serve.id() as i32;
+    // SAFETY: plain signals to this test's own daemon.
+    unsafe { libc::kill(daemon, libc::SIGSTOP) };
     app.press_key("enter").unwrap();
+    app.press("id:agent-history").unwrap();
+    app.wait_for_within("id:agent-history-search", wait)
+        .unwrap();
+    unsafe { libc::kill(daemon, libc::SIGCONT) };
+    app.wait_for_within("id:agent-history-item", wait)
+        .unwrap_or_else(|err| {
+            panic!(
+                "the list closed by itself: {err}\n{:?}",
+                app.screen().texts()
+            )
+        });
+    app.press("id:agent-history").unwrap();
+    app.wait_for_within("id:agent-composer", wait).unwrap();
+
+    std::fs::remove_file(&slow).unwrap();
     app.wait_for_within("label:Stop", wait).unwrap();
+    // The turn runs while Codex's reports stream in.
     app.wait_for_within("id:agent-context", wait).unwrap();
 
     // The box keeps its parts while the reports move the ring: each pill

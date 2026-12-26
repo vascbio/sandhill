@@ -847,6 +847,19 @@ impl Agents {
         self.follow.scroll_to_end();
     }
 
+    /// [`Self::select`] a while after the press that asked for it (a
+    /// conversation has begun, a summary is written): Conversations, opened
+    /// meanwhile, stays open (Juanjose, 2026-12-25).
+    fn select_later(&self, id: Option<String>) {
+        let list = self.menu.get_untracked() == Some(Menu::History);
+        batch(|| {
+            self.select(id);
+            if list {
+                self.menu.set(Some(Menu::History));
+            }
+        });
+    }
+
     /// The conversations `ids`, as the notifications read them.
     pub(crate) fn glances(&self, ids: &[String]) -> Vec<notify::Glance> {
         self.conversations.with_untracked(|all| {
@@ -1408,7 +1421,7 @@ impl Agents {
                         let id = info.id.clone();
                         this.follow(&workbench, info);
                         if this.selected.get_untracked() == key {
-                            this.select(Some(id.clone()));
+                            this.select_later(Some(id.clone()));
                         }
                         if let Some(owed) = owed {
                             sent = this.settle_owed(&workbench, &id, owed, later).await;
@@ -1773,7 +1786,7 @@ impl Agents {
             a.summary.set(None);
             match outcome {
                 Ok(Some(text)) if a.selected.get_untracked().as_ref() == Some(&id) => {
-                    a.select(None);
+                    a.select_later(None);
                     a.kind.set(kind);
                     a.new_options.set(options);
                     a.attach_summary(&wb, title, text);
@@ -1822,7 +1835,7 @@ impl Agents {
                     let id = info.id.clone();
                     a.follow(&wb, info);
                     if a.selected.get_untracked().as_ref() == Some(&selected) {
-                        a.select(Some(id));
+                        a.select_later(Some(id));
                     }
                 }
                 Err(err) => a

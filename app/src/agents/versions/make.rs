@@ -250,7 +250,7 @@ impl Agents {
             match made {
                 Ok(id) => {
                     if this.selected.get_untracked().as_deref() == Some(source.as_str()) {
-                        this.select(Some(id));
+                        this.select_later(Some(id));
                     }
                 }
                 Err(why) => this.problem.set(Some(why)),
@@ -405,7 +405,7 @@ impl Agents {
                         drafts.remove(&Some(id.clone()));
                     });
                     if this.selected.get_untracked().as_deref() == Some(id.as_str()) {
-                        this.select(Some(next));
+                        this.select_later(Some(next));
                     }
                 }
                 Err(err) => this.problem.set(Some(format!("{err:#}"))),

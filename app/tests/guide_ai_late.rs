@@ -150,11 +150,6 @@ fn both_arrive_once(
         .unwrap();
     let other = hears(app, log, "Another conversation");
     assert!(!other.contains("the analyst\""), "{other}");
-    // The new conversation is shown once it has begun, which closes the list.
-    wait_for(
-        app,
-        "id:agents-pane >> text:/^(Ready|Local agent reply)\\.$/",
-    );
 
     app.press("id:agent-history").unwrap();
     let item = "id:agent-history-item >> text:/Guide tool guide_run/";

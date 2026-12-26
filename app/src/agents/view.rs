@@ -418,7 +418,7 @@ fn change_conversation(wb: &Workbench, info: &TerminalInfo, name: Option<String>
                 .get_untracked()
                 .is_some_and(|id| gone.contains(&id))
             {
-                a.select(None);
+                a.select_later(None);
             }
         } else {
             a.conversations.update(|all| {

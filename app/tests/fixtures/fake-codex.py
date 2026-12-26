@@ -312,6 +312,10 @@ elif "app-server" in sys.argv:
             if method == "thread/resume":
                 CURRENT[0] = params.get("threadId") or THREAD
             else:
+                # A Codex slow to start: until the test takes the file away.
+                held = time.monotonic() + 90
+                while (directory / "slow-start").is_file() and time.monotonic() < held:
+                    time.sleep(0.01)
                 CURRENT[0] = new_thread()
             record(CURRENT[0])
             result = {"thread": {"id": CURRENT[0], "turns": as_turns(made_turns(CURRENT[0]))},
