@@ -436,7 +436,9 @@ impl Tables {
   e$run_request <- function(request, ...) {{
     what <- if (is.null(request$plot)) request$action else request$plot
     cat(what, "\n", file = {calls}, append = TRUE)
-    named <- function(file) file.exists(file) && what %in% suppressWarnings(readLines(file))
+    # Read once, there or not: the test deletes it at any moment.
+    named <- function(file)
+      what %in% tryCatch(suppressWarnings(readLines(file)), error = function(e) NULL)
     while (named({hold})) Sys.sleep(0.05)
     if (named({fail})) stop("no room for it today")
     made <- real(request, ...)
