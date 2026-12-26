@@ -58,10 +58,12 @@ mod named_tests;
 #[cfg(test)]
 mod tests;
 
+use std::sync::Arc;
+
 use nsh_core::prelude::*;
 use sandhill_proto::{
     CompareAs, CompareSpec, CompareWith, GroupFigureOptions, GroupResult, GroupTest, LeftOutBlock,
-    QuickResult,
+    MeasureFacts, QuickResult,
 };
 use serde::Deserialize;
 
@@ -103,6 +105,9 @@ pub struct Outcome {
     pub revision: u64,
     /// What was asked.
     pub spec: CompareSpec,
+    /// What we know and the table as they were when it was asked: what the
+    /// result is said of, whatever has changed since.
+    pub read: Arc<(MeasureFacts, Grid)>,
     pub result: GroupResult,
     pub sentence: String,
     pub groups: Vec<GroupStats>,
@@ -115,6 +120,7 @@ impl Outcome {
     /// A reply of `QuickRequest::CompareGroups`.
     pub fn from_reply(
         spec: CompareSpec,
+        read: (MeasureFacts, Grid),
         revision: u64,
         reply: &QuickResult,
     ) -> anyhow::Result<Self> {
@@ -126,6 +132,7 @@ impl Outcome {
         Ok(Outcome {
             revision,
             spec,
+            read: Arc::new(read),
             sentence: reply.sentence.clone().unwrap_or_default(),
             result,
             groups,

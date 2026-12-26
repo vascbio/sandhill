@@ -1228,7 +1228,7 @@ impl Workbench {
             // the page again once, where it was scrolled (Q1378).
             batch(|| {
                 let answered = reply.is_ok();
-                match reply.and_then(|r| Outcome::from_reply(spec, revision, &r)) {
+                match reply.and_then(|r| Outcome::from_reply(spec, (facts, grid), revision, &r)) {
                     Ok(outcome) => {
                         let mut shown = false;
                         ui.live.update(|l| shown = l.back(revision));
@@ -1321,7 +1321,8 @@ impl Workbench {
             l.shown = l.revision;
             l.out = false;
         });
-        let outcome = Outcome::from_reply(spec, revision, reply).map_err(|e| format!("{e:#}"))?;
+        let outcome = Outcome::from_reply(spec, (facts, grid), revision, reply)
+            .map_err(|e| format!("{e:#}"))?;
         ui.running.set(false);
         ui.error.set(None);
         ui.outcome.set(Some(outcome));

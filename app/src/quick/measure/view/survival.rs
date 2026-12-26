@@ -563,6 +563,7 @@ fn hazard_table(outcome: &Outcome) -> Option<View> {
 
 pub(super) fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let p = gp();
+    let pairs = d.facts.pairs.clone();
     let head = column()
         .gap(px(look::GAP_4))
         .child(title("Compare survival"))
@@ -625,12 +626,13 @@ pub(super) fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View 
                                 )
                                 .text_color(p.muted),
                             )
-                            .child(
+                            .child({
+                                let pairs = pairs.clone();
                                 small_button("Change…", Kind::Plain, true, move || {
-                                    super::open_choose(ui)
+                                    super::open_choose(pairs.clone(), ui)
                                 })
-                                .test_id("measure-change-test"),
-                            ),
+                                .test_id("measure-change-test")
+                            }),
                     ),
             )
         }));

@@ -427,6 +427,7 @@ fn comparisons_table(outcome: &Outcome) -> View {
 
 pub(super) fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let p = gp();
+    let pairs = d.facts.pairs.clone();
     let head = column()
         .gap(px(look::GAP_4))
         .children(guide_band(d))
@@ -463,12 +464,13 @@ pub(super) fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View 
                         .gap(px(look::GAP_8))
                         .child(t("Test").text_color(p.muted))
                         .child(bold(words::typographic(&outcome.result.test)))
-                        .child(
+                        .child({
+                            let pairs = pairs.clone();
                             small_button("Change…", Kind::Plain, true, move || {
-                                super::open_choose(ui)
+                                super::open_choose(pairs.clone(), ui)
                             })
-                            .test_id("measure-change-test"),
-                        ),
+                            .test_id("measure-change-test")
+                        }),
                 ),
             )
         }));
@@ -531,7 +533,7 @@ fn result_notes(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> Option<View> {
     let inside = match outcome.spec.one_row_is {
         OneRowIs::Experiment => format!(
             "inside each of the {} experiments",
-            ui.grid.with(|g| blocks(g, s).len())
+            model::blocks_used(&outcome.read.1, s)
         ),
         _ => "as separate samples".into(),
     };

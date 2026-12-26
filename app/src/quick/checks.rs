@@ -725,7 +725,7 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
         "measure-xy-choose" => {
             let (_, ui) = wb.measure_ui().ok_or("no typed table is shown")?;
             ui.names_made.update(|n| *n += 1);
-            crate::quick::measure::view::open_choose(ui);
+            crate::quick::measure::view::open_choose(Vec::new(), ui);
             Ok(String::new())
         }
         // The shown table as if a Guide's Explore This Table opened it

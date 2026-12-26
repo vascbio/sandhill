@@ -1025,22 +1025,24 @@ pub fn result_ok_lines(spec: &CompareSpec, outcome: &Outcome, left_out: &[String
 }
 
 /// What to look at in a result.
-pub fn result_look(spec: &CompareSpec, outcome: &Outcome, grid: &Grid, warned: bool) -> String {
+pub fn result_look(spec: &CompareSpec, outcome: &Outcome, warned: bool) -> String {
     if spec.one_row_is == OneRowIs::Experiment && spec.options.join {
         // A comparison every experiment agrees on that the test does not.
+        let (facts, grid) = &*outcome.read;
+        let used = Used::of(facts, grid);
+        let values = |group: &String| used.groups.iter().find(|(_, g, _)| g == group);
         for c in &outcome.result.comparisons {
             let p = c.p_adjusted.or(c.p).unwrap_or(0.0);
             if p < 0.05 {
                 continue;
             }
-            let (Some(gc), Some(ac)) = (
-                grid.groups.iter().position(|g| *g == c.group),
-                grid.groups.iter().position(|g| *g == c.against),
-            ) else {
+            let (Some((_, _, of)), Some((_, _, against))) = (values(&c.group), values(&c.against))
+            else {
                 continue;
             };
-            let pairs: Vec<(f64, f64)> = (0..grid.rows())
-                .filter_map(|r| Some((grid.cells[r][gc].number()?, grid.cells[r][ac].number()?)))
+            let pairs: Vec<(f64, f64)> = of
+                .iter()
+                .filter_map(|(r, v)| Some((*v, against.iter().find(|(a, _)| a == r)?.1)))
                 .collect();
             if pairs.len() < 2 {
                 continue;

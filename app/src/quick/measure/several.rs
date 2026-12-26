@@ -8,6 +8,8 @@
 //! its other columns. This module finds the layout, what the request
 //! sends, what waits, and keeps What we know in step.
 
+use std::collections::BTreeSet;
+
 use sandhill_proto::{
     CompareAs, CompareFigure, CompareSpec, CompareWith, GroupTest, Known, MeasureFacts, OneRowIs,
     QuickFrom, SeveralMeasures,
@@ -208,6 +210,18 @@ pub fn blocks(grid: &Grid, s: &SeveralMeasures) -> Vec<String> {
         }
     }
     out
+}
+
+/// How many experiments have a value that is not left out.
+pub fn blocks_used(grid: &Grid, s: &SeveralMeasures) -> usize {
+    let names = s.block_column.as_ref().map(|b| column(grid, b));
+    let used = |m: &String| values(grid, s, m).into_iter().map(|(row, _, _)| row);
+    let rows = s.measures.iter().flat_map(used);
+    let named = rows.filter_map(|row| Some(names.as_ref()?.get(row)?.trim().to_string()));
+    named
+        .filter(|name| !name.is_empty())
+        .collect::<BTreeSet<_>>()
+        .len()
 }
 
 /// A row's place in words: its experiment and group ("Exp 1, LPS").

@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use nsh_core::prelude::*;
-use sandhill_proto::{CompareSpec, Known, MeasureFacts, OneRowIs, QuickFrom};
+use sandhill_proto::{CompareSpec, Known, MeasureFacts, OneRowIs, QuickFrom, QuickResult};
 
 use super::grid::{Grid, Pos};
 use super::made_up::{PSA, psa_reply};
@@ -55,8 +55,8 @@ fn data(facts: MeasureFacts) -> PageData {
 }
 
 /// The drawings' result, as `stats.R` returns it.
-fn psa_outcome(spec: CompareSpec) -> Outcome {
-    Outcome::from_reply(spec, 1, &psa_reply()).unwrap()
+fn psa_outcome(spec: CompareSpec, read: (MeasureFacts, Grid)) -> Outcome {
+    Outcome::from_reply(spec, read, 1, &psa_reply()).unwrap()
 }
 
 /// The table told one experiment per row, and its result.
@@ -64,7 +64,7 @@ fn answered() -> (Grid, MeasureFacts, Outcome) {
     let grid = grid_of(PSA);
     let f = facts(&grid, Some((OneRowIs::Experiment, true)));
     let spec = spec::compare_spec("tables/psa-elisa.tsv", &f, &grid, "0.1.0").unwrap();
-    let outcome = psa_outcome(spec);
+    let outcome = psa_outcome(spec, (f.clone(), grid.clone()));
     (grid, f, outcome)
 }
 
@@ -667,6 +667,30 @@ fn chosen_pairs_are_ticked_and_adjusted_with_holms_unless_changed() {
         ]
     );
     assert_eq!(used.correction.as_deref(), Some("sidak"));
+
+    // Its group has another name since, and no new result yet: the pair is
+    // ticked under that name.
+    let (mut grid, mut f, mut outcome) = answered();
+    let pair = |b: &str| vec![["Vehicle".to_string(), b.to_string()]];
+    f.compare = sandhill_proto::CompareWith::Pairs;
+    f.pairs = pair("R1881");
+    outcome.spec.compare = f.compare;
+    outcome.spec.pairs = f.pairs.clone();
+    let mut followed = super::named::Followed::new(grid.clone());
+    followed.follow(&mut f, &grid);
+    grid.set(Pos::new(0, 2), "R1881 10 nM");
+    followed.follow(&mut f, &grid);
+    let mut s = Drawn::new(data(f), grid);
+    s.outcome = Some(outcome);
+    s.behind = true;
+    look_at(s, |app| {
+        app.press("id:measure-change-test").unwrap();
+        app.wait_for_within("text:R1881 10 nM with Vehicle", Duration::from_secs(5))
+            .unwrap();
+        app.press("id:measure-use-test").unwrap();
+    });
+    let used = USED.lock().unwrap().clone().expect("the draft");
+    assert_eq!(used.pairs, pair("R1881 10 nM"));
 }
 
 #[test]
@@ -1348,7 +1372,13 @@ fn several_measures_results_show_a_panel_each_and_one_table() {
     let (grid, f) = cytokines(true);
     let spec = spec::compare_spec("cytokines.csv", &f, &grid, "0.1.0").unwrap();
     assert_eq!(spec.measures.len(), 3);
-    let outcome = Outcome::from_reply(spec, 1, &super::made_up::cytokines_reply()).unwrap();
+    let outcome = Outcome::from_reply(
+        spec,
+        (f.clone(), grid.clone()),
+        1,
+        &super::made_up::cytokines_reply(),
+    )
+    .unwrap();
     let (f_methods, grid_methods, outcome_methods) = (f.clone(), grid.clone(), outcome.clone());
     let mut s = Drawn::new(read_in(f.clone()), grid.clone());
     s.outcome = Some(outcome.clone());
@@ -1456,7 +1486,13 @@ fn two_things_varied_answers_with_the_interplay_first() {
     f.compare_as = sandhill_proto::CompareAs::Ratios;
     f.values_name = Some(Known::told("Viable cells after 5 days".into()));
     let spec = spec::compare_spec("tables/viable-cells.tsv", &f, &grid, "0.1.0").unwrap();
-    let outcome = Outcome::from_reply(spec, 1, &super::made_up::two_way_reply()).unwrap();
+    let outcome = Outcome::from_reply(
+        spec,
+        (f.clone(), grid.clone()),
+        1,
+        &super::made_up::two_way_reply(),
+    )
+    .unwrap();
     let mut s = Drawn::new(data(f), grid);
     s.outcome = Some(outcome);
     let texts = texts(s);
@@ -1487,7 +1523,13 @@ fn wells_and_a_gap_show_their_results_as_the_engine_gave_them() {
     f.one_row_is = Some(Known::told(OneRowIs::Well));
     f.compare_as = sandhill_proto::CompareAs::Ratios;
     let spec = spec::compare_spec("tables/luciferase.tsv", &f, &grid, "0.1.0").unwrap();
-    let outcome = Outcome::from_reply(spec, 1, &super::made_up::wells_reply()).unwrap();
+    let outcome = Outcome::from_reply(
+        spec,
+        (f.clone(), grid.clone()),
+        1,
+        &super::made_up::wells_reply(),
+    )
+    .unwrap();
     let mut s = Drawn::new(data(f), grid);
     s.outcome = Some(outcome);
     let wells = texts(s);
@@ -1506,7 +1548,13 @@ fn wells_and_a_gap_show_their_results_as_the_engine_gave_them() {
     f.one_row_is = Some(Known::told(OneRowIs::Experiment));
     f.compare_as = sandhill_proto::CompareAs::Ratios;
     let spec = spec::compare_spec("tables/crp.tsv", &f, &grid, "0.1.0").unwrap();
-    let outcome = Outcome::from_reply(spec, 1, &super::made_up::gap_reply()).unwrap();
+    let outcome = Outcome::from_reply(
+        spec,
+        (f.clone(), grid.clone()),
+        1,
+        &super::made_up::gap_reply(),
+    )
+    .unwrap();
     let mut s = Drawn::new(data(f), grid);
     s.outcome = Some(outcome);
     let gap = texts(s);
@@ -1549,7 +1597,7 @@ fn xy_answered(text: &str, reply: sandhill_proto::QuickResult, values: (&str, &s
     f.values_name = Some(Known::told(values.0.into()));
     f.unit = (!values.1.is_empty()).then(|| values.1.to_string());
     let spec = spec::compare_spec("tables/xy.tsv", &f, &grid, "0.1.0").expect("nothing waits");
-    let outcome = Outcome::from_reply(spec, 1, &reply).unwrap();
+    let outcome = Outcome::from_reply(spec, (f.clone(), grid.clone()), 1, &reply).unwrap();
     let mut s = Drawn::new(data(f), grid);
     s.outcome = Some(outcome);
     s
@@ -1827,7 +1875,7 @@ fn p4_drawn(
     let mut s = Drawn::new(d, grid.clone());
     if let Some(reply) = reply {
         let spec = spec::compare_spec(file, &f, &grid, "0.1.0").expect("nothing waits");
-        s.outcome = Some(Outcome::from_reply(spec, 1, &reply).unwrap());
+        s.outcome = Some(Outcome::from_reply(spec, (f.clone(), grid.clone()), 1, &reply).unwrap());
     }
     s
 }
@@ -3282,4 +3330,76 @@ fn a_cell_picked_under_the_fade_is_read_where_it_is() {
             .unwrap();
         assert_eq!(ends(app), (0.0, 0.0));
     });
+}
+
+/// Beside a result: what it was made from. A value left out is in no count
+/// and no comparison there, and a change made since, which waits for R,
+/// changes nothing of what is said.
+#[test]
+fn a_result_speaks_of_the_values_it_was_made_from() {
+    let leave_out = |f: &mut MeasureFacts, grid: &mut Grid, row, col| {
+        let pos = Pos::new(row, col);
+        assert!(super::kept::leave_out(f, grid, pos, "a spill".into()));
+    };
+    let shown = |f: &MeasureFacts, made: &Grid, now: &Grid, reply: &QuickResult| {
+        let spec = spec::compare_spec("tables/t.tsv", f, made, "0.1.0").expect("nothing waits");
+        assert!(!spec.left_out.is_empty());
+        let read = (f.clone(), made.clone());
+        let mut s = Drawn::new(data(f.clone()), now.clone());
+        s.outcome = Some(Outcome::from_reply(spec, read, 1, reply).unwrap());
+        s.behind = made != now;
+        texts(s)
+    };
+
+    // Groups side by side: Vehicle's second experiment is left out, then a
+    // third one far from the rest is typed.
+    let (mut grid, mut f, _) = answered();
+    leave_out(&mut f, &mut grid, 2, 1);
+    let mut later = grid.clone();
+    later.set(Pos::new(3, 2), "900");
+    for now in [&grid, &later] {
+        let said = shown(&f, &grid, now, &super::made_up::psa_reply());
+        let look = said.iter().find(|t| t.starts_with("the grey lines"));
+        let look = look.expect("what to look at");
+        assert!(look.contains("above Vehicle in all four"), "{look}");
+        assert!(!said.iter().any(|t| t.contains("900) is far")), "{said:?}");
+        has(&said, "1 value left out: Exp 2, Vehicle (a spill).");
+    }
+
+    // Two things varied: one place has two values, of three experiments.
+    let (mut grid, mut f) = pasted(super::made_up::VIABLE);
+    let mut reply = super::made_up::two_way_reply();
+    reply.facts["groups"][0]["n"] = 2.into();
+    leave_out(&mut f, &mut grid, 2, 1);
+    for (repeat, want) in [
+        (
+            sandhill_proto::RepeatIs::Experiment,
+            "3 experiments: the test compares inside each experiment.",
+        ),
+        (
+            sandhill_proto::RepeatIs::Sample,
+            "2 to 3 separate cultures in each place: the places share nothing.",
+        ),
+    ] {
+        f.two_way.as_mut().unwrap().repeat_is = Some(Known::told(repeat));
+        let said = shown(&f, &grid, &grid, &reply);
+        has(&said, want);
+        has(
+            &said,
+            "2 to 3 values in each place are too few for a test of their shape to tell anything.",
+        );
+    }
+
+    // Several measures: the last experiment is left out of every one.
+    let (mut grid, mut f) = cytokines(true);
+    for row in 10..=12 {
+        for col in 2..=4 {
+            leave_out(&mut f, &mut grid, row, col);
+        }
+    }
+    let said = shown(&f, &grid, &grid, &super::made_up::cytokines_reply());
+    has(
+        &said,
+        "3 measures, each compared on its own, the same way: as ratios, inside each of the 3 experiments.",
+    );
 }

@@ -363,6 +363,7 @@ fn result_prose(outcome: &Outcome, tw: &TwoWay) -> String {
 pub(super) fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let p = gp();
     let td = d.clone();
+    let pairs = d.facts.pairs.clone();
     let head = column()
         .gap(px(look::GAP_4))
         .child(title("Compare groups"))
@@ -389,12 +390,13 @@ pub(super) fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View 
                             .gap(px(look::GAP_8))
                             .child(t("Test").text_color(p.muted))
                             .child(bold(words::typographic(&outcome.result.test)))
-                            .child(
+                            .child({
+                                let pairs = pairs.clone();
                                 small_button("Change…", Kind::Plain, true, move || {
-                                    super::open_choose(ui)
+                                    super::open_choose(pairs.clone(), ui)
                                 })
-                                .test_id("measure-change-test"),
-                            ),
+                                .test_id("measure-change-test")
+                            }),
                     ),
             )
         }));
@@ -436,12 +438,33 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         .map(|c| check(words::typographic(&c.text), true))
         .collect();
     let mut oks = Vec::new();
-    let reps = ui.grid.with(|g| model::repeats(g).len());
+    // As the test counted them, without what is left out.
+    let each = outcome.groups.iter().map(|g| g.n);
+    let (least, most) = (each.clone().min().unwrap_or(0), each.max().unwrap_or(0));
+    let reps = if least == most {
+        most.to_string()
+    } else {
+        format!("{least} to {most}")
+    };
+    let mut experiments: Vec<String> = model::values(&outcome.read.1)
+        .into_iter()
+        .map(|(_, _, rep, _)| rep)
+        .collect();
+    experiments.sort_unstable();
+    experiments.dedup();
+    let experiments = experiments.len();
     oks.push(check(
         match outcome.spec.repeat_is {
             Some(RepeatIs::Experiment) => format!(
-                "{reps} experiments, each with every {row} and {}: the test compares inside each experiment.",
-                tw.column_name.to_lowercase()
+                "{experiments} experiments{}: the test compares inside each experiment.",
+                if least == experiments {
+                    format!(
+                        ", each with every {row} and {}",
+                        tw.column_name.to_lowercase()
+                    )
+                } else {
+                    String::new()
+                }
             ),
             Some(RepeatIs::Subject) => format!(
                 "Each subject followed down the {}: a mixed model with the subject as a grouping, worked out with nlme.",
@@ -469,8 +492,7 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
             false,
         ));
     }
-    let most = outcome.groups.iter().map(|g| g.n).max().unwrap_or(0);
-    if (1..8).contains(&reps) || (1..8).contains(&most) {
+    if (1..8).contains(&most) {
         oks.push(check(
             format!("{reps} values in each place are too few for a test of their shape to tell anything."),
             false,

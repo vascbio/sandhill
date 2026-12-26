@@ -1024,6 +1024,7 @@ pub(super) fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View 
     let x = xy(d);
     let kind = x.kind;
     let td = d.clone();
+    let pairs = d.facts.pairs.clone();
     let head = column()
         .gap(px(look::GAP_4))
         .child(title(result_title(kind)))
@@ -1056,12 +1057,13 @@ pub(super) fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View 
                             .child(t(label).text_color(p.muted))
                             .child(bold(words::typographic(&outcome.result.test)))
                             .child(t(curve_parts(model_)).text_color(p.muted))
-                            .child(
+                            .child({
+                                let pairs = pairs.clone();
                                 small_button("Change…", Kind::Plain, true, move || {
-                                    super::open_choose(ui)
+                                    super::open_choose(pairs.clone(), ui)
                                 })
-                                .test_id("measure-change-test"),
-                            ),
+                                .test_id("measure-change-test")
+                            }),
                     ),
             )
         }));

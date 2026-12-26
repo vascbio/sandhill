@@ -1213,6 +1213,7 @@ fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     // seconds (Q1294); typing isn't working.
     let working_since =
         look::motion::since_when(move || ui.live.with(|l| l.behind()) && !ui.typing() && r_ready);
+    let pairs = d.facts.pairs.clone();
     let head = column()
         .gap(px(look::GAP_4))
         .child(title("Compare groups"))
@@ -1267,8 +1268,9 @@ fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                         .child(bold(words::typographic(&outcome.result.test)))
                         .child(t(words::values_as(&outcome.spec)).text_color(p.muted))
                         .child(
-                            small_button("Change…", Kind::Plain, true, move || {
-                                open_choose(change)
+                            small_button("Change…", Kind::Plain, true, {
+                                let pairs = pairs.clone();
+                                move || open_choose(pairs.clone(), change)
                             })
                             .test_id("measure-change-test"),
                         ),
@@ -1319,8 +1321,8 @@ fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                 .test_id("measure-results-under")
         })
     }));
-    let (nd, na) = (d.clone(), a.clone());
-    let notes_view = view().child(dynamic(move || result_notes(&nd, &na, ui)));
+    let na = a.clone();
+    let notes_view = view().child(dynamic(move || result_notes(&na, ui)));
     beside_notes(d.beside, head, results, notes_view)
 }
 
@@ -1339,8 +1341,9 @@ fn busy_line(s: String, since: Option<Signal<Option<i64>>>) -> View {
         }))
 }
 
-/// Opens Change… on the card's choices.
-pub(crate) fn open_choose(ui: MeasureUi) {
+/// Opens Change… on the result's choices, and on `pairs`, those that What we
+/// know has: they follow their groups' names before a result does.
+pub(crate) fn open_choose(pairs: Vec<[String; 2]>, ui: MeasureUi) {
     let Some(spec) = ui
         .outcome
         .with_untracked(|o| o.as_ref().map(|o| o.spec.clone()))
@@ -1360,7 +1363,7 @@ pub(crate) fn open_choose(ui: MeasureUi) {
         compare: spec.compare,
         compare_as: spec.compare_as,
         test: spec.test,
-        pairs: spec.pairs.clone(),
+        pairs,
         correction: spec.correction.clone(),
         inside: spec.inside,
         xy,
@@ -1380,12 +1383,13 @@ pub(crate) fn open_choose(ui: MeasureUi) {
 /// The spreads on the doubling scale, when every value is above zero and
 /// differences were compared, and they are alike as ratios: what Compare
 /// Ratios offers (`p1-results`).
-pub fn ratios_alike(facts: &MeasureFacts, ui: MeasureUi, outcome: &Outcome) -> Option<Vec<f64>> {
+pub fn ratios_alike(outcome: &Outcome) -> Option<Vec<f64>> {
+    let (facts, grid) = &*outcome.read;
     if outcome.spec.compare_as != CompareAs::Differences || facts.several.is_some() {
         return None;
     }
     let limit = outcome.result.spread.as_ref()?.sd_limit;
-    let used = ui.grid.with(|g| Used::of(facts, g));
+    let used = Used::of(facts, grid);
     let mut sds = Vec::new();
     for (_, _, values) in &used.groups {
         if values.iter().any(|(_, v)| *v <= 0.0) || values.len() < 2 {
@@ -1404,12 +1408,9 @@ pub fn ratios_alike(facts: &MeasureFacts, ui: MeasureUi, outcome: &Outcome) -> O
 
 /// The warnings of a result: R's checks (the spread one written out),
 /// then any value far from the rest. Each with its short words.
-pub fn result_warnings(
-    facts: &MeasureFacts,
-    ui: MeasureUi,
-    outcome: &Outcome,
-) -> Vec<(String, String, String)> {
-    let alike = ratios_alike(facts, ui, outcome);
+pub fn result_warnings(outcome: &Outcome) -> Vec<(String, String, String)> {
+    let (facts, grid) = &*outcome.read;
+    let alike = ratios_alike(outcome);
     let mut out: Vec<(String, String, String)> = outcome
         .result
         .checks
@@ -1428,18 +1429,16 @@ pub fn result_warnings(
     if facts.several.is_some() || facts.two_way.is_some() {
         return out;
     }
-    let used = ui.grid.with(|g| Used::of(facts, g));
-    for far in ui.grid.with(|g| words::far_values(&used, g)) {
+    for far in words::far_values(&Used::of(facts, grid), grid) {
         out.push(("far".into(), far, words::warning_short("far", outcome)));
     }
     out
 }
 
-fn result_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
+fn result_notes(a: &Actions, ui: MeasureUi) -> Option<View> {
     let outcome = ui.outcome.get()?;
-    let facts = &d.facts;
-    let alike = ratios_alike(facts, ui, &outcome);
-    let warnings: Vec<View> = result_warnings(facts, ui, &outcome)
+    let alike = ratios_alike(&outcome);
+    let warnings: Vec<View> = result_warnings(&outcome)
         .into_iter()
         .map(|(kind, text, _)| {
             let mut w = view().gap(px(look::GAP_4)).child(check(text, true));
@@ -1459,7 +1458,6 @@ fn result_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
             w
         })
         .collect();
-    // As it was when the result was made.
     let left: Vec<String> = outcome
         .spec
         .left_out
@@ -1471,9 +1469,7 @@ fn result_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
         .map(|s| check(s, false))
         .collect();
     let warned = !warnings.is_empty();
-    let look_at = ui
-        .grid
-        .with(|g| words::result_look(&outcome.spec, &outcome, g, warned));
+    let look_at = words::result_look(&outcome.spec, &outcome, warned);
     Some(notes(warnings, oks, Some(look_at)))
 }
 
@@ -1503,10 +1499,11 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         )
         .test_id("measure-compare")
     };
+    let change = |pairs: Vec<[String; 2]>| move || open_choose(pairs.clone(), ui);
     let change_buttons = || {
         let methods = ui;
         vec![
-            small_button("Change…", Kind::Plain, true, move || open_choose(ui))
+            small_button("Change…", Kind::Plain, true, change(d.facts.pairs.clone()))
                 .test_id("measure-change"),
             small_button("Script and Methods…", Kind::Plain, true, move || {
                 methods.saved.set(None);
@@ -1560,8 +1557,13 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         }
         if matches!(w, Waiting::NoPairs) && outcome.is_some() {
             buttons.push(
-                small_button("Change…", Kind::Primary, true, move || open_choose(ui))
-                    .test_id("measure-change"),
+                small_button(
+                    "Change…",
+                    Kind::Primary,
+                    true,
+                    change(d.facts.pairs.clone()),
+                )
+                .test_id("measure-change"),
             );
         } else if matches!(w, Waiting::NoPairs) {
             // No result yet to open Change… on.
@@ -1660,7 +1662,7 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let warnings: Vec<(String, String)> = if own_checks {
         Vec::new()
     } else {
-        result_warnings(&d.facts, ui, &outcome)
+        result_warnings(&outcome)
             .into_iter()
             .map(|(kind, _, short)| (kind, short))
             .collect()

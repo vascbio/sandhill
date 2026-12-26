@@ -468,7 +468,13 @@ fn a_control_that_is_gone_is_said_and_one_named_anew_is_followed() {
 fn another_control_of_counts_is_compared_with() {
     let (grid, facts) = made_up::answered(made_up::CETUXIMAB, "cetuximab");
     let spec = *facts.drawn.clone().unwrap();
-    let made = Outcome::from_reply(spec, 0, &made_up::cetuximab_reply()).unwrap();
+    let made = Outcome::from_reply(
+        spec,
+        (facts.clone(), grid.clone()),
+        0,
+        &made_up::cetuximab_reply(),
+    )
+    .unwrap();
     explored_with(grid, facts, Some(made), |app| {
         assert!(!*BEHIND.lock().unwrap());
         app.press("text:Compare with").unwrap();
