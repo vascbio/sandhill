@@ -503,6 +503,10 @@ by sentence); where an older plan differs, this wins.
   again each time it does. One that doesn't within 10 seconds is left alone:
   it is putting its things away (`onStop`), or is at a long page, and Stop
   can be pressed again.
+- **A double click on a chunk's Run runs it** (Juanjose, 2026-12-25). Its second
+  click fell on the Stop that takes Run's place and ended the run. Stop now
+  leaves out the second click of a double click that began before it came, told
+  by the Mac's own click count, and takes any other press at once.
 - **Stop never ends R or Python itself** (Juanjose, 2026-12-25: "小毛病也一起
   修"). It is meant for the code that runs.
   - Pressed right after Run, before the kernel is in the code, it waits and

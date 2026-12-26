@@ -342,6 +342,48 @@ fn gone(wb: &Workbench, n: usize) -> AnyElement {
         .into_element()
 }
 
+/// The run line's button: Run, with a hint beside it when the chunk
+/// `needs_rerun`, or Stop in its place while the chunk is `running`. A
+/// double click on Run doesn't stop the run it began.
+fn run_or_stop(
+    running: Memo<bool>,
+    needs_rerun: impl Fn() -> bool + 'static,
+    run: impl Fn() + Clone + 'static,
+    stop: impl Fn() + Clone + 'static,
+) -> AnyElement {
+    let p = palette();
+    let button = move |icon: &str, label: &str| {
+        let icon = crate::icons::icon(icon, look::icon_small, p.text);
+        crate::window::button_with(Some(icon.into_element()), label, false)
+    };
+    dynamic(move || {
+        let row = view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_8))
+            .min_w(px(0.0));
+        if running.get() {
+            return row.child(
+                button("stop", "Stop")
+                    .test_id("chunk-stop")
+                    .on_press(crate::window::not_by_double_click(stop.clone())),
+            );
+        }
+        row.child(
+            button("run", "Run")
+                .test_id("chunk-run")
+                .on_press(run.clone()),
+        )
+        .child(needs_rerun().then(|| {
+            text("Run this chunk again to get a result")
+                .text_size(move || px(look::small()))
+                .text_color(p.muted)
+                .number_of_lines(1)
+        }))
+    })
+    .into_element()
+}
+
 /// The run line: Run or Stop, the chunk's number, its run count, how its
 /// run went, "edited since run", the rerun hint, and ⋯.
 fn run_line(wb: &Workbench, page: &Page, key: u64) -> View {
@@ -372,7 +414,7 @@ fn run_line(wb: &Workbench, page: &Page, key: u64) -> View {
             .text_color(p.faint)
             .number_of_lines(1)
     };
-    let press_wb = wb.clone();
+    let (run_wb, stop_wb) = (wb.clone(), wb.clone());
     let count = {
         let run = run.clone();
         move || {
@@ -450,41 +492,12 @@ fn run_line(wb: &Workbench, page: &Page, key: u64) -> View {
             .pl(px(8.0))
             .pr(px(6.0))
             .test_id(&format!("run-line-{}", named(page, key)))
-            .child(dynamic(move || {
-                let wb = press_wb.clone();
-                if running.get() {
-                    crate::window::button_with(
-                        Some(crate::icons::icon("stop", look::icon_small, p.text).into_element()),
-                        "Stop",
-                        false,
-                    )
-                    .test_id("chunk-stop")
-                    .on_press(move || super::stop(&wb))
-                    .into_element()
-                } else {
-                    let run = crate::window::button_with(
-                        Some(crate::icons::icon("run", look::icon_small, p.text).into_element()),
-                        "Run",
-                        false,
-                    )
-                    .test_id("chunk-run")
-                    .on_press(move || super::run_keys(&wb, &[key]));
-                    let needs_rerun = id().is_some_and(|id| stored.with(|s| s.rerun.contains(&id)));
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(look::GAP_8))
-                        .min_w(px(0.0))
-                        .child(run)
-                        .child(needs_rerun.then(|| {
-                            text("Run this chunk again to get a result")
-                                .text_size(move || px(look::small()))
-                                .text_color(p.muted)
-                                .number_of_lines(1)
-                        }))
-                        .into_element()
-                }
-            }))
+            .child(run_or_stop(
+                running,
+                move || id().is_some_and(|id| stored.with(|s| s.rerun.contains(&id))),
+                move || super::run_keys(&run_wb, &[key]),
+                move || super::stop(&stop_wb),
+            ))
             .child(caption(Box::new(number)))
             .child(caption(Box::new(count)))
             .child(caption(Box::new(lines)))
@@ -752,6 +765,36 @@ mod tests {
         }
         assert_eq!(parse_id("7/out"), None);
         assert_eq!(parse_id("x/run"), None);
+    }
+
+    #[component]
+    fn ChunkButton() -> impl IntoElement {
+        let (running, started, stopped) = (signal(false), signal(0), signal(0));
+        view()
+            .child(run_or_stop(
+                computed(move || running.get()),
+                || false,
+                move || {
+                    started.update(|n| *n += 1);
+                    running.set(true);
+                },
+                move || {
+                    stopped.update(|n| *n += 1);
+                    running.set(false);
+                },
+            ))
+            .child(text(move || {
+                format!("started {}, stopped {}", started.get(), stopped.get())
+            }))
+    }
+
+    /// Stop ends a chunk at once, with no question.
+    #[test]
+    fn a_double_click_on_run_runs_the_chunk() {
+        crate::window::double_click_tests::stops_only_when_meant::<ChunkButton>(
+            "id:chunk-run",
+            "id:chunk-stop",
+        );
     }
 
     #[test]
