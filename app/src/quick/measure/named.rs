@@ -499,14 +499,19 @@ impl Names {
                 if was.get(name) == said.get(name) {
                     continue;
                 }
-                chosen.retain(|id, _| groups.all[*id].called() != name);
-                if let Some(value) = said.get(name) {
-                    let group = groups.called(name);
-                    // In place of what was chosen for one that is gone and
-                    // that these cells named before.
-                    chosen.retain(|id, _| !groups.was(*id, group));
-                    chosen.insert(group, value.clone());
-                }
+                let Some(value) = said.get(name) else {
+                    chosen.retain(|id, _| groups.all[*id].called() != name);
+                    continue;
+                };
+                // In place of what was chosen for one that is gone and that
+                // these cells named before; not of what another of this name
+                // had, which may come back.
+                let group = groups.called(name);
+                chosen.retain(|id, _| {
+                    let g = &groups.all[*id];
+                    !(g.here && g.name == *name || groups.was(*id, group))
+                });
+                chosen.insert(group, value.clone());
             }
         }
     }

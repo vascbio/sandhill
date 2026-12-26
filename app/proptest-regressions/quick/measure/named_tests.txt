@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 5616f96c9e232b9433eb1be0c712f90647d7bea9196a6ac91a144807879cb946 # shrinks to shape = Two, edits = [Colour(1), Name(1, 0, false), Name(0, 2, false), Colour(1), Name(7, 1, false)]
+cc 3fe8856ac3717b1f63c3de1e51b1aa75519dff762ffcdfac411ee985aceb382e # shrinks to shape = Groups, edits = [Name(2, 2, false), Colour(1), Delete(4), Name(1, 1, true), Colour(1), Name(0, 0, true), Name(0, 0, false), Undo(5)]

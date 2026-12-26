@@ -117,6 +117,8 @@ impl Table {
 }
 
 const PSA: &str = "\tVehicle\tR1881\tEnza\nExp 1\t5.2\t39.0\t12.4\nExp 2\t9.9\t17.8\t5.9\nExp 3\t3.3\t30.3\t8.1\nExp 4\t3.1\t22.9\t10.0\n";
+/// The same without R1881.
+const WITHOUT: &str = "\tVehicle\tEnza\t\nExp 1\t5.2\t12.4\t\nExp 2\t9.9\t5.9\t\nExp 3\t3.3\t8.1\t\nExp 4\t3.1\t10.0\t\n";
 const TWO: &str = "Treatment\tVehicle\tVehicle\tVehicle\tR1881\tR1881\tR1881\nCell line\tA\tB\tC\tA\tB\tC\nLNCaP\t1.0\t1.2\t9.9\t2.1\t2.4\t2.2\nPC-3\t1.1\t1.3\t1.4\t1.5\t1.6\t1.7\n";
 const SEVERAL: &str = "Experiment\tGroup\tIL-6\tTNF\nExp 1\tVehicle\t10.1\t4.0\nExp 1\tLPS\t25.2\t8.1\nExp 2\tVehicle\t99\t3.6\nExp 2\tLPS\t29.4\t9.0\nExp 3\tVehicle\t12.2\t4.4\nExp 3\tLPS\t24.0\t7.7\n";
 const COUNTS: &str = "\tResponded\tDid not respond\nKRAS wild-type\t11\t5\nKRAS mutant\t2\t12\n";
@@ -241,6 +243,28 @@ fn the_colour_picked_last_for_the_same_columns_is_the_one_kept() {
 }
 
 #[test]
+fn a_deleted_group_keeps_its_colour_when_another_of_its_name_gets_one() {
+    let mut t = groups();
+    let pick = |t: &mut Table, group: &str, colour: &str| {
+        t.say(|m| {
+            m.options.colours.insert(group.into(), colour.into());
+        });
+    };
+    pick(&mut t, "R1881", "#000001");
+    t.paste(WITHOUT);
+    t.type_in(0, 2, "R1881");
+    pick(&mut t, "R1881", "#000002");
+    assert_eq!(colours::shown(&t.facts, &t.grid)["R1881"], "#000002");
+    t.undo();
+    t.undo();
+    let colours = colours::shown(&t.facts, &t.grid);
+    assert_eq!(
+        (&*colours["R1881"], &*colours["Enza"]),
+        ("#000001", "#000002")
+    );
+}
+
+#[test]
 fn a_table_of_counts_keeps_the_colours_of_its_outcomes() {
     let mut t = counts();
     let names = colours::names(&t.facts, &t.grid);
@@ -307,7 +331,6 @@ fn a_control_only_found_stays_the_group_it_was_once_a_result_compared_with_it() 
 
 #[test]
 fn a_value_left_out_goes_with_its_group_and_is_asked_for_only_when_it_may_be_there() {
-    let without = "\tVehicle\tEnza\t\nExp 1\t5.2\t12.4\t\nExp 2\t9.9\t5.9\t\nExp 3\t3.3\t8.1\t\nExp 4\t3.1\t10.0\t\n";
     let left_out = || {
         let mut t = groups();
         t.leave_out(2, 2);
@@ -317,7 +340,7 @@ fn a_value_left_out_goes_with_its_group_and_is_asked_for_only_when_it_may_be_the
     let asks = |t: &Table| kept::unsettled(&t.facts).len();
     // Its column is gone, and nothing in the table is new.
     let mut t = left_out();
-    t.paste(without);
+    t.paste(WITHOUT);
     assert_eq!((t.asked().left_out.len(), asks(&t)), (0, 0));
     // Kept so when the table is opened again.
     let card = serde_json::to_string(&t.facts).unwrap();
@@ -342,7 +365,7 @@ fn a_value_left_out_goes_with_its_group_and_is_asked_for_only_when_it_may_be_the
     assert_eq!((t.asked().left_out.len(), asks(&t)), (0, 1));
     // Pasted back under another name; and undone and done again on the way.
     let mut t = left_out();
-    t.paste(without);
+    t.paste(WITHOUT);
     t.type_in(1, 1, "5.3");
     t.undo();
     t.undo();
@@ -354,7 +377,7 @@ fn a_value_left_out_goes_with_its_group_and_is_asked_for_only_when_it_may_be_the
     // Left out once it is pasted back, and undone until the table is empty:
     // done again, it is the one in its first place.
     let mut t = groups();
-    t.paste(without);
+    t.paste(WITHOUT);
     t.paste(PSA);
     t.leave_out(2, 2);
     (0..3).for_each(|_| t.undo());
@@ -368,7 +391,7 @@ fn a_value_left_out_goes_with_its_group_and_is_asked_for_only_when_it_may_be_the
     assert_eq!((t.asked().left_out.len(), asks(&t)), (0, 1));
     // Two wells, or two columns, with the same names are two.
     let mut t = left_out();
-    t.paste(without);
+    t.paste(WITHOUT);
     t.paste(PSA);
     t.type_in(0, 2, "Vehicle");
     t.leave_out(2, 1);
@@ -407,8 +430,7 @@ fn a_value_left_out_goes_with_its_group_and_is_asked_for_only_when_it_may_be_the
 fn a_control_that_is_deleted_gives_way_and_the_page_says_so() {
     let mut t = groups();
     t.compare_with("R1881");
-    let without = "\tVehicle\tEnza\t\nExp 1\t5.2\t12.4\t\nExp 2\t9.9\t5.9\t\nExp 3\t3.3\t8.1\t\nExp 4\t3.1\t10.0\t\n";
-    t.paste(without);
+    t.paste(WITHOUT);
     assert_eq!(t.control(), "Vehicle");
     assert_eq!(t.gone(), Some(("R1881".into(), "Vehicle".into())));
     t.undo();
@@ -425,7 +447,7 @@ fn a_control_that_is_deleted_gives_way_and_the_page_says_so() {
         m.compare = CompareWith::Pairs;
         m.pairs = vec![pair("Vehicle", "DHT"), pair("Vehicle", "Enza")];
     });
-    t.paste(without);
+    t.paste(WITHOUT);
     assert_eq!(t.asked().pairs, [pair("Vehicle", "Enza")]);
     let gone = |t: &Table| spec::pairs_gone(&t.facts, &t.facts.groups.value);
     assert_eq!(gone(&t), [pair("Vehicle", "DHT")]);
