@@ -140,6 +140,13 @@ impl Face {
         Letters { face: self, widths }
     }
 
+    /// The widest of texts that may be thousands: only a few are measured.
+    pub fn widest_of_many<'t>(self, texts: impl IntoIterator<Item = &'t str>) -> f32 {
+        let mut sample = Sample::default();
+        sample.add(self, (), texts.into_iter().map(Cow::Borrowed));
+        sample.widest(self, &()).unwrap_or_default()
+    }
+
     /// The widest of `texts`.
     pub fn widest<T: AsRef<str>>(&self, texts: impl IntoIterator<Item = T>) -> f32 {
         (texts.into_iter())

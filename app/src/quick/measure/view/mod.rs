@@ -702,7 +702,9 @@ fn grid_column(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let la = a.clone();
     column()
         .gap(px(look::GAP_6))
+        // Beside a figure, a wide grid scrolls in the room that is left.
         .min_w(px(0.0))
+        .flex_shrink(1.0)
         .child(grid::grid(&d.name, &d.facts, a, ui, d.editable))
         .child(dynamic(move || ui.keyboard.get().then(grid::keys_line)))
         .child(dynamic(move || leaving(ui, &la)))
@@ -1293,7 +1295,8 @@ fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     // The grid beside the figure when both fit, the comparisons under
     // them; else the comparisons straight under the figure and the grid
     // after them, so the result shows without scrolling (Q1126). Made
-    // again only when that changes, not as a number is typed.
+    // again only when that changes, not as a number is typed or a long
+    // name kept: a grid wider than its room scrolls there.
     let middle = d.middle;
     let fits = computed(move || {
         let groups = ui.grid.with(|g| g.groups.len());

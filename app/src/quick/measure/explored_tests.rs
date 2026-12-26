@@ -108,6 +108,14 @@ fn cell(pos: Pos) -> String {
 /// another layer, and the release finds none.
 fn press(app: &mut Headless, pos: Pos) {
     let at = app.screen().layout(&cell(pos)).unwrap().unwrap().bounds;
+    let (layer, on) = layer_at(app, at.center());
+    app.long_press_at(&layer, on).unwrap();
+    app.press_at(&layer, on)
+        .unwrap_or_else(|e| panic!("released on {pos:?}: {e}"));
+}
+
+/// The layer over the cells there, and where on it that is.
+fn layer_at(app: &Headless, at: Point<Points>) -> (String, Point<Points>) {
     let layers = LAYERS.lock().unwrap().clone();
     let (layer, on) = layers
         .iter()
@@ -115,15 +123,10 @@ fn press(app: &mut Headless, pos: Pos) {
         .find_map(|id| {
             let layer = format!("view:{id}");
             let bounds = app.screen().layout(&layer).ok()??.bounds;
-            bounds
-                .contains(&at.center())
-                .then(|| (layer, at.center() - bounds.origin))
+            bounds.contains(&at).then(|| (layer, at - bounds.origin))
         })
         .expect("the layer over the cells");
-    let on = point(on.x, on.y);
-    app.long_press_at(&layer, on).unwrap();
-    app.press_at(&layer, on)
-        .unwrap_or_else(|e| panic!("released on {pos:?}: {e}"));
+    (layer, point(on.x, on.y))
 }
 
 fn keys(app: &mut Headless, keys: &str) {
@@ -292,5 +295,57 @@ fn the_keyboard_stays_where_it_went() {
         assert_eq!((grid.text(pos), typed.as_str()), ("34", ""));
         assert_eq!(facts.groups.value, ["dm"]);
         assert_eq!(*ELSEWHERE.lock().unwrap(), "abc");
+    });
+}
+
+/// A column widens as a long text is typed in it, not at the press that
+/// keeps it: no cell moves from under the pointer, and the second of two
+/// clicks finds the cell where the first did.
+#[test]
+fn a_column_widens_as_it_is_typed_in_and_a_press_moves_nothing() {
+    let (mut grid, facts) = empty();
+    grid.paste("\tA\tB\tC\nExp 1\t1.5\t2.5\t3.5\n");
+    explored(grid, facts, |app| {
+        let pos = Pos::new(1, 2);
+        let place = |app: &Headless| {
+            let at = app.screen().layout(&cell(pos)).unwrap().unwrap().bounds;
+            (at.origin.x.0, at.center())
+        };
+        let (mut before, _) = place(app);
+        for (at, long) in [
+            (Pos::new(0, 1), "knockdownwithr1881foraday"),
+            (Pos::new(1, 1), "1234567890.123456789012345678901"),
+        ] {
+            press(app, at);
+            // Each key goes to the box as its column widens.
+            keys(app, long);
+            assert_eq!((now().0.active, now().1.as_str()), (at, long));
+            let (wide, _) = place(app);
+            assert!(wide > before + 20.0, "{long}: from {before} to {wide}");
+            press(app, pos);
+            assert_eq!(place(app).0, wide, "{long}: at the press");
+            assert_eq!((now().0.active, now().0.text(at)), (pos, long));
+            before = wide;
+        }
+        // Shorter again, and opened by two clicks.
+        press(app, Pos::new(1, 1));
+        keys(app, "7");
+        app.wait(Duration::from_millis(700)).unwrap();
+        let (narrow, there) = place(app);
+        assert!(narrow < before, "from {before} to {narrow}");
+        for _ in 0..2 {
+            let (layer, on) = layer_at(app, there);
+            app.press_at(&layer, on).unwrap();
+        }
+        assert_eq!(place(app).0, narrow);
+        assert_eq!((now().0.active, now().1), (pos, "2.5".into()));
+        // An input method goes on in a column that has just widened.
+        let name = Pos::new(0, 3);
+        press(app, name);
+        app.type_text("id:measure-cell-box", "安慰剂对照组处理二十四小时")
+            .unwrap();
+        app.compose("id:measure-cell-box", "后").unwrap();
+        press(app, pos);
+        assert_eq!(now().0.text(name), "安慰剂对照组处理二十四小时后");
     });
 }

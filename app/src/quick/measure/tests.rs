@@ -2467,6 +2467,166 @@ fn a_table_wider_than_the_page_scrolls_and_fades_where_it_goes_on() {
     });
 }
 
+/// Each kind of table typed or pasted, a cell of it picked: groups side by
+/// side, several measures, two things varied, X and Y.
+#[component]
+fn Grids() -> impl IntoElement {
+    use super::made_up::{CYTOKINES, DOCETAXEL, VIABLE};
+    use crate::quick::guided::whole_tables::LONG;
+    let groups = format!(
+        "\t{}\t{}\nGSM1275862\t123456.789\t-0.000123456\nSample 12\tn.d.\t<0.00015\n",
+        LONG[0], LONG[1]
+    );
+    let tables = [
+        groups,
+        CYTOKINES.to_string(),
+        VIABLE.replace("R1881", LONG[0]),
+        DOCETAXEL.replace("PC-3", LONG[0]),
+    ];
+    view().children(tables.into_iter().enumerate().map(|(i, text)| {
+        let (mut grid, facts) = pasted(&text);
+        grid.go(Pos::new(1, 1));
+        let ui = MeasureUi::new(grid);
+        view()
+            .test_id(&format!("grid-{i}"))
+            .child(super::view::grid::grid(
+                "table-1",
+                &facts,
+                &Actions::none(),
+                ui,
+                true,
+            ))
+    }))
+}
+
+/// Long names and long numbers show whole in the grid at every size:
+/// "GSM1275862" was cut at every size, and "Sample 12" at 18.
+#[test]
+fn the_grid_cuts_nothing_at_any_size() {
+    let grids = [0, 1, 2, 3].map(|i| format!("id:grid-{i}"));
+    crate::quick::guided::whole_tables::nothing_cut(&grids, || {
+        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Grids>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        // Room for every column: only those in view are made.
+        config.viewport = nsh_core::geometry::size(px(3000.), px(1600.));
+        config
+    });
+}
+
+/// Words in a cell make its column no wider than a note may be, and show
+/// whole under the pointer; a press there still picks the cell.
+#[test]
+fn a_long_note_is_whole_under_the_pointer() {
+    let note = "a note ".repeat(20).trim().to_string();
+    let (grid, facts) = pasted(&format!("\tDose\nExp 1\t{note}\n"));
+    look_at(Drawn::new(data(facts), grid), |app| {
+        let cell = "id:measure-cell-1-1";
+        let width = frame(app, cell).size.width.0;
+        assert!((300.0..=345.0).contains(&width), "{width}");
+        let shown = |s: &nsh_testing::Screen| {
+            let texts = s.texts();
+            texts.iter().filter(|text| **text == note).count()
+        };
+        let before = shown(app.screen());
+        app.hover(cell).unwrap();
+        app.wait_until("the note under the pointer", Duration::from_secs(20), |s| {
+            shown(s) == before + 1
+        })
+        .unwrap();
+        press_cell(app, Pos::new(1, 1));
+        assert_eq!(now().0.active, Pos::new(1, 1));
+    });
+}
+
+/// A grid beside a figure is no wider than the room that is left there: it
+/// ran on past the page's edge, cut off.
+#[test]
+fn a_grid_beside_its_figure_stays_on_the_page() {
+    use super::made_up as m;
+    let mut s = p4_drawn(
+        m::REMISSION,
+        "tables/remission.tsv",
+        true,
+        Some(m::remission_reply()),
+    );
+    for name in &mut s.grid.names {
+        *name = format!("{name} of the second hospital");
+    }
+    s.keyboard = true;
+    look_at(s, |app| {
+        app.wait_for("id:measure-cell-1-1").unwrap();
+        let room = frame(app, "id:guide-step-middle");
+        let keys = "text:puts back what was there. Double-click a cell to change part of it.";
+        for what in ["id:measure-grid", keys] {
+            let at = frame(app, what);
+            assert!(at.right() <= room.right(), "{what}: {at:?} in {room:?}");
+        }
+    });
+}
+
+/// A cell at the table's edge grows past it as it is typed in: what is typed
+/// goes on in the part in view, and the table stays where it is.
+#[test]
+fn a_long_text_typed_at_the_edge_stays_in_view() {
+    for wait in [0, 1200] {
+        look_at(wide_grid(6, 40), |app| {
+            app.type_text("id:measure-cell-box", "").unwrap();
+            let last = *whole(app).last().unwrap();
+            let id = format!("id:measure-cell-{}-{}", last.row, last.col);
+            press_cell(app, last);
+            // Quick keys, and ones after the press has long settled.
+            app.wait(Duration::from_millis(wait)).unwrap();
+            let (cell, edge) = (frame(app, &id), frame(app, "id:measure-grid").right());
+            for _ in 0..40 {
+                app.press_key("7").unwrap();
+            }
+            let typed = frame(app, "id:measure-cell-box");
+            assert!(
+                typed.right() <= edge + px(0.5),
+                "{wait}: {typed:?} past {edge:?}"
+            );
+            assert!(typed.size.width >= cell.size.width, "{wait}: {typed:?}");
+            let now_at = frame(app, &id);
+            assert_eq!(now_at.origin, cell.origin, "{wait}: the table stays");
+            assert!(now_at.size.width.0 > 250.0, "{wait}: {now_at:?}");
+        });
+    }
+}
+
+/// Beside its figure, a table grows as a long name is typed; the press that
+/// keeps the name leaves it there, its columns where they were.
+#[test]
+fn a_long_name_kept_leaves_the_grid_beside_its_figure() {
+    let (grid, f, outcome) = answered();
+    let mut d = data(f);
+    // Room for the grid with its short names, and no more.
+    d.middle = 900.0;
+    let mut s = Drawn::new(d, grid);
+    s.outcome = Some(outcome);
+    look_at(s, |app| {
+        app.wait_for("id:measure-results-beside").unwrap();
+        press_cell(app, Pos::new(0, 1));
+        app.type_text("id:measure-cell-box", "knockdown with R1881 for a day")
+            .unwrap();
+        // The line over the figure that says a name is being changed goes as
+        // it is kept, so only how the columns stand is compared.
+        let across = |app: &nsh_testing::Headless| {
+            let cell = frame(app, "id:measure-cell-1-2");
+            (cell.origin.x, cell.size.width)
+        };
+        let before = across(app);
+        press_cell(app, Pos::new(1, 1));
+        app.wait(Duration::from_millis(100)).unwrap();
+        assert_eq!(across(app), before);
+        assert!(
+            app.screen()
+                .layout("id:measure-results-beside")
+                .unwrap()
+                .is_some()
+        );
+    });
+}
+
 #[test]
 fn a_table_that_fits_has_no_fade_and_keeps_its_width() {
     look_at(wide_grid(20, 5), |app| {

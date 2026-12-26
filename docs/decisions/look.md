@@ -279,13 +279,16 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   and its names (a sample's, a group's, a target's) show whole: they are
   measured in the font and size they are drawn in (`look::columns`), never
   worked out from a count of letters, and a table wider than its place
-  scrolls sideways. (The data explorer alone has a most for words:
-  `editor-and-kernels.md`.) A column the user dragged keeps that width. Chosen
+  scrolls sideways. A column the user dragged keeps that width. Chosen
   while building it: a sentence or a list takes the room that is left, ends
-  in "…" where there is none, and shows whole under the pointer. The tests
+  in "…" where there is none, and shows whole under the pointer. Two tables
+  have a most for words, 320 points and more at larger text: the data
+  explorer (`editor-and-kernels.md`), and the cells of the grid that Explore
+  a Table's numbers are typed into. That grid's column widens as its cell is
+  typed in, not at the press that keeps the text, and the box typed in ends
+  where the table's view does. The tests
   draw each kind of table at every interface size and fail on any text cut
-  (`quick::guided::whole_tables`). Not yet: the grid that Explore a Table's
-  numbers are typed into.
+  (`quick::guided::whole_tables`).
   A Guide's table wider than its page fades out at the edge where more of
   it lies beyond, over 28 points (`look::TABLE_FADE`): at the right until
   it is scrolled to its end, at the left once it is scrolled. One that fits

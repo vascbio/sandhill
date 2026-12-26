@@ -46,6 +46,7 @@ pub struct Kept {
     /// Where the columns were as a cell was asked for.
     rests: Signal<Option<Points>>,
     made: Signal<bool>,
+    room: Signal<Option<Points>>,
 }
 
 /// A cell's row, none for the header's, and its column.
@@ -66,6 +67,7 @@ impl Default for Kept {
             asked: signal(None),
             rests: signal(None),
             made: signal(true),
+            room: signal(None),
         }
     }
 }
@@ -86,6 +88,20 @@ impl Kept {
     /// (tracked).
     pub fn made(&self) -> bool {
         self.made.get()
+    }
+
+    /// How far it is from the picked cell's start to the table's edge, once
+    /// the table is laid out (tracked).
+    pub fn room(&self) -> Option<Points> {
+        self.room.get()
+    }
+
+    /// The picked cell is typed in: it is in view by now, and its column
+    /// growing with the text moves the table no more.
+    pub fn stay(&self) {
+        if self.made.get_untracked() && self.asked.with_untracked(Option::is_some) {
+            self.asked.set(None);
+        }
     }
 }
 
@@ -168,6 +184,16 @@ pub fn fading(
                 api.scroll_to_offset(to, None);
             }
             kept.rests.set(Some(to.x));
+        }
+    });
+    let laid = once_laid_out.clone();
+    effect(move || {
+        let room = laid().zip(seen.get()).and_then(|(api, seen)| {
+            let (start, _) = api.column_tracked(&picked.get().1)?;
+            Some(seen.viewport.width + seen.place.x - start)
+        });
+        if kept.room.get_untracked() != room {
+            kept.room.set(room);
         }
     });
     effect(move || {

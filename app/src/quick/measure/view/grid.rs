@@ -21,23 +21,79 @@ use nsh_core::prelude::*;
 use sandhill_proto::{MeasureFacts, OneRowIs};
 
 use super::super::MeasureUi;
-use super::super::grid::{Grid, Pos};
+use super::super::grid::{Cell, Grid, Pos};
 use super::super::spec::{Used, left_out};
 use super::Actions;
 use crate::icons::icon;
 use crate::look;
+use crate::look::columns::{Face, heading, letters};
 use crate::quick::guided::view::t;
 use crate::quick::view::{gp, small_button};
 use crate::welcome::widgets::Kind;
 
-/// The columns' widths: the row numbers, the rows' names, a group, the
-/// spare column.
+/// The least the columns are wide: the row numbers, the rows' names, a group;
+/// and the spare column.
 const NUMBER_W: f32 = 30.0;
 const NAME_W: f32 = 80.0;
 const GROUP_W: f32 = 98.0;
 const SPARE_W: f32 = 44.0;
+/// How wide words in a cell may make a column by themselves (at the usual
+/// text size), whole under the pointer where that cuts them; numbers and
+/// names always show whole.
+const WORDS: f32 = 320.0;
+/// A group's colour beside its name.
+const DOT: f32 = 8.0;
 
-/// The grid's width with `groups` columns of values and its spare one.
+/// How a cell's text is drawn.
+fn cells() -> Face {
+    Face::sized(look::label()).digits()
+}
+
+/// How wide the columns are: as what they hold (Juanjose, 2026-12-26).
+#[derive(Clone, Default, PartialEq)]
+struct Widths {
+    numbers: f32,
+    names: f32,
+    groups: Vec<f32>,
+}
+
+impl Widths {
+    fn of(g: &Grid, facts: &MeasureFacts) -> Widths {
+        let cells = cells();
+        // Room for the picked cell's border, so picking one cuts nothing.
+        let around = 2.0 * (look::GAP_6 + 2.0);
+        let whole = |texts: f32, least: f32| (texts + around).max(least).ceil();
+        let names = cells.widest_of_many(g.names.iter().map(String::as_str));
+        let groups = (1..=g.cols()).map(|col| {
+            let (numbers, words): (Vec<_>, Vec<_>) = (g.cells.iter())
+                .filter_map(|row| row.get(col - 1))
+                .partition(|cell| cell.number().is_some());
+            let widest = |cells: Vec<&Cell>| {
+                self::cells().widest_of_many(cells.into_iter().map(|cell| cell.text.as_str()))
+            };
+            let title = Title::of(g, facts, col);
+            let dot = title.dot.map_or(0.0, |_| DOT + look::GAP_4);
+            let widest = (widest(numbers))
+                .max(widest(words).min(letters(WORDS)))
+                .max(heading().width(&title.name) + dot);
+            whole(widest, GROUP_W)
+        });
+        Widths {
+            // The spare row has a number too; none is ever picked.
+            numbers: (cells.width(&(g.rows() + 1).to_string()) + 2.0 * look::GAP_4)
+                .max(NUMBER_W)
+                .ceil(),
+            names: whole(names.max(heading().width(&g.names_head)), NAME_W),
+            groups: groups.collect(),
+        }
+    }
+
+    fn all(&self) -> f32 {
+        self.numbers + self.names + self.groups.iter().sum::<f32>()
+    }
+}
+
+/// The least a grid with `groups` columns of values and its spare one takes.
 pub fn width(groups: usize) -> f32 {
     NUMBER_W + NAME_W + SPARE_W + GROUP_W * groups as f32 + 1.0
 }
@@ -48,7 +104,7 @@ const MOST_ROWS: usize = 14;
 const FOCUS_GRACE_MS: u64 = 150;
 
 /// The grid's columns: the row numbers, the names, one per group, the spare.
-fn columns(groups: usize, spare: bool) -> Vec<DataTableColumn> {
+fn columns(widths: &Widths, spare: bool) -> Vec<DataTableColumn> {
     let column = |key: String, width: f32, align: DataTableAlign| {
         let mut c = DataTableColumn::default();
         c.key = key.into();
@@ -60,11 +116,11 @@ fn columns(groups: usize, spare: bool) -> Vec<DataTableColumn> {
         c
     };
     let mut cols = vec![
-        column("n".into(), NUMBER_W, DataTableAlign::Center),
-        column("name".into(), NAME_W, DataTableAlign::Start),
+        column("n".into(), widths.numbers, DataTableAlign::Center),
+        column("name".into(), widths.names, DataTableAlign::Start),
     ];
-    for g in 0..groups {
-        cols.push(column(format!("g{g}"), GROUP_W, DataTableAlign::End));
+    for (g, width) in widths.groups.iter().enumerate() {
+        cols.push(column(format!("g{g}"), *width, DataTableAlign::End));
     }
     if spare {
         cols.push(column("add".into(), SPARE_W, DataTableAlign::Center));
@@ -109,6 +165,63 @@ pub fn group_colour(facts: &MeasureFacts, group: &str, index: usize) -> Adaptive
             .map_or(0x888888, |c| c.as_u32())
         });
     look::both(code, code)
+}
+
+/// What stands over a column of values.
+struct Title {
+    name: String,
+    /// Which group's colour is beside it.
+    dot: Option<usize>,
+    /// A column of words keeps its name at the start, over its words.
+    words: bool,
+}
+
+impl Title {
+    /// Over column `col`, counted from 1.
+    fn of(g: &Grid, facts: &MeasureFacts, col: usize) -> Title {
+        use crate::quick::measure::{several, two_way, xy};
+        let words =
+            (facts.several.as_ref()).is_some_and(|s| several::label_cols(g, s).contains(&col));
+        // Two things varied: a column level's name over its first repeat
+        // only, with its colour (`p2-two-way-table`).
+        let two = facts.two_way.as_ref().map(|_| {
+            let cols = two_way::columns(g);
+            let level = cols
+                .get(col - 1)
+                .map(|(l, _)| l.clone())
+                .unwrap_or_default();
+            let first = col < 2 || cols.get(col - 2).is_none_or(|(l, _)| *l != level);
+            let ix = two_way::groups(g).iter().position(|x| *x == level);
+            (level, first, ix.unwrap_or(0))
+        });
+        // X and Y (`p3-xy-table`): a series' name and colour over its first
+        // repeat only; none over X or over the repeats of one unnamed series.
+        let xy = facts.xy.as_ref().map(|x| {
+            let shape = xy::shape(g, x.picked).filter(|s| s.two_lines && s.series.len() > 1)?;
+            let mut series = shape.series.iter().enumerate();
+            let (ix, series) = series.find(|(_, s)| s.cols.contains(&(col - 1)))?;
+            Some((series.name.clone(), series.cols[0] == col - 1, ix))
+        });
+        let (name, dot) = match (two, xy) {
+            (Some((level, true, ix)), _) | (_, Some(Some((level, true, ix)))) => (level, Some(ix)),
+            (Some((_, false, _)), _) | (_, Some(Some((_, false, _)))) => (String::new(), None),
+            (None, xy) => {
+                // Time to an event's and counts' columns are not groups: no
+                // colour over them (phase 4). Nor are those of a table shaped
+                // another way that groups are picked on (phase 5).
+                let groups = xy.is_none()
+                    && facts.several.is_none()
+                    && facts.survival.is_none()
+                    && facts.counts.is_none()
+                    && !facts.groups_picked;
+                (
+                    g.text(Pos::new(0, col)).to_string(),
+                    groups.then_some(col - 1),
+                )
+            }
+        };
+        Title { name, dot, words }
+    }
 }
 
 /// What the grid's keys and presses do to the screen state, then tell the
@@ -341,6 +454,7 @@ fn waiting_box(ui: MeasureUi, a: &Actions) -> nsh_core::element::Input {
         .element_ref(&ui.cell_box)
         .value(move || ui.typed.get())
         .on_change(move |text: &str| {
+            ui.kept.stay();
             ui.typed.set(text.to_string());
             typed();
         })
@@ -371,6 +485,12 @@ fn waiting_box(ui: MeasureUi, a: &Actions) -> nsh_core::element::Input {
             } else {
                 Length::from(px(1.0))
             }
+        })
+        // A cell grown past the table's edge: the text goes on in view
+        // (the box is inside the picked cell's border).
+        .max_w(move || match ui.kept.room() {
+            Some(room) => Length::from((room - px(2.0)).max(px(GROUP_W))),
+            None => Length::from(percentage(1.0)),
         })
         // None beside an empty box: with no width left for its text it is
         // hidden, and the Mac takes the keyboard from a hidden box.
@@ -483,6 +603,8 @@ fn cell_view(
     let value = pos.col > 0 && pos.row > 0;
     // Words in a column of words sit at the start, as words do.
     let end = value && mark.is_none() && !words_col;
+    let cut = value && cells().width(&text) > letters(WORDS);
+    let whole = cut.then(|| text.clone());
     let mut said = t(text)
         .number_of_lines(1)
         .text_size(move || px(look::label()))
@@ -511,6 +633,9 @@ fn cell_view(
         .size_full()
         .px(px(look::GAP_6))
         .child(said);
+    if let Some(whole) = whole {
+        cell = cell.tooltip(crate::panes::git::tip_lines(whole));
+    }
     if gap {
         cell = cell.bg(p.ink(look::ROW_HOVER));
     }
@@ -648,7 +773,23 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
         .and_then(|k| k.usable())
         .is_some_and(|k| *k == OneRowIs::Experiment);
     let facts = Rc::new(facts.clone());
-    let cols = computed(move || ui.grid.with(Grid::cols));
+    // A column widens as its cell is typed in, as wide as it will be once
+    // that is kept: a press that keeps it moves no cell from under the
+    // pointer, where the second of two clicks looks for it.
+    let widths = {
+        let facts = facts.clone();
+        computed(move || {
+            let cols = ui.grid.with(Grid::cols);
+            let typing = ui.part.get() || ui.typed.with(|typed| !typed.is_empty());
+            if !typing {
+                return ui.grid.with(|g| Widths::of(g, &facts));
+            }
+            let mut widths = Widths::of(&ui.effective(), &facts);
+            // What is typed in the spare column makes it a group only then.
+            widths.groups.truncate(cols);
+            widths
+        })
+    };
     let rows = computed(move || ui.grid.with(Grid::rows));
     let box_ref = element_ref();
     if editable {
@@ -709,7 +850,7 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
     let table = data_table()
         .component_ref(&table_ref)
         .test_id("measure-grid")
-        .columns(move || columns(cols.get(), editable))
+        .columns(move || widths.with(|widths| columns(widths, editable)))
         .row_count(move || Some(rows.get() as u32 + u32::from(editable)))
         .data(move || DataTableRows::new(rows.get() + usize::from(editable)))
         .row_height(move || px(look::row()))
@@ -786,79 +927,13 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                 }
                 c => {
                     let pos = Pos::new(0, c - 1);
-                    let (name, active, words, two, xy) = head_moves.ui.grid.with(|g| {
-                        // Two things varied: a column level's name over its
-                        // first repeat only, with its colour (`p2-two-way-table`).
-                        let two = head_facts.two_way.as_ref().map(|_| {
-                            let cols = crate::quick::measure::two_way::columns(g);
-                            let level = cols
-                                .get(pos.col - 1)
-                                .map(|(l, _)| l.clone())
-                                .unwrap_or_default();
-                            let first = pos.col < 2
-                                || cols.get(pos.col - 2).is_none_or(|(l, _)| *l != level);
-                            let ix = crate::quick::measure::two_way::groups(g)
-                                .iter()
-                                .position(|x| *x == level)
-                                .unwrap_or(0);
-                            (level, first, ix)
-                        });
-                        // X and Y (`p3-xy-table`): a series' name and colour
-                        // over its first repeat only; none over X or over
-                        // the repeats of one unnamed series.
-                        let xy = head_facts.xy.as_ref().map(|x| {
-                            let shape = crate::quick::measure::xy::shape(g, x.picked);
-                            let named = shape
-                                .as_ref()
-                                .is_some_and(|s| s.two_lines && s.series.len() > 1);
-                            shape
-                                .as_ref()
-                                .and_then(|s| {
-                                    s.series
-                                        .iter()
-                                        .enumerate()
-                                        .find(|(_, se)| se.cols.contains(&(pos.col - 1)))
-                                })
-                                .filter(|_| named)
-                                .map(|(ix, se)| (se.name.clone(), se.cols[0] == pos.col - 1, ix))
-                        });
-                        (
-                            g.text(pos).to_string(),
-                            g.active == pos,
-                            // A column of words keeps its name at the start, over its words.
-                            head_facts.several.as_ref().is_some_and(|s| {
-                                crate::quick::measure::several::label_cols(g, s).contains(&pos.col)
-                            }),
-                            two,
-                            xy,
-                        )
-                    });
-                    let (name, dot_at) = match (&two, &xy) {
-                        (Some((level, true, ix)), _) | (_, Some(Some((level, true, ix)))) => {
-                            (level.clone(), Some(*ix))
-                        }
-                        (Some((_, false, _)), _) | (_, Some(Some((_, false, _)))) => {
-                            (String::new(), None)
-                        }
-                        (None, Some(None)) => (name, None),
-                        // Time to an event's and counts' columns are not
-                        // groups: no colour over them (phase 4).
-                        (None, None) => (
-                            name,
-                            (head_facts.several.is_none()
-                                && head_facts.survival.is_none()
-                                && head_facts.counts.is_none()
-                                // Groups picked on a table shaped another way
-                                // (phase 5): its columns are not the groups.
-                                && !head_facts.groups_picked)
-                                .then_some(c - 2),
-                        ),
-                    };
+                    let (Title { name, dot, words }, active) = (head_moves.ui.grid)
+                        .with(|g| (Title::of(g, &head_facts, pos.col), g.active == pos));
                     // A column is a group's only in groups side by side, or
                     // over a column level's first repeat.
-                    let dot = dot_at.map(|ix| {
+                    let dot = dot.map(|ix| {
                         view()
-                            .size(px(8.0))
+                            .size(px(DOT))
                             .rounded_full()
                             .flex_none()
                             .bg(group_colour(&head_facts, &name, ix))
@@ -917,7 +992,6 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
             }
         })
         .accessibility_label(Some(SharedString::from("Your numbers")));
-    let width = NUMBER_W + NAME_W + SPARE_W;
     view()
         .element_ref(&box_ref)
         .flex_none()
@@ -930,10 +1004,10 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
         // A table wider than the page scrolls inside its frame.
         .max_w(relative(1.0))
         .w(move || {
-            let spare = if editable { 0.0 } else { SPARE_W };
+            let spare = if editable { SPARE_W } else { 0.0 };
             // The frame's lines take whole screen pixels.
             let line = round_to_nearest_pixel(px(look::HAIRLINE));
-            px(width - spare + GROUP_W * cols.get() as f32) + line * 2.0
+            px(widths.with(Widths::all) + spare) + line * 2.0
         })
         .child(
             view()
@@ -984,7 +1058,7 @@ pub fn keys_line() -> View {
             .bg(p.ink(look::ROW_HOVER))
             .text_color(p.text)
     };
-    let words = |w: &str| t(w.to_string()).text_color(p.muted);
+    let words = |w: &str| t(w.to_string()).text_color(p.muted).flex_shrink(1.0);
     view()
         .flex_row()
         .flex_wrap()
