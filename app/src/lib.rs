@@ -12,6 +12,7 @@ pub mod editor;
 pub mod glass;
 pub mod guide;
 pub mod h5ad;
+mod heading_ids;
 pub mod icons;
 // The image view: microscope files and an immunofluorescence analysis's
 // fields (`images/mod.rs`).
@@ -26,6 +27,7 @@ pub mod long_output;
 )]
 pub mod look;
 pub mod md_images;
+mod md_links;
 pub mod media;
 pub mod menus;
 pub mod meters;

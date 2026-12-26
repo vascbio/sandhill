@@ -24,14 +24,14 @@
 //! (`Workbench::rename_cells`).
 
 pub mod agent;
-mod attributes;
+pub(crate) mod attributes;
 pub mod chunks;
 #[cfg(test)]
 mod chunks_edit_tests;
 pub mod code;
 pub mod kept;
 pub mod language;
-mod links;
+pub(crate) mod links;
 pub mod live;
 mod pictures;
 #[cfg(test)]

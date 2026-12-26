@@ -7,8 +7,6 @@
 //! or a block), a heading by the id that Pandoc gives it, or a chunk by its
 //! label.
 
-use std::collections::HashSet;
-
 use nsh_base::editor::{EditorDefinitionRequest, EditorDefinitionTrigger, EditorTextPressEvent};
 use nsh_base::text_view::Parser;
 use nsh_base::{Editor, EditorApi, EditorPosition, EditorRange};
@@ -18,6 +16,7 @@ use sandhill_daemon::qmd;
 use super::pictures::find::{address, closing, read};
 use super::{attributes, shape};
 use crate::editor::outline;
+use crate::heading_ids::{self, Ids};
 use crate::workbench::Workbench;
 
 /// The editor asks about the link at a place: under the pointer with ⌘
@@ -115,7 +114,7 @@ fn place(text: &str, chunks: &[qmd::Chunk], id: &str) -> Option<usize> {
 
 /// The ids of `text`, down the page: those written in it, and what Pandoc
 /// gives each heading that has none.
-fn ids(text: &str) -> Vec<(usize, String)> {
+pub(crate) fn ids(text: &str) -> Vec<(usize, String)> {
     let mut written = Vec::new();
     read(text, |paragraph, at| {
         let (its, len) = attributes::read(&paragraph.text[at..])?;
@@ -123,56 +122,26 @@ fn ids(text: &str) -> Vec<(usize, String)> {
         Some(at + len)
     });
     let mut written = written.into_iter().peekable();
-    let (mut ids, mut known) = (Vec::new(), HashSet::new());
+    let (mut ids, mut known) = (Vec::new(), Ids::default());
     for heading in shape::headings(text) {
         let mut named = false;
         while let Some((line, id)) = written.next_if(|(line, _)| *line <= heading.line) {
             named |= line == heading.line;
-            known.insert(id.clone());
-            ids.push((line, id));
+            ids.push((line, known.written(id)));
         }
-        if named {
-            continue;
+        if !named {
+            ids.push((heading.line, known.heading(&reads(&heading.title))));
         }
-        let first = identifier(&heading.title);
-        let mut id = first.clone();
-        for n in 1.. {
-            if known.insert(id.clone()) {
-                break;
-            }
-            id = format!("{first}-{n}");
-        }
-        ids.push((heading.line, id));
     }
     ids.extend(written);
     ids
 }
 
-/// The id Pandoc gives a heading with the title `title`: what it reads, in
-/// lower case, from its first letter on, with `-` for spaces and without
-/// punctuation but `_`, `-` and `.`.
-fn identifier(title: &str) -> String {
+/// What the heading written as `title` reads.
+fn reads(title: &str) -> String {
     // `{.unnumbered}` isn't the title's.
-    let title = match title.rfind('{') {
-        Some(at) if attributes::read(&title[at..]).is_some_and(|(_, n)| at + n == title.len()) => {
-            &title[..at]
-        }
-        _ => title,
-    };
-    let shown = Parser::new().markdown(title).plain_text().to_lowercase();
-    // Pandoc reads dashes and an ellipsis in these.
-    let shown = shown
-        .replace("---", "")
-        .replace("--", "")
-        .replace("...", "");
-    let kept = |c: &char| c.is_whitespace() || c.is_alphanumeric() || matches!(c, '_' | '-' | '.');
-    let kept: String = shown.chars().filter(kept).collect();
-    let words: Vec<&str> = kept.split_whitespace().collect();
-    let id = words.join("-");
-    match id.trim_start_matches(|c: char| !c.is_alphabetic()) {
-        "" => "section".into(),
-        id => id.into(),
-    }
+    let (title, _) = heading_ids::split(title);
+    Parser::new().markdown(title).plain_text()
 }
 
 #[cfg(test)]
@@ -208,7 +177,7 @@ mod tests {
             ("An image ![alt text](a.png) in", "an-image-alt-text-in"),
             ("Dash— em", "dash-em"),
         ] {
-            assert_eq!(identifier(title), id, "{title}");
+            assert_eq!(Ids::default().heading(&reads(title)), id, "{title}");
         }
     }
 

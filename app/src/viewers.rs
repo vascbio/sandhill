@@ -205,6 +205,7 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
                                 .show(
                                     &images_wb,
                                     look::editor_document_text().test_id("markdown-page"),
+                                    0,
                                     folder.clone(),
                                     None,
                                     move || source.get(),

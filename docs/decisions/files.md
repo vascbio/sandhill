@@ -78,7 +78,11 @@ wins.
   Restricted Mode nothing is asked of the web: where such an image would be
   stands its description with "(Restricted Mode: trust this folder to load
   pictures from the web.)", and the project's own images and the attachments
-  still show (Juanjose, 2026-12-25).
+  still show (Juanjose, 2026-12-25). A link to a heading of the same text
+  (`[…](#qc-results)`) goes there with a plain click, as this text isn't
+  edited; in a notebook also to a heading of another text cell (Juanjose,
+  2026-12-25). A heading's id is the one it has on a Quarto page: one written
+  after it (`{#sec-qc}`), else the one Pandoc gives it.
 - File history (Juanjose, 2026-11-18): Files and the command palette open a
   tab with saved and opened versions on the left and a diff against the
   current file on the right. Restore is one undoable editor edit, not a

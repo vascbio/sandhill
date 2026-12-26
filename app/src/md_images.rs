@@ -20,6 +20,7 @@ use nsh_base::text_view::{Document, Parser};
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 
+use crate::md_links::Texts;
 use crate::media::cache::MediaFile;
 use crate::workbench::Workbench;
 
@@ -38,6 +39,8 @@ pub struct MdImages {
     files: Rc<RefCell<HashMap<String, Slot>>>,
     /// Bumped when a picture arrives, so the Markdown is written again.
     changes: Signal<u64>,
+    /// The texts shown now, whose links lead to one another's headings.
+    texts: Texts,
 }
 
 impl Default for MdImages {
@@ -45,17 +48,20 @@ impl Default for MdImages {
         MdImages {
             files: Rc::default(),
             changes: signal(0),
+            texts: Texts::default(),
         }
     }
 }
 
 impl MdImages {
     /// `view` showing the Markdown `source` gives, of a document in
-    /// `folder`, with a notebook cell's `attachments`.
+    /// `folder`, with a notebook cell's `attachments`. `place` is the
+    /// cell's, 0 for a file.
     pub fn show(
         &self,
         wb: &Workbench,
         view: TextViewElement,
+        place: usize,
         folder: String,
         attachments: Option<Value>,
         source: impl Fn() -> String + 'static,
@@ -66,6 +72,14 @@ impl MdImages {
         let restricted = wb.restricted_signal();
         let markdown = move || (!restricted.get()).then(|| SharedString::from(written.get()));
         let document = move || (restricted.get()).then(|| without_web(&written.get()));
+        let shows = move || {
+            let written = written.get_untracked();
+            match restricted.get_untracked() {
+                true => without_web(&written),
+                false => Parser::new().markdown(&written),
+            }
+        };
+        let view = self.texts.linked(place, view, shows);
         view.markdown(markdown).document(document)
     }
 

@@ -478,6 +478,7 @@ fn text_cell(wb: &Workbench, index: usize, cell: &notebook::Cell) -> View {
                     look::editor_document_text()
                         .test_id(&format!("text-cell-{index}"))
                         .max_w(move || px(look::reading_measure())),
+                    index,
                     folder,
                     Some(cell.attachments().clone()),
                     move || source.clone(),

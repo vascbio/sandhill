@@ -6,19 +6,39 @@
 //! is there and the picture is asked for. A `.md` file and a notebook's text
 //! cells show the same (Juanjose, 2026-12-25), however the picture is
 //! written. nsh's headless driver loads neither, so the internet isn't used.
+//!
+//! A link of such a text to a heading of it goes there with a plain click,
+//! in a notebook to another cell's too (Juanjose, 2026-12-25), also where the
+//! words for a picture stand above it.
 
 use std::fs;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use nsh_core::geometry::px;
 use resvg::tiny_skia::Pixmap;
 
 use crate::{common, support};
 
-use support::left::start_restricted;
+use support::left::{LONG, Screen, start_restricted};
 use support::web::kept;
 
 const MARKDOWN: &str = "id:markdown-page";
 const CELL: &str = "id:text-cell-0";
+
+/// Presses the link at the top of `text`, and waits for the heading.
+fn to_the_genes(s: &mut Screen, file: &str, text: &str) {
+    let heading = "text:/^2\\. Genes$/ >> nth=0";
+    let far = s.at(heading).unwrap()[0];
+    assert!(far > 1200.0, "{file}: the heading is at {far}");
+    let link = format!("{text} >> text:To the genes");
+    s.app.press(&link).unwrap();
+    let end = Instant::now() + LONG;
+    while !(100.0..800.0).contains(&s.at(heading).unwrap()[0]) {
+        let at = s.at(heading);
+        assert!(Instant::now() < end, "{file}: the heading is at {at:?}");
+        s.app.wait(Duration::from_millis(100)).unwrap();
+    }
+}
 
 #[test]
 fn no_page_runs_and_no_picture_is_asked_of_the_web_in_a_folder_that_is_not_trusted() {
@@ -37,12 +57,17 @@ fn no_page_runs_and_no_picture_is_asked_of_the_web_in_a_folder_that_is_not_trust
     );
     fs::write(project.join("pages.qmd"), &text).unwrap();
     fs::write(project.join("other.txt"), "GAPDH\n").unwrap();
-    let markdown = format!(
-        "![Here](small.png)\n\n![One]({web})\n\n![Two][b]\n\n<img src=\"{web}\" alt=\"Three\">\n\n[b]: {web}\n"
+    // A link, the pictures, and far below them the second heading of that
+    // name: in the file, and in the notebook in another cell.
+    let top = format!(
+        "[To the genes](#genes-1)\n\n# Genes\n\n![Here](small.png)\n\n![One]({web})\n\n![Two][b]\n\n<img src=\"{web}\" alt=\"Three\">\n\n[b]: {web}\n"
     );
-    fs::write(project.join("notes.md"), &markdown).unwrap();
+    let words = "GSE52778: airway cells, dexamethasone against untreated.\n\n".repeat(40);
+    let below = format!("{words}## 2. *Genes*\n\n{words}");
+    fs::write(project.join("notes.md"), format!("{top}\n{below}")).unwrap();
+    let cell = |id: &str, source: &str| serde_json::json!({"cell_type": "markdown", "id": id, "metadata": {}, "source": source});
     let cells = serde_json::json!({
-        "cells": [{"cell_type": "markdown", "id": "text", "metadata": {}, "source": markdown}],
+        "cells": [cell("top", &top), cell("below", &below)],
         "metadata": {"kernelspec": {"name": "python3", "language": "python", "display_name": "Python 3"}},
         "nbformat": 4, "nbformat_minor": 5
     });
@@ -86,6 +111,7 @@ fn no_page_runs_and_no_picture_is_asked_of_the_web_in_a_folder_that_is_not_trust
             assert!(!s.shows(&format!("{text} >> text:{alt}")), "{file}");
         }
         s.wait_for(&format!("{text} >> text:Here"));
+        to_the_genes(&mut s, file, text);
     }
 
     s.say("trust");
@@ -93,6 +119,10 @@ fn no_page_runs_and_no_picture_is_asked_of_the_web_in_a_folder_that_is_not_trust
         s.wait_for(&format!("{CELL} >> text:{alt}"));
     }
     assert!(!s.shows(&format!("{CELL} >> text:/Restricted Mode/")));
+    s.app.press("id:file-tab-notes.md").unwrap();
+    s.wait_for(MARKDOWN);
+    s.app.scroll("id:markdown-rendered", px(-9000.0)).unwrap();
+    to_the_genes(&mut s, "notes.md, trusted", MARKDOWN);
     s.app.press("id:file-tab-pages.qmd").unwrap();
     s.wait_for(&format!("{result} >> id:page"));
     s.wait_for(&format!("id:picture-{web} >> text:/^Could not be loaded/"));
