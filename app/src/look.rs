@@ -426,6 +426,11 @@ pub fn dense_row() -> f32 {
 pub fn row() -> f32 {
     sized(28.0)
 }
+/// A list row of two lines of small text (a job's name and its time), 41 at
+/// the default size: it follows the text, as [`small`] does.
+pub fn row_of_two() -> f32 {
+    2.0 * (small() * INTERFACE_LINE).ceil() + 2.0 * GAP_4
+}
 
 pub const TITLE_BAR: f32 = 31.0;
 /// The room above and below a project window's title bar contents, the

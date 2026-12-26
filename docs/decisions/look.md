@@ -684,7 +684,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   code 14), all moving with the interface size except code, which moves
   with the code size; heights of rows, tabs and buttons move with them
   and are given at size 15, so they are a point shorter at 14 (rows 27,
-  strips 28, tabs 19). Reading text is spaced 1.5 and, in the editor,
+  strips 28, tabs 19). A row of two small lines, as a job's, is as high as
+  they need (`look::row_of_two`, 41; Juanjose, 2026-12-25: its second line
+  was cut off). Reading text is spaced 1.5 and, in the editor,
   fills the column up to GitHub's Markdown width (below); interface text
   1.35; code 1.43. Nothing is
   drawn under 10 points. One weight rule: regular for everything read;

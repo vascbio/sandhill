@@ -31,6 +31,40 @@ fn height(s: &Screen, id: &str) -> Option<f32> {
         .map(|n| n.bounds.size.height.0)
 }
 
+/// The jobs' rows, each with where it is and where its two lines are; the
+/// top and the end of each.
+fn job_rows(s: &Screen) -> Vec<[(f32, f32); 3]> {
+    let at = |selector: String| {
+        let at = s.layout(&selector).unwrap().unwrap().bounds;
+        (at.origin.y.0, (at.origin.y + at.size.height).0)
+    };
+    let row = |n: usize| {
+        let lines = format!("id:job-row >> nth={n} >> id:job-lines");
+        [
+            at(format!("id:job-row >> nth={n}")),
+            at(format!("{lines} >> text:/a job/")),
+            at(format!("{lines} >> text:/^\\d/")),
+        ]
+    };
+    (0..s.count("id:job-row").unwrap()).map(row).collect()
+}
+
+/// Every job's row holds both its lines, and starts where the one over it
+/// ends (Juanjose, 2026-12-25: the second line was cut off).
+fn rows_hold_their_lines(s: &Screen, size: f32) {
+    let rows = job_rows(s);
+    assert_eq!(rows.len(), 2, "{:?}", s.texts());
+    let name = s.span_style("id:job-lines >> text:/a job/ >> nth=0");
+    assert_eq!(name.unwrap().font_size.0, size);
+    for [row, name, time] in &rows {
+        let kept = [row.0, name.0, name.1, time.0, time.1, row.1];
+        let ordered = [(0, 1), (2, 3), (4, 5)];
+        let whole = ordered.iter().all(|&(a, b)| kept[a] <= kept[b] + 0.5);
+        assert!(whole, "at {size}: row, name, time, end: {kept:?}");
+    }
+    assert!(rows[0][0].1 <= rows[1][0].0 + 0.5, "{rows:?}");
+}
+
 /// The Console minimized: the line over it, its tab bar and its input line,
 /// nothing else.
 fn minimized(s: &Screen) -> bool {
@@ -238,6 +272,44 @@ fn fonts_switches_the_bar_without_a_name_and_the_console_minimized() {
         !minimized(s) && height(s, "console-panel").is_some_and(|h| h > 200.0)
     })
     .unwrap();
+    // A job's row holds its name and its time.
+    for command in [
+        "echo a job",
+        "sleep 600 # a job with a name longer than its row",
+    ] {
+        app.press("id:job-new").unwrap();
+        app.wait_for_within("id:job-command", long).unwrap();
+        app.type_text("id:job-command", command).unwrap();
+        app.press_key("enter").unwrap();
+        app.wait_for_gone("id:job-command", long).unwrap();
+        app.wait_for_within("id:job-rerun", long).unwrap();
+    }
+    app.wait_for_within("id:job-stop", long).unwrap();
+    rows_hold_their_lines(app.screen(), 12.0);
+    // Its question keeps the row's height.
+    let before = job_rows(app.screen())[1][0];
+    app.press("id:job-remove").unwrap();
+    app.wait_for_within("text:Remove", long).unwrap();
+    let asked = app.screen().layout("id:job-row >> nth=1").unwrap().unwrap();
+    assert_eq!(asked.bounds.size.height.0, before.1 - before.0);
+    app.press("text:Cancel").unwrap();
+    app.wait_for_within("id:job-remove", long).unwrap();
+    // The largest Interface size, picked in General: the row grows.
+    app.press("id:main-menu").unwrap();
+    app.wait_for_within("id:mm-welcome", long).unwrap();
+    app.press("id:mm-welcome").unwrap();
+    app.wait_for_within("text:Interface size", long).unwrap();
+    for size in 15..=18 {
+        app.press("text:+ >> nth=1").unwrap();
+        app.wait_for_within(&format!("text:{size}"), long).unwrap();
+    }
+    app.press("id:project-capsule-pbmc").unwrap();
+    app.wait_for_within("id:job-stop", long).unwrap();
+    rows_hold_their_lines(app.screen(), 16.0);
+    app.press("id:job-stop").unwrap();
+    app.wait_for_within("text:/^Stop/", long).unwrap();
+    app.press("text:/^Stop$/").unwrap();
+    app.wait_for_gone("id:job-stop", long).unwrap();
     // Minimized from Jobs, it shows the Console's input line.
     app.press("id:console-fold").unwrap();
     app.wait_until("the Console minimized", long, minimized)

@@ -462,9 +462,10 @@ fn job_row(wb: &Workbench, row: ReadSignal<TerminalInfo>) -> AnyElement {
             ))
         };
         let mut line = view()
+            .test_id("job-row")
             .flex_row()
             .items_center()
-            .h(move || px(look::row()))
+            .h(move || px(look::row_of_two()))
             .mx(px(look::GAP_4))
             .px(px(look::GAP_8))
             .gap(px(look::GAP_4))
@@ -520,7 +521,7 @@ fn job_row(wb: &Workbench, row: ReadSignal<TerminalInfo>) -> AnyElement {
             view()
                 .flex_1()
                 .min_w(px(0.0))
-                .test_id("job-row")
+                .test_id("job-lines")
                 .on_press(move || row_wb.bottom.jobs.pick(&row_wb, row_id.clone()))
                 .child(
                     text(name)
