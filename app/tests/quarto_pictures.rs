@@ -3,6 +3,7 @@
 //!
 //! - each at its own size, at most as wide as the page, its room there
 //!   before it is drawn, also when the same file is written twice;
+//! - at the width that `{width=…}` after it asks for;
 //! - drawn anew when its file is written again, with the lines in view
 //!   where they were;
 //! - one that can't be shown says why, on one line.
@@ -271,6 +272,27 @@ fn pictures_show_under_their_lines() {
         s.keys("mod+z", 1);
     }
     s.draws(volcano, [600.0, 900.0]);
+
+    // `{width=…}` after it is the width it is drawn at, in points or of the
+    // page, also when nothing else of it changes.
+    let page = s.app.screen().layout(&block(volcano)).unwrap().unwrap();
+    let half = page.bounds.size.width.0 / 2.0;
+    for (typed, width) in [
+        ("{width=300px}", 300.0),
+        ("{#fig-genes width=\"50%\"}", half),
+    ] {
+        s.go(line);
+        s.keys("mod+right", 1);
+        s.app.type_text(PAGE, typed).unwrap();
+        s.draws(volcano, [width.round(), (width * 1.5).round()]);
+        for _ in 0..80 {
+            if s.doc().text == TEXT {
+                break;
+            }
+            s.keys("mod+z", 1);
+        }
+        s.draws(volcano, [600.0, 900.0]);
+    }
 
     // In a narrow window it is as wide as the page.
     draw(&project.join(volcano), 2100, 1500);

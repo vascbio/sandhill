@@ -3,12 +3,13 @@
 //! the text, not in the YAML header, a fenced block, code between backticks
 //! or an HTML comment; the caption may run over several lines and hold
 //! brackets; the address may hold spaces and matched parentheses, stand
-//! between `<` and `>`, and be followed by a title and by `{...}`.
+//! between `<` and `>`, and be followed by a title and by `{...}`, whose
+//! `width` is read.
 
-use crate::quarto_page::shape;
+use crate::quarto_page::{attributes, shape};
 
 /// A picture in the text.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Picture {
     /// The line it ends on, from 0: it is shown under that one.
     pub line: u32,
@@ -16,6 +17,34 @@ pub struct Picture {
     pub address: String,
     /// What it shows, as written between the brackets.
     pub caption: String,
+    /// The width asked for after it: `{width=50%}`.
+    pub width: Option<Width>,
+}
+
+/// How wide a picture is asked to be.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Width {
+    Points(f32),
+    /// So much of the page's width.
+    Part(f32),
+}
+
+impl Width {
+    /// The width `text` says, in the units Pandoc knows: `50%`, `300px`,
+    /// `300`, `8cm`, `80mm`, `3in`.
+    fn read(text: &str) -> Option<Width> {
+        let digits = text.find(|c: char| !c.is_ascii_digit() && c != '.');
+        let (number, unit) = text.split_at(digits.unwrap_or(text.len()));
+        let number: f32 = number.parse().ok().filter(|n: &f32| *n > 0.0)?;
+        Some(match unit.trim() {
+            "%" => Width::Part(number / 100.0),
+            "" | "px" => Width::Points(number),
+            "in" | "inch" => Width::Points(number * 96.0),
+            "cm" => Width::Points(number * 96.0 / 2.54),
+            "mm" => Width::Points(number * 96.0 / 25.4),
+            _ => return None,
+        })
+    }
 }
 
 /// The pictures of `text`, down the page.
@@ -94,11 +123,13 @@ impl Paragraph {
         let caption = closing(inside, '[', ']')?;
         let after = inside[caption + 1..].strip_prefix('(')?;
         let (address, end) = address(after)?;
+        let asked = attributes::read(&after[end..]).map(|(asked, _)| asked);
         let end = from + caption + 2 + end;
         let picture = Picture {
             line: self.line(end - 1),
             address,
             caption: inside[..caption].to_string(),
+            width: asked.and_then(|asked| Width::read(asked.get("width")?)),
         };
         (!picture.address.is_empty()).then_some((picture, end))
     }
@@ -256,6 +287,29 @@ mod tests {
             ("- a list\n    ![](a.png)", "a.png"),
         ] {
             assert_eq!(one(text).as_deref(), Some(address), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_width_asked_for_is_read() {
+        let points = |n: f32| Some(Width::Points(n));
+        for (after, width) in [
+            ("{width=50%}", Some(Width::Part(0.5))),
+            ("{width=300px}", points(300.0)),
+            ("{#fig-a .wide width=\"300\"}", points(300.0)),
+            ("{width=2.5in}", points(240.0)),
+            ("{width=2.54cm}", points(96.0)),
+            ("{width=25.4mm}", points(96.0)),
+            ("", None),
+            (" {width=50%}", None),
+            ("{height=50%}", None),
+            ("{width=0}", None),
+            ("{width=wide}", None),
+            ("{width=1.2.3px}", None),
+        ] {
+            let found = find(&format!("![A \"b\"](a.png \"T\"){after}"));
+            assert_eq!(found.len(), 1, "{after}");
+            assert_eq!(found[0].width, width, "{after}");
         }
     }
 

@@ -2,7 +2,7 @@
 //! each shown under the line it is written on
 //! (`docs/design/done/quarto-page-plan.md`, phase 5; Q601 B): a block like a
 //! chunk's result, at its own size, at most as wide as a plot and as the
-//! page.
+//! page, or at the width that `{width=50%}` after it asks for.
 //!
 //! The daemon says each file's size in pixels before the file itself is
 //! fetched (`stat_files`), so a picture has its place before it is drawn and
@@ -29,7 +29,7 @@ use nsh_core::image::Natural;
 use nsh_core::prelude::*;
 use sandhill_proto::{Call, FileStat};
 
-pub use find::{Picture, find};
+pub use find::{Picture, Width, find};
 
 use super::{Page, steady};
 use crate::daemon::{Daemon, runtime};
@@ -180,11 +180,15 @@ fn judged(stat: &FileStat, name: &str) -> Result<Option<Size<Points>>, String> {
 }
 
 /// How large a picture of `natural` size is drawn in a page with `room`
-/// points across.
-fn drawn(natural: Size<Points>, room: f32) -> Size<Points> {
+/// points across: `asked` wide, when its text asks.
+fn drawn(natural: Size<Points>, asked: Option<Width>, room: f32) -> Size<Points> {
     let (width, height) = (natural.width.0.max(1.0), natural.height.0.max(1.0));
-    let most = room.clamp(1.0, look::PLOT_MAX_WIDTH);
-    let scale = (most / width).min(MOST_HEIGHT / height).min(1.0);
+    let wide = match asked {
+        None => width.min(look::PLOT_MAX_WIDTH),
+        Some(Width::Points(asked)) => asked,
+        Some(Width::Part(part)) => room * part,
+    };
+    let scale = (wide.min(room).max(1.0) / width).min(MOST_HEIGHT / height);
     size(px(width * scale), px(height * scale))
 }
 
@@ -285,6 +289,14 @@ impl Pictures {
         })
     }
 
+    /// The `nth` picture of `address` down the page, from 1, as last read.
+    fn picture<T>(&self, address: &str, nth: usize, said: impl Fn(&Picture) -> T) -> Option<T> {
+        self.list.with(|list| {
+            let mut these = list.iter().filter(|p| p.address == address);
+            these.nth(nth.saturating_sub(1)).map(said)
+        })
+    }
+
     /// Each picture's block, under the line it is written on now.
     pub(super) fn blocks(&self, wb: &Workbench, page: &Page) -> Vec<EditorBlock> {
         let mut list = self.list.get();
@@ -302,7 +314,8 @@ impl Pictures {
         let block = |picture: &Picture, nth: usize| {
             let height = match self.shown(wb, &picture.address) {
                 Shown::Room { size, .. } | Shown::Picture { size, .. } => {
-                    drawn(size, width).height.0 + 2.0 * PAD
+                    let asked = self.picture(&picture.address, nth, |p| p.width);
+                    drawn(size, asked.flatten(), width).height.0 + 2.0 * PAD
                 }
                 Shown::Loading { .. } | Shown::Words(_) => look::control_row() + 2.0 * PAD,
             };
@@ -319,15 +332,16 @@ impl Pictures {
     /// What the block `id` holds; none when it isn't a picture's.
     pub(super) fn block(&self, wb: &Workbench, id: &str) -> Option<AnyElement> {
         let (nth, address) = parse_id(id)?;
-        let caption = self.list.with_untracked(|list| {
-            let mut these = list.iter().filter(|p| p.address == address);
-            these.nth(nth.saturating_sub(1)).map(|p| p.caption.clone())
-        });
+        let caption = untracked(|| self.picture(address, nth, |p| p.caption.clone()));
         let caption = caption.filter(|c| !c.trim().is_empty());
         let label = SharedString::from(caption.unwrap_or_else(|| address.to_string()));
         let shown = {
             let (this, wb, address) = (self.clone(), wb.clone(), address.to_string());
             computed(move || this.shown(&wb, &address))
+        };
+        let asked = {
+            let (this, address) = (self.clone(), address.to_string());
+            computed(move || this.picture(&address, nth, |p| p.width).flatten())
         };
         let (this, wide) = (self.clone(), self.width);
         let (page_wb, wide_wb) = (wb.clone(), wb.clone());
@@ -341,7 +355,7 @@ impl Pictures {
                 view().into_element()
             }
             Shown::Picture { source, size } => {
-                let at = move || drawn(size, wide.get());
+                let at = move || drawn(size, asked.get(), wide.get());
                 // White under it in Dark too: a figure's empty parts are
                 // paper. The line shows where a white one ends in Light; it
                 // lies over the picture, which keeps its size.
@@ -716,13 +730,27 @@ mod tests {
     #[test]
     fn a_picture_keeps_its_shape_and_fits() {
         let at = |w: f32, h: f32, room: f32| {
-            let size = drawn(size(px(w), px(h)), room);
+            let size = drawn(size(px(w), px(h)), None, room);
             (size.width.0.round(), size.height.0.round())
         };
         assert_eq!(at(300.0, 200.0, 900.0), (300.0, 200.0));
         assert_eq!(at(2100.0, 1500.0, 900.0), (720.0, 514.0));
         assert_eq!(at(2100.0, 1500.0, 420.0), (420.0, 300.0));
         assert_eq!(at(1000.0, 10_000.0, 900.0), (144.0, 1440.0));
+    }
+
+    #[test]
+    fn a_picture_is_as_wide_as_its_text_asks() {
+        let at = |asked: Width, room: f32| {
+            let size = drawn(size(px(300.0), px(200.0)), Some(asked), room);
+            (size.width.0.round(), size.height.0.round())
+        };
+        assert_eq!(at(Width::Points(150.0), 900.0), (150.0, 100.0));
+        assert_eq!(at(Width::Points(600.0), 900.0), (600.0, 400.0));
+        assert_eq!(at(Width::Part(0.5), 900.0), (450.0, 300.0));
+        // Never wider than the page.
+        assert_eq!(at(Width::Points(3000.0), 840.0), (840.0, 560.0));
+        assert_eq!(at(Width::Part(2.0), 420.0), (420.0, 280.0));
     }
 
     #[test]

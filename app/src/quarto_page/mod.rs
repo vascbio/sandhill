@@ -24,6 +24,7 @@
 //! (`Workbench::rename_cells`).
 
 pub mod agent;
+mod attributes;
 pub mod chunks;
 #[cfg(test)]
 mod chunks_edit_tests;

@@ -806,7 +806,8 @@ Pictures: `docs/design/ui/quarto-page/phase-4/`.
   pictures still show, as in Files. A web address that failed is asked again
   when the document is opened again.
 - **Not followed**: what Quarto reads after a picture, such as
-  `{width=50%}`. It counts when Quarto exports the document.
+  `{width=50%}`. It counts when Quarto exports the document. [2026-12-25: a
+  width is followed now, the rest still is not.]
 - **Not the same everywhere, left as it is**: rendered Markdown (`.md`, text
   cells of notebooks) loads pictures from the web in Restricted Mode too.
 

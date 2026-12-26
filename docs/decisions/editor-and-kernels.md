@@ -74,7 +74,9 @@ by sentence); where an older plan differs, this wins.
     its file changes. One that can't be shown says why on one line: no such
     file, outside the project, over 50 MB or 100 million pixels, no
     picture. `https://` pictures load as in rendered Markdown, but none in
-    Restricted Mode, where the project's own still show.
+    Restricted Mode, where the project's own still show. A width written
+    after a picture (`{width=50%}`, `{width=300px}`) is its width, never
+    wider than the page (Juanjose, 2026-12-25).
   - The chunk options `fig-width` and `fig-height` (`fig.width` and
     `fig.height` in `.Rmd`), in inches, are the size of the chunk's plots,
     at most as wide as a plot and as the page (Juanjose, 2026-12-25). One
