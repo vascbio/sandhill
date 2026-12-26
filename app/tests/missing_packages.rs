@@ -44,6 +44,7 @@ fn a_missing_package_is_offered_in_the_bar_and_under_its_error() {
     let project = dir.path().join("project");
     std::fs::create_dir_all(&project).unwrap();
     std::fs::write(project.join("analysis.py"), "import sandhillnotapkg\n").unwrap();
+    std::fs::write(project.join("early.py"), "import helpers\n").unwrap();
     std::fs::write(
         project.join("analysis.ipynb"),
         serde_json::json!({
@@ -83,7 +84,19 @@ fn a_missing_package_is_offered_in_the_bar_and_under_its_error() {
 
     support::open_project(&mut app, &project, long);
     app.wait_for_within("text:analysis.ipynb", long).unwrap();
+    // Not trusted yet: neither R nor Python runs to say what is installed,
+    // so the answer may be wrong. Trusting the folder asks again.
+    app.wait_for_within("id:trust-folder", long).unwrap();
+    app.press("text:Open in Restricted Mode").unwrap();
+    app.wait_for_gone("id:trust-folder", long).unwrap();
+    app.press("text:early.py").unwrap();
+    let early = "text:This script uses helpers, which isn't installed. Install it?";
+    app.wait_for_within(early, long).unwrap();
+    std::fs::write(project.join("helpers.py"), "").unwrap();
+    app.press("id:restricted-chip").unwrap();
     support::trust_project(&mut app, long);
+    app.wait_for_gone("id:document-missing-packages", long)
+        .expect("the bar still says what it said before the folder was trusted");
     if app
         .wait_for_within("id:settings-cancel", Duration::from_secs(5))
         .is_ok()

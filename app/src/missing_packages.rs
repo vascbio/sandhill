@@ -68,6 +68,9 @@ struct Bar {
     scan: u64,
     kernel: Option<String>,
     session: Option<String>,
+    /// Asked in Restricted Mode, where neither R nor Python runs to say
+    /// what it has.
+    restricted: bool,
     found: Option<Offer>,
     install: Option<Attempt>,
 }
@@ -320,7 +323,7 @@ pub fn installed(wb: &Workbench) {
 
 /// Asks the daemon which packages the open document uses that its kernel
 /// doesn't have, when the document, its kernel or session changed since
-/// the last look (or with `force`).
+/// the last look, or the folder was trusted (or with `force`).
 pub fn refresh(wb: &Workbench, force: bool) {
     let m = wb.missing.clone();
     let Some((path, format)) = wb
@@ -362,12 +365,14 @@ pub fn refresh(wb: &Workbench, force: bool) {
         return;
     };
     let kernel = untracked(|| wb.document_kernel());
+    let restricted = restricted(wb);
     let session = match wb.session.get_untracked() {
-        Session::Ready(id) if !restricted(wb) => Some(id),
+        Session::Ready(id) if !restricted => Some(id),
         _ => None,
     };
     let needed = m.bar.with_untracked(|b| {
-        !b.dismissed && (force || b.scan == 0 || b.kernel != kernel || b.session != session)
+        let changed = b.kernel != kernel || b.session != session || b.restricted != restricted;
+        !b.dismissed && (force || b.scan == 0 || changed)
     });
     if !needed {
         return;
@@ -381,6 +386,7 @@ pub fn refresh(wb: &Workbench, force: bool) {
         b.scan = id;
         b.kernel.clone_from(&kernel);
         b.session.clone_from(&session);
+        b.restricted = restricted;
     });
     let check = daemon.call::<MissingPackages>(Call::MissingPackages {
         path: path.clone(),

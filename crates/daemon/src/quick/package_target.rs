@@ -285,6 +285,10 @@ fn r_file_libraries(
                             .join("library"),
                     );
                 }
+            } else if key == "R_LIBS_SITE" {
+                // Where R looks by itself: all that Homebrew's R has
+                // installed is there.
+                libraries.push(standard.with_file_name("site-library"));
             }
         }
     }
@@ -572,6 +576,32 @@ mod tests {
         let names = ["renamed", "other", "ext", "script", "absent"].map(str::to_owned);
         let found = distribution_imports(&[tmp.path().to_path_buf()], &names);
         assert_eq!(found, HashSet::from([0, 1, 2]));
+    }
+
+    /// Homebrew's R keeps what is installed beside its own packages, where
+    /// R looks when `R_LIBS_SITE` isn't set.
+    #[test]
+    fn a_folder_not_trusted_finds_packages_in_rs_site_library() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("lib/R");
+        for package in ["library/base", "site-library/Seurat"] {
+            std::fs::create_dir_all(home.join(package)).unwrap();
+            let name = package.rsplit('/').next().unwrap();
+            let description =
+                format!("Package: {name}\nVersion: 5.0.0\nBuilt: R 4.5.2; ; ; unix\n");
+            std::fs::write(home.join(package).join("DESCRIPTION"), description).unwrap();
+        }
+        let program = home.join("bin/R");
+        std::fs::create_dir(home.join("bin")).unwrap();
+        std::fs::write(&program, "").unwrap();
+        let spec = serde_json::from_value(serde_json::json!({
+            "argv": [], "display_name": "R", "language": "R",
+        }))
+        .unwrap();
+        let names = ["Seurat", "absent"].map(str::to_owned).to_vec();
+        let prefs = InstallPrefs::default();
+        let checked = r_files(&program, &spec, names, None, &prefs, None, true).unwrap();
+        assert_eq!(checked.absent, ["absent"]);
     }
 
     #[test]
