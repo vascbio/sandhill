@@ -81,7 +81,9 @@ by sentence); where an older plan differs, this wins.
     `@fig-volcano`) goes there (Juanjose, 2026-12-25): by ⌘-click, or by
     F12 with the caret in it; with ⌘ held it is underlined. A plain click
     puts the caret in it, as in any other text (Juanjose was shown this on
-    2026-12-25 and left it so).
+    2026-12-25 and left it so). A link to a website, an e-mail address or a
+    file of the project is followed by the same keys and leads where it does
+    in rendered Markdown (`files.md`; Juanjose, 2026-12-25).
   - The chunk options `fig-width` and `fig-height` (`fig.width` and
     `fig.height` in `.Rmd`), in inches, are the size of the chunk's plots,
     at most as wide as a plot and as the page (Juanjose, 2026-12-25). One

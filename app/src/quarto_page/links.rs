@@ -1,11 +1,12 @@
-//! Links of a Quarto page's text to a place in the same document:
-//! `[the results](#qc-results)` and `@fig-volcano`. The page is the text as
-//! typed, so a plain click puts the caret there, as anywhere in it; with ⌘
-//! held the link under the pointer is underlined, and ⌘-click, or F12 with
-//! the caret in it, goes there. A place is what the rendered document has it
-//! as: an id written in the text (`{#fig-volcano}`, of a heading, a picture
-//! or a block), a heading by the id that Pandoc gives it, or a chunk by its
-//! label.
+//! Links of a Quarto page's text: to a place in the same document
+//! (`[the results](#qc-results)`, `@fig-volcano`), to a website
+//! (`[GEO](https://…)`, `<https://…>`) and to a file of the project. The page
+//! is the text as typed, so a plain click puts the caret there, as anywhere
+//! in it; with ⌘ held the link under the pointer is underlined, and ⌘-click,
+//! or F12 with the caret in it, goes there, as a click does in rendered
+//! Markdown (`doc_links`). A place is what the rendered document has it as:
+//! an id written in the text (`{#fig-volcano}`, of a heading, a picture or a
+//! block), a heading by the id that Pandoc gives it, or a chunk by its label.
 
 use nsh_base::editor::{EditorDefinitionRequest, EditorDefinitionTrigger, EditorTextPressEvent};
 use nsh_base::text_view::Parser;
@@ -15,6 +16,7 @@ use sandhill_daemon::qmd;
 
 use super::pictures::find::{address, closing, read};
 use super::{attributes, shape};
+use crate::doc_links::{self, Leads};
 use crate::editor::outline;
 use crate::heading_ids::{self, Ids};
 use crate::workbench::Workbench;
@@ -24,8 +26,13 @@ use crate::workbench::Workbench;
 pub(super) fn asked(wb: &Workbench, api: ComponentRef<Editor>, asked: &EditorDefinitionRequest) {
     match asked.trigger {
         EditorDefinitionTrigger::Hover => {
-            if let (Some((range, _)), Some(api)) = (to(wb, asked.position), api.api::<EditorApi>())
-            {
+            let page = wb.page.now(wb);
+            let link = at(&page.text, asked.position);
+            let link = link.filter(|(_, url)| match doc_links::leads(wb, url) {
+                Leads::Place(id) => place(&page.text, &page.chunks, &id).is_some(),
+                leads => leads != Leads::Nowhere,
+            });
+            if let (Some((range, _)), Some(api)) = (link, api.api::<EditorApi>()) {
                 api.present_definition_link(asked.id, range);
             }
         }
@@ -43,53 +50,66 @@ pub(super) fn pressed(wb: &Workbench, press: &EditorTextPressEvent) {
     }
 }
 
+/// Follows the link at `position` of the page.
 fn go(wb: &Workbench, position: EditorPosition) {
-    if let Some((_, item)) = to(wb, position) {
-        outline::jump(wb, &item);
-    }
-}
-
-/// The link at `position` of the page, and the place it goes to.
-fn to(wb: &Workbench, position: EditorPosition) -> Option<(EditorRange, outline::Item)> {
     let page = wb.page.now(wb);
-    let (range, id) = at(&page.text, position)?;
-    let item = outline::Item {
-        cell: 0,
-        line: place(&page.text, &page.chunks, &id)?,
-        level: 0,
-        title: id,
+    let Some((_, url)) = at(&page.text, position) else {
+        return;
     };
-    Some((range, item))
+    doc_links::follow(wb, &url, |id| {
+        if let Some(line) = place(&page.text, &page.chunks, id) {
+            let title = id.to_string();
+            let (cell, level) = (0, 0);
+            outline::jump(
+                wb,
+                &outline::Item {
+                    cell,
+                    line,
+                    level,
+                    title,
+                },
+            );
+        }
+    });
 }
 
-/// The link at `position` of `text`: where it is written, and the id it goes
-/// to.
+/// The link at `position` of `text`: where it is written, and its address,
+/// `#` and the id for a place in the document.
 fn at(text: &str, position: EditorPosition) -> Option<(EditorRange, String)> {
     let mut found = None;
     read(text, |paragraph, at| {
-        let (id, end) = link(&paragraph.text, at)?;
+        if paragraph.text[at..].starts_with("![") {
+            // A picture is none, though its caption may hold one.
+            return Some(at + 2);
+        }
+        let (url, end) = link(&paragraph.text, at)?;
         let place = |at| {
             let (line, column) = paragraph.place(at);
             EditorPosition::new(line, column)
         };
         let range = EditorRange::new(place(at), place(end));
         if (range.start..=range.end).contains(&position) {
-            found = Some((range, id));
+            found = Some((range, url));
         }
         Some(end)
     });
     found
 }
 
-/// The link that starts at byte `at` of `text`: the id it goes to, and where
-/// it ends.
+/// The link that starts at byte `at` of `text`: its address, and where it
+/// ends.
 fn link(text: &str, at: usize) -> Option<(String, usize)> {
     let rest = &text[at..];
     if let Some(inside) = rest.strip_prefix('[') {
         let shown = closing(inside, '[', ']')?;
         let (address, end) = address(inside[shown + 1..].strip_prefix('(')?)?;
-        let id = percent_encoding::percent_decode_str(address.strip_prefix('#')?);
-        return Some((id.decode_utf8_lossy().into(), at + shown + 3 + end));
+        return Some((address, at + shown + 3 + end));
+    }
+    if let Some(inside) = rest.strip_prefix('<') {
+        let len = inside.find(|c: char| c.is_whitespace() || matches!(c, '<' | '>'))?;
+        let (url, after) = inside.split_at(len);
+        let is_one = after.starts_with('>') && doc_links::opens_outside(url);
+        return is_one.then(|| (url.to_string(), at + len + 2));
     }
     // Not the one in an e-mail address.
     let word = |c: char| c.is_alphanumeric() || c == '_';
@@ -100,7 +120,7 @@ fn link(text: &str, at: usize) -> Option<(String, usize)> {
     let len = id.find(|c: char| !word(c) && !matches!(c, '-' | '.' | ':'));
     // The full stop of its sentence isn't its own.
     let id = id[..len.unwrap_or(id.len())].trim_end_matches(['-', '.', ':']);
-    (!id.is_empty()).then(|| (id.to_string(), at + 1 + id.len()))
+    (!id.is_empty()).then(|| (format!("#{id}"), at + 1 + id.len()))
 }
 
 /// The line of `text`, whose chunks are `chunks`, that `id` names.
@@ -204,26 +224,33 @@ mod tests {
 
     #[test]
     fn a_link_is_the_whole_of_what_is_written() {
-        // Its line's text, where the link starts and ends, and its id.
+        // Its line's text, where the link starts and ends, and its address.
         for (text, expected) in [
-            ("See [the QC](#qc).", Some((4, 17, "qc"))),
-            ("差异 🧬 [a [b] `]`](#qc \"T\")", Some((6, 26, "qc"))),
-            ("[a](<#my id>)", Some((0, 13, "my id"))),
-            ("[a](#%E5%B7%AE)", Some((0, 15, "差"))),
-            ("[![V](v.png)](#fig-v)", Some((0, 21, "fig-v"))),
-            ("As @fig-v.1 shows", Some((3, 11, "fig-v.1"))),
-            ("(see [@fig-v; @x]).", Some((6, 12, "fig-v"))),
-            ("As in @fig-v.", Some((6, 12, "fig-v"))),
-            ("[a](https://x/y#qc)", None),
-            ("[a](qc.qmd#qc)", None),
+            ("See [the QC](#qc).", Some((4, 17, "#qc"))),
+            ("差异 🧬 [a [b] `]`](#qc \"T\")", Some((6, 26, "#qc"))),
+            ("[a](<#my id>)", Some((0, 13, "#my id"))),
+            ("[a](#%E5%B7%AE)", Some((0, 15, "#%E5%B7%AE"))),
+            ("[![V](v.png)](#fig-v)", Some((0, 21, "#fig-v"))),
+            ("As @fig-v.1 shows", Some((3, 11, "#fig-v.1"))),
+            ("(see [@fig-v; @x]).", Some((6, 12, "#fig-v"))),
+            ("As in @fig-v.", Some((6, 12, "#fig-v"))),
+            ("[a](https://x/y#qc)", Some((0, 19, "https://x/y#qc"))),
+            ("See <https://x/y>.", Some((4, 17, "https://x/y"))),
+            ("[a](my qc.qmd#qc)", Some((0, 17, "my qc.qmd#qc"))),
+            ("![V [a](a.md)](v.png)", Some((4, 13, "a.md"))),
+            ("[![V](v.png)](v.pdf)", Some((0, 20, "v.pdf"))),
+            ("![V](v.png)", None),
+            ("<b> <- 2 > 1 <x@y> <file:///bin/ls>", None),
             ("me@fig-v", None),
             ("`[a](#qc)` <!-- [a](#qc) --> \\[a](#qc)", None),
         ] {
             let places = 0..text.encode_utf16().count() as u32;
             let on: Vec<u32> = (places.clone())
-                .filter(|n| at(text, EditorPosition::new(0, *n)).is_some_and(|(_, id)| id != "x"))
+                .filter(|n| {
+                    at(text, EditorPosition::new(0, *n)).is_some_and(|(_, url)| url != "#x")
+                })
                 .collect();
-            let Some((from, to, id)) = expected else {
+            let Some((from, to, url)) = expected else {
                 assert!(on.is_empty(), "{text}: {on:?}");
                 continue;
             };
@@ -232,7 +259,7 @@ mod tests {
             let place = |n| EditorPosition::new(0, n);
             let found = at(text, place(from + 1)).unwrap();
             let range = EditorRange::new(place(from), place(to));
-            assert_eq!(found, (range, id.to_string()), "{text}");
+            assert_eq!(found, (range, url.to_string()), "{text}");
         }
     }
 
@@ -252,8 +279,8 @@ mod tests {
             text.push_str(&format!("See [this](#{id}).\n"));
             let line = 4 * titles.len() as u32;
             let (_, found) = at(&text, EditorPosition::new(line, 6)).unwrap();
-            prop_assert_eq!(&found, id);
-            prop_assert_eq!(place(&text, &[], &found), Some(4 * pick));
+            prop_assert_eq!(&found, &format!("#{id}"));
+            prop_assert_eq!(place(&text, &[], id), Some(4 * pick));
         }
 
         #[test]

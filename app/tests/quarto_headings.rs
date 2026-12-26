@@ -32,7 +32,7 @@ fn document() -> String {
             text += &format!("Note {n}.{i}: counts of {gene} in one more donor of the lab.\n");
         }
         if n == 0 {
-            text += &format!("\n{LINKS}\n");
+            text += &format!("\n{LINKS}\n{OUT}\n");
         }
         text += &format!("\n```{{r counts-{n}}}\n# no heading {n}\nx{n} <- {n}\n```\n\n");
     }
@@ -40,6 +40,7 @@ fn document() -> String {
 }
 
 const LINKS: &str = "See [the methods](#methods-7) or @counts-7.";
+const OUT: &str = "From [GEO](https://www.ncbi.nlm.nih.gov/geo/), with [notes](lab/notes.md).";
 
 fn shown(line: &str) -> String {
     format!("{PAGE} >> text:{}", support::literal(line))
@@ -52,6 +53,8 @@ trait Lines {
     /// The text at the caret's line.
     fn here(&mut self) -> String;
     fn go(&mut self, line: &str, column: usize);
+    /// ⌘-clicks where the caret is, in `line`.
+    fn cmd_click_at_caret(&mut self, line: &str);
     fn caret_height(&self) -> f32;
     /// `line` is drawn at `size`, soon.
     fn drawn(&mut self, line: &str, size: f32);
@@ -89,6 +92,19 @@ impl Lines for Screen {
         self.wait_for(&shown(line));
     }
 
+    fn cmd_click_at_caret(&mut self, line: &str) {
+        let caret = format!("{PAGE} >> id:editor-caret");
+        let caret = self.app.screen().layout(&caret).unwrap();
+        let at = caret.expect("a caret").bounds.center();
+        let line = shown(line);
+        let text = self.app.screen().layout(&line).unwrap();
+        let from = text.expect("the line").bounds.origin;
+        self.app.hold_keys("cmd", true).unwrap();
+        let at = point(at.x - from.x, at.y - from.y);
+        self.app.press_at(&line, at).unwrap();
+        self.app.hold_keys("cmd", false).unwrap();
+    }
+
     fn caret_height(&self) -> f32 {
         let caret = self
             .app
@@ -123,6 +139,8 @@ fn headings_are_larger_and_lines_like_the_others() {
     assert!(text.len() > 33_000, "{} bytes", text.len());
     fs::write(project.join("genes.qmd"), &text).unwrap();
     fs::write(project.join("other.txt"), "GAPDH\n").unwrap();
+    fs::create_dir(project.join("lab")).unwrap();
+    fs::write(project.join("lab/notes.md"), "Airway donors\n").unwrap();
     let (mut s, mut serve) = start(&dir, &root, &exe, &project);
     let s = &mut s;
     s.app.press("text:genes.qmd").unwrap();
@@ -281,6 +299,60 @@ fn headings_are_larger_and_lines_like_the_others() {
     s.keys("f12", 1);
     s.wait_for(&shown("### Methods 7"));
     assert_eq!(s.here(), "```{r counts-7}", "after F12");
+
+    // On one out of it, with ⌘-click too: a website in the Mac's browser,
+    // which the driver only notes, and a file of the project in its tab.
+    let mut opened = 0;
+    for (word, tab) in [("GEO", None), ("notes", Some("id:file-tab-lab/notes.md"))] {
+        let column = OUT.find(word).unwrap() + 1;
+        for how in ["F12", "a ⌘-click"] {
+            s.go(OUT, column);
+            match how {
+                "F12" => s.keys("f12", 1),
+                _ => s.cmd_click_at_caret(OUT),
+            }
+            let Some(tab) = tab else {
+                opened += 1;
+                let what = format!("{word} by {how}");
+                for _ in 0..100 {
+                    if s.app.screen().opened_urls().len() == opened {
+                        break;
+                    }
+                    s.app.wait(Duration::from_millis(50)).unwrap();
+                }
+                let urls = vec!["https://www.ncbi.nlm.nih.gov/geo/"; opened];
+                assert_eq!(s.app.screen().opened_urls(), urls, "{what}");
+                continue;
+            };
+            s.wait_for(tab);
+            s.wait_for("id:document >> text:/Airway donors/");
+            s.app.press("id:file-tab-genes.qmd").unwrap();
+            s.wait_for(PAGE);
+        }
+    }
+    assert_eq!(s.doc().text, text, "nothing was typed");
+    // With ⌘ held, the whole of the link under the pointer is underlined.
+    // The middle of the line is in the first one's address.
+    let first = OUT.find(',').unwrap() - OUT.find('[').unwrap();
+    let wide = s.app.screen().layout(&shown(OUT)).unwrap().unwrap();
+    let wide = wide.bounds.size.width.0 * first as f32 / OUT.len() as f32;
+    let underlined = |s: &Screen| {
+        let nodes = s.app.screen().layout_nodes();
+        let mut sizes = nodes.iter().map(|node| node.bounds.size);
+        sizes.any(|size| size.height.0 <= 2.0 && (size.width.0 - wide).abs() < 2.0)
+    };
+    s.app.hover(&shown(OUT)).unwrap();
+    assert!(!underlined(s), "without ⌘");
+    s.app.hold_keys("mod", true).unwrap();
+    s.app.hover(&shown(OUT)).unwrap();
+    for _ in 0..100 {
+        if underlined(s) {
+            break;
+        }
+        s.app.wait(Duration::from_millis(50)).unwrap();
+    }
+    assert!(underlined(s), "with ⌘");
+    s.app.hold_keys("mod", false).unwrap();
 
     // The outline.
     s.say("outline");
