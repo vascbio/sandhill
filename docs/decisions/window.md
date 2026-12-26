@@ -680,7 +680,9 @@ differs, this wins.
   time after them. Stop is asked in the footer's row ("Stop finding
   changed genes? It will need to run again.", Cancel, then the red
   Stop), then "Stopping…" until R or Python answers, then "Stopped
-  after 1m 12s. Run it again to continue.".
+  after 1m 12s. Run it again to continue.". A double click on Run, or on
+  the Stop that asks, doesn't reach the Stop that takes its place; so too
+  in the Guides' transfers, in Jobs and in the Viewer (Juanjose, 2026-12-25).
   Stop ends the step at any moment, also before R or Python has taken it
   up, and leaves the line "Stopped by you after 1m 12s" in the step's
   History (Juanjose, 2026-12-22). Whatever ends a run early, the older files

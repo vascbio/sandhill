@@ -30,7 +30,7 @@ use crate::quick::guided::view::{
     text_tile,
 };
 use crate::quick::single_cell::python::download::decimal_size;
-use crate::quick::view::{GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button};
+use crate::quick::view::{GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button, stop_button};
 use crate::units::duration;
 use crate::welcome::widgets::{self, Kind};
 
@@ -2230,7 +2230,7 @@ pub fn footer(page: &PipelinePage, a: &PipelineActions) -> View {
                 },
                 vec![
                     log(),
-                    small_button("Stop", Kind::Plain, !guide.sending, act(&a.stop_ask))
+                    stop_button("Stop", Kind::Plain, !guide.sending, act(&a.stop_ask))
                         .test_id("pipeline-stop"),
                 ],
             )

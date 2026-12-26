@@ -53,6 +53,18 @@ pub(crate) fn small_button(label: &str, kind: Kind, on: bool, act: impl Fn() + '
     }
 }
 
+/// [`small_button`] for a Stop, which comes where Run (or the Stop that
+/// asks) was just pressed: a double click there doesn't reach it.
+pub(crate) fn stop_button(label: &str, kind: Kind, on: bool, act: impl Fn() + 'static) -> View {
+    let press = crate::window::not_by_double_click(act);
+    let b = widgets::button(label, None, kind, Size::Row);
+    if on {
+        b.on_press(press)
+    } else {
+        widgets::enabled(b, false)
+    }
+}
+
 /// A section's heading in the Guide.
 pub(crate) fn heading(label: &str) -> Text {
     let p = gp();
@@ -778,5 +790,39 @@ pub(crate) fn with_tip(v: View, tip: Option<String>) -> View {
     match tip {
         Some(tip) => v.tip(tip),
         None => v,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A Guide's footer: Run, then Stop in its place.
+    #[component]
+    fn Footer() -> impl IntoElement {
+        let (running, started, stopped) = (signal(false), signal(0), signal(0));
+        view()
+            .child(dynamic(move || {
+                view().flex_row().justify_end().child(if running.get() {
+                    stop_button("Stop", Kind::Plain, true, move || {
+                        stopped.update(|n| *n += 1)
+                    })
+                    .test_id("stop")
+                } else {
+                    small_button("Run", Kind::Primary, true, move || {
+                        started.update(|n| *n += 1);
+                        running.set(true);
+                    })
+                    .test_id("run")
+                })
+            }))
+            .child(text(move || {
+                format!("started {}, stopped {}", started.get(), stopped.get())
+            }))
+    }
+
+    #[test]
+    fn a_double_click_on_run_doesnt_reach_stop() {
+        crate::window::double_click_tests::stops_only_when_meant::<Footer>("id:run", "id:stop");
     }
 }

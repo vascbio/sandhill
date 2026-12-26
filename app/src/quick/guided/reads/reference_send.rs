@@ -18,7 +18,7 @@ use super::view::{mark_line, muted, ok_line};
 use crate::daemon::Daemon;
 use crate::quick::guided::view::{bold, column, row};
 use crate::quick::single_cell::python::download::decimal_size;
-use crate::quick::view::small_button;
+use crate::quick::view::{small_button, stop_button};
 use crate::welcome::{install_job, widgets::Kind};
 use crate::workbench::Workbench;
 
@@ -220,7 +220,11 @@ pub(super) fn transfer_view(
 ) -> View {
     let button = |label: &str, action: TransferAction, kind: Kind, enabled| {
         let act = act.clone();
-        small_button(label, kind, enabled, move || act(action))
+        let press = move || act(action);
+        match action {
+            TransferAction::Stop => stop_button(label, kind, enabled, press),
+            _ => small_button(label, kind, enabled, press),
+        }
     };
     // Each line and button at its own width from the left, as the Guide's
     // steps place theirs: a button alone under a line (Stop Download, Stop

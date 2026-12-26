@@ -26,7 +26,7 @@ use crate::quick::guided::reads::view::{
 };
 use crate::quick::guided::view::{bold, column, look_at_note, prose, row, t};
 use crate::quick::single_cell::python::download::decimal_size;
-use crate::quick::view::{field, gp, line, pill, small_button};
+use crate::quick::view::{field, gp, line, pill, small_button, stop_button};
 use crate::welcome::widgets::Kind;
 
 /// What the step makes (`FIND_MAKES`).
@@ -507,7 +507,7 @@ fn failure_card(page: &Page, a: &Actions, f: &Failure, progress: Option<&CellPro
                             v = v.child(muted(last));
                         }
                         vec![
-                            small_button("Stop Download", Kind::Plain, !*stopping, move || stop())
+                            stop_button("Stop Download", Kind::Plain, !*stopping, move || stop())
                                 .test_id("find-send-stop"),
                         ]
                     }
@@ -527,7 +527,7 @@ fn failure_card(page: &Page, a: &Actions, f: &Failure, progress: Option<&CellPro
                             false,
                         ));
                         vec![
-                            small_button("Stop Sending", Kind::Plain, !*stopping, move || stop())
+                            stop_button("Stop Sending", Kind::Plain, !*stopping, move || stop())
                                 .test_id("find-send-stop"),
                         ]
                     }

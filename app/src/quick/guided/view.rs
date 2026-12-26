@@ -27,7 +27,9 @@ use crate::layout::RightTab;
 use crate::look::{self, Palette};
 use crate::quick::pathways::enrich_runs;
 use crate::quick::single_cell::{self as sc, ScGuide};
-use crate::quick::view::{GUIDE_FOLD, GUIDE_FORM_FIELD, field, gp, line, small_button};
+use crate::quick::view::{
+    GUIDE_FOLD, GUIDE_FORM_FIELD, field, gp, line, small_button, stop_button,
+};
 use crate::quick::{Item, Quick, SHEET_READING, groups_problem};
 use crate::welcome::widgets::{self, Kind, Size};
 use crate::workbench::Workbench;
@@ -4482,7 +4484,7 @@ fn running_footer(wb: &Workbench, line: String, running: FooterRunning) -> View 
     if running.stop {
         let wb = wb.clone();
         bar = bar.child(
-            small_button("Stop", Kind::Plain, true, move || wb.guided_stop_ask(true))
+            stop_button("Stop", Kind::Plain, true, move || wb.guided_stop_ask(true))
                 .test_id("guided-stop"),
         );
     }
@@ -4513,7 +4515,7 @@ fn stop_row(wb: &Workbench, question: String) -> View {
             .test_id("guided-stop-cancel"),
         )
         .child(
-            small_button("Stop", Kind::Danger, true, move || stop.guided_stop())
+            stop_button("Stop", Kind::Danger, true, move || stop.guided_stop())
                 .test_id("guided-stop-confirm"),
         )
 }

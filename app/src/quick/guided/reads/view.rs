@@ -21,7 +21,7 @@ use crate::quick::guided::view::{
     text_tile,
 };
 use crate::quick::single_cell::python::download::decimal_size;
-use crate::quick::view::{GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button};
+use crate::quick::view::{GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button, stop_button};
 use crate::units::duration;
 use crate::welcome::widgets::{self, Kind};
 
@@ -2466,7 +2466,7 @@ pub fn count_footer(page: &CountPage, a: &CountActions) -> View {
                 },
                 vec![
                     log(),
-                    small_button("Stop", Kind::Plain, !page.reads.sending, act(&a.stop_ask))
+                    stop_button("Stop", Kind::Plain, !page.reads.sending, act(&a.stop_ask))
                         .test_id("reads-stop"),
                 ],
             )
@@ -2603,7 +2603,7 @@ pub(crate) fn stop_row(question: &str, detail: String, cancel: &Act, stop: &Act,
                 .test_id(&format!("{id}-stop-cancel")),
         )
         .child(
-            small_button("Stop", Kind::Danger, true, act(stop))
+            stop_button("Stop", Kind::Danger, true, act(stop))
                 .test_id(&format!("{id}-stop-confirm")),
         )
 }
