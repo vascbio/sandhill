@@ -161,6 +161,21 @@ d <- ct$newcombe(tb[1,1], sum(tb[1,]), tb[2,1], sum(tb[2,])); rel(d[["low"]], kr
 rr <- ct$risk_ratio(tb[1,1], sum(tb[1,]), tb[2,1], sum(tb[2,])); rel(rr[["estimate"]], kr$risk_ratio, kr$relative_tolerance, "rr"); rel(rr[["low"]], kr$rr_low, kr$relative_tolerance, "rr low"); rel(rr[["high"]], kr$rr_high, kr$relative_tolerance, "rr high")
 o <- ct$odds_ratio(tb); rel(o[["estimate"]], kr$odds_ratio, kr$relative_tolerance, "kras OR"); rel(o[["low"]], kr$or_low, kr$relative_tolerance, "kras OR low"); rel(o[["high"]], kr$or_high, kr$relative_tolerance, "kras OR high")
 near(stats::fisher.test(tb)$p.value, kr$p, 5e-10, "kras p")
+# Two of three pairs differ: each said with its p-value (R stopped here,
+# asking one p-value of two). Counts, then times.
+m <- rbind(c(2, 28), c(20, 10), c(21, 9)); dimnames(m) <- list(c("A", "B", "C"), c("Yes", "No"))
+r <- counts_run(m, outcome = "answered")
+ps <- vapply(list(1:2, c(1, 3), 2:3), function(i) stats::fisher.test(m[i, ])$p.value, 0)
+stopifnot(r$can_test, max(abs(sort(r$counts$pairs$p) - sort(ps))) < 1e-12, max(abs(sort(r$counts$pairs$p_adjusted) - sort(stats::p.adjust(ps, "holm")))) < 1e-12,
+          grepl("2 of the 3 pairs differ after Holm’s: A against B (p < 0.0001) and A against C (p < 0.0001).", r$sentence, fixed = TRUE))
+long <- data.frame(Weeks = c(1:12, 21:32, 22:33), Relapsed = 1, Treatment = rep(c("None", "Drug A", "Drug B"), each = 12))
+utils::write.table(long, "three.tsv", sep = "\t", quote = FALSE, row.names = FALSE)
+r <- sandhill_compare$run(list(table = "three.tsv", survival = list(time_column = 0, event_column = 1, group_column = 2, event_value = "1", event_word = "relapsed")))
+two <- long[long$Treatment != "Drug B", ]
+want <- survival::survdiff(survival::Surv(Weeks, Relapsed) ~ Treatment, data = two)
+got <- r$survival$pairs$p[r$survival$pairs$group %in% two$Treatment & r$survival$pairs$against %in% two$Treatment]
+stopifnot(r$can_test, sum(r$survival$pairs$p_adjusted < 0.05) == 2L, abs(got - stats::pchisq(want$chisq, 1, lower.tail = FALSE)) < 1e-9,
+          grepl("2 of the 3 pairs differ after Holm’s:", r$sentence, fixed = TRUE))
 "#
     .replace("FIXTURE", &fixture());
     r_code(&rscript, dir.path(), &code);

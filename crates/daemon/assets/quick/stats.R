@@ -760,7 +760,7 @@ sandhill_compare <- local({
   # p: two decimals, more when small, "< 0.0001" below that.
   pval <- function(p) if (!is.finite(p)) "NA" else if (p < 1e-4) "< 0.0001" else
     if (p < 0.001) sprintf("%.4f", p) else if (p < 0.01) sprintf("%.3f", p) else sprintf("%.2f", p)
-  pword <- function(p) if (is.finite(p) && p < 1e-4) "p < 0.0001" else paste("p =", pval(p))
+  pword <- function(p) vapply(p, function(p) if (is.finite(p) && p < 1e-4) "p < 0.0001" else paste("p =", pval(p)), "", USE.NAMES = FALSE)
   stars <- function(p) if (!is.finite(p)) "" else if (p < 1e-4) "****" else if (p < 1e-3) "***" else
     if (p < 0.01) "**" else if (p < 0.05) "*" else "ns"
   # The value axis in doublings or tens: ggplot2 before 3.5.0 knows only `trans`.
@@ -2313,7 +2313,7 @@ sandhill_survival <- local({
   }
   pval <- function(p) if (!is.finite(p)) "NA" else if (p < 1e-4) "< 0.0001" else
     if (p < 0.001) sprintf("%.4f", p) else if (p < 0.01) sprintf("%.3f", p) else sprintf("%.2f", p)
-  pword <- function(p) if (is.finite(p) && p < 1e-4) "p < 0.0001" else paste("p =", pval(p))
+  pword <- function(p) vapply(p, function(p) if (is.finite(p) && p < 1e-4) "p < 0.0001" else paste("p =", pval(p)), "", USE.NAMES = FALSE)
   check <- function(kind, level, text) data.frame(kind = kind, level = level, text = text, stringsAsFactors = FALSE)
   plural <- function(n, one, many) sprintf("%s %s", format(n, big.mark = ","), if (n == 1L) one else many)
   lower_first <- function(x) if (nzchar(x %||% "") && !grepl("^[A-Z]{2}", x) && !grepl("^[A-Z][^a-z]", x))
@@ -2801,7 +2801,7 @@ sandhill_counts <- local({
   }
   pval <- function(p) if (!is.finite(p)) "NA" else if (p < 1e-4) "< 0.0001" else
     if (p < 0.001) sprintf("%.4f", p) else if (p < 0.01) sprintf("%.3f", p) else sprintf("%.2f", p)
-  pword <- function(p) if (is.finite(p) && p < 1e-4) "p < 0.0001" else paste("p =", pval(p))
+  pword <- function(p) vapply(p, function(p) if (is.finite(p) && p < 1e-4) "p < 0.0001" else paste("p =", pval(p)), "", USE.NAMES = FALSE)
   pct <- function(x) sprintf("%d%%", as.integer(round(100 * x)))
   check <- function(kind, level, text) data.frame(kind = kind, level = level, text = text, stringsAsFactors = FALSE)
   plural <- function(n, one, many) sprintf("%s %s", format(n, big.mark = ","), if (n == 1L) one else many)
