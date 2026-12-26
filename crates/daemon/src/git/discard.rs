@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use super::*;
 
 /// The names as they are: `qc[1].R` is no pattern for `qc1.R`.
-const LITERAL: &str = "--literal-pathspecs";
+pub(super) const LITERAL: &str = "--literal-pathspecs";
 
 /// Files are read to tell whether they changed up to this many bytes in
 /// all; after that, their sizes and times say it.

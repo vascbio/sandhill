@@ -74,6 +74,8 @@ async fn throwing_away_reaches_the_files_named_alone(client: &Client, project: &
     // Brackets are part of a name here, not Git's pattern.
     write("qc[1].R", "x <- 2\n");
     write("qc1.R", "x <- 2\n");
+    let diff = client.git_diff(path, "qc[1].R", false, None).await.unwrap();
+    assert_eq!(diff.text.matches("@@ ").count(), 1, "{}", diff.text);
     throw_away(client, path, &["qc[1].R"]).await;
     assert_eq!(read("qc[1].R").as_deref(), Some("x <- 1\n"));
     assert_eq!(read("qc1.R").as_deref(), Some("x <- 2\n"), "not named");

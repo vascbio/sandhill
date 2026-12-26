@@ -31,8 +31,8 @@ mod message_helpers;
 mod status_read;
 
 use action_helpers::{apply_lines, check_branch, check_files, check_tag, rewrite, stops};
-use discard::discard;
 pub use discard::discard_plan;
+use discard::{LITERAL, discard};
 use history_read::{own, parse_log, parse_name_status};
 use message_helpers::{ask_claude, ask_codex, shorten_patch, split_message};
 use status_read::{count_lines, parse_numstat, parse_status};
@@ -520,7 +520,7 @@ pub async fn diff(path: &str, file: &str, staged: bool, sha: Option<&str>) -> Re
             check_sha(sha)?;
             let parents = git(dir, &["rev-list", "--parents", "-n1", sha]).await?;
             let parent = parents.split_whitespace().nth(1).map(str::to_string);
-            let mut args = vec!["diff-tree", "-p", "--no-commit-id"];
+            let mut args = vec![LITERAL, "diff-tree", "-p", "--no-commit-id"];
             match &parent {
                 Some(parent) => args.extend([parent.as_str(), sha]),
                 None => args.extend(["--root", sha]),
@@ -528,13 +528,16 @@ pub async fn diff(path: &str, file: &str, staged: bool, sha: Option<&str>) -> Re
             args.extend(["--", file]);
             git(dir, &args).await?
         }
-        None if staged => git(dir, &["diff", "--cached", "--", file]).await?,
+        None if staged => git(dir, &[LITERAL, "diff", "--cached", "--", file]).await?,
         None => {
-            let text = git(dir, &["diff", "--", file]).await?;
+            let text = git(dir, &[LITERAL, "diff", "--", file]).await?;
             let untracked = text.is_empty()
-                && !git(dir, &["ls-files", "-o", "--exclude-standard", "--", file])
-                    .await?
-                    .is_empty();
+                && !git(
+                    dir,
+                    &[LITERAL, "ls-files", "-o", "--exclude-standard", "--", file],
+                )
+                .await?
+                .is_empty();
             if untracked {
                 // Exit code 1 means "they differ", which a new file does.
                 let output = run(
