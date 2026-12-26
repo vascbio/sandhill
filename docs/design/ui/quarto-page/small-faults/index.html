@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Quarto 页面和 Markdown 的六个小毛病</title>
+<style>
+  .fault { margin-top: 28px; }
+  .fault h3 { margin-bottom: 6px; }
+  .pair { --gx-grid-min: 320px; margin-top: 14px; }
+  .pair figure { margin: 0; min-width: 0; }
+  .pair img { border-radius: 6px; display: block; width: 100%; height: auto; box-sizing: border-box; }
+  .fault .gx-grid + ul { margin-top: 14px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Quarto 页面 · 2026-12-25</span>
+    <h1>六个小毛病都修好了</h1>
+    <p class="gx-lede">都是你看得见的地方。文件里的字一个都没有改。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">图里是人的数据：PBMC 3k</span>
+      <span class="gx-chip">还没推送</span>
+    </div>
+  </header>
+
+  <section class="fault">
+    <h3>1. 点同一份文档里的链接，会跳过去</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="link-light.jpg" alt="浅色，正文里的一个链接，按住 ⌘ 时下面有一条线"><figcaption>浅色。按住 ⌘，鼠标下面的链接出现一条线。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="link-dark.jpg" alt="深色，同一处"><figcaption>深色，同一处。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li><strong>要按住 ⌘ 再点。</strong>只点一下，还是把光标放进去，因为这里是可以改的文字。也可以把光标放在链接里，按 F12。</li>
+      <li>能跳到标题，也能跳到代码块和图，比如 [结果](#marker-genes) 和 @fig-genes。那一节收起来了，会先打开。</li>
+      <li>代码块写出来的网页里，指向同一页的链接直接点就行。</li>
+    </ul>
+  </section>
+
+  <section class="fault">
+    <h3>2 和 3. 图按你写的大小显示</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="plot-light.jpg" alt="浅色，代码块写了 fig-width 5 和 fig-height 2.6，下面的直方图又宽又矮；再下面的图片写了 width=45%"><figcaption>浅色。上面的图是 5 × 2.6 英寸，下面的图片占页面宽度的 45%。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="plot-dark.jpg" alt="深色，同一处"><figcaption>深色，同一处。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>代码块里的 fig-width 和 fig-height，单位是英寸。.Rmd 里写 fig.width 和 fig.height。</li>
+      <li>Python 的代码块也照着做。不过一份文档里只有 Python 时，Quarto 导出不看这两个数，所以导出的图可能和页面上的大小不一样。</li>
+      <li>改了这两个数，要再运行一次代码块，图才会变。</li>
+      <li>正文里的图片后面写 {width=50%} 或 {width=300px}，马上就照着显示。</li>
+      <li>两种图都不会比页面宽。</li>
+    </ul>
+  </section>
+
+  <section class="fault">
+    <h3>4. 在网页结果里点了链接，可以回来</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="away-light.jpg" alt="浅色，表格里点了一个链接，下面多了 Back to Result"><figcaption>浅色。点了表里的 CD3D，下面出现 Back to Result。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="away-dark.jpg" alt="深色，同一处"><figcaption>深色，同一处。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>点 Back to Result，回到代码块原来的结果，代码块不会再运行。连着点了几个链接，也是一下就回来。</li>
+      <li>没有点过链接的时候，这个按钮不出现。</li>
+    </ul>
+  </section>
+
+  <section class="fault">
+    <h3>5. 装好的 R 包，不再说没有装</h3>
+    <ul>
+      <li>打开一个还没信任的文件夹时，Sandhill 漏看了 Homebrew 的 R 装包的那个地方，所以说包没有装。现在会看那里。</li>
+      <li>以前点了 Trust Folder，那句错的话还留着。现在会重新查一次。</li>
+    </ul>
+  </section>
+
+  <section class="fault">
+    <h3>6. 没信任的文件夹，不去网上读图片</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="restricted-light.jpg" alt="浅色，没信任的文件夹里的 notes.md，文件夹自己的图显示，网上的图是一行字"><figcaption>浅色。文件夹自己的图照样显示，网上的图换成一行字。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="restricted-dark.jpg" alt="深色，同一个文件"><figcaption>深色，同一个文件。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>单独的 .md 文件，还有笔记本里的文字，现在都和 Quarto 页面一样。</li>
+      <li>点了 Trust Folder，网上的图片就会显示。</li>
+    </ul>
+  </section>
+
+  <h2>还没试到的</h2>
+  <ul>
+    <li>第 4 点图里的表，是我照着 datatable 的样子写的一页，链接指向 Mac 上的几页假网页。真的 DT 表格，这次没有试。</li>
+    <li>Python 画的图，大小用自动测试查过，但测试用的 Python 里没有 matplotlib，所以没有在窗口里看真的 matplotlib 图。</li>
+  </ul>
+
+  <h2>还做不到的</h2>
+  <ul>
+    <li>写在文档最上面、管所有图的 fig-width，还不照着做。只看每个代码块自己写的。</li>
+    <li>笔记本（.ipynb）里的网页结果，点了链接还是没有回来的按钮。</li>
+  </ul>
+</gx-page>
+</body>
+</html>
