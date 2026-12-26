@@ -4,7 +4,10 @@
 //! Python, and the agent hears once what came of it. One that no plan says
 //! what to ask for waits for a window.
 
-use sandhill_proto::{GuideAgentTool, GuideHolds, GuideStepForm, GuideStepPlan, GuideStepWork};
+use sandhill_proto::{
+    GUIDE_NOT_BEGUN, GuideAgentTool, GuideHolds, GuideNotBegun, GuideStepForm, GuideStepPlan,
+    GuideStepWork,
+};
 
 use super::steps::asked;
 use super::tables::tables;
@@ -25,6 +28,19 @@ fn plan(run: StepRunStart, kernel: Option<&str>) -> GuideStepPlan {
     }
 }
 
+/// What a page with choices of its own held at Run.
+fn form() -> GuideStepForm {
+    GuideStepForm {
+        step: FIRST,
+        form: json!({"resolution": "0.7"}),
+    }
+}
+
+async fn not_begun(world: &World, client: &Client) -> Option<GuideNotBegun> {
+    let project = world.project.clone();
+    client.call(Call::StepNotBegun { project }).await.unwrap()
+}
+
 /// Run on `card` in a window, which settles `plans`.
 async fn approves(
     world: &World,
@@ -32,13 +48,24 @@ async fn approves(
     card: &GuideAsked,
     plans: Vec<GuideStepPlan>,
 ) -> GuideApproved {
+    approves_with(world, window, card, plans, Vec::new()).await
+}
+
+/// The same, with what the steps' pages held.
+async fn approves_with(
+    world: &World,
+    window: &Client,
+    card: &GuideAsked,
+    plans: Vec<GuideStepPlan>,
+    forms: Vec<GuideStepForm>,
+) -> GuideApproved {
     let approved: Option<GuideApproved> = window
         .call(Call::ApproveGuideRun {
             project: world.project.clone(),
             asked: card.id.clone(),
             rows: Vec::new(),
             plans,
-            forms: Vec::new(),
+            forms,
         })
         .await
         .unwrap();
@@ -326,11 +353,13 @@ async fn the_steps_go_on_with_what_the_window_closed_with() {
 }
 
 /// A step that can't begin says why, once, and the ones after it are left
-/// out: no such kernel, and a project that isn't trusted any more.
+/// out: no such kernel, and a project that isn't trusted any more. The agent
+/// hears it, and so does every window that opens the project, also from the
+/// next daemon, until the step runs or a window has other choices for it.
 #[tokio::test]
 async fn a_step_that_cant_begin_is_told() {
     for trusted in [true, false] {
-        for world in worlds().await {
+        for mut world in worlds().await {
             let window = world.first().await;
             let agent = Agent::new(&world).await;
             let card = agent.asks().await.unwrap();
@@ -343,7 +372,7 @@ async fn a_step_that_cant_begin_is_told() {
                 plan(run, Some(kernel)),
                 plan(world.start(&window), Some(kernel)),
             ];
-            approves(&world, &window.client, &card, plans).await;
+            approves_with(&world, &window.client, &card, plans, vec![form()]).await;
             if !trusted {
                 // Only what was opened as a project is held back.
                 let path = || world.project.clone();
@@ -363,6 +392,44 @@ async fn a_step_that_cant_begin_is_told() {
             assert!(left_of(&world, &client).await.is_none());
             assert!(asked(&client, &world.project).await.is_none());
             assert_eq!((ran(&world, FIRST), ran(&world, STEP)), (0, 0));
+
+            world.kill().await;
+            world.restart();
+            let client = world.client().await;
+            let step = not_begun(&world, &client).await.expect("it is kept");
+            assert_eq!((step.step, &*step.agent, &*step.why), (FIRST, "Codex", why));
+            assert_eq!(step.form, Some(form()));
+            if trusted {
+                // Another step's run leaves it; its own doesn't.
+                let mut window = world.first().await;
+                world.run(&window).await;
+                window.ended().await;
+                assert!(not_begun(&world, &client).await.is_some());
+                let by_hand = StepRunStart {
+                    author: None,
+                    ..*agent.start(&world, &window)
+                };
+                let start = Call::StartStepRun {
+                    project: world.project.clone(),
+                    run: Box::new(by_hand),
+                };
+                let started: StepRunStarted = window.client.call(start).await.unwrap();
+                assert!(started.run.is_some());
+                let told =
+                    async { while window.told.recv().await.unwrap().method != GUIDE_NOT_BEGUN {} };
+                tokio::time::timeout(SOON, told).await.unwrap();
+            } else {
+                let changed = || Call::NotBegunChanged {
+                    project: world.project.clone(),
+                    approved: step.id.clone(),
+                };
+                // Not from one that hasn't the project open.
+                client.call::<Value>(changed()).await.unwrap();
+                assert!(not_begun(&world, &client).await.is_some());
+                world.current(&client).await;
+                client.call::<Value>(changed()).await.unwrap();
+            }
+            assert!(not_begun(&world, &client).await.is_none());
         }
     }
 }

@@ -99,6 +99,7 @@ impl Daemon {
     pub(crate) async fn clear_cards(&self) {
         self.clear_asked(CLEANED).await;
         self.end_what_waits(CLEANED).await;
+        self.forget_not_begun(|_, _| true);
     }
 
     /// Nothing more of the approved cards begins, for `why`. A step that
@@ -326,6 +327,7 @@ impl Daemon {
         })
         .await;
         ensure!(begins, NOT_APPROVED);
+        self.forget_not_begun(|at, told| at == project && told.step == step);
         Ok(())
     }
 

@@ -8,8 +8,9 @@ use sandhill_daemon::quick::approved::STOPPED;
 use sandhill_daemon::quick::asked::changed_since;
 use sandhill_proto::{
     AppRequest, Call, GuideApproved, GuideAsked, GuideAuthor, GuideChangeRow, GuideChanges,
-    GuideHistory, GuideHolds, GuideNotebook, GuideNotebookState, GuideReportFigure, GuideRunCard,
-    GuideStepForm, GuideStepPlan, GuidedAnalysis, GuidedKind, GuidedStepId, guide_words,
+    GuideHistory, GuideHolds, GuideNotBegun, GuideNotebook, GuideNotebookState, GuideReportFigure,
+    GuideRunCard, GuideStepForm, GuideStepPlan, GuidedAnalysis, GuidedKind, GuidedStepId,
+    guide_words,
 };
 use serde_json::Value;
 
@@ -36,8 +37,10 @@ pub(crate) struct Work {
     before_lost: Option<(Settled, Vec<GuideStepForm>)>,
     takes: Takes,
     halted: Option<Halted>,
+    /// The step that couldn't begin with the project closed.
+    not_begun: Option<GuideNotBegun>,
     /// How often the background program has told of each.
-    heard: (u32, u32),
+    heard: (u32, u32, u32),
     notebooks: HashMap<String, GuideNotebookState>,
     figures: Vec<GuideReportFigure>,
     removing: Option<String>,
@@ -545,6 +548,56 @@ fn take_forms(wb: &Workbench, card: &GuideApproved) {
     });
 }
 
+/// The background program says which step couldn't begin with the project
+/// closed, or that this isn't to be said any more.
+pub(crate) fn on_not_begun(wb: &Workbench, step: Option<GuideNotBegun>) {
+    let state = wb.guide.ai_work;
+    let step = step.map(|mut step| {
+        // What it was to begin with is on no page yet, unless this window
+        // had the card.
+        let had = |work: &Work| work.settled.as_ref().is_some_and(|s| s.card == step.id);
+        if !state.with_untracked(had)
+            && let Some(form) = &step.form
+            && ai_forms::put_back(wb, form).is_none()
+        {
+            tracing::warn!("cannot read the choices of {:?} on a card", step.step);
+            step.form = None;
+        }
+        step
+    });
+    state.update(|work| {
+        work.heard.2 += 1;
+        work.not_begun = step;
+    });
+}
+
+/// Other choices for the step that couldn't begin (tracked): its page
+/// doesn't say so any more, in any window.
+pub(crate) fn not_begun_changed(wb: &Workbench) {
+    let state = wb.guide.ai_work;
+    let Some(step) = state.with(|work| work.not_begun.clone()) else {
+        return;
+    };
+    let reads = wb.with_quick(|q| q.running.is_none() && q.busy.is_some() || q.sheet.reading());
+    let Some((now, kind)) = holds(wb).filter(|_| reads == Some(false)) else {
+        return;
+    };
+    let page = ai_forms::held(wb, &GuideChanges::default(), [step.step]);
+    let other = |form: &GuideStepForm| page.iter().any(|page| page != form);
+    // Checking the images and finding the cells change them by themselves.
+    let images = kind == GuidedKind::Immunofluorescence;
+    let others = !images && step.holds.other_choices(&now);
+    if !others && !step.form.as_ref().is_some_and(other) {
+        return;
+    }
+    state.update(|work| work.not_begun = None);
+    if let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) {
+        let approved = step.id;
+        // Before the project's closing, after which it is no window's to say.
+        let _sent = daemon.call_in_order::<Value>(Call::NotBegunChanged { project, approved });
+    }
+}
+
 /// What the steps left of an approved card begin with as far as this window
 /// has said it, and what their pages hold now (tracked).
 fn left(wb: &Workbench) -> Option<(GuideApproved, Settled, Vec<GuideStepForm>)> {
@@ -687,6 +740,9 @@ pub(crate) fn read_cards(wb: &Workbench) {
     let approved = daemon.call_in_order::<Option<GuideApproved>>(Call::ApprovedGuideRun {
         project: project.clone(),
     });
+    let not_begun = daemon.call_in_order::<Option<GuideNotBegun>>(Call::StepNotBegun {
+        project: project.clone(),
+    });
     let wb = wb.clone();
     wb.clone().task(async move {
         let here = || wb.project_path().as_deref() == Some(&project);
@@ -709,6 +765,13 @@ pub(crate) fn read_cards(wb: &Workbench) {
                 on_approved(&wb, card);
             }
             state.update(|work| work.before_lost = None);
+        }
+        // An older background program doesn't know it, and nothing is said.
+        if let Ok(step) = not_begun.await
+            && here()
+            && state.with_untracked(|work| work.heard.2) == heard.2
+        {
+            on_not_begun(&wb, step);
         }
     });
 }
@@ -1115,6 +1178,7 @@ pub(crate) fn closing(wb: &Workbench) {
         work.settled = None;
         work.before_lost = None;
         work.halted = None;
+        work.not_begun = None;
         work.takes = Takes::Nothing;
     });
 }
@@ -1403,7 +1467,9 @@ pub(crate) fn above(wb: &Workbench, step: &sandhill_proto::GuidedStep) -> Option
     if let Some(card) = card(wb, Some(step.id), None) {
         return Some(card);
     }
-    let words = halted(wb, step).or_else(|| turn(wb, step.id))?;
+    let words = halted(wb, step)
+        .or_else(|| turn(wb, step.id))
+        .or_else(|| not_begun(wb, step.id))?;
     let words = line(words, gp().muted).max_w(|| px(look::reading_measure()));
     Some(view().test_id("guide-run-turn").child(words))
 }
@@ -1423,6 +1489,28 @@ fn turn(wb: &Workbench, id: GuidedStepId) -> Option<String> {
             after.unwrap_or_default(),
         ))
     })
+}
+
+/// How much of why a step couldn't begin its page says.
+const WHY: usize = 160;
+
+fn not_begun(wb: &Workbench, id: GuidedStepId) -> Option<String> {
+    wb.guide.ai_work.with(|work| {
+        let step = work.not_begun.as_ref().filter(|step| step.step == id)?;
+        Some(couldnt_begin_closed(&step.agent, &step.why))
+    })
+}
+
+fn couldnt_begin_closed(agent: &str, why: &str) -> String {
+    let first = why.lines().map(str::trim).find(|line| !line.is_empty());
+    let first = first.unwrap_or_default();
+    let cut = first.char_indices().nth(WHY).map(|(at, _)| at);
+    let why = cut.map_or_else(|| first.into(), |at| format!("{}…", first[..at].trim_end()));
+    format!(
+        "{agent} asked for this step, but it couldn’t begin while the project was closed. {why}"
+    )
+    .trim_end()
+    .to_owned()
 }
 
 fn halted(wb: &Workbench, step: &sandhill_proto::GuidedStep) -> Option<String> {
@@ -1956,6 +2044,24 @@ mod tests {
 
     /// The approved card's next step is asked for once and started once,
     /// whatever comes first, and left alone when it isn't this window's.
+    /// One line, however much R said.
+    #[test]
+    fn a_step_that_couldnt_begin_says_why_in_a_line() {
+        let said = |why: &str| couldnt_begin_closed("Codex", why);
+        let start =
+            "Codex asked for this step, but it couldn’t begin while the project was closed.";
+        let r = "R didn’t start: no such kernel";
+        for why in [r, &format!("\n  {r}\nCalls: library\nExecution halted")] {
+            assert_eq!(said(why), format!("{start} {r}"));
+        }
+        assert_eq!(said(""), start);
+        let long = said(&"é ".repeat(WHY));
+        assert_eq!(
+            long,
+            format!("{start} {}…", "é ".repeat(WHY / 2).trim_end())
+        );
+    }
+
     #[test]
     fn an_approved_step_is_taken_once() {
         let (quality, clusters) = (QUALITY, CLUSTERS);

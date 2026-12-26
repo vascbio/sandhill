@@ -51,6 +51,7 @@ mod help_calls;
 mod image_calls;
 mod image_runs;
 mod install_calls;
+mod not_begun;
 mod notes_calls;
 mod package_calls;
 mod package_scan;
@@ -405,6 +406,7 @@ impl Daemon {
             Call::SeenStepRun { project, run } => self.seen_step_run(&project, &run)?,
             Call::ApprovedGuideRun { project } => self.approved_guide_run(&project).await?,
             Call::AskedGuideRun { project } => self.asked_guide_run(&project).await?,
+            Call::StepNotBegun { project } => self.step_not_begun(&project)?,
             Call::ListKernelspecs => {
                 serde_json::to_value(crate::kernel::list_scoped(None, self.own_folder()).await)?
             }
@@ -2080,6 +2082,7 @@ impl Daemon {
             | Call::DeclineGuideRun { .. }
             | Call::TakeApprovedStep { .. }
             | Call::ApprovedStepEnded { .. }
+            | Call::NotBegunChanged { .. }
             | Call::QuickRun { .. }
             | Call::CheckImages { .. }
             | Call::FindImageCells { .. }

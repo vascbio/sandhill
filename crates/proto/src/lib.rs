@@ -3125,6 +3125,18 @@ pub enum Call {
     ApprovedGuideRun {
         project: String,
     },
+    /// The step that couldn't begin while the project was closed, for a
+    /// window that opens it: `Option<GuideNotBegun>`. Later changes come as
+    /// [`GUIDE_NOT_BEGUN`].
+    StepNotBegun {
+        project: String,
+    },
+    /// The analyst has made other choices for that step of the card
+    /// `approved`: it isn't said any more.
+    NotBegunChanged {
+        project: String,
+        approved: String,
+    },
     /// Asks to start the card's next step. True for one window only, until
     /// it closes the project; the step then starts as any other, with the
     /// card's author.

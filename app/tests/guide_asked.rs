@@ -10,6 +10,7 @@
 //! a message as they do.
 
 use std::cell::RefCell;
+use std::path::Path;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -18,8 +19,8 @@ use sandhill::notifications::{Act, recorded};
 use sandhill_proto::client::Client;
 use sandhill_proto::{
     Call, ChipChoice, ChipMethod, ChipSpikeIn, ChipTarget, GuideAgentTool, GuideApproved,
-    GuideHolds, GuideStepForm, GuidedLanguage, GuidedStatus, GuidedStep, GuidedStepId,
-    QuickDeMethod, QuickRequest, StepRun,
+    GuideHolds, GuideStepForm, GuideStepPlan, GuideStepWork, GuidedLanguage, GuidedStatus,
+    GuidedStep, GuidedStepId, QuickDeMethod, QuickRequest, StepRun, StepRunStart,
 };
 use serde_json::{Value, json};
 
@@ -353,6 +354,38 @@ fn picks(app: &mut Headless, w: &World, method: &str) {
     app.press(&pick).unwrap();
 }
 
+/// A window that had the project open says this of the approved card's later
+/// steps, and closes.
+fn window_says(
+    w: &World,
+    says: impl FnOnce(GuideApproved) -> (Vec<GuideStepPlan>, Vec<GuideStepForm>),
+) {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let window = Client::connect_unix(&w.socket).await.unwrap();
+        opens(&window, &w.project).await;
+        let project = || w.project.clone();
+        let card = Call::ApprovedGuideRun { project: project() };
+        let card: Option<GuideApproved> = window.call(card).await.unwrap();
+        let card = card.unwrap();
+        let approved = card.id.clone();
+        let held = sandhill_daemon::quick::folder::card(Path::new(&w.project)).unwrap();
+        let holds = GuideHolds::of(&record(&w.project), &held);
+        let (plans, forms) = says(card);
+        let chosen = Call::ApprovedChoices {
+            project: project(),
+            approved,
+            holds,
+            plans,
+            forms,
+        };
+        window.call::<Value>(chosen).await.unwrap();
+    });
+}
+
 /// The last thing chosen on a later step's page is what it runs with
 /// (`docs/design/done/guide-background-plan.md`, section 11), though it
 /// never ran before and only the window's form has it: in another window,
@@ -403,6 +436,63 @@ fn a_later_step_takes_the_choices_that_the_window_closed_with() {
     assert_eq!(method(&requests), QuickDeMethod::Limma);
     wait_outside(&mut app, "its result", LONG, || stands(&w, changed).1 == 1);
     assert_eq!(answer.join().unwrap()["status"], "completed");
+    close(app, w);
+}
+
+/// It couldn't begin then, as its R was no longer there: its page says so
+/// once the project is open, with that choice, and still does when the
+/// tables have been read. Another choice ends it for good, though the
+/// project closes right after it.
+#[test]
+fn a_later_step_that_couldnt_begin_says_so_until_a_choice_changes() {
+    let Some(w) = unchanged_world() else {
+        return;
+    };
+    let changed = GuidedStepId::Changed;
+    let line = "text:/^Codex asked for this step, but it couldn’t begin while the project was \
+                closed\\. Sandhill found no R to run this step in\\.$/";
+    slow_steps(&w);
+    let mut app = open(&w);
+    let codex = codex(&w);
+    let answer = asks_here(&w, &codex, &[QUALITY, changed]);
+    open_step(&mut app, &w.project, QUALITY, CARD);
+    start_step(&mut app, &w, QUALITY, RUN);
+    picks(&mut app, &w, "limma-voom");
+    close_project(&mut app, &w);
+    window_says(&w, |card| {
+        let run = StepRunStart {
+            session: "gone".into(),
+            step: Some(changed),
+            ..StepRunStart::default()
+        };
+        let plan = GuideStepPlan {
+            step: changed,
+            work: GuideStepWork::Run {
+                kernel: None,
+                run: Box::new(run),
+            },
+        };
+        (vec![plan], card.forms)
+    });
+    std::fs::remove_file(hold(&w)).unwrap();
+    let answer = answer.join().unwrap();
+    assert_eq!(answer["status"], "stopped", "{answer}");
+
+    open_again(&mut app, &w);
+    open_step(&mut app, &w.project, changed, line);
+    let weights = "id:guide >> text:Estimate sample quality weights";
+    wait_for(&mut app, weights);
+    let read = |app: &Headless| app.screen().enabled("id:guided-run").unwrap_or(false);
+    wait_outside_on(&mut app, "the tables to be read", read);
+    app.wait(Duration::from_secs(1)).unwrap();
+    assert!(app.screen().matches(line).unwrap(), "{}", texts(&app));
+    picks(&mut app, &w, "edgeR");
+    close_project(&mut app, &w);
+    open_again(&mut app, &w);
+    open_step(&mut app, &w.project, changed, "id:guide >> text:edgeR");
+    wait_outside_on(&mut app, "the tables to be read", read);
+    assert!(!app.screen().matches(line).unwrap(), "{}", texts(&app));
+    assert_eq!(stands(&w, changed).1, 0);
     close(app, w);
 }
 

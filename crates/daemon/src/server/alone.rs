@@ -80,13 +80,18 @@ impl Daemon {
         if matches!(begun, Ok(true)) {
             return;
         }
+        let mut not_begun = None;
         self.change_approved(&project, |held| {
             let ours = held.card.id == card && held.window == Some(NO_WINDOW);
             if !ours || held.card.next() != Some(step) {
                 return;
             }
             match begun {
-                Err(why) => held.card.ended(Err(format!("{why:#}"))),
+                Err(why) => {
+                    let why = format!("{why:#}");
+                    not_begun = Some(held.card.not_begun(step, &why));
+                    held.card.ended(Err(why));
+                }
                 Ok(_) => {
                     held.card.waits_for_a_window();
                     held.window = None;
@@ -94,6 +99,9 @@ impl Daemon {
             }
         })
         .await;
+        if let Some(step) = not_begun {
+            self.keep_not_begun(&step);
+        }
         // The step before it left its R or Python to this one.
         if let Err(err) = self.end_unused(&project, &HashSet::new()).await {
             tracing::warn!("cannot end the sessions of {project}: {err:#}");

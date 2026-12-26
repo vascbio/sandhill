@@ -34,6 +34,7 @@ pub mod install;
 pub mod install_failure;
 pub(crate) mod interrupted;
 pub(crate) mod mixed;
+pub(crate) mod not_begun;
 pub(crate) mod number;
 pub(crate) mod own;
 mod own_copy;

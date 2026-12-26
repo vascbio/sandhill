@@ -292,6 +292,8 @@ impl Workbench {
         effect(move || crate::quick::guided::ai_work::go_on(&approved_wb));
         let chosen_wb = self.clone();
         effect(move || crate::quick::guided::ai_work::tells_choices(&chosen_wb));
+        let changed_wb = self.clone();
+        effect(move || crate::quick::guided::ai_work::not_begun_changed(&changed_wb));
         let captions_wb = self.clone();
         effect(move || crate::quick::guided::captions::say_gone(&captions_wb));
         // Whether an AI helper is ready, for the session.

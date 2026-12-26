@@ -9,7 +9,9 @@
 //! - a daemon that is killed under an open window loses nothing;
 //! - a step that an agent asked for keeps its name, what else its card
 //!   runs goes on with the project closed, or once it is open again when a
-//!   choice was changed since, and the agent is told how each ended.
+//!   choice was changed since, and the agent is told how each ended;
+//! - one that couldn't begin with the project closed says so on its page,
+//!   with the choices it was to begin with, until one is changed.
 //!
 //! What a run leaves in the project wherever it is cut off is tested in the
 //! daemon's crate (`crates/daemon/tests/step_runs.rs`).
@@ -655,6 +657,70 @@ fn an_agents_card_waits_for_the_window_once_a_choice_changed() {
     let mut w = w;
     let _ = w.serve.kill();
     let _ = w.serve.wait();
+}
+
+/// Clusters couldn't begin with the project closed, as the folder wasn't
+/// trusted then. Its page says so once the project opens, and has the
+/// choices that it was to begin with, until one of them is changed. It is
+/// slow because Quality check has to run twice: Clusters has its choices
+/// only after the first.
+#[test]
+fn a_step_that_couldnt_begin_meanwhile_says_why_on_its_page() {
+    let Some(w) = cells_world("codex", GuidedLanguage::R) else {
+        return;
+    };
+    slow_steps(&w);
+    let mut app = open(&w);
+    wait_for(&mut app, "text:Ready to continue");
+    app.press("id:guided-continue").unwrap();
+    // Clusters has its choices once Quality check has run.
+    start_step(&mut app, &w, QUALITY, RUN);
+    release(&w);
+    finished_once(&mut app, &w, 1);
+    let (clusters, field) = (GuidedStepId::Clusters, "id:sc-resolution");
+    let line = "text:/^Codex asked for this step, but it couldn’t begin while the project was \
+                closed\\. .*trust/";
+    let typed = |app: &Headless| {
+        let text = app.screen().input_text(field).unwrap();
+        text.unwrap_or_default().to_owned()
+    };
+    open_step(&mut app, &w.project, clusters, field);
+    // After the 0.5 that is there.
+    app.type_text(field, "7").unwrap();
+    wait_for(&mut app, "id:agent-composer");
+    let asks = json!({"step": QUALITY, "then": [clusters]});
+    agent_call(&mut app, "guide_run", &asks);
+    let run = "id:guide >> id:guide-run-yes";
+    open_step(&mut app, &w.project, QUALITY, run);
+    let guide = start_step(&mut app, &w, QUALITY, run);
+    close_project(&mut app, &w, "Close");
+    let path = || w.project.clone();
+    recovery::call::<serde_json::Value>(&w.socket, Call::UntrustFolder { path: path() });
+    release(&w);
+    ends_soon(&mut app, &w, &guide);
+    wait_outside(&mut app, "the agent's answer", LONG, || {
+        said(&w, "trust") > 0
+    });
+    assert_eq!(stands(&w, QUALITY), (GuidedStatus::Done, 2));
+    assert_eq!(stands(&w, clusters).1, 0);
+    recovery::call::<serde_json::Value>(&w.socket, Call::TrustFolder { path: path() });
+
+    open_again(&mut app, &w);
+    open_step(&mut app, &w.project, clusters, line);
+    assert_eq!(typed(&app), "0.57");
+    // Also once R is there and the tables are read.
+    ready(&mut app);
+    assert!(app.screen().matches(line).unwrap(), "{}", texts(&app));
+    app.type_text(field, "1").unwrap();
+    app.wait_for_gone(line, LONG).unwrap();
+    press_close(&mut app, &w);
+    welcome_back(&mut app, LONG);
+    open_again(&mut app, &w);
+    open_step(&mut app, &w.project, clusters, field);
+    ready(&mut app);
+    assert!(!app.screen().matches(line).unwrap());
+    assert_eq!(stands(&w, clusters).1, 0);
+    close(app, w);
 }
 
 /// Stopped as the project closes, with the agent no longer waiting: History

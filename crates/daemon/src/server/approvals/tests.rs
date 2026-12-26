@@ -12,8 +12,8 @@ use proptest::test_runner::TestRunner;
 use sandhill_proto::client::Client;
 use sandhill_proto::{
     GUIDE_CARD_FITS, GuideAgentTool, GuideApproved, GuideAsked, GuideCardNews, GuideHolds,
-    GuideStepForm, GuideStepPlan, GuideStepWork, GuidedKind, GuidedLanguage, GuidedStatus,
-    QuickRequest, StepRunStart,
+    GuideNotBegun, GuideStepForm, GuideStepPlan, GuideStepWork, GuidedKind, GuidedLanguage,
+    GuidedStatus, QuickRequest, StepRunStart,
 };
 
 use super::*;
@@ -85,6 +85,9 @@ enum Op {
     StopAll,
     /// Clean Up takes the history away, and the cards with it.
     CleanUp,
+    /// Other choices for the step that couldn't begin with the project
+    /// closed.
+    NotBegunChanged(Who),
 }
 
 fn who() -> impl Strategy<Value = Who> {
@@ -125,6 +128,7 @@ fn op() -> impl Strategy<Value = Op> {
         1 => Just(Op::ByHand),
         1 => Just(Op::StopAll),
         1 => Just(Op::CleanUp),
+        1 => who().prop_map(Op::NotBegunChanged),
     ]
 }
 
@@ -247,6 +251,9 @@ struct World {
     choices: u32,
     asked: Option<Card>,
     approved: Option<Runs>,
+    /// The step that couldn't begin with no window there, its card and what
+    /// its page held.
+    not_begun: Option<(GuidedStepId, String, u32)>,
     old: Vec<String>,
     /// Each step that has begun, by its card.
     began: HashSet<(String, GuidedStepId)>,
@@ -315,6 +322,7 @@ impl World {
             choices: 0,
             asked: None,
             approved: None,
+            not_begun: None,
             old: Vec::new(),
             began: HashSet::new(),
             over: [0; 2],
@@ -642,6 +650,7 @@ impl World {
             let runs = self.approved.as_mut().unwrap();
             runs.running = true;
             assert!(self.began.insert((runs.card.id.clone(), step)), "once");
+            self.not_begun.take_if(|not_begun| not_begun.0 == step);
         }
     }
 
@@ -751,8 +760,22 @@ impl World {
             .approved_step_begins(&self.project, CLUSTERS, None, by)
             .await
             .unwrap();
+        self.not_begun.take_if(|not_begun| not_begun.0 == CLUSTERS);
         if self.approved.as_ref().is_some_and(|runs| !runs.running) {
             self.approved_over();
+        }
+    }
+
+    async fn not_begun_changed(&mut self, who: Who) {
+        let Some(side) = self.side(who) else { return };
+        let card = self.not_begun.as_ref().map(|(_, card, _)| card.clone());
+        let changed = Call::NotBegunChanged {
+            project: self.project.clone(),
+            approved: card.unwrap_or_else(|| self.named(Which::Old)),
+        };
+        side.client.call::<Value>(changed).await.unwrap();
+        if self.window(who).is_some() {
+            self.not_begun = None;
         }
     }
 
@@ -859,6 +882,7 @@ impl World {
             }
             Op::CleanUp => {
                 self.daemon.clear_cards().await;
+                self.not_begun = None;
                 if let Some(card) = self.asked.take() {
                     self.ended(&card);
                     self.old.push(card.id);
@@ -867,6 +891,7 @@ impl World {
                     self.approved_over();
                 }
             }
+            Op::NotBegunChanged(who) => self.not_begun_changed(who).await,
         }
     }
 
@@ -881,6 +906,8 @@ impl World {
             |runs: &&mut Runs| runs.next().is_some_and(|next| runs.planned.contains(&next));
         if let Some(runs) = alone.filter(planned) {
             if runs.card.choices == choices {
+                let step = runs.next().unwrap();
+                self.not_begun = Some((step, runs.card.id.clone(), runs.pages[&step]));
                 self.approved_over();
             } else {
                 // With other choices than at Run it waits for a window.
@@ -914,6 +941,15 @@ impl World {
                 let forms = card.forms.into_iter().map(|form| (form.step, form.form));
                 (card.id, card.runs, card.waits, forms.collect::<Vec<_>>())
             });
+            let project = self.project.clone();
+            let not_begun: Option<GuideNotBegun> = self.sees(Call::StepNotBegun { project }).await;
+            let not_begun = not_begun.map(|step| {
+                let form = step.form.unwrap();
+                assert_eq!(form.step, step.step);
+                (step.step, step.id, form.form)
+            });
+            let couldnt = self.not_begun.clone();
+            let couldnt = couldnt.map(|(step, card, page)| (step, card, json!(page)));
             let runs = self.approved.as_ref().map(|runs| {
                 let left = &runs.card.steps[runs.ended..];
                 let (runs_now, waits) = left.split_at(usize::from(runs.running));
@@ -941,10 +977,13 @@ impl World {
             // They don't pile up on the disk either.
             let kept = std::fs::read_dir(self.temp.path().join("state/step-runs"));
             let kept = kept.map_or(0, |files| files.count());
-            let cards = usize::from(self.asked.is_some()) + usize::from(self.approved.is_some());
+            let cards = usize::from(self.asked.is_some())
+                + usize::from(self.approved.is_some())
+                + usize::from(self.not_begun.is_some());
             if told == self.over
                 && asked == expected
                 && approved == runs
+                && not_begun == couldnt
                 && news == outside
                 && kept == cards
             {
@@ -953,8 +992,8 @@ impl World {
             assert!(
                 started.elapsed() < SOON,
                 "told {told:?} of {:?}; asked {asked:?}, not {expected:?}; approved \
-                 {approved:?}, not {runs:?}; outside {news:?}, not {outside:?}; {kept} files, \
-                 not {cards}",
+                 {approved:?}, not {runs:?}; not begun {not_begun:?}, not {couldnt:?}; outside \
+                 {news:?}, not {outside:?}; {kept} files, not {cards}",
                 self.over
             );
             tokio::time::sleep(std::time::Duration::from_millis(1)).await;
@@ -968,7 +1007,8 @@ impl World {
 /// agent asked; each step once, on the window that took it, and only for
 /// that agent. In nobody's name an agent begins none. There is one card at
 /// most, its steps go on with what a window chose last, and its agent hears
-/// its end once.
+/// its end once. A step that couldn't begin with no window there is said
+/// until it begins, a window has other choices for it, or Clean Up.
 ///
 /// Each case has a daemon of its own, so four threads share them out.
 #[test]

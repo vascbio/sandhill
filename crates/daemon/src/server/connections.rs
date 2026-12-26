@@ -319,6 +319,9 @@ impl Daemon {
             Call::DeclineGuideRun { project, asked } => {
                 self.decline_guide_run(project, &asked, connection).await
             }
+            Call::NotBegunChanged { project, approved } => {
+                self.choices_since(&project, &approved, connection)
+            }
             Call::TakeApprovedStep {
                 project,
                 approved,

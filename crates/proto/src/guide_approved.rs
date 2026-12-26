@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    FindCellSettings, GuideChangeRow, GuideRunCard, GuidedKind, GuidedStepId, StepRunStart,
+    FindCellSettings, GuideChangeRow, GuideHolds, GuideRunCard, GuidedKind, GuidedStepId,
+    StepRunStart,
 };
 
 /// The daemon's message to a project's windows that the steps of an
@@ -43,6 +44,29 @@ pub struct GuideApproved {
     /// takes none of an earlier time.
     #[serde(default)]
     pub chosen: u32,
+}
+
+/// The daemon's message to a project's windows that a step couldn't begin
+/// with the project closed, or that this isn't to be said any more: an
+/// `Option<GuideNotBegun>`.
+pub const GUIDE_NOT_BEGUN: &str = "guide_not_begun";
+
+/// A step of an approved card that couldn't begin while no window had the
+/// project open. The card is over; the step's page says this until the step
+/// begins or its choices change.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct GuideNotBegun {
+    /// The card's.
+    pub id: String,
+    pub step: GuidedStepId,
+    pub agent: String,
+    pub why: String,
+    /// What it would have begun with: the step's page, if it holds choices
+    /// that the record hasn't, and the Guide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form: Option<GuideStepForm>,
+    #[serde(default)]
+    pub holds: GuideHolds,
 }
 
 /// The choices on a step's page, at Run or as they were made since. The

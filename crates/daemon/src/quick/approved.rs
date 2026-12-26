@@ -10,13 +10,14 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 use sandhill_proto::{
-    GuideApproved, GuideAuthor, GuideCardWaits, GuideChangeRow, GuideHolds, GuideRunCard,
-    GuideStepForm, GuideStepPlan, GuidedAnalysis, GuidedKind, GuidedStepId,
+    GuideApproved, GuideAuthor, GuideCardWaits, GuideChangeRow, GuideHolds, GuideNotBegun,
+    GuideRunCard, GuideStepForm, GuideStepPlan, GuidedAnalysis, GuidedKind, GuidedStepId,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::asked::Asked;
+use super::not_begun::NotBegun;
 use super::step_result;
 use crate::files::write_atomic;
 
@@ -363,6 +364,20 @@ impl Approved {
         if let Some(running) = self.runs.take() {
             self.waits.insert(0, running.step);
         }
+    }
+
+    /// What the page of `step` says once the project is open: that it
+    /// couldn't begin, for `why`.
+    pub fn not_begun(&self, step: GuidedStepId, why: &str) -> NotBegun {
+        let told = GuideNotBegun {
+            id: self.id.clone(),
+            step,
+            agent: self.author().agent.clone(),
+            why: why.to_owned(),
+            form: self.forms.iter().find(|form| form.step == step).cloned(),
+            holds: self.holds.clone(),
+        };
+        NotBegun::new(self.project.clone(), self.number.clone(), told)
     }
 
     /// The step that ran, or was to run next, ended: with what it gave, or

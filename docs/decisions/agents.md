@@ -284,9 +284,12 @@ differs, this wins.
     window, a crash nor a lost connection undoes it. The card says that they
     begin by themselves with the last choices on their pages, and so does
     each one's page until its turn; when one can't begin, its page says that
-    the agent's request was waiting for it (2026-12-25). Only of one that
-    couldn't begin while the analysis was closed, as when R didn't start,
-    the agent alone hears why. Stop All, and Stop Kernels and Close, end
+    the agent's request was waiting for it (2026-12-25). One that couldn't
+    begin while the analysis was closed, as when R didn't start, is told to
+    the agent, and from when the analysis is open its page says so and why,
+    in a line, with the choices it was to begin with. The line goes when the
+    step runs or one of its choices is changed (Juanjose, 2026-12-25). Stop
+    All, and Stop Kernels and Close, end
     what is still to begin, also a step that waits for the analysis to be
     opened. Clean Up takes the cards away and tells their agents. Sandhill
     gives an agent no tool that starts a step or answers a card. Nor may a

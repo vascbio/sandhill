@@ -144,6 +144,15 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
         }
         return;
     }
+    // One of them couldn't begin with the project closed.
+    if request.method == sandhill_proto::GUIDE_NOT_BEGUN {
+        if wb.project_path().as_deref() == Some(&request.project)
+            && let Ok(step) = serde_json::from_value(request.params)
+        {
+            crate::quick::guided::ai_work::on_not_begun(wb, step);
+        }
+        return;
+    }
     // The daemon kept or decided a suggestion to a step: the Guide reads
     // them again (`docs/design/ai-guide-plan.md`).
     if request.method == sandhill_proto::GUIDE_SUGGESTED {
