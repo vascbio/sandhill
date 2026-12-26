@@ -4,8 +4,9 @@
 //! reports. Before, every report and every key typed made the row again,
 //! and a press that reached a pill just replaced was lost (the full test
 //! run lost a press on Send that way). So do the cards' buttons in the
-//! conversation, and a conversation that begins leaves the list
-//! of conversations open (Juanjose, 2026-12-25). Against a fresh home, an isolated
+//! conversation, a conversation that begins leaves the list of
+//! conversations open, and Send waits for the turn of the message just sent
+//! (Juanjose, 2026-12-25). Against a fresh home, an isolated
 //! daemon and a Codex stand-in; it never contacts a provider.
 
 use std::{
@@ -120,8 +121,18 @@ fn presses_land_while_reports_stream_in() {
     app.press("id:agent-history").unwrap();
     app.wait_for_within("id:agent-composer", wait).unwrap();
 
+    // Until that message's turn shows, Send takes no press: one would reach
+    // the Stop that takes its place, and stop the turn just begun.
+    app.type_text("id:agent-composer", "Say more").unwrap();
+    assert_eq!(
+        app.screen().enabled("id:agent-send"),
+        Ok(false),
+        "Send can be pressed before the last message's turn shows"
+    );
     std::fs::remove_file(&slow).unwrap();
     app.wait_for_within("label:Stop", wait).unwrap();
+    app.clear("id:agent-composer").unwrap();
+
     // The turn runs while Codex's reports stream in.
     app.wait_for_within("id:agent-context", wait).unwrap();
 

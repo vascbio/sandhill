@@ -40,6 +40,7 @@ fn send(app: &mut Headless, wait: Duration) {
             .and_then(|button| button.label)
             .as_deref()
             == Some("Send")
+            && s.enabled("id:agent-send") == Ok(true)
     })
     .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
     app.press("id:agent-send").unwrap();

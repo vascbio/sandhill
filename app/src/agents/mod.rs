@@ -117,6 +117,22 @@ pub fn turned_off(kind: &str) -> bool {
     kind_of(kind).is_none() || settings::agents_off().contains(kind)
 }
 
+/// Whether the message `text` begins a turn: a command of Claude Code's own
+/// ("/compact") may not.
+fn begins_turn(kind: &str, text: &str) -> bool {
+    kind != "claude" || !text.starts_with('/')
+}
+
+/// Whether `event` shows the turn of a message sent before it: the agent
+/// works or asks, the message is in the chat, or it couldn't go. `idle`
+/// says nothing: it may be the turn before that ended.
+fn turn_shows(event: &TerminalEvent) -> bool {
+    let is = |value: &Value, words: &[&str]| value.as_str().is_some_and(|v| words.contains(&v));
+    event.exit.is_some()
+        || (event.agent.as_ref()).is_some_and(|a| is(&a["state"], &["busy", "waiting"]))
+        || (event.chat.as_ref()).is_some_and(|e| is(&e.event["kind"], &["prompt", "error"]))
+}
+
 pub fn drives_chat(kind: &str) -> bool {
     kind == "codex"
 }
@@ -185,7 +201,14 @@ struct Conversation {
     info: TerminalInfo,
     entries: BTreeMap<u64, chat::Entry>,
     screen: Option<AgentTerminal>,
+    /// When it was sent a message whose turn hasn't shown yet
+    /// ([`Agents::turn_due`]).
+    due: Option<std::time::Instant>,
 }
+
+/// How long Send waits for the turn of the message just sent: one that
+/// begins none (an agent that asks to sign in first) doesn't hold it.
+const TURN_DUE: std::time::Duration = std::time::Duration::from_secs(10);
 
 impl Conversation {
     fn read_only(&self) -> bool {
@@ -719,6 +742,7 @@ impl Agents {
                     info,
                     entries: BTreeMap::new(),
                     screen,
+                    due: None,
                 })
             }),
         }
@@ -762,6 +786,9 @@ impl Agents {
             };
             if let Some(screen) = &c.screen {
                 screen.feed(event);
+            }
+            if turn_shows(event) {
+                c.due = None;
             }
             if let Some(entry) = &event.chat {
                 c.entries.insert(
@@ -807,6 +834,53 @@ impl Agents {
                 self.switching_view.set(false);
             }
         }
+    }
+
+    /// The conversation `id` is sent a message: until its turn shows
+    /// ([`turn_shows`]), Send takes no press. It stood there as Send again
+    /// in between, and a press just as the turn began reached the Stop in
+    /// its place: the turn was stopped and the message stayed in the box
+    /// (Juanjose, 2026-12-25).
+    fn turn_due(&self, wb: &Workbench, id: &str) {
+        let at = std::time::Instant::now();
+        self.set_due(id, |_| Some(at));
+        let (this, id) = (self.clone(), id.to_owned());
+        wb.task(async move {
+            timer(TURN_DUE).await;
+            this.set_due(&id, |due| due.filter(|due| *due != at));
+        });
+    }
+
+    fn set_due(
+        &self,
+        id: &str,
+        to: impl FnOnce(Option<std::time::Instant>) -> Option<std::time::Instant>,
+    ) {
+        self.conversations.update(|all| {
+            if let Some(c) = all.iter_mut().find(|c| c.info.id == id) {
+                c.due = to(c.due);
+            }
+        });
+    }
+
+    /// A message to the agent running in `id`.
+    async fn send_to(
+        &self,
+        wb: &Workbench,
+        daemon: &crate::daemon::Daemon,
+        kind: &str,
+        id: &str,
+        text: String,
+        refs: Vec<Value>,
+    ) -> anyhow::Result<()> {
+        if begins_turn(kind, &text) {
+            self.turn_due(wb, id);
+        }
+        let sent = send_existing(daemon, kind, id.to_owned(), text, refs).await;
+        if sent.is_err() {
+            self.set_due(id, |_| None);
+        }
+        sent
     }
 
     fn select(&self, id: Option<String>) {
@@ -1363,12 +1437,13 @@ impl Agents {
             .filter(|c| key.is_some() && !c.info.running)
             .and_then(Restarted::of);
         let later = owed.as_ref().map(|_| (prompt.clone(), refs.clone()));
+        let begins = owed.is_none() && begins_turn(&kind, &prompt);
         let this = self.clone();
         let workbench = wb.clone();
         wb.task(async move {
             let result = if let Some(c) = c.filter(|c| c.info.running) {
                 let id = c.info.id.clone();
-                send_existing(&daemon, &c.info.kind, id, prompt, refs)
+                this.send_to(&workbench, &daemon, &c.info.kind, &id, prompt, refs)
                     .await
                     .map(|()| None)
             } else {
@@ -1420,6 +1495,9 @@ impl Agents {
                     if let Some(info) = info {
                         let id = info.id.clone();
                         this.follow(&workbench, info);
+                        if begins {
+                            this.turn_due(&workbench, &id);
+                        }
                         if this.selected.get_untracked() == key {
                             this.select_later(Some(id.clone()));
                         }
@@ -1692,7 +1770,8 @@ impl Agents {
         };
         match outcome {
             Ok(()) => match message {
-                Some((text, refs)) => send_existing(&daemon, "claude", id.to_string(), text, refs)
+                Some((text, refs)) => self
+                    .send_to(wb, &daemon, "claude", id, text, refs)
                     .await
                     .is_ok(),
                 None => true,
@@ -1970,4 +2049,38 @@ async fn send_existing(
             .await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{TerminalEvent, begins_turn, turn_shows};
+    use serde_json::{Value, json};
+
+    /// Send waits for the turn of the message just sent, and for nothing
+    /// that says it has shown or never will.
+    #[test]
+    fn a_messages_turn_shows_when_the_agent_works_asks_or_fails() {
+        let state = |state: &str| TerminalEvent {
+            agent: Some(json!({"state": state})),
+            ..Default::default()
+        };
+        let entry = |event: Value| {
+            let entry = json!({"terminal": "one", "chat": {"seq": 3, "event": event}});
+            serde_json::from_value::<TerminalEvent>(entry).unwrap()
+        };
+        assert!(turn_shows(&state("busy")) && turn_shows(&state("waiting")));
+        assert!(turn_shows(&entry(json!({"kind": "prompt", "text": "Go"}))));
+        assert!(turn_shows(&entry(json!({"kind": "error", "text": "No"}))));
+        // The end of the turn before, and what tells of no turn.
+        assert!(!turn_shows(&state("idle")));
+        assert!(!turn_shows(&entry(json!({"kind": "stop"}))));
+        assert!(!turn_shows(&TerminalEvent {
+            agent: Some(json!({"status": {"context": 12}})),
+            ..Default::default()
+        }));
+
+        assert!(begins_turn("claude", "What is TP53?"));
+        assert!(!begins_turn("claude", "/compact keep the genes"));
+        assert!(begins_turn("codex", "/compact"));
+    }
 }

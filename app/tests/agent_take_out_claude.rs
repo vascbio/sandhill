@@ -152,6 +152,10 @@ fn send(app: &mut Headless, text: &str, wait: Duration) {
     app.clear("id:agent-composer").unwrap();
     app.type_text("id:agent-composer", text).unwrap();
     wait_round(app, "Send", wait);
+    app.wait_until("Send to be on", wait, |s| {
+        s.enabled("id:agent-send") == Ok(true)
+    })
+    .unwrap();
     app.press("id:agent-send").unwrap();
 }
 

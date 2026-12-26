@@ -71,6 +71,7 @@ pub fn call(app: &mut Headless, tool: &str, arguments: &Value) {
     app.wait_until("Send", Duration::from_secs(90), |s| {
         let button = s.accessibility(Some("id:agent-send")).ok().flatten();
         button.and_then(|button| button.label).as_deref() == Some("Send")
+            && s.enabled("id:agent-send") == Ok(true)
     })
     .unwrap_or_else(|err| panic!("{err}\n{}", texts(app)));
     app.press("id:agent-send").unwrap();

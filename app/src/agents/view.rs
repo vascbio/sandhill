@@ -3538,12 +3538,14 @@ fn pills(wb: &Workbench) -> Pills {
         .and_then(|json| context_percent(&json["status"]));
     let on = takes_messages(a, &kind);
     let active = c.as_ref().is_some_and(Conversation::active);
+    let due = c.as_ref().is_some_and(|c| c.due.is_some());
     let ready = on
         && !a.pending.get()
-        && (active || {
-            let draft = a.draft();
-            !draft.text.trim().is_empty() || !draft.refs.is_empty()
-        });
+        && (active
+            || !due && {
+                let draft = a.draft();
+                !draft.text.trim().is_empty() || !draft.refs.is_empty()
+            });
     let missing = missing_agent(a, &kind);
     Pills {
         mode: composer::mode(&kind, options.permission.as_deref()).map(|mode| mode.label),

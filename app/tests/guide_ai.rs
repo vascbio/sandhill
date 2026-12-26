@@ -75,6 +75,7 @@ fn send(app: &mut Headless) {
             .and_then(|button| button.label)
             .as_deref()
             == Some("Send")
+            && s.enabled("id:agent-send") == Ok(true)
     })
     .unwrap_or_else(|err| panic!("{err}\n{}", texts(app)));
     app.press("id:agent-send").unwrap();
