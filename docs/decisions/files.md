@@ -226,6 +226,10 @@ wins.
   an older Sandhill may have taken as X. An older result that used other
   values says Out of date, with one line why, and is worked out again only
   when asked for.
+- A file read as it is may have no names before its rows, or none over its
+  columns (2026-12-26). R is told which of its own columns hold what; with
+  none over its columns the table waits and says to Edit a Copy and name
+  them, as R would take the first row of values for names.
 
 - An Explore session saved as one file to send (Juanjose, 2026-12-10,
   Q1217 and Q1220-Q1225, `docs/design/stats-graphs-plan.md`). The session

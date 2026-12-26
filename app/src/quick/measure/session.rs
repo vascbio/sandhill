@@ -1586,5 +1586,14 @@ pub(super) fn grid_of_cells(rows: &[Vec<String>]) -> Grid {
     let mut grid = Grid::new(0, 0);
     grid.paste(&text);
     grid.pasted = false;
+    // R counts the file's own columns, the first of which may hold values.
+    grid.names_in_file = grid.names.iter().any(|name| !name.is_empty());
+    let before = usize::from(!grid.names_in_file);
+    grid.headings_in_file = rows.first().is_some_and(|first| {
+        first.iter().enumerate().any(|(i, text)| {
+            let text = super::grid::clean(text);
+            !text.is_empty() && grid.text(Pos::new(0, i + before)) == text
+        })
+    });
     grid
 }

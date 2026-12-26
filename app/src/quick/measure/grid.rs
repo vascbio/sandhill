@@ -129,6 +129,9 @@ pub struct Grid {
     /// The table's file holds the rows' names before the values, as
     /// Sandhill writes it; a file read as it is may have no such column.
     pub names_in_file: bool,
+    /// The file has names over its columns: one read as it is may begin
+    /// with values, which R would take for them.
+    pub headings_in_file: bool,
     pub(super) row_ids: Vec<Line>,
     pub(super) col_ids: Vec<Line>,
     /// The last [`Line`] given.
@@ -185,6 +188,7 @@ impl Grid {
             pasted: false,
             decimals: Decimals::Unsettled,
             names_in_file: true,
+            headings_in_file: true,
             row_ids: Vec::new(),
             col_ids: Vec::new(),
             last_id: NAMES,
@@ -688,6 +692,7 @@ impl Grid {
     pub fn copy(&self) -> Grid {
         Grid {
             names_in_file: true,
+            headings_in_file: true,
             active: Pos::new(1, 1),
             undo: Vec::new(),
             redo: Vec::new(),

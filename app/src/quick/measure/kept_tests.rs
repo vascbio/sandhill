@@ -8,6 +8,7 @@ use sandhill_proto::{
 };
 
 use super::grid::{Grid, Pos};
+use super::session::grid_of_cells;
 use super::{kept, spec, xy};
 
 /// A table as it is typed, what the person says of it, and the cell that
@@ -18,10 +19,13 @@ struct Case {
     table: &'static str,
     said: fn(&mut MeasureFacts),
     out: Pos,
+    /// Read from a file as it is, not typed in Sandhill.
+    linked: bool,
 }
 
 const PSA: &str = "\tVehicle\tR1881\nExp 1\t5.2\t39.0\nExp 2\t9.9\t17.8\nExp 3\t3.3\t30.3\nExp 4\t3.1\t22.9\nExp 5\t4.4\t30.2\n";
 const NO_ROWS: &str = "Vehicle\tR1881\n5.2\t39.0\n9.9\t17.8\n3.3\t30.3\n3.1\t22.9\n4.4\t30.2\n";
+const STANDARDS: &str = "pg/mL\tWell 1\tWell 2\tWell 3\n10\t0.11\t0.12\t0.10\n20\t0.21\t0.20\t0.22\n40\t0.41\t0.39\t0.42\n80\t0.80\t0.83\t0.79\n\t0.30\t0.70\t0.31\n\t0.51\t0.49\t0.50\n";
 const STANDARDS_NAMED: &str = "\tpg/mL\tWell 1\tWell 2\tWell 3\nStandard 1\t10\t0.11\t0.12\t0.10\nStandard 2\t20\t0.21\t0.20\t0.22\nStandard 3\t40\t0.41\t0.39\t0.42\nStandard 4\t80\t0.80\t0.83\t0.79\nDonor 1\t\t0.30\t0.70\t0.31\nDonor 2\t\t0.51\t0.49\t0.50\n";
 const WELLS: &str = "\tVehicle\tR1881\nExp 1\t5.2\t39.0\nExp 1\t9.9\t38.1\nExp 1\t5.0\t40.2\nExp 2\t2.3\t17.8\nExp 2\t2.6\t18.4\nExp 2\t2.1\t17.1\nExp 3\t3.3\t30.3\nExp 3\t3.1\t29.0\nExp 3\t3.6\t31.2\n";
 const TWO: &str = "Treatment\tVehicle\tVehicle\tVehicle\tR1881\tR1881\tR1881\nCell line\tA\tB\tC\tA\tB\tC\nLNCaP\t1.0\t1.2\t9.9\t2.1\t2.4\t2.2\nPC-3\t1.1\t1.0\t1.3\t1.2\t1.1\t1.4\n";
@@ -36,24 +40,27 @@ fn relapsed(m: &mut MeasureFacts) {
 }
 
 fn cases() -> Vec<Case> {
-    vec![
+    let mut all = vec![
         Case {
             name: "groups side by side",
             table: PSA,
             said: |m| m.one_row_is = Some(Known::told(OneRowIs::Sample)),
             out: Pos::new(2, 1),
+            linked: false,
         },
         Case {
             name: "rows without names",
             table: NO_ROWS,
             said: |m| m.one_row_is = Some(Known::told(OneRowIs::Sample)),
             out: Pos::new(2, 1),
+            linked: false,
         },
         Case {
             name: "wells that share a name",
             table: WELLS,
             said: |m| m.one_row_is = Some(Known::told(OneRowIs::Well)),
             out: Pos::new(2, 1),
+            linked: false,
         },
         Case {
             name: "two things varied",
@@ -62,12 +69,14 @@ fn cases() -> Vec<Case> {
                 m.two_way.as_mut().unwrap().repeat_is = Some(Known::told(RepeatIs::Sample));
             },
             out: Pos::new(2, 3),
+            linked: false,
         },
         Case {
             name: "two measures, a line",
             table: LINE,
             said: |m| m.one_row_is = Some(Known::told(OneRowIs::Sample)),
             out: Pos::new(3, 2),
+            linked: false,
         },
         Case {
             name: "a standard curve",
@@ -78,6 +87,7 @@ fn cases() -> Vec<Case> {
                 x.curve = Some(Known::told(CurveModel::StandardLine));
             },
             out: Pos::new(5, 3),
+            linked: false,
         },
         Case {
             name: "a curve, X in the first column",
@@ -89,6 +99,7 @@ fn cases() -> Vec<Case> {
                 x.combine = Some("one".into());
             },
             out: Pos::new(3, 3),
+            linked: false,
         },
         Case {
             name: "rows of doses read as groups",
@@ -99,40 +110,79 @@ fn cases() -> Vec<Case> {
                 m.control = Some(Known::told("1".into()));
             },
             out: Pos::new(3, 3),
+            linked: false,
         },
         Case {
             name: "several measures",
             table: SEVERAL,
             said: |m| m.one_row_is = Some(Known::told(OneRowIs::Sample)),
             out: Pos::new(3, 2),
+            linked: false,
         },
         Case {
             name: "time to an event",
             table: PEOPLE,
             said: relapsed,
             out: Pos::new(2, 1),
+            linked: false,
         },
         Case {
             name: "time to an event, people without names",
             table: NO_NAMES,
             said: relapsed,
             out: Pos::new(2, 1),
+            linked: false,
         },
         Case {
             name: "times read as groups",
             table: PEOPLE,
             said: |m| m.groups_picked = true,
             out: Pos::new(2, 1),
+            linked: false,
         },
-    ]
+    ];
+    // The same without the rows' names, in a file of the person's own.
+    let own = [
+        ("rows without names", NO_ROWS),
+        ("a standard curve", STANDARDS),
+        ("a curve, X in the first column", DOSE),
+        ("rows of doses read as groups", DOSE),
+        ("time to an event, people without names", NO_NAMES),
+        ("times read as groups", NO_NAMES),
+    ];
+    for (name, table) in own {
+        let case = *all.iter().find(|c| c.name == name).unwrap();
+        let linked = OWN_FILES.iter().find(|n| n.starts_with(name)).unwrap();
+        all.push(Case {
+            name: linked,
+            table,
+            linked: true,
+            ..case
+        });
+    }
+    all
 }
 
-/// The case's table typed in Sandhill, with what the person said of it.
+const OWN_FILES: [&str; 6] = [
+    "rows without names, in a file of one's own",
+    "a standard curve, in a file of one's own",
+    "a curve, X in the first column, in a file of one's own",
+    "rows of doses read as groups, in a file of one's own",
+    "time to an event, people without names, in a file of one's own",
+    "times read as groups, in a file of one's own",
+];
+
+/// The case's table typed in Sandhill, or read from its file, with what the
+/// person said of it.
 fn typed(case: &Case) -> (MeasureFacts, Grid) {
     let empty = Grid::new(3, 5);
     let mut grid = empty.clone();
-    assert!(grid.paste(case.table), "{}", case.name);
-    let mut facts = MeasureFacts::new(Vec::new(), true, true);
+    if case.linked {
+        grid = grid_of_cells(&cells(case.table));
+    } else {
+        assert!(grid.paste(case.table), "{}", case.name);
+    }
+    let mut facts = MeasureFacts::new(Vec::new(), !case.linked, !case.linked);
     if case.name.starts_with("two measures") {
         facts.xy = Some(xy::picked());
     }
@@ -153,16 +203,36 @@ fn left_out(case: &Case) -> (MeasureFacts, Grid) {
     (facts, grid)
 }
 
+fn cells(table: &str) -> Vec<Vec<String>> {
+    let line = |l: &str| l.split('\t').map(String::from).collect();
+    table.lines().map(line).collect()
+}
+
+/// The table's file: Sandhill's own, or the person's as it was.
+fn file(case: &Case, grid: &Grid) -> String {
+    if case.linked {
+        return case.table.to_string();
+    }
+    grid.tsv()
+}
+
+fn read(case: &Case, file: &str) -> Grid {
+    if case.linked {
+        return grid_of_cells(&cells(file));
+    }
+    Grid::from_tsv(file)
+}
+
 fn request(name: &str, facts: &MeasureFacts, grid: &Grid) -> CompareSpec {
     spec::compare_spec("tables/table-1.tsv", facts, grid, "0.1.0")
         .unwrap_or_else(|| panic!("{name}: waits for {:?}", spec::waiting(facts, grid)))
 }
 
 /// The table as the session keeps it, closed and opened again.
-fn opened_again(facts: &MeasureFacts, grid: &Grid) -> (MeasureFacts, Grid) {
+fn opened_again(case: &Case, facts: &MeasureFacts, grid: &Grid) -> (MeasureFacts, Grid) {
     let card = serde_json::to_string(facts).unwrap();
     let mut facts = serde_json::from_str(&card).unwrap();
-    let mut grid = Grid::from_tsv(&grid.tsv());
+    let mut grid = read(case, &file(case, grid));
     kept::open(&mut facts, &mut grid);
     (facts, grid)
 }
@@ -184,7 +254,7 @@ fn what_is_left_out_is_asked_by_its_place_and_kept_when_opened_again() {
         let asked = request(case.name, &facts, &grid);
         let said = serde_json::json!({
             "name": case.name,
-            "table": grid.tsv(),
+            "table": file(&case, &grid),
             "spec": asked,
         });
         let kept = fixture.iter().find(|f| f["name"] == case.name);
@@ -192,7 +262,7 @@ fn what_is_left_out_is_asked_by_its_place_and_kept_when_opened_again() {
         if !same("table") || !same("spec") {
             wrong.push(said);
         }
-        let (facts, grid) = opened_again(&facts, &grid);
+        let (facts, grid) = opened_again(&case, &facts, &grid);
         let again = request(case.name, &facts, &grid);
         assert_eq!(again, asked, "{}: opened again", case.name);
         assert!(kept::unsettled(&facts).is_empty() && facts.outdated.is_none());
@@ -225,7 +295,7 @@ fn by_names(case: &Case) -> (MeasureFacts, String) {
         measure: facts.several.is_some().then(|| "IL-6".into()),
         at: None,
     }];
-    (facts, grid.tsv())
+    (facts, file(case, &grid))
 }
 
 /// The same with the result that the older Sandhill had made of it, as it
@@ -235,7 +305,7 @@ fn drawn_by_names(case: &Case, opened: bool) -> (MeasureFacts, String) {
     let (mut facts, file) = by_names(case);
     let (mut now, mut grid) = typed(case);
     if opened {
-        grid = Grid::from_tsv(&file);
+        grid = read(case, &file);
         spec::follow(&mut now, &Grid::new(0, 0), &grid);
     }
     if spec::waiting(&now, &grid).is_some() {
@@ -244,6 +314,15 @@ fn drawn_by_names(case: &Case, opened: bool) -> (MeasureFacts, String) {
     }
     let mut drawn = request(case.name, &now, &grid);
     drawn.left_out = facts.left_out.clone();
+    if case.linked {
+        // It counted a file's columns as if the first held the rows' names.
+        if let Some(x) = &mut drawn.xy {
+            x.x_column += 1;
+        }
+        if let Some(s) = &mut drawn.survival {
+            s.time_column += 1;
+        }
+    }
     facts.drawn = Some(Box::new(drawn));
     (facts, file)
 }
@@ -259,7 +338,7 @@ fn an_older_result_that_used_other_values_is_out_of_date() {
     };
     for (case, opened) in cases().into_iter().flat_map(|c| [(c, false), (c, true)]) {
         let (mut facts, file) = drawn_by_names(&case, opened);
-        let mut grid = Grid::from_tsv(&file);
+        let mut grid = read(&case, &file);
         kept::open(&mut facts, &mut grid);
         let expected = match (case.name, opened) {
             ("wells that share a name", _) => Some(
@@ -276,6 +355,11 @@ fn an_older_result_that_used_other_values_is_out_of_date() {
             ("rows of doses read as groups", _) => counted("Exp 2, 10"),
             ("times read as groups", _) => counted("Patient 2"),
             ("a standard curve", _) => counted("Donor 1, Y · Well 2"),
+            (name, _) if case.linked && name.starts_with("times read") => counted("Row 2"),
+            (name, _) if case.linked && name.starts_with("rows of doses") => counted("Exp 2, 10"),
+            (name, _) if case.linked && !name.starts_with("rows without") => {
+                Some("The result made before read the wrong columns of the file.".to_string())
+            }
             _ => None,
         };
         assert_eq!(facts.outdated, expected, "{}, opened: {opened}", case.name);
@@ -317,7 +401,7 @@ fn an_older_table_whose_x_became_the_rows_numbers_is_asked_about() {
             kept::answer_x(&mut facts, &mut grid, names_are_x);
             spec::follow(&mut facts, &before, &grid);
             // Said once, and kept.
-            let (again, opened) = opened_again(&facts, &grid);
+            let (again, opened) = opened_again(&case, &facts, &grid);
             for (facts, grid) in [(&facts, &grid), (&again, &opened)] {
                 assert_eq!(kept::which_x(facts, grid), None);
                 let x = facts.xy.as_ref().map(|x| x.x_in_names);
@@ -337,7 +421,7 @@ fn an_older_table_whose_x_became_the_rows_numbers_is_asked_about() {
 fn an_older_table_leaves_out_what_its_names_fit_and_says_what_they_do_not() {
     for case in cases() {
         let (mut facts, file) = by_names(&case);
-        let mut grid = Grid::from_tsv(&file);
+        let mut grid = read(&case, &file);
         kept::open(&mut facts, &mut grid);
         let waiting: Vec<LeftOut> = kept::unsettled(&facts)
             .into_iter()
@@ -359,4 +443,18 @@ fn an_older_table_leaves_out_what_its_names_fit_and_says_what_they_do_not() {
             }
         }
     }
+}
+
+/// A file with no names over its columns: R would take its first row for
+/// them, so the table waits and says so.
+#[test]
+fn a_file_without_headings_waits_for_names() {
+    let mut facts = MeasureFacts::new(Vec::new(), true, false);
+    let rows = DOSE.split_once('\n').unwrap().1;
+    let grid = grid_of_cells(&cells(rows));
+    spec::follow(&mut facts, &Grid::new(0, 0), &grid);
+    assert_eq!(
+        spec::waiting(&facts, &grid),
+        Some(spec::Waiting::NoHeadings)
+    );
 }

@@ -430,6 +430,9 @@ pub fn sizes(used: &Used) -> String {
 pub fn waiting_footer(w: &Waiting) -> String {
     match w {
         Waiting::Empty => "Nothing to test yet: the table is empty.".into(),
+        Waiting::NoHeadings => {
+            "The file has no names over its columns: Edit a Copy, and name them there.".into()
+        }
         Waiting::Unnamed(col) => format!("Name the group over column {col}."),
         Waiting::SameName(name) => format!("Two groups are named {name}: give each its own name."),
         Waiting::OneGroup => "Compare Groups needs numbers in two groups or more.".into(),

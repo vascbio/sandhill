@@ -780,7 +780,7 @@ pub fn compare_spec(
         .iter()
         .map(|s| XySeries {
             name: series_name(s),
-            columns: s.cols.iter().map(|c| c + 1).collect(),
+            columns: s.cols.iter().map(|c| grid.file_column(c + 1)).collect(),
             reps: s.reps.clone(),
         })
         .collect();
@@ -822,10 +822,14 @@ pub fn compare_spec(
         xy: Some(XySpec {
             kind: shape.kind,
             header_lines: if shape.two_lines { 2 } else { 1 },
-            x_column: if shape.x_in_names { 0 } else { 1 },
+            x_column: if shape.x_in_names {
+                0
+            } else {
+                grid.file_column(1)
+            },
             // A curve's rows are named by their X; a line's and a
             // standard curve's by their names.
-            names_column: (shape.kind != XyKind::Curve).then_some(0),
+            names_column: (shape.kind != XyKind::Curve && grid.names_in_file).then_some(0),
             series,
             repeat_is: Some(repeat_is(facts).unwrap_or(XyRepeat::Experiment)),
             model,

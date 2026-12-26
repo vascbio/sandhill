@@ -570,8 +570,10 @@ pub fn compare_spec(
             layout: shape.layout,
             rows: rows.clone(),
             columns: cols.clone(),
-            row_column: (shape.layout == CountsLayout::People).then(|| shape.cols[0] + 1),
-            column_column: (shape.layout == CountsLayout::People).then(|| shape.cols[1] + 1),
+            row_column: (shape.layout == CountsLayout::People)
+                .then(|| grid.file_column(shape.cols[0] + 1)),
+            column_column: (shape.layout == CountsLayout::People)
+                .then(|| grid.file_column(shape.cols[1] + 1)),
             each_is: Some(CountIs::Person),
             control: c
                 .control

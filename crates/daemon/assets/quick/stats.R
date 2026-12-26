@@ -1769,7 +1769,9 @@ sandhill_xy <- local({
     xcol <- as.integer(xy$x_column %||% 0L) + 1L
     ncol <- if (is.null(xy$names_column)) NULL else as.integer(xy$names_column) + 1L
     xs_text <- trimws(body[[xcol]])
-    names_col <- if (is.null(ncol)) xs_text else sandhill_compare$row_names_of(body[[ncol]])
+    # A curve's rows go by their X; without names, a line's by their numbers.
+    names_col <- if (!is.null(ncol)) sandhill_compare$row_names_of(body[[ncol]]) else
+      if (identical(xy$kind %||% "curve", "curve")) xs_text else as.character(seq_along(xs_text))
     lines <- sandhill_compare$lines_of(t)
     if (head2) lines <- lines[-1L]
     x <- suppressWarnings(as.numeric(xs_text))

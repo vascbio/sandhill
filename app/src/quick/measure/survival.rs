@@ -547,7 +547,10 @@ pub(super) fn row_labels(grid: &Grid, shape: &Shape) -> Vec<String> {
 
 /// Whether the rows' names are a column of names the engine reads.
 fn names_column(grid: &Grid, shape: &Shape) -> bool {
-    shape.layout == SurvivalLayout::Rows && shape.time != 0 && unique_names(grid)
+    shape.layout == SurvivalLayout::Rows
+        && shape.time != 0
+        && grid.names_in_file
+        && unique_names(grid)
 }
 
 /// Times that are not numbers, in rows not left out.
@@ -768,16 +771,16 @@ pub fn compare_spec(
         xy: None,
         survival: Some(SurvivalSpec {
             layout: shape.layout,
-            time_column: shape.time,
-            event_column: shape.event.unwrap_or(0),
+            time_column: grid.file_column(shape.time),
+            event_column: grid.file_column(shape.event.unwrap_or(0)),
             event_value: value,
-            group_column: shape.group,
+            group_column: shape.group.map(|c| grid.file_column(c)),
             names_column: names_column(grid, &shape).then_some(0),
             groups,
             test: s.test,
             hazard: s.hazard,
             three: s.three.clone(),
-            strata_column: s.strata_column,
+            strata_column: s.strata_column.map(|c| grid.file_column(c)),
             strata_name: s.strata_column.map(|c| heading(grid, c)),
             time_name: Some(s.time_name.clone()),
             time_unit: (!s.time_unit.is_empty()).then(|| s.time_unit.clone()),

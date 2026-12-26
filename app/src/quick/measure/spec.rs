@@ -204,6 +204,9 @@ impl Used {
 pub enum Waiting {
     /// Nothing typed yet.
     Empty,
+    /// A file read as it is, with no names over its columns: R would take
+    /// its first row of values for them.
+    NoHeadings,
     /// A column holds values but has no name over it (from 1).
     Unnamed(usize),
     /// Two groups share a name.
@@ -385,6 +388,9 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
     }
     if let Some(or_else) = kept::which_x(facts, grid) {
         return Some(Waiting::WhichX(or_else));
+    }
+    if !grid.headings_in_file && !grid.no_values() {
+        return Some(Waiting::NoHeadings);
     }
     let grid = &*groups_grid(facts, grid);
     if facts.survival.is_some() {
@@ -577,7 +583,7 @@ pub fn compare_spec(
             .then(|| control(facts, &groups))
             .flatten(),
         groups,
-        row_names: true,
+        row_names: grid.names_in_file,
         one_row_is,
         compare: facts.compare,
         pairs: facts.pairs.clone(),

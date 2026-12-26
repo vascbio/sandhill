@@ -12,7 +12,7 @@
 //! kept without a place, the page says that the result counts it, and the
 //! person answers.
 
-use sandhill_proto::{LeftOut, MeasureFacts, SeveralMeasures, XyKind};
+use sandhill_proto::{CompareSpec, LeftOut, MeasureFacts, SeveralMeasures, XyKind};
 
 use super::grid::{Grid, Pos};
 use super::spec::{self, Turn};
@@ -541,14 +541,37 @@ pub fn answer_x(facts: &mut MeasureFacts, grid: &mut Grid, names_are_x: bool) {
 
 const X_WAS_NUMBERS: &str = "The result made before took the rows’ numbers as X.";
 
+/// Whether an older result of a file whose first column holds values took
+/// its X, or its times, from the column after them.
+fn other_columns(facts: &MeasureFacts, drawn: Option<&CompareSpec>, grid: &Grid) -> bool {
+    let Some(drawn) = drawn else {
+        return false;
+    };
+    let mut answered = facts.clone();
+    answered.left_out.clear();
+    let Some(now) = spec::compare_spec(&drawn.table, &answered, grid, "") else {
+        return drawn.xy.is_some() || drawn.survival.is_some();
+    };
+    let columns = |s: &CompareSpec| {
+        (
+            s.xy.as_ref().map(|x| x.x_column),
+            s.survival.as_ref().map(|x| x.time_column),
+        )
+    };
+    columns(drawn) != columns(&now)
+}
+
 /// What an older result, which left out `used`, used other than the table
 /// leaves out now: one line, or none when it used the same values. It went
 /// by names alone, so it counted what it didn't find and left out every
 /// value of a name.
 fn used_others(facts: &MeasureFacts, used: &[LeftOut], read: &Grid, grid: &Grid) -> Option<String> {
     let drawn = facts.drawn.as_deref();
+    if !facts.typed && !grid.names_in_file && other_columns(facts, drawn, grid) {
+        return Some("The result made before read the wrong columns of the file.".into());
+    }
     let x_column = drawn.and_then(|d| Some(d.xy.as_ref()?.x_column));
-    if let (Some(0), Some(now)) = (x_column, &facts.xy)
+    if let (true, Some(0), Some(now)) = (facts.typed, x_column, &facts.xy)
         && !xy::shape(grid, now.picked)?.x_in_names
     {
         return Some(X_WAS_NUMBERS.to_string());
