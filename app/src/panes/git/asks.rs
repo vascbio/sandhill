@@ -5,7 +5,9 @@ use nsh_core::prelude::*;
 use sandhill_proto::{Call, FileText, GitAction, GitDiscardPlan, GitStatus};
 
 use super::logic::{branch_name, split_path, too_big};
-use super::{Git, GitAsk, GitPrompt, accent_soft, act, card_button, credential_note, field};
+use super::{
+    Git, GitAsk, GitPrompt, accent_soft, act, act_then, card_button, credential_note, field,
+};
 use crate::look::{self, palette};
 use crate::welcome::widgets::{Kind, Size, red_button};
 use crate::workbench::Workbench;
@@ -83,8 +85,9 @@ fn answer_big(wb: &Workbench, choice: &str) {
 }
 
 /// Asks before the changes to `files`, as the status names them, are thrown
-/// away. What that does is read first, so that the question says it.
-pub(super) fn ask_discard(wb: &Workbench, files: Vec<String>) {
+/// away. What that does is read first, so that the question says it. Asked
+/// `again` when they changed after the question, which it says too.
+pub(super) fn ask_discard(wb: &Workbench, files: Vec<String>, again: bool) {
     let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
         return;
     };
@@ -110,7 +113,7 @@ pub(super) fn ask_discard(wb: &Workbench, files: Vec<String>) {
             Ok(plan) if plan.changed.is_empty() && plan.new_files == 0 => {
                 git.set_note("There is nothing to throw away now.".into(), false)
             }
-            Ok(plan) => git.ask.set(Some(GitAsk::Discard(files, plan))),
+            Ok(plan) => git.ask.set(Some(GitAsk::Discard(files, plan, again))),
             Err(err) => {
                 let err = format!("{err:#}");
                 git.set_note(
@@ -126,11 +129,32 @@ pub(super) fn ask_discard(wb: &Workbench, files: Vec<String>) {
     });
 }
 
+/// Throws away the changes to `files` as `seen`, or asks again.
+fn throw_away(wb: &Workbench, files: Vec<String>, seen: String) {
+    let project = wb.project_path();
+    let action = GitAction::Discard {
+        files: files.clone(),
+        seen,
+    };
+    act_then(wb, action, "discard", move |wb, done| match done {
+        Ok(done) if done.changed && wb.project_path() == project => ask_discard(wb, files, true),
+        Ok(_) => {}
+        Err(err) => wb
+            .git
+            .set_note(format!("Could not throw the changes away: {err:#}"), true),
+    });
+}
+
 /// The question before the changes to `files` are thrown away, and the line
 /// under it. New files are deleted, which it says: by name when there is
 /// one, or how many (Juanjose, 2026-12-26).
-fn discard_words(files: &[String], plan: &GitDiscardPlan) -> (String, String) {
+fn discard_words(files: &[String], plan: &GitDiscardPlan, again: bool) -> (String, String) {
     let name = |path: &str| split_path(path).0;
+    let detail = |detail: &str| match files {
+        _ if !again => detail.to_string(),
+        [_] => format!("It changed, so nothing was thrown away. {detail}"),
+        _ => format!("Some of them changed, so nothing was thrown away. {detail}"),
+    };
     let new = match (&plan.new_file, files) {
         (_, [folder]) if folder.ends_with('/') => {
             let folder = name(folder);
@@ -144,11 +168,11 @@ fn discard_words(files: &[String], plan: &GitDiscardPlan) -> (String, String) {
     let changed = match &plan.changed[..] {
         [] if plan.new_files == 1 => {
             let why = "It isn't in Git, so it can't be brought back.";
-            return (format!("Delete {new}?"), why.into());
+            return (format!("Delete {new}?"), detail(why));
         }
         [] => {
             let why = "They aren't in Git, so they can't be brought back.";
-            return (format!("Delete {new}?"), why.into());
+            return (format!("Delete {new}?"), detail(why));
         }
         [file] => name(file),
         files => format!("{} files", files.len()),
@@ -159,22 +183,28 @@ fn discard_words(files: &[String], plan: &GitDiscardPlan) -> (String, String) {
     };
     (
         format!("Throw away the changes to {changed}{delete}?"),
-        "Staged changes stay. This can't be undone.".into(),
+        detail("Staged changes stay. This can't be undone."),
     )
 }
 
 /// Whether what `ask` is about is, in the state read `now`, as it was in
 /// the one `before`: a yes reaches only what was asked about (Juanjose,
 /// 2026-12-26). The commit an Undo names is still the last one, on the same
-/// branch, a merge goes into the branch the card names, and a file whose
-/// changes would be thrown away isn't one that would be deleted.
+/// branch, and a merge goes into the branch the card names. A question about
+/// throwing changes away stands while there are any: the daemon does nothing
+/// once they aren't those asked about, and they are asked about again.
 fn still_about(ask: &GitAsk, before: &GitStatus, now: &GitStatus) -> bool {
-    fn change<'a>(status: &'a GitStatus, path: &str) -> Option<&'a str> {
-        let file = status.files.iter().find(|f| f.path == path)?;
-        file.unstaged.as_deref()
-    }
+    // A new folder is one row until one of its files is staged.
+    let within = |a: &str, b: &str| a == b || b.ends_with('/') && a.starts_with(b);
     match ask {
-        GitAsk::Discard(files, _) => files.iter().all(|f| change(before, f) == change(now, f)),
+        GitAsk::Discard(asked, ..) => {
+            let mut changed = now.files.iter().filter(|f| f.unstaged.is_some());
+            now.more
+                || changed.any(|f| {
+                    let about = |a: &String| within(a, &f.path) || within(&f.path, a);
+                    asked.iter().any(about)
+                })
+        }
         GitAsk::Undo(..) => before.head == now.head && before.branch == now.branch,
         GitAsk::Merge(_) | GitAsk::Rebase(_) => before.branch == now.branch,
         // By name.
@@ -216,6 +246,9 @@ fn answer(wb: &Workbench, choice: &'static str) {
         return;
     }
     wb.git.ask.set(None);
+    if let GitAsk::Discard(files, plan, _) = ask {
+        return throw_away(wb, files, plan.seen);
+    }
     let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
         return;
     };
@@ -257,13 +290,6 @@ fn run(wb: &Workbench, ask: GitAsk, choice: &'static str) {
         .with_untracked(|s| s.as_ref().and_then(|s| s.branch.clone()))
         .unwrap_or_else(|| "HEAD".into());
     match ask {
-        GitAsk::Discard(files, _) => act(
-            wb,
-            GitAction::Discard { files },
-            "discard",
-            "Could not throw the changes away",
-            None,
-        ),
         GitAsk::Undo(..) => act(
             wb,
             GitAction::UndoCommit,
@@ -332,7 +358,7 @@ fn run(wb: &Workbench, ask: GitAsk, choice: &'static str) {
                 )
             }
         }
-        GitAsk::Big(..) => {}
+        GitAsk::Big(..) | GitAsk::Discard(..) => {}
     }
 }
 
@@ -467,8 +493,8 @@ pub(super) fn ask_card(wb: &Workbench) -> AnyElement {
         let has_remote = !status.remotes.is_empty();
         let (title, detail, buttons): (String, String, Vec<(&'static str, &'static str, Verb)>) =
             match &ask {
-                GitAsk::Discard(files, plan) => {
-                    let (title, detail) = discard_words(files, plan);
+                GitAsk::Discard(files, plan, again) => {
+                    let (title, detail) = discard_words(files, plan, *again);
                     let verb = if plan.changed.is_empty() {
                         ("delete", "Delete", Verb::Red)
                     } else {
@@ -658,6 +684,7 @@ mod tests {
             changed: changed.iter().map(|f| f.to_string()).collect(),
             new_files: new.len() as u64,
             new_file: (new.len() == 1).then(|| new[0].to_string()),
+            seen: String::new(),
         };
         let cases: [(&[&str], GitDiscardPlan, &str); 9] = [
             (
@@ -701,7 +728,16 @@ mod tests {
         ];
         for (files, plan, question) in cases {
             let files: Vec<String> = files.iter().map(|f| f.to_string()).collect();
-            assert_eq!(discard_words(&files, &plan).0, question);
+            assert_eq!(discard_words(&files, &plan, false).0, question);
+            let (again, why) = discard_words(&files, &plan, true);
+            assert_eq!(again, question);
+            let who = if files.len() == 1 {
+                "It"
+            } else {
+                "Some of them"
+            };
+            let because = format!("{who} changed, so nothing was thrown away. ");
+            assert!(why.starts_with(&because), "{question}: {why}");
         }
     }
 
@@ -713,7 +749,7 @@ mod tests {
             &[("de.R", Some("M")), ("notes.md", Some("?"))],
         );
         let all = before.files.iter().map(|f| f.path.clone()).collect();
-        let about = |files| GitAsk::Discard(files, GitDiscardPlan::default());
+        let about = |files| GitAsk::Discard(files, GitDiscardPlan::default(), false);
         let de = about(vec!["de.R".into()]);
         let notes = about(vec!["notes.md".into()]);
         let every = about(all);
@@ -742,25 +778,31 @@ mod tests {
                 [true, true, true, false, false, false, true],
             ),
             (
-                "de.R no longer in Git: a yes would delete it",
+                "de.R no longer in Git: the yes asks again",
                 status("1a", "main", &[("de.R", new), ("notes.md", new)]),
-                [false, true, false, true, true, true, true],
+                [true; 7],
             ),
             (
                 "notes.md staged",
                 status("1a", "main", &[("de.R", m), ("notes.md", None)]),
-                [true, false, false, true, true, true, true],
+                [true, false, true, true, true, true, true],
             ),
             (
                 "notes.md gone",
                 status("1a", "main", &[("de.R", m)]),
-                [true, false, false, true, true, true, true],
+                [true, false, true, true, true, true, true],
             ),
         ];
         for (what, now, stay) in cases {
             for (ask, stays) in asks.into_iter().zip(stay) {
                 assert_eq!(still_about(ask, &before, &now), stays, "{what}: {ask:?}");
             }
+        }
+        // A new folder's row becomes its files' rows once one is staged, and
+        // theirs the folder's when it is unstaged.
+        for (asked, now) in [("raw/", "raw/a.csv"), ("raw/a.csv", "raw/")] {
+            let now = status("1a", "main", &[(now, new)]);
+            assert!(still_about(&about(vec![asked.into()]), &before, &now));
         }
     }
 }

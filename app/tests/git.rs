@@ -94,13 +94,44 @@ fn a_yes_reaches_only_what_was_asked_about(app: &mut Headless, project: &Path) {
     assert!(asking(app).is_empty());
     assert_eq!(on_disk(), genes("KLK2", "FKBP5"));
 
-    // The file changes on disk while it asks: the question goes.
+    // The file changes on disk while it asks: the yes throws nothing away,
+    // says why and asks again about the lines chosen, which are still there.
+    let why = "text:Nothing thrown away: the file changed";
+    let again = "text:File changed. Throw away? Click again";
     std::fs::write(&file, genes("KLK2", "NKX3-1")).unwrap();
+    support::click(app, "id:diff-discard-lines");
+    app.wait_for_within(again, soon)
+        .expect("the yes reached a file that had changed");
     app.wait_for_within("text:NKX3-1", long).unwrap();
-    assert!(
-        !app.shows("Throw away? Click again"),
-        "asked about lines that changed"
-    );
+    assert_eq!(on_disk(), genes("KLK2", "NKX3-1"));
+    // A line chosen is another one now: none is chosen, and nothing asks.
+    std::fs::write(&file, genes("KLK4", "NKX3-1")).unwrap();
+    let first_new = format!("id:diff-n-{}", first + 2);
+    app.press("id:diff-clear").unwrap();
+    app.wait_for_within("text:KLK4", long).unwrap();
+    app.press(&first_new).unwrap();
+    app.press("id:diff-discard-lines").unwrap();
+    app.wait_for_within("text:Throw away? Click again", long)
+        .unwrap();
+    std::fs::write(&file, genes("KLK2", "NKX3-1")).unwrap();
+    support::click(app, "id:diff-discard-lines");
+    app.wait_for_within(why, soon).unwrap();
+    app.wait_for_gone("id:diff-discard-lines", long).unwrap();
+    assert_eq!(on_disk(), genes("KLK2", "NKX3-1"));
+    // A change that is another one now is asked about as it is.
+    support::click(app, &format!("id:hunk-discard-{second}"));
+    app.wait_for_within(&format!("id:hunk-cancel-{second}"), long)
+        .unwrap();
+    std::fs::write(&file, genes("KLK2", "FOLH1")).unwrap();
+    support::click(app, &format!("id:hunk-discard-{second}"));
+    app.wait_for_within("text:/^The file changed. Throw away this change/", soon)
+        .expect("the yes reached a change that wasn't asked about");
+    app.wait_for_within("text:FOLH1", long).unwrap();
+    assert_eq!(asking(app), [second]);
+    assert_eq!(on_disk(), genes("KLK2", "FOLH1"));
+    std::fs::write(&file, genes("KLK2", "NKX3-1")).unwrap();
+    app.press(&format!("id:hunk-cancel-{second}")).unwrap();
+    app.wait_for_within("text:NKX3-1", long).unwrap();
     // Another file's diff opened while it asks: nothing asks in it, nor in
     // the first one's opened again.
     app.press(&format!("id:hunk-discard-{second}")).unwrap();
@@ -126,7 +157,7 @@ fn a_yes_reaches_only_what_was_asked_about(app: &mut Headless, project: &Path) {
     app.press("id:diff-close").unwrap();
 
     // "Throw away the changes" of a new file, which is unstaged while it
-    // asks: a yes would delete the file now, so the question goes.
+    // asks: a yes would delete the file now, so that is asked first.
     let new = project.join("de.R");
     std::fs::write(&new, "a <- 1\n").unwrap();
     git(project, &["add", "de.R"]);
@@ -139,9 +170,14 @@ fn a_yes_reaches_only_what_was_asked_about(app: &mut Headless, project: &Path) {
     app.wait_for_within("text:Throw away the changes to de.R?", long)
         .unwrap();
     app.press("id:git-toggle-s-de.R").unwrap();
-    app.wait_for_gone("text:Throw away the changes to de.R?", soon)
-        .expect("a yes would delete the file, which wasn't asked");
+    app.wait_for_gone("id:git-toggle-s-de.R", long).unwrap();
+    app.press("id:git-ask-discard").unwrap();
+    app.wait_for_within("text:Delete de.R?", soon)
+        .expect("a yes deleted the file, which wasn't asked");
+    app.wait_for_within("text:/^It changed, so nothing was thrown away/", soon)
+        .unwrap();
     assert_eq!(std::fs::read_to_string(&new).unwrap(), "a <- 2\n");
+    app.press("id:git-ask-cancel").unwrap();
     std::fs::remove_file(&new).unwrap();
 
     // Undo, with another commit made elsewhere once it asks: that one stays.
@@ -239,6 +275,59 @@ fn a_question_says_which_new_files_go(app: &mut Headless, project: &Path) {
     std::fs::write(&genes, &kept[1]).unwrap();
     app.wait_for_gone("id:git-file-u-genes.txt", long).unwrap();
     app.wait_for_gone("id:git-file-u-qc.R", long).unwrap();
+}
+
+/// What changes on disk while it is asked about is left alone by the yes,
+/// and asked about again as it is now (Juanjose, 2026-12-26). notes.md is
+/// the only change before and after.
+fn what_changed_since_is_asked_about_again(app: &mut Headless, project: &Path) {
+    let (long, soon) = (Duration::from_secs(60), Duration::from_secs(15));
+    let (qc, notes) = (project.join("qc.R"), project.join("notes.md"));
+    let read = |file: &Path| std::fs::read_to_string(file).ok();
+    let was = read(&qc);
+    // The changes to a file, edited to the same size.
+    std::fs::write(&qc, "y <- 2\n").unwrap();
+    app.wait_for_within("id:git-file-u-qc.R", long).unwrap();
+    app.press("id:git-discard-1").unwrap();
+    app.wait_for_within("text:Throw away the changes to qc.R?", long)
+        .unwrap();
+    std::fs::write(&qc, "y <- 3\n").unwrap();
+    app.press("id:git-ask-discard").unwrap();
+    app.wait_for_within("text:/^It changed, so nothing was thrown away/", soon)
+        .expect("the yes reached changes made after it was asked");
+    assert!(app.shows("Throw away the changes to qc.R?"));
+    assert_eq!(read(&qc).as_deref(), Some("y <- 3\n"));
+    app.press("id:git-ask-discard").unwrap();
+    app.wait_until("the change asked about again thrown away", long, |_| {
+        read(&qc) == was
+    })
+    .unwrap();
+    app.wait_for_gone("id:git-file-u-qc.R", long).unwrap();
+    // A new file, which can't be brought back.
+    let kept = read(&notes).unwrap();
+    app.press("id:git-discard-0").unwrap();
+    app.wait_for_within("text:Delete notes.md?", long).unwrap();
+    std::fs::write(&notes, kept.to_uppercase()).unwrap();
+    app.press("id:git-ask-delete").unwrap();
+    app.wait_for_within("text:/^It changed, so nothing was thrown away/", soon)
+        .expect("the yes deleted a file changed after it was asked");
+    assert_eq!(read(&notes), Some(kept.to_uppercase()));
+    app.press("id:git-ask-cancel").unwrap();
+    std::fs::write(&notes, kept).unwrap();
+    // A new folder that gets another file.
+    std::fs::create_dir(project.join("data")).unwrap();
+    std::fs::write(project.join("data/ctrl.csv"), "KLK3,1\n").unwrap();
+    app.wait_for_within("id:git-file-u-data/", long).unwrap();
+    app.press("id:git-discard-0").unwrap();
+    app.wait_for_within("text:Delete 1 new file in data?", long)
+        .unwrap();
+    std::fs::write(project.join("data/enza.csv"), "KLK3,2\n").unwrap();
+    app.press("id:git-ask-delete").unwrap();
+    app.wait_for_within("text:Delete 2 new files in data?", soon)
+        .expect("the yes deleted a file that wasn't there when it was asked");
+    app.press("id:git-ask-delete").unwrap();
+    app.wait_for_gone("id:git-file-u-data/", long).unwrap();
+    assert!(!project.join("data").exists());
 }
 
 #[test]
@@ -409,6 +498,7 @@ fn start_a_repository_stage_commit_and_see_the_history() {
 
     a_yes_reaches_only_what_was_asked_about(&mut app, &project);
     a_question_says_which_new_files_go(&mut app, &project);
+    what_changed_since_is_asked_about_again(&mut app, &project);
 
     // Delete, for a file that isn't in Git: a double click on its button asks
     // and deletes nothing. One press on the red button deletes it at once.

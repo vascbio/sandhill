@@ -57,8 +57,9 @@ pub enum GitMenu {
 /// A question the pane asks before doing something that can't be undone.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GitAsk {
-    /// The files named, and what throwing their changes away does.
-    Discard(Vec<String>, GitDiscardPlan),
+    /// The files named, what throwing their changes away does, and whether
+    /// it is asked again, as they changed after a first question.
+    Discard(Vec<String>, GitDiscardPlan, bool),
     Undo(String, bool),
     /// A file too big for GitHub, before staging it: the files to stage
     /// after, and whether it was Stage all.
@@ -336,10 +337,27 @@ pub(crate) fn act(
     failed: impl Into<String>,
     done: Option<DoneNote>,
 ) {
+    let failed = failed.into();
+    act_then(wb, action, op, move |wb, ran| match ran {
+        Ok(result) => {
+            if let Some(said) = done.and_then(|done| done(result.output.trim())) {
+                wb.git.note.set(Some((said, false)));
+            }
+        }
+        Err(err) => wb.git.note.set(Some((format!("{failed}: {err:#}"), true))),
+    });
+}
+
+/// Runs a git action as [`act`] does; `then` hears how it went.
+fn act_then(
+    wb: &Workbench,
+    action: GitAction,
+    op: &'static str,
+    then: impl FnOnce(&Workbench, anyhow::Result<GitDone>) + 'static,
+) {
     let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
         return;
     };
-    let failed = failed.into();
     wb.git.busy.set(Some(op));
     wb.git.note.set(None);
     let ran = daemon.call::<GitDone>(Call::GitRun {
@@ -349,16 +367,8 @@ pub(crate) fn act(
     let wb2 = wb.clone();
     wb.task(async move {
         let ran = ran.await;
-        let git = &wb2.git;
-        git.busy.set(None);
-        match ran {
-            Ok(result) => {
-                if let Some(said) = done.and_then(|done| done(result.output.trim())) {
-                    git.note.set(Some((said, false)));
-                }
-            }
-            Err(err) => git.note.set(Some((format!("{failed}: {err:#}"), true))),
-        }
+        wb2.git.busy.set(None);
+        then(&wb2, ran);
         read_status(&wb2);
         diff::read(&wb2);
     });
@@ -1238,7 +1248,7 @@ pub(crate) fn checks(
             Ok(None)
         }
         "git-discard" => {
-            asks::ask_discard(wb, vec![arg.to_string()]);
+            asks::ask_discard(wb, vec![arg.to_string()], false);
             Ok(None)
         }
         "git-answer" => {

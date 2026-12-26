@@ -1,7 +1,8 @@
 //! A file's diff in the editor area (`app/src/git/diff.rs`, as the Tauri
 //! app's `DiffView.tsx` has it): old and new line numbers, removed lines
 //! red and added ones green. A working tree diff is read again while it
-//! shows, so it follows edits, and can be staged or unstaged from its bar:
+//! shows, so it follows edits (but for one that asks before throwing lines
+//! away, until it is answered), and can be staged or unstaged from its bar:
 //! the whole file, a hunk from its header, or the lines picked by their
 //! numbers (click, Shift-click), as `git add -p` would.
 //!
@@ -13,8 +14,8 @@ use std::collections::BTreeSet;
 use nsh_core::prelude::*;
 use sandhill_proto::{Call, GitAction, GitDiff};
 
-use super::logic::{DiffKind, DiffLine, diff_lines, hunk_label, split_path};
-use super::{act, small_button};
+use super::logic::{DiffKind, DiffLine, chosen_now, diff_lines, hunk_label, hunk_now, split_path};
+use super::{act, act_then, small_button};
 use crate::icons::{file_icon, icon, picture};
 use crate::layout::Panel;
 use crate::look::{self, palette};
@@ -40,9 +41,24 @@ pub struct DiffTab {
     /// The lines asked about before they are thrown away: a hunk's, in its
     /// own row, or those picked, in the bar. A yes for any others asks.
     asked: Option<Vec<usize>>,
+    /// The file changed before the yes, so nothing was thrown away. Says so
+    /// until something else is pressed.
+    changed: bool,
+    /// What that yes was about, to ask again in the diff read next.
+    refused: Option<Refused>,
     generation: u64,
     /// An agent's changes under review, not git's: shown as given.
     review: Option<Review>,
+}
+
+/// Lines that weren't thrown away, as the file had changed.
+#[derive(Clone, Debug, PartialEq)]
+struct Refused {
+    /// The diff they were asked about in.
+    was: Vec<DiffLine>,
+    lines: Vec<usize>,
+    /// Whether they had been chosen by their numbers, not as a whole change.
+    chosen: bool,
 }
 
 /// An agent's changes in a turn, shown one file after another (Juanjose,
@@ -77,6 +93,32 @@ impl DiffTab {
     /// (Juanjose, 2026-12-26).
     fn asks_about(&self, lines: &[usize]) -> bool {
         self.asked.as_deref() == Some(lines)
+    }
+
+    /// The question goes: another one is asked, or what it was about isn't
+    /// chosen any more.
+    fn forget_asked(&mut self) {
+        self.asked = None;
+        self.changed = false;
+        self.refused = None;
+    }
+
+    /// Asks again about what wasn't thrown away, as it is in the diff just
+    /// read (Juanjose, 2026-12-26).
+    fn ask_again(&mut self, refused: Refused) {
+        self.changed = true;
+        self.asked = None;
+        if !self.pickable() {
+            return;
+        }
+        let Refused { was, lines, chosen } = refused;
+        if chosen {
+            let now = chosen_now(&was, &lines, &self.lines);
+            self.picked = now.iter().flatten().copied().collect();
+            self.asked = now;
+        } else if let Some(at) = hunk_now(&was, &lines, &self.lines) {
+            self.asked = Some(self.hunk_lines(at));
+        }
     }
 
     /// The changed lines of the hunk whose header is at `at`.
@@ -123,6 +165,8 @@ pub fn open(wb: &Workbench, file: String, staged: bool, sha: Option<String>) {
             anchor: None,
             all: false,
             asked: None,
+            changed: false,
+            refused: None,
             generation: 0,
             review: None,
         }));
@@ -157,6 +201,8 @@ pub fn open_review(wb: &Workbench, agent: String, files: Vec<(String, String)>, 
         anchor: None,
         all: false,
         asked: None,
+        changed: false,
+        refused: None,
         generation: 0,
         review: Some(Review { agent, files, at }),
     }));
@@ -211,18 +257,24 @@ pub(super) fn read(wb: &Workbench) {
             return;
         };
         match read {
+            // What is asked about stays as it was asked until it is answered:
+            // the yes finds out that the file has changed.
+            Ok(_) if tab.asked.is_some() => {}
             Ok(next) => {
-                if tab.diff.as_ref() != Some(&next) || tab.error.is_some() {
+                let new = tab.diff.as_ref() != Some(&next);
+                if new || tab.error.is_some() || tab.refused.is_some() {
                     diff.update(|d| {
                         if let Some(d) = d {
-                            if d.diff.as_ref() != Some(&next) {
+                            if new {
                                 // Picks name places in the old text.
                                 d.picked.clear();
-                                d.asked = None;
                                 d.lines = diff_lines(&next.text);
                                 d.diff = Some(next);
                             }
                             d.error = None;
+                            if let Some(refused) = d.refused.take() {
+                                d.ask_again(refused);
+                            }
                         }
                     });
                 }
@@ -241,6 +293,9 @@ fn toggle_file(wb: &Workbench) {
         return;
     };
     let files = vec![tab.file.clone()];
+    wb.git
+        .diff
+        .update(|d| d.iter_mut().for_each(DiffTab::forget_asked));
     let staged = tab.staged;
     let action = if staged {
         GitAction::Unstage { files }
@@ -275,6 +330,7 @@ fn apply_lines(wb: &Workbench, op: LinesOp, ats: Vec<usize>) {
     if op == LinesOp::Discard && !tab.asks_about(&ats) {
         diff.update(|d| {
             if let Some(d) = d {
+                d.forget_asked();
                 d.asked = Some(ats);
             }
         });
@@ -282,7 +338,7 @@ fn apply_lines(wb: &Workbench, op: LinesOp, ats: Vec<usize>) {
     }
     diff.update(|d| {
         if let Some(d) = d {
-            d.asked = None;
+            d.forget_asked();
             d.picked.clear();
         }
     });
@@ -308,15 +364,7 @@ fn apply_lines(wb: &Workbench, op: LinesOp, ats: Vec<usize>) {
             "unstage",
             "unstage_lines",
         ),
-        LinesOp::Discard => (
-            GitAction::DiscardLines {
-                file: file.clone(),
-                diff: text,
-                lines,
-            },
-            "throw away",
-            "discard_lines",
-        ),
+        LinesOp::Discard => return throw_away(wb, tab, text, lines),
     };
     act(
         wb,
@@ -327,6 +375,38 @@ fn apply_lines(wb: &Workbench, op: LinesOp, ats: Vec<usize>) {
     );
 }
 
+/// Throws away the lines of a file's changes that were asked about, or asks
+/// again when the file isn't as `diff` has it any more.
+fn throw_away(wb: &Workbench, tab: DiffTab, diff: String, lines: Vec<usize>) {
+    let action = GitAction::DiscardLines {
+        file: tab.file.clone(),
+        diff,
+        lines: lines.clone(),
+    };
+    // Read again after every action, the diff then asks.
+    act_then(wb, action, "discard_lines", move |wb, done| match done {
+        Ok(done) if done.changed => wb.git.diff.update(|d| {
+            // Not over a question about something else asked since.
+            let same = |d: &&mut DiffTab| {
+                (&d.repo, &d.file, d.staged, &d.sha) == (&tab.repo, &tab.file, tab.staged, &tab.sha)
+                    && d.asked.is_none()
+            };
+            if let Some(d) = d.as_mut().filter(same) {
+                d.refused = Some(Refused {
+                    chosen: tab.picked.iter().eq(&lines),
+                    was: tab.lines,
+                    lines,
+                });
+            }
+        }),
+        Ok(_) => {}
+        Err(err) => wb.git.set_note(
+            format!("Could not throw away the lines of {}: {err:#}", tab.file),
+            true,
+        ),
+    });
+}
+
 /// A click on a changed line's number picks or unpicks it; Shift-click
 /// picks the range from the last one clicked.
 fn pick(wb: &Workbench, at: usize, shift: bool) {
@@ -334,7 +414,7 @@ fn pick(wb: &Workbench, at: usize, shift: bool) {
         let Some(tab) = d else {
             return;
         };
-        tab.asked = None;
+        tab.forget_asked();
         match (shift, tab.anchor) {
             (true, Some(anchor)) => {
                 let (low, high) = if anchor < at {
@@ -463,14 +543,22 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
                 .text_color(p.err),
         );
     }
-    if pickable && picked == 0 {
+    // Where it asks again, the question says why, as there is no room here.
+    let hint = if tab.changed && tab.asked.is_none() {
+        Some(("Nothing thrown away: the file changed", p.text))
+    } else if pickable && picked == 0 {
+        Some(("Click line numbers to pick lines", p.faint))
+    } else {
+        None
+    };
+    if let Some((words, color)) = hint {
         bar = bar.child(
-            text("Click line numbers to pick lines")
+            text(words)
                 .min_w(px(0.0))
                 .flex_shrink(1.0)
                 .number_of_lines(1)
                 .text_size(move || px(look::small()))
-                .text_color(p.faint),
+                .text_color(color),
         );
     }
     bar = bar.child(view().flex_1());
@@ -488,10 +576,10 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
             let asks = tab.asks_about(&ats);
             let mut throw = bar_button(
                 "diff-discard-lines",
-                if asks {
-                    "Throw away? Click again"
-                } else {
-                    "Throw away"
+                match (asks, tab.changed) {
+                    (true, true) => "File changed. Throw away? Click again",
+                    (true, false) => "Throw away? Click again",
+                    (false, _) => "Throw away",
                 },
                 "delete",
             );
@@ -516,7 +604,7 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
             clear.update(|d| {
                 if let Some(d) = d {
                     d.picked.clear();
-                    d.asked = None;
+                    d.forget_asked();
                 }
             })
         }));
@@ -636,14 +724,18 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
                         look::on_escape(move || {
                             cancel.update(|t| {
                                 if let Some(t) = t {
-                                    t.asked = None;
+                                    t.forget_asked();
                                 }
                             })
                         });
                         row = row
                             .bg(p.ink(look::ROW_HOVER))
                             .child(
-                                text("Throw away this change? It can't be undone.")
+                                text(if tab.changed {
+                                    "The file changed. Throw away this change as it is now? It can't be undone."
+                                } else {
+                                    "Throw away this change? It can't be undone."
+                                })
                                     .flex_1()
                                     .min_w(px(0.0))
                                     .number_of_lines(1)
@@ -655,7 +747,7 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
                                     .on_press(move || {
                                         cancel.update(|t| {
                                             if let Some(t) = t {
-                                                t.asked = None;
+                                                t.forget_asked();
                                             }
                                         })
                                     }),

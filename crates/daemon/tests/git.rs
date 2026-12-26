@@ -10,7 +10,7 @@ use common::daemon::TestDaemon;
 use std::path::Path;
 
 use sandhill_proto::client::Client;
-use sandhill_proto::{GitAction, GitStatus, skips};
+use sandhill_proto::{GitAction, GitDiscardPlan, GitStatus, skips};
 
 /// Runs git directly, as the user would in a terminal.
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -36,6 +36,20 @@ fn files(status: &GitStatus) -> Vec<(&str, Option<&str>, Option<&str>)> {
         .collect()
 }
 
+/// Throws the changes to files away as they are now.
+async fn throw_away(client: &Client, path: &str, files: &[&str]) {
+    let plan = client.git_discard_plan(path, files).await.unwrap();
+    let done = client.git_run(path, discard(files, &plan)).await.unwrap();
+    assert!(!done.changed, "{files:?}");
+}
+
+fn discard(files: &[&str], plan: &GitDiscardPlan) -> GitAction {
+    GitAction::Discard {
+        files: files.iter().map(|f| f.to_string()).collect(),
+        seen: plan.seen.clone(),
+    }
+}
+
 /// Throwing changes away touches the files named and no others, whatever
 /// their names hold and whatever stands in their place (Juanjose, 2026-12-26).
 async fn throwing_away_reaches_the_files_named_alone(client: &Client, project: &Path) {
@@ -46,9 +60,6 @@ async fn throwing_away_reaches_the_files_named_alone(client: &Client, project: &
         std::fs::write(file, text).unwrap();
     };
     let read = |file: &str| std::fs::read_to_string(project.join(file)).ok();
-    let discard = |files: &[&str]| GitAction::Discard {
-        files: files.iter().map(|f| f.to_string()).collect(),
-    };
     for file in ["qc[1].R", "qc1.R", "de.R"] {
         write(file, "x <- 1\n");
     }
@@ -63,8 +74,7 @@ async fn throwing_away_reaches_the_files_named_alone(client: &Client, project: &
     // Brackets are part of a name here, not Git's pattern.
     write("qc[1].R", "x <- 2\n");
     write("qc1.R", "x <- 2\n");
-    let thrown = client.git_run(path, discard(&["qc[1].R"])).await;
-    thrown.unwrap();
+    throw_away(client, path, &["qc[1].R"]).await;
     assert_eq!(read("qc[1].R").as_deref(), Some("x <- 1\n"));
     assert_eq!(read("qc1.R").as_deref(), Some("x <- 2\n"), "not named");
 
@@ -82,7 +92,42 @@ async fn throwing_away_reaches_the_files_named_alone(client: &Client, project: &
     let plan = client.git_discard_plan(path, &["de.R", "qc1.R"]).await;
     let plan = plan.unwrap();
     assert_eq!(plan.changed, ["de.R", "qc1.R"]);
-    assert_eq!((plan.new_files, plan.new_file), (2, None));
+    assert_eq!((plan.new_files, plan.new_file.as_ref()), (2, None));
+
+    // What changes between the question and the yes is left alone, with all
+    // that was asked about beside it: a file more in the folder; a new file
+    // of the same size and time; a change that is unstaged by then, and so
+    // would go too.
+    let refused = async |files: &[&str], plan: &GitDiscardPlan, what: &str| {
+        let done = client.git_run(path, discard(files, plan)).await.unwrap();
+        assert!(done.changed, "{what}");
+    };
+    write("de.R/pc3.R", "y <- 2\n");
+    refused(&["de.R", "qc1.R"], &plan, "a file more").await;
+    assert_eq!(read("de.R/lncap.R").as_deref(), Some("y <- 1\n"));
+    assert_eq!(read("qc1.R").as_deref(), Some("x <- 2\n"));
+    let plan = client.git_discard_plan(path, &["data/"]).await.unwrap();
+    let ctrl = std::fs::File::open(project.join("data/ctrl.csv")).unwrap();
+    let time = ctrl.metadata().unwrap().modified().unwrap();
+    write("data/ctrl.csv", "KLK3,9\n");
+    ctrl.set_modified(time).unwrap();
+    refused(&["data/"], &plan, "the same size and time").await;
+    assert_eq!(read("data/ctrl.csv").as_deref(), Some("KLK3,9\n"));
+    git(project, &["add", "qc1.R"]);
+    write("qc1.R", "x <- 3\n");
+    let plan = client.git_discard_plan(path, &["qc1.R"]).await.unwrap();
+    git(project, &["reset", "-q", "--", "qc1.R"]);
+    refused(&["qc1.R"], &plan, "unstaged since").await;
+    assert_eq!(read("qc1.R").as_deref(), Some("x <- 3\n"));
+
+    // As it was asked: the files in the folder go and one that Git ignores
+    // stays, as before, and the file is back where the other folder was.
+    throw_away(client, path, &["data/", "de.R", "qc1.R"]).await;
+    assert_eq!(read("data/run.log").as_deref(), Some("aligned\n"));
+    assert_eq!(read("data/ctrl.csv"), None);
+    assert!(!project.join("data/raw").exists());
+    assert_eq!(read("de.R").as_deref(), Some("x <- 1\n"));
+    assert_eq!(read("qc1.R").as_deref(), Some("x <- 1\n"));
 }
 
 #[tokio::test]
@@ -281,15 +326,7 @@ async fn a_repository_is_made_changed_committed_and_pushed() {
         .git_run(path, GitAction::Unstage { files: vec![] })
         .await
         .unwrap();
-    client
-        .git_run(
-            path,
-            GitAction::Discard {
-                files: vec!["qc.R".into(), "data/".into()],
-            },
-        )
-        .await
-        .unwrap();
+    throw_away(&client, path, &["qc.R", "data/"]).await;
     let status = client.git_status(path).await.unwrap();
     assert!(status.files.is_empty(), "{:?}", status.files);
     assert!(!project.join("data").exists());
@@ -344,24 +381,19 @@ async fn a_repository_is_made_changed_committed_and_pushed() {
         .unwrap();
     assert_eq!(worktree(), "x <- 10\ny <- 2\nz <- 3\n");
     assert_eq!(index(), "x <- 1\ny <- 2\nz <- 3\n");
-    let err = client
-        .git_run(path, lines("discard", &diff, &["-y <- 2", "+y <- 20"]))
-        .await
-        .unwrap_err();
-    assert!(err.to_string().contains("changed since"), "{err}");
+    let again = lines("discard", &diff, &["-y <- 2", "+y <- 20"]);
+    assert!(client.git_run(path, again).await.unwrap().changed);
+    // Refused for a change elsewhere in the file as well.
+    let diff = client.git_diff(path, "qc.R", false, None).await.unwrap();
+    std::fs::write(project.join("qc.R"), "x <- 10\ny <- 2\nz <- 4\n").unwrap();
+    let elsewhere = lines("discard", &diff, &["-x <- 1", "+x <- 10"]);
+    assert!(client.git_run(path, elsewhere).await.unwrap().changed);
+    assert_eq!(worktree(), "x <- 10\ny <- 2\nz <- 4\n");
     client
         .git_run(path, GitAction::Unstage { files: vec![] })
         .await
         .unwrap();
-    client
-        .git_run(
-            path,
-            GitAction::Discard {
-                files: vec!["qc.R".into()],
-            },
-        )
-        .await
-        .unwrap();
+    throw_away(&client, path, &["qc.R"]).await;
     assert!(client.git_status(path).await.unwrap().files.is_empty());
 
     throwing_away_reaches_the_files_named_alone(&client, &dir.path().join("thrown")).await;
@@ -428,15 +460,7 @@ async fn a_repository_is_made_changed_committed_and_pushed() {
     let status = client.git_status(path).await.unwrap();
     assert_eq!(files(&status), [("qc.R", None, Some("M"))]);
     assert_eq!(status.stashes, 0);
-    client
-        .git_run(
-            path,
-            GitAction::Discard {
-                files: vec!["qc.R".into()],
-            },
-        )
-        .await
-        .unwrap();
+    throw_away(&client, path, &["qc.R"]).await;
 
     // Pushing needs a remote; the first push sets the upstream.
     let err = client.git_run(path, GitAction::Push).await.unwrap_err();

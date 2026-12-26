@@ -476,7 +476,7 @@ fn file_row(wb: &Workbench, ix: usize, file: &GitFile, staged: bool, resolving: 
                     "Throw away the changes"
                 },
             )
-            .on_press(move || asks::ask_discard(&ask_wb, vec![path.clone()])),
+            .on_press(move || asks::ask_discard(&ask_wb, vec![path.clone()], false)),
         );
     }
     let (toggle_wb, toggle) = (wb.clone(), file.clone());

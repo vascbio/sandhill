@@ -6,8 +6,8 @@
 //! askpass program, which asks the window that started it (see
 //! [`Askpass`]); without one, it fails with git's own message.
 
+use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
-use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -31,7 +31,7 @@ mod message_helpers;
 mod status_read;
 
 use action_helpers::{apply_lines, check_branch, check_files, check_tag, rewrite, stops};
-use discard::LITERAL;
+use discard::discard;
 pub use discard::discard_plan;
 use history_read::{own, parse_log, parse_name_status};
 use message_helpers::{ask_claude, ask_codex, shorten_patch, split_message};
@@ -616,7 +616,10 @@ pub async fn run_action(path: &str, action: GitAction) -> Result<GitDone> {
             bail!("{} is already in a Git repository", dir.display());
         }
         let output = change(&dir, &["init", "-q"], None).await?;
-        return Ok(GitDone { output });
+        return Ok(GitDone {
+            output,
+            ..GitDone::default()
+        });
     }
     if let GitAction::SetUser { name, email } = &action {
         let (name, email) = (name.trim(), email.trim());
@@ -663,37 +666,7 @@ pub async fn run_action(path: &str, action: GitAction) -> Result<GitDone> {
             args.extend(files.iter().map(String::as_str));
             change(dir, &args, None).await?
         }
-        GitAction::Discard { files } => {
-            check_files(&files)?;
-            if files.is_empty() {
-                bail!("name the files to throw away");
-            }
-            let mut args = vec![LITERAL, "ls-files", "-z", "--"];
-            args.extend(files.iter().map(String::as_str));
-            let known: HashSet<String> = git(dir, &args)
-                .await?
-                .split('\0')
-                .map(str::to_string)
-                .collect();
-            let (tracked, untracked): (Vec<&String>, Vec<&String>) = files.iter().partition(|f| {
-                known.contains(f.as_str())
-                    || known
-                        .iter()
-                        .any(|k| k.starts_with(f.as_str()) && f.ends_with('/'))
-            });
-            let mut said = String::new();
-            if !tracked.is_empty() {
-                let mut args = vec![LITERAL, "checkout", "-q", "--"];
-                args.extend(tracked.iter().map(|f| f.as_str()));
-                said.push_str(&change(dir, &args, None).await?);
-            }
-            if !untracked.is_empty() {
-                let mut args = vec![LITERAL, "clean", "-f", "-d", "-q", "--"];
-                args.extend(untracked.iter().map(|f| f.as_str()));
-                said.push_str(&change(dir, &args, None).await?);
-            }
-            said
-        }
+        GitAction::Discard { files, seen } => return discard(dir, &files, &seen).await,
         GitAction::StageLines { file, diff, lines } => {
             apply_lines(dir, &file, &diff, &lines, Way::Forward, &["--cached"]).await?
         }
@@ -709,6 +682,13 @@ pub async fn run_action(path: &str, action: GitAction) -> Result<GitDone> {
             .await?
         }
         GitAction::DiscardLines { file, diff, lines } => {
+            // `git apply` would take the lines when the file changed elsewhere.
+            if self::diff(path, &file, false, None).await?.text != diff {
+                return Ok(GitDone {
+                    changed: true,
+                    ..GitDone::default()
+                });
+            }
             apply_lines(dir, &file, &diff, &lines, Way::Reverse, &["--reverse"]).await?
         }
         GitAction::Commit { message, amend } => {
@@ -912,7 +892,10 @@ pub async fn run_action(path: &str, action: GitAction) -> Result<GitDone> {
             change(dir, &[command, "--abort"], None).await?
         }
     };
-    Ok(GitDone { output })
+    Ok(GitDone {
+        output,
+        ..GitDone::default()
+    })
 }
 
 pub async fn write_message(path: &str, agent: Option<&str>) -> Result<GitMessage> {

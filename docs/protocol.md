@@ -86,7 +86,8 @@ Responses can arrive out of order; match them by `id`.
 | `git_show` | `path`, `sha` | `GitCommitInfo`: a commit's whole message and the files it changed |
 | `git_own_commits` | `path` | `{commits, base?, note?}`: the branch's own commits that `rewrite` can squash and reorder |
 | `git_diff` | `path`, `file`, `staged?`, `sha?` | `{file, text, truncated, binary}`: a file's unified diff |
-| `git_run` | `path`, `action` | `{output}` once git has done it: stage, commit, push and the rest |
+| `git_discard_plan` | `path`, `files` | `{changed, new_files, new_file, seen}`: what discarding them would do now |
+| `git_run` | `path`, `action` | `{output, changed}` once git has done it: stage, commit, push and the rest |
 | `git_credential` | `token`, `prompt` | What the user typed for git's prompt; `sandhilld` calls it as git's askpass program |
 | `git_write_message` | `path`, `agent?` | `{summary, body, agent}`: a commit message an agent wrote for the staged changes |
 | `interrupt` | `session` | `null` |
@@ -690,7 +691,12 @@ conflicted one, with all of its diff there.
 and `discard_lines` take a `file`, the `diff` text `git_diff` gave for it, and
 `lines`, places among that text's lines (from 0), and change only those lines
 (`git apply` of a patch made from them, which git refuses if the file no
-longer is as that diff showed it); `commit` takes `message` and
+longer is as that diff showed it). `discard` also takes the `seen` that
+`git_discard_plan` gave with the files it puts back (`changed`), how many new
+ones it deletes (`new_files`, a new folder's counted) and the name when that
+is one (`new_file`). `discard` and `discard_lines` do nothing and answer
+`changed: true` when a file isn't as it was then, or its diff is another one.
+`commit` takes `message` and
 `amend`; `fetch` fetches every remote; `pull` merges unless `pull.rebase` or
 `pull.ff` says otherwise, or with `rebase: true` rebases the branch's own
 commits onto what it pulled (stopping on conflicts as a rebase does); `push` sets the branch's upstream the first time,

@@ -273,7 +273,7 @@ fn body(wb: &Workbench, menu: GitMenu) -> View {
                 "delete",
                 "Throw away all unstaged changes…".into(),
                 !to_discard.is_empty(),
-                Box::new(move || asks::ask_discard(&w, to_discard.clone())),
+                Box::new(move || asks::ask_discard(&w, to_discard.clone(), false)),
             ));
             rows.push(sep());
             let w = wb.clone();

@@ -3,6 +3,8 @@
 //! commit messages, branch names, the commit graph and avatars. Carried
 //! over unchanged from `app/src/git.rs`; it draws nothing.
 
+use std::collections::HashMap;
+
 use sandhill_proto::{GitCommit, GitFile, GitStatus};
 
 /// GitHub warns about files over 50 MB and refuses them over 100 MB.
@@ -631,12 +633,121 @@ pub(crate) fn badges(commit: &GitCommit) -> Vec<Badge> {
     out
 }
 
+/// The changed lines of a diff, each with its place in the old file: its own
+/// line there, or the one that it was added after.
+fn placed(lines: &[DiffLine]) -> Vec<(&DiffLine, u32)> {
+    let mut last = 0;
+    let mut placed = Vec::new();
+    for line in lines {
+        match line.kind {
+            DiffKind::Hunk => last = hunk_starts(&line.text).0.saturating_sub(1),
+            _ => last = line.old.unwrap_or(last),
+        }
+        if matches!(line.kind, DiffKind::Add | DiffKind::Del) {
+            placed.push((line, last));
+        }
+    }
+    placed
+}
+
+/// What a changed line is known by, whatever moved around it: whether it was
+/// added, its text, its place in the old file, and its turn among the same
+/// lines added there.
+type LineKey<'a> = (bool, &'a str, u32, usize);
+
+fn keyed(lines: &[DiffLine]) -> Vec<(LineKey<'_>, usize)> {
+    let mut turns: HashMap<(bool, &str, u32), usize> = HashMap::new();
+    let keyed = placed(lines).into_iter().map(|(line, place)| {
+        let (added, text) = (line.kind == DiffKind::Add, line.text.as_str());
+        let turn = turns.entry((added, text, place)).or_default();
+        *turn += 1;
+        ((added, text, place, *turn), line.at)
+    });
+    keyed.collect()
+}
+
+/// Where the lines `chosen` of the diff `was` are in the one read after the
+/// file changed, when all of them are still there.
+pub(crate) fn chosen_now(
+    was: &[DiffLine],
+    chosen: &[usize],
+    now: &[DiffLine],
+) -> Option<Vec<usize>> {
+    let now: HashMap<LineKey, usize> = keyed(now).into_iter().collect();
+    let was: HashMap<usize, LineKey> = keyed(was).into_iter().map(|(key, at)| (at, key)).collect();
+    let mut found: Vec<usize> = chosen
+        .iter()
+        .map(|at| now.get(was.get(at)?).copied())
+        .collect::<Option<_>>()?;
+    found.sort_unstable();
+    Some(found)
+}
+
+/// The header of the change that stands, in the diff read after the file
+/// changed, where the lines `asked` of the diff `was` stood; none when
+/// nothing changes there now, or more than one change does.
+pub(crate) fn hunk_now(was: &[DiffLine], asked: &[usize], now: &[DiffLine]) -> Option<usize> {
+    let places = placed(was);
+    let asked = places.iter().filter(|(line, _)| asked.contains(&line.at));
+    let asked: Vec<u32> = asked.map(|(_, place)| *place).collect();
+    let (first, last) = (*asked.iter().min()?, *asked.iter().max()?);
+    let mut there = placed(now)
+        .into_iter()
+        .filter(|(_, place)| (first..=last).contains(place))
+        .filter_map(|(line, _)| {
+            let headers = now.iter().filter(|l| l.kind == DiffKind::Hunk);
+            headers.map(|l| l.at).rfind(|header| *header < line.at)
+        });
+    let hunk = there.next()?;
+    there.all(|other| other == hunk).then_some(hunk)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        DiffKind, avatar, branch_name, commit_message, diff_lines, hunk_label, layout_graph,
-        split_message, split_path,
+        DiffKind, avatar, branch_name, chosen_now, commit_message, diff_lines, hunk_label,
+        hunk_now, layout_graph, split_message, split_path,
     };
+
+    #[test]
+    fn lines_asked_about_are_found_again_after_the_file_changed() {
+        let was = "@@ -1,3 +1,3 @@\n-a\n+b\n c\n d\n@@ -9,3 +9,5 @@\n i\n j\n+x\n+x\n k\n";
+        // A line more at the top moves the rest down.
+        let moved = "@@ -1,3 +1,4 @@\n+new\n-a\n+b\n c\n d\n@@ -9,3 +10,5 @@\n i\n j\n+x\n+x\n k\n";
+        let other = "@@ -1,3 +1,3 @@\n-a\n+B\n c\n d\n@@ -9,3 +9,4 @@\n i\n j\n+x\n k\n";
+        let joined = "@@ -1,11 +1,12 @@\n-a\n+b\n c\n d\n-e\n+E\n f\n g\n h\n i\n j\n+x\n+x\n k\n";
+        let second = "@@ -9,3 +9,5 @@\n i\n j\n+x\n+x\n k\n";
+        // The lines chosen, and where they are now.
+        type Now<'a, T> = (&'a str, &'a [usize], Option<T>);
+        let chosen: [Now<&[usize]>; 7] = [
+            (was, &[1, 2, 9], Some(&[1, 2, 9])),
+            (moved, &[1, 2, 9], Some(&[2, 3, 10])),
+            (other, &[1], Some(&[1])),
+            (other, &[1, 2], None),
+            (other, &[8], Some(&[8])),
+            (other, &[9], None),
+            ("", &[1], None),
+        ];
+        for (now, picked, found) in chosen {
+            let found = found.map(<[usize]>::to_vec);
+            let there = chosen_now(&diff_lines(was), picked, &diff_lines(now));
+            assert_eq!(there, found, "{picked:?} in {now}");
+        }
+        // The change asked about, and its header now.
+        let hunks: [Now<usize>; 7] = [
+            (was, &[8, 9], Some(5)),
+            (moved, &[8, 9], Some(6)),
+            (other, &[1, 2], Some(0)),
+            (joined, &[1, 2], Some(0)),
+            (second, &[1, 2], None),
+            (second, &[8, 9], Some(0)),
+            ("", &[1, 2], None),
+        ];
+        for (now, asked, header) in hunks {
+            let there = hunk_now(&diff_lines(was), asked, &diff_lines(now));
+            assert_eq!(there, header, "{asked:?} in {now}");
+        }
+    }
 
     #[test]
     fn diffs_read_with_line_numbers() {

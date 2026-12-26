@@ -416,11 +416,17 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   stop", the diff's Throw away and Git's questions put right,
   2026-11-26; Plots' question went with Plots, 2026-12-07, question 847). A
   yes reaches only what was asked about (Juanjose, 2026-12-26): the question
-  goes when that changes or another one is asked, as in Git's diff and
-  pane, where a yes also reads Git again first. A question about throwing
-  changes away says which new files it deletes, by name when there is one
+  goes when another one is asked, and Git's Undo, Merge and Rebase when what
+  they are about changes, where a yes also reads Git again first. A question
+  about throwing changes away says which new files it deletes, by name when
+  there is one
   and otherwise how many, a folder's files counted (Juanjose, 2026-12-26):
-  “Throw away the changes to 3 files and delete 2 new files?”. Escape is Cancel for every question, in a row or on a
+  “Throw away the changes to 3 files and delete 2 new files?”. A file that
+  changes while such a question stands is left alone by the yes: what is
+  there is compared with what was asked about just before anything goes, and
+  the question is asked again about what is there now, with a line that says
+  why (Juanjose, 2026-12-26). A diff that asks isn't drawn again until it is
+  answered. Escape is Cancel for every question, in a row or on a
   card, wherever the keyboard is, a text box included (`look::on_escape`;
   Git asked while the commit message kept the keys, 2026-11-26); the
   Files delete and Welcome's sample and Recent deletes took the neutral

@@ -221,8 +221,11 @@ pub enum GitAction {
         files: Vec<String>,
     },
     /// Throws away files' changes not staged; deletes untracked ones.
+    /// `seen` is [`GitDiscardPlan`]'s: when a file has changed since, nothing
+    /// is thrown away and [`GitDone::changed`] says so.
     Discard {
         files: Vec<String>,
+        seen: String,
     },
     /// Stages some lines of a file's changes: `lines` are places among the
     /// lines of `diff`, the text [`GitDiff`] gave (counting from 0). Git
@@ -238,7 +241,9 @@ pub enum GitAction {
         diff: String,
         lines: Vec<usize>,
     },
-    /// Throws away some lines of a file's changes not staged.
+    /// Throws away some lines of a file's changes not staged. Nothing is
+    /// thrown away, and [`GitDone::changed`] says so, once the file's diff
+    /// isn't `diff` any more.
     DiscardLines {
         file: String,
         diff: String,
@@ -356,6 +361,8 @@ pub struct GitDiscardPlan {
     /// The new file, when it is the only one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_file: Option<String>,
+    /// What the files are now, for [`GitAction::Discard`] to find them so.
+    pub seen: String,
 }
 
 /// What [`Call::GitRun`] did.
@@ -364,6 +371,9 @@ pub struct GitDone {
     /// What git said, like "Everything up-to-date".
     #[serde(default)]
     pub output: String,
+    /// Nothing was done, as what it was asked to throw away has changed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub changed: bool,
 }
 
 /// A commit message, as [`Call::GitWriteMessage`] asked.
