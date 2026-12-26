@@ -9,7 +9,7 @@ use nsh_core::geometry::{point, px, size};
 use nsh_core::prelude::*;
 use nsh_core::{EventKind, MountItem, NodeId};
 use nsh_testing::Headless;
-use sandhill_proto::{Known, MeasureFacts, QuickFrom};
+use sandhill_proto::{CompareSpec, Known, MeasureFacts, OneRowIs, QuickFrom};
 
 use super::grid::{Grid, Pos};
 use super::{MeasureUi, spec};
@@ -22,6 +22,8 @@ type Now = (Grid, String, MeasureFacts);
 
 static START: Mutex<Option<(Grid, MeasureFacts)>> = Mutex::new(None);
 static NOW: Mutex<Option<Now>> = Mutex::new(None);
+/// The request a live result is worked out from now, with what is typed.
+static ASKED: Mutex<Option<CompareSpec>> = Mutex::new(None);
 /// The views that hear a press and a drag, the newest last: the table's
 /// layer over its cells is one, which a press on the Mac lands on.
 static LAYERS: Mutex<Vec<NodeId>> = Mutex::new(Vec::new());
@@ -50,7 +52,10 @@ fn ExploreScreen() -> impl IntoElement {
     let seen = wb.clone();
     effect(move || {
         let facts = seen.with_quick(|q| q.card.tables[0].measure.clone());
-        *NOW.lock().unwrap() = Some((ui.grid.get(), ui.typed.get(), facts.flatten().unwrap()));
+        let mut facts = facts.flatten().unwrap();
+        *NOW.lock().unwrap() = Some((ui.grid.get(), ui.typed.get(), facts.clone()));
+        let grid = ui.effective_with(&mut facts);
+        *ASKED.lock().unwrap() = spec::compare_spec("table-1.tsv", &facts, &grid, "0");
     });
     view()
         .size_full()
@@ -205,6 +210,10 @@ fn a_name_and_the_number_after_it_are_undone_one_by_one() {
         reason: "below what the kit measures".into(),
         measure: None,
     });
+    facts.one_row_is = Some(Known {
+        value: OneRowIs::Experiment,
+        from: QuickFrom::Told,
+    });
     facts.control = Some(Known {
         value: "R1881".into(),
         from: QuickFrom::Told,
@@ -222,6 +231,11 @@ fn a_name_and_the_number_after_it_are_undone_one_by_one() {
         as_shown("Vehicle", "");
         press(app, Pos::new(0, 1));
         keys(app, "dmso");
+        // A result worked out before the name is kept has it all too.
+        let asked = ASKED.lock().unwrap().clone().unwrap();
+        assert_eq!(asked.groups, ["dmso", "R1881"]);
+        assert_eq!(asked.control.as_deref(), Some("R1881"));
+        assert_eq!(asked.left_out[0].group, "dmso");
         press(app, Pos::new(4, 1));
         as_shown("dmso", "");
         keys(app, "3.1");

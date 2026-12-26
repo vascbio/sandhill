@@ -364,6 +364,15 @@ impl MeasureUi {
         grid
     }
 
+    /// [`Self::effective`], and in `facts` the name half typed, as it will
+    /// be once it is kept: its values left out, its colour and its place as
+    /// the group compared with.
+    pub fn effective_with(&self, facts: &mut sandhill_proto::MeasureFacts) -> Grid {
+        let grid = self.effective();
+        spec::follow_names(facts, &self.synced.get_untracked(), &grid);
+        grid
+    }
+
     /// Keeps what the box holds in the picked cell: false when nothing
     /// changed. The box empties and waits again.
     pub fn keep(&self) -> bool {

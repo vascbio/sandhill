@@ -1133,7 +1133,7 @@ impl Workbench {
         let kept = self
             .with_quick_untracked(|q| q.card.kept.is_some())
             .unwrap_or(false);
-        let grid = ui.effective();
+        let grid = ui.effective_with(&mut facts);
         let spec = spec::compare_spec(&table.file, &facts, &grid, env!("CARGO_PKG_VERSION"));
         // An explicit run is a revision of its own; a quiet one sends the
         // newest unless a run is out (it is sent when that one is back).
@@ -1271,14 +1271,10 @@ impl Workbench {
             .with_quick_untracked(|q| q.card.tables.iter().find(|t| t.name == name).cloned())
             .flatten()
             .ok_or("the table is gone")?;
-        let facts = table.measure.clone().ok_or("the table has no facts")?;
-        let spec = spec::compare_spec(
-            &table.file,
-            &facts,
-            &ui.effective(),
-            env!("CARGO_PKG_VERSION"),
-        )
-        .ok_or("the table can't be compared yet")?;
+        let mut facts = table.measure.clone().ok_or("the table has no facts")?;
+        let grid = ui.effective_with(&mut facts);
+        let spec = spec::compare_spec(&table.file, &facts, &grid, env!("CARGO_PKG_VERSION"))
+            .ok_or("the table can't be compared yet")?;
         let mut revision = 0;
         ui.live.update(|l| {
             revision = l.revision;
@@ -1309,10 +1305,10 @@ impl Workbench {
         else {
             return;
         };
-        let Some(facts) = table.measure.clone() else {
+        let Some(mut facts) = table.measure.clone() else {
             return;
         };
-        let grid = ui.effective();
+        let grid = ui.effective_with(&mut facts);
         let Some(spec) = spec::compare_spec(&table.file, &facts, &grid, env!("CARGO_PKG_VERSION"))
         else {
             return;

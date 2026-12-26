@@ -751,23 +751,7 @@ fn follow_groups(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) -> bool {
             .take()
             .filter(|k| k.from == QuickFrom::Told);
     }
-    if before.groups.len() == grid.groups.len() {
-        for (old, new) in before.groups.iter().zip(&grid.groups) {
-            if old != new && !old.is_empty() && !new.is_empty() {
-                rename_group(facts, old, new);
-            }
-        }
-    }
-    if before.names.len() == grid.names.len() {
-        for r in 0..grid.rows() {
-            let (old, new) = (before.row_name(r), grid.row_name(r));
-            if old != new {
-                for l in facts.left_out.iter_mut().filter(|l| l.row == old) {
-                    l.row = new.clone();
-                }
-            }
-        }
-    }
+    follow_renamed(facts, before, grid);
     let used = Used::of(facts, grid).names();
     if facts.groups.value != used {
         facts.groups = Known::found(used.clone());
@@ -790,6 +774,43 @@ fn follow_groups(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) -> bool {
         facts.control = guess::control(&used).map(|(g, _)| Known::found(g));
     }
     *facts != was
+}
+
+/// A name half typed over groups side by side: what is left out, compared
+/// with and coloured goes by it already. Nothing is guessed from the text
+/// as far as it goes: the first digits of a number could make the table one
+/// of another kind.
+pub fn follow_names(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) {
+    let other = facts.survival.is_some()
+        || facts.counts.is_some()
+        || facts.xy.is_some()
+        || facts.several.is_some()
+        || facts.two_way.is_some();
+    if !other {
+        let (b, g) = (groups_grid(facts, before), groups_grid(facts, grid));
+        follow_renamed(facts, &b, &g);
+    }
+}
+
+/// The names that changed between `before` and `grid`, in the facts.
+fn follow_renamed(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) {
+    if before.groups.len() == grid.groups.len() {
+        for (old, new) in before.groups.iter().zip(&grid.groups) {
+            if old != new && !old.is_empty() && !new.is_empty() {
+                rename_group(facts, old, new);
+            }
+        }
+    }
+    if before.names.len() == grid.names.len() {
+        for r in 0..grid.rows() {
+            let (old, new) = (before.row_name(r), grid.row_name(r));
+            if old != new {
+                for l in facts.left_out.iter_mut().filter(|l| l.row == old) {
+                    l.row = new.clone();
+                }
+            }
+        }
+    }
 }
 
 /// A group renamed from `old` to `new` in the facts that name it.
