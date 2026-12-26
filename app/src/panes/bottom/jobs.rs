@@ -504,14 +504,9 @@ fn job_row(wb: &Workbench, row: ReadSignal<TerminalInfo>) -> AnyElement {
                         .text_size(move || px(look::small())),
                 )
                 .child(button("Cancel", false).on_press(move || cancel.set(None)))
-                .child(
-                    // Where the Stop or Remove that asked was pressed.
-                    crate::window::danger_button(verb).on_press(
-                        crate::window::not_by_double_click(move || {
-                            wb.bottom.jobs.act(&wb, confirm.clone())
-                        }),
-                    ),
-                );
+                .child(crate::window::danger_button(verb, move || {
+                    wb.bottom.jobs.act(&wb, confirm.clone())
+                }));
         }
 
         let start = job.started_ms.max(job.created_ms);

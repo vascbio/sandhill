@@ -1396,32 +1396,29 @@ pub(crate) fn figures(wb: &Workbench) -> Option<View> {
                     widgets::button("Cancel", None, Kind::Plain, Size::Row)
                         .on_press(move || state.update(|work| work.removing = None)),
                 )
-                .child(
-                    widgets::button("Remove", None, Kind::Danger, Size::Row).on_press(move || {
-                        let (Some(daemon), Some(project)) =
-                            (remove.daemon(), remove.project_path())
-                        else {
-                            return;
-                        };
-                        let remove = remove.clone();
-                        let call = daemon.call::<()>(Call::GuideReportRemove {
-                            project,
-                            file: file.clone(),
-                        });
-                        state.update(|work| work.removing = None);
-                        remove.clone().task(async move {
-                            match call.await {
-                                Ok(()) => {
-                                    remove.guided_report_outdated();
-                                    load_figures(&remove);
-                                }
-                                Err(err) => remove
-                                    .notice
-                                    .problem(format!("Could not remove the figure: {err:#}")),
+                .child(widgets::red_button("Remove", Size::Row, true, move || {
+                    let (Some(daemon), Some(project)) = (remove.daemon(), remove.project_path())
+                    else {
+                        return;
+                    };
+                    let remove = remove.clone();
+                    let call = daemon.call::<()>(Call::GuideReportRemove {
+                        project,
+                        file: file.clone(),
+                    });
+                    state.update(|work| work.removing = None);
+                    remove.clone().task(async move {
+                        match call.await {
+                            Ok(()) => {
+                                remove.guided_report_outdated();
+                                load_figures(&remove);
                             }
-                        });
-                    }),
-                );
+                            Err(err) => remove
+                                .notice
+                                .problem(format!("Could not remove the figure: {err:#}")),
+                        }
+                    });
+                }));
         } else {
             row = row.child(t(figure.caption).flex_1());
             if !figure.stale.is_empty() {

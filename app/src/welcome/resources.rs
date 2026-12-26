@@ -1240,13 +1240,12 @@ fn actions(w: &Welcome, r: &Resources) -> View {
     ];
     if force_available {
         let force_r = r.clone();
-        stop_buttons.push(
-            widgets::enabled(
-                widgets::button("Force Stop…", None, Kind::Danger, Size::Card),
-                !busy,
-            )
-            .on_press(move || force_r.request(Action::Force)),
-        );
+        stop_buttons.push(widgets::red_button(
+            "Force Stop…",
+            Size::Card,
+            !busy,
+            move || force_r.request(Action::Force),
+        ));
     }
     column = column.child(row(
         "Stop background work",
@@ -1411,9 +1410,7 @@ fn question_card(
         widgets::button("Cancel", None, Kind::Plain, Size::Card)
             .test_id("resources-confirm-cancel")
             .on_press(cancel),
-        widgets::button(verb, None, Kind::Danger, Size::Card)
-            .test_id("resources-confirm-go")
-            .on_press(go),
+        widgets::red_button(verb, Size::Card, true, go).test_id("resources-confirm-go"),
     ]))
 }
 

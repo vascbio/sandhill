@@ -66,6 +66,8 @@ its date.
 - Use Sandhill's Button for labelled actions (`window::button` in the main
   window and `welcome::widgets::button` in Welcome). For a destructive
   action on one item, ask “Verb name?” in its row, with Cancel before the red verb button.
+  The second click of a double click never lands on a red button: make one with
+  `widgets::red_button` or `window::danger_button`, which see to it.
   The row keeps its height, one line says what will happen, and Escape is Cancel.
   Keep a card for actions that affect a whole file, project or the app.
   Cards use the floating surface; one that stops the window dims what is behind it a little.

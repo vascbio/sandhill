@@ -257,6 +257,23 @@ pub fn click(app: &mut nsh_testing::Headless, selector: &str) {
     app.press_at(selector, point(px(across), px(2.0))).unwrap();
 }
 
+/// The second click of a double click, on `selector`, which has come where
+/// the first one was. The test tool can't make one: it counts anew on every
+/// button, the Mac by the place alone.
+#[track_caller]
+pub fn second_click(app: &mut nsh_testing::Headless, selector: &str) {
+    let button = app.screen().id(selector).unwrap();
+    app.engine().control().dispatch_event(
+        button,
+        nsh_core::EventKind::Press,
+        nsh_core::EventPayload::Press(nsh_core::PressEvent {
+            clicks: 2,
+            ..Default::default()
+        }),
+    );
+    app.settle();
+}
+
 /// Opens a project from Welcome, where Sandhill starts, using the folder
 /// picker and File → Open Folder… (⌘O).
 pub fn open_project(app: &mut nsh_testing::Headless, project: &Path, wait: Duration) {

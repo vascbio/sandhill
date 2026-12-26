@@ -7,7 +7,7 @@ use sandhill_proto::{Call, FileText, GitAction};
 use super::logic::{branch_name, split_path, too_big};
 use super::{GitAsk, GitPrompt, accent_soft, act, card_button, credential_note, field};
 use crate::look::{self, palette};
-use crate::welcome::widgets::Kind;
+use crate::welcome::widgets::{Kind, Size, red_button};
 use crate::workbench::Workbench;
 
 /// Answers the big-file question: ignore it (adds it to .gitignore),
@@ -292,6 +292,14 @@ fn card(title: String, detail: Option<String>, row: View) -> View {
         .child(row)
 }
 
+/// What a question's button is: it removes something, is the main answer, or
+/// another one.
+enum Verb {
+    Red,
+    Main,
+    Other,
+}
+
 /// The question asked, when there is one.
 pub(super) fn ask_card(wb: &Workbench) -> AnyElement {
     let wb = wb.clone();
@@ -301,7 +309,7 @@ pub(super) fn ask_card(wb: &Workbench) -> AnyElement {
         let status = wb.git.status.get_untracked().unwrap_or_default();
         let into = status.branch.clone().unwrap_or_else(|| "HEAD".into());
         let has_remote = !status.remotes.is_empty();
-        let (title, detail, buttons): (String, String, Vec<(&'static str, &'static str, Kind)>) =
+        let (title, detail, buttons): (String, String, Vec<(&'static str, &'static str, Verb)>) =
             match &ask {
                 GitAsk::Discard(files, fresh) => {
                     let name = if files.len() == 1 {
@@ -313,13 +321,13 @@ pub(super) fn ask_card(wb: &Workbench) -> AnyElement {
                         (
                             format!("Delete {name}?"),
                             "It isn't in Git, so it can't be brought back.".into(),
-                            vec![("delete", "Delete", Kind::Danger)],
+                            vec![("delete", "Delete", Verb::Red)],
                         )
                     } else {
                         (
                             format!("Throw away the changes to {name}?"),
                             "Staged changes stay. This can't be undone.".into(),
-                            vec![("discard", "Throw away", Kind::Danger)],
+                            vec![("discard", "Throw away", Verb::Red)],
                         )
                     }
                 }
@@ -334,7 +342,7 @@ pub(super) fn ask_card(wb: &Workbench) -> AnyElement {
                     } else {
                         "Its changes stay staged, so you can commit them again.".into()
                     },
-                    vec![("undo", "Undo", Kind::Primary)],
+                    vec![("undo", "Undo", Verb::Main)],
                 ),
                 GitAsk::Big(file, ..) => (
                     format!(
@@ -347,8 +355,8 @@ pub(super) fn ask_card(wb: &Workbench) -> AnyElement {
                         too_big(file.size.unwrap_or(0))
                     ),
                     vec![
-                        ("ignore", "Ignore it", Kind::Primary),
-                        ("stage", "Stage anyway", Kind::Plain),
+                        ("ignore", "Ignore it", Verb::Main),
+                        ("stage", "Stage anyway", Verb::Other),
                     ],
                 ),
                 GitAsk::Merge(branch) => (
@@ -356,14 +364,14 @@ pub(super) fn ask_card(wb: &Workbench) -> AnyElement {
                     format!(
                         "Its commits join {into}. Where both changed the same lines, the files are marked ! to settle: edit them, or keep Mine or take Theirs, then commit."
                     ),
-                    vec![("merge", "Merge", Kind::Primary)],
+                    vec![("merge", "Merge", Verb::Main)],
                 ),
                 GitAsk::Rebase(branch) => (
                     format!("Rebase {into} onto {branch}?"),
                     format!(
                         "{into}'s own commits are made again on top of {branch}, for a straight history. Where both changed the same lines, it stops with the files marked ! to settle, stage, then Continue."
                     ),
-                    vec![("rebase", "Rebase", Kind::Primary)],
+                    vec![("rebase", "Rebase", Verb::Main)],
                 ),
                 GitAsk::Tag(name) => (
                     format!("Tag {name}"),
@@ -373,9 +381,9 @@ pub(super) fn ask_card(wb: &Workbench) -> AnyElement {
                         String::new()
                     },
                     if has_remote {
-                        vec![("delete", "Delete", Kind::Danger), ("push", "Push", Kind::Primary)]
+                        vec![("delete", "Delete", Verb::Red), ("push", "Push", Verb::Main)]
                     } else {
-                        vec![("delete", "Delete", Kind::Danger)]
+                        vec![("delete", "Delete", Verb::Red)]
                     },
                 ),
             };
@@ -395,12 +403,16 @@ pub(super) fn ask_card(wb: &Workbench) -> AnyElement {
                     .test_id("git-ask-cancel")
                     .on_press(move || answer(&w, "cancel")),
             );
-        for (choice, label, kind) in buttons {
+        for (choice, label, verb) in buttons {
             let w = wb.clone();
+            let act = move || answer(&w, choice);
             row = row.child(
-                card_button(label, kind)
-                    .test_id(&format!("git-ask-{choice}"))
-                    .on_press(move || answer(&w, choice)),
+                match verb {
+                    Verb::Red => red_button(label, Size::Card, true, act),
+                    Verb::Main => card_button(label, Kind::Primary).on_press(act),
+                    Verb::Other => card_button(label, Kind::Plain).on_press(act),
+                }
+                .test_id(&format!("git-ask-{choice}")),
             );
         }
         Some(card(title, Some(detail), row))

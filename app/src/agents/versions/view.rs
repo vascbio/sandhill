@@ -970,9 +970,10 @@ fn remove_question(wb: &Workbench, s: &Shown, sides: &Sides) -> View {
                         .on_press(move || v.removing.set(false)),
                 )
                 .child(
-                    widgets::button("Remove", None, Kind::Danger, Size::Row)
-                        .test_id("agent-versions-remove-confirm")
-                        .on_press(move || workbench.agents.remove_version(&workbench, &id)),
+                    widgets::red_button("Remove", Size::Row, true, move || {
+                        workbench.agents.remove_version(&workbench, &id)
+                    })
+                    .test_id("agent-versions-remove-confirm"),
                 ),
         )
 }

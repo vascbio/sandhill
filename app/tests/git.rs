@@ -160,6 +160,21 @@ fn start_a_repository_stage_commit_and_see_the_history() {
     app.press("id:diff-close").unwrap();
     app.wait_for_gone("id:diff-tab", long).unwrap();
 
+    // Delete, for a file that isn't in Git: a double click on its button asks
+    // and deletes nothing. One press on the red button deletes it at once.
+    let notes = project.join("notes.md");
+    app.wait_for_gone("id:git-file-u-analysis.R", long).unwrap();
+    app.press("id:git-discard-0").unwrap();
+    app.wait_for_within("text:Delete notes.md?", long).unwrap();
+    support::second_click(&mut app, "id:git-ask-delete");
+    assert!(
+        app.shows("Delete notes.md?") && notes.is_file(),
+        "a double click deleted the file"
+    );
+    app.press("id:git-ask-delete").unwrap();
+    app.wait_until("the file deleted", long, |_| !notes.exists())
+        .unwrap();
+
     drop(app);
     let _ = serve.kill();
     let _ = serve.wait();

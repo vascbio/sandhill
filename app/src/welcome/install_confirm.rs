@@ -257,12 +257,11 @@ pub(crate) fn command_or_refusal(
 fn buttons(action: PackageAction, can_run: bool, a: &Actions) -> View {
     let mut row = vec![small_button("Cancel", Kind::Plain, a.cancel.clone())];
     if can_run {
-        let kind = if action == PackageAction::Remove {
-            Kind::Danger
-        } else {
-            Kind::Primary
-        };
-        row.push(small_button(verb(action), kind, a.run.clone()).test_id("install-run"));
+        let (red, run) = (action == PackageAction::Remove, a.run.clone());
+        row.push(
+            widgets::verb_button(verb(action), red, Size::Card, true, move || run())
+                .test_id("install-run"),
+        );
     }
     widgets::dialog_buttons(row)
 }

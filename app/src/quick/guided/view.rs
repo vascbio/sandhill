@@ -28,7 +28,7 @@ use crate::look::{self, Palette};
 use crate::quick::pathways::enrich_runs;
 use crate::quick::single_cell::{self as sc, ScGuide};
 use crate::quick::view::{
-    GUIDE_FOLD, GUIDE_FORM_FIELD, field, gp, line, small_button, stop_button,
+    GUIDE_FOLD, GUIDE_FORM_FIELD, field, gp, line, red_button, small_button, stop_button,
 };
 use crate::quick::{Item, Quick, SHEET_READING, groups_problem};
 use crate::welcome::widgets::{self, Kind, Size};
@@ -3135,10 +3135,8 @@ fn saved_signal_figures(s: &Shown, step: &GuidedStep) -> Option<View> {
                         .test_id(&format!("signal-figure-remove-cancel-{file}")),
                     )
                     .child(
-                        small_button("Remove", Kind::Danger, true, move || {
-                            remove.guided_remove_view(&gone)
-                        })
-                        .test_id(&format!("signal-figure-remove-{file}")),
+                        red_button("Remove", true, move || remove.guided_remove_view(&gone))
+                            .test_id(&format!("signal-figure-remove-{file}")),
                     ),
             );
         } else {
@@ -4484,8 +4482,7 @@ fn running_footer(wb: &Workbench, line: String, running: FooterRunning) -> View 
     if running.stop {
         let wb = wb.clone();
         bar = bar.child(
-            stop_button("Stop", Kind::Plain, true, move || wb.guided_stop_ask(true))
-                .test_id("guided-stop"),
+            stop_button("Stop", true, move || wb.guided_stop_ask(true)).test_id("guided-stop"),
         );
     }
     bar
@@ -4514,10 +4511,7 @@ fn stop_row(wb: &Workbench, question: String) -> View {
             })
             .test_id("guided-stop-cancel"),
         )
-        .child(
-            stop_button("Stop", Kind::Danger, true, move || stop.guided_stop())
-                .test_id("guided-stop-confirm"),
-        )
+        .child(red_button("Stop", true, move || stop.guided_stop()).test_id("guided-stop-confirm"))
 }
 
 /// One line of the footer's words, in its text.

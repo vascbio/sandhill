@@ -411,7 +411,8 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   a row (Juanjose, 2026-11-15, and the shared rules): the row keeps its
   height and gets the light neutral tint, one short line says what will
   happen, then Cancel and the verb, red only when it removes or stops
-  something; Escape is Cancel (Jobs, Usage, Kernels' "didn't
+  something, and never by the second click of a double click
+  (`docs/decisions/window.md`); Escape is Cancel (Jobs, Usage, Kernels' "didn't
   stop", the diff's Throw away and Git's questions put right,
   2026-11-26; Plots' question went with Plots, 2026-12-07, question 847). Escape is Cancel for every question, in a row or on a
   card, wherever the keyboard is, a text box included (`look::on_escape`;

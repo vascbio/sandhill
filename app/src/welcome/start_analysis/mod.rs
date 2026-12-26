@@ -1210,13 +1210,12 @@ fn files(w: &Welcome, page: View) -> View {
                         true,
                         move || s.removing_sample.set(None),
                     ))
-                    .child(button(
-                        "Remove",
-                        &format!("analysis-confirm-remove-{ix}"),
-                        Kind::Danger,
-                        true,
-                        move || s.remove_sample(ix),
-                    ))
+                    .child(
+                        widgets::red_button("Remove", Size::Card, true, move || {
+                            s.remove_sample(ix)
+                        })
+                        .test_id(&format!("analysis-confirm-remove-{ix}")),
+                    )
             } else {
                 line.child(button(
                     "Remove",

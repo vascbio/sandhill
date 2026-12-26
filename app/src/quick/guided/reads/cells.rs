@@ -12,7 +12,7 @@ use super::{ReadsGuide, words};
 use crate::look;
 use crate::quick::guided::view::{column, row};
 use crate::quick::single_cell::python::download::decimal_size;
-use crate::quick::view::small_button;
+use crate::quick::view::{red_button, small_button};
 use crate::welcome::widgets::Kind;
 
 pub(super) const READS: &str = "Check that each library has read 1 and read 2. Sandhill joins lanes and runs with the same library name. Give libraries from the same sample the same sample name. Sandhill counts each library separately, then joins their cells.";
@@ -220,7 +220,7 @@ pub(super) fn failures(guide: &ReadsGuide, mac: bool, send: &Rc<dyn Fn(Fix)>) ->
     if state.temporary_bytes > 0 {
         found = true;
         body = if let Some(cleanup) = &guide.cleanup {
-            let send_escape = send.clone();
+            let (send_escape, clean) = (send.clone(), send.clone());
             look::on_escape(move || send_escape(Fix::CancelCleanup));
             body.child(
                 row()
@@ -235,12 +235,10 @@ pub(super) fn failures(guide: &ReadsGuide, mac: bool, send: &Rc<dyn Fn(Fix)>) ->
                         true,
                         Kind::Plain,
                     ))
-                    .child(action(
+                    .child(red_button(
                         "Clean Up",
-                        Fix::Clean,
-                        send,
                         cleanup.review.is_some() && !guide.sending,
-                        Kind::Danger,
+                        move || clean(Fix::Clean),
                     )),
             )
         } else {

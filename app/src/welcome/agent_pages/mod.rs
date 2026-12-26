@@ -185,9 +185,6 @@ fn button(label: &str, action: impl Fn() + 'static) -> View {
 fn primary(label: &str, action: impl Fn() + 'static) -> View {
     widgets::button(label, None, Kind::Primary, Size::Card).on_press(action)
 }
-fn danger(label: &str, action: impl Fn() + 'static) -> View {
-    widgets::button(label, None, Kind::Danger, Size::Row).on_press(action)
-}
 
 fn inline_confirm(
     label: String,
@@ -215,9 +212,11 @@ fn confirm_row(
         .flex_wrap()
         .child(muted(label).flex_1())
         .child(button("Cancel", move || cancel()))
-        .child(if destructive {
-            danger(verb, confirm)
-        } else {
-            widgets::button(verb, None, Kind::Primary, Size::Row).on_press(confirm)
-        })
+        .child(widgets::verb_button(
+            verb,
+            destructive,
+            Size::Row,
+            true,
+            confirm,
+        ))
 }

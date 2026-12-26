@@ -29,7 +29,7 @@ use serde_json::Value;
 use crate::icons::{icon, picture};
 use crate::look::{self, palette};
 use crate::panes::import::session_label;
-use crate::welcome::widgets::{Kind, Size, button};
+use crate::welcome::widgets::{Kind, Size, button, red_button};
 use crate::workbench::{Session, Workbench};
 
 /// How often the device's memory is looked at while the window is open.
@@ -437,11 +437,7 @@ fn ask_row(
                 .test_id(ids.0)
                 .on_press(no),
         )
-        .child(
-            button(labels.1, None, Kind::Danger, Size::Row)
-                .test_id(ids.1)
-                .on_press(yes),
-        )
+        .child(red_button(labels.1, Size::Row, true, yes).test_id(ids.1))
 }
 
 /// The device's running kernels, in the device capsule's menu under its

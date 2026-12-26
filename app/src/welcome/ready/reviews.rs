@@ -405,13 +405,10 @@ pub(super) fn environment(review: &Review<EnvActionPlan>, name: &str, a: &Action
     ));
     let mut buttons = vec![small_button("Cancel", Kind::Plain, a.cancel.clone())];
     if plan.refused.is_none() && !plan.command.is_empty() {
+        let run = a.run.clone();
         buttons.push(
-            small_button(
-                verb,
-                if delete { Kind::Danger } else { Kind::Primary },
-                a.run.clone(),
-            )
-            .test_id("install-run"),
+            widgets::verb_button(verb, delete, Size::Card, true, move || run())
+                .test_id("install-run"),
         );
     }
     b.child(widgets::dialog_buttons(buttons))

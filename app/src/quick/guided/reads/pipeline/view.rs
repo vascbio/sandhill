@@ -1544,13 +1544,8 @@ pub(crate) fn ask_row(
                 .test_id("pipeline-ask-cancel"),
         )
         .child(
-            small_button(
-                verb,
-                if danger { Kind::Danger } else { Kind::Primary },
-                true,
-                act(confirm),
-            )
-            .test_id("pipeline-ask-confirm"),
+            widgets::verb_button(verb, danger, widgets::Size::Row, true, act(confirm))
+                .test_id("pipeline-ask-confirm"),
         )
 }
 
@@ -2230,8 +2225,7 @@ pub fn footer(page: &PipelinePage, a: &PipelineActions) -> View {
                 },
                 vec![
                     log(),
-                    stop_button("Stop", Kind::Plain, !guide.sending, act(&a.stop_ask))
-                        .test_id("pipeline-stop"),
+                    stop_button("Stop", !guide.sending, act(&a.stop_ask)).test_id("pipeline-stop"),
                 ],
             )
         }

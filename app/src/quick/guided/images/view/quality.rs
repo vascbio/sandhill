@@ -17,7 +17,7 @@ use super::{
 use crate::look;
 use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, tick, title};
 use crate::quick::guided::view::{bold, column, prose, row, t};
-use crate::quick::view::{field, gp, line, small_button};
+use crate::quick::view::{field, gp, line, red_button, small_button};
 use crate::welcome::widgets::Kind;
 
 /// The first three steps are confirmed.
@@ -363,7 +363,7 @@ pub(super) fn leave_out_row(
                 .test_id("quality-leave-out-cancel"),
         )
         .child(
-            small_button("Leave Out", Kind::Danger, true, move || {
+            red_button("Leave Out", true, move || {
                 leave(id.clone(), reason.get_untracked())
             })
             .test_id("quality-leave-out-confirm"),

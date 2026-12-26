@@ -53,16 +53,22 @@ pub(crate) fn small_button(label: &str, kind: Kind, on: bool, act: impl Fn() + '
     }
 }
 
-/// [`small_button`] for a Stop, which comes where Run (or the Stop that
-/// asks) was just pressed: a double click there doesn't reach it.
-pub(crate) fn stop_button(label: &str, kind: Kind, on: bool, act: impl Fn() + 'static) -> View {
+/// [`small_button`] for a Stop, which comes where Run was just pressed: a
+/// double click there doesn't reach it.
+pub(crate) fn stop_button(label: &str, on: bool, act: impl Fn() + 'static) -> View {
     let press = crate::window::not_by_double_click(act);
-    let b = widgets::button(label, None, kind, Size::Row);
+    let b = widgets::button(label, None, Kind::Plain, Size::Row);
     if on {
         b.on_press(press)
     } else {
         widgets::enabled(b, false)
     }
+}
+
+/// [`small_button`], red: what removes or stops something
+/// (`widgets::red_button`).
+pub(crate) fn red_button(label: &str, on: bool, act: impl Fn() + 'static) -> View {
+    widgets::red_button(label, Size::Row, on, act)
 }
 
 /// A section's heading in the Guide.
@@ -804,10 +810,7 @@ mod tests {
         view()
             .child(dynamic(move || {
                 view().flex_row().justify_end().child(if running.get() {
-                    stop_button("Stop", Kind::Plain, true, move || {
-                        stopped.update(|n| *n += 1)
-                    })
-                    .test_id("stop")
+                    stop_button("Stop", true, move || stopped.update(|n| *n += 1)).test_id("stop")
                 } else {
                     small_button("Run", Kind::Primary, true, move || {
                         started.update(|n| *n += 1);

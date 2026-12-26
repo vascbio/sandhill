@@ -471,9 +471,10 @@ fn delete_confirm(w: &Welcome, host: &str, path: &str) -> Option<View> {
                     .on_press(move || cancel.deleting.set(None)),
             )
             .child(
-                widgets::button("Delete", None, Kind::Danger, Size::Card)
-                    .test_id("project-delete")
-                    .on_press(move || delete.delete_project(host.clone(), path.clone())),
+                widgets::red_button("Delete", Size::Card, true, move || {
+                    delete.delete_project(host.clone(), path.clone())
+                })
+                .test_id("project-delete"),
             ),
     )
 }

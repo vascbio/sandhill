@@ -222,7 +222,7 @@ pub(super) fn transfer_view(
         let act = act.clone();
         let press = move || act(action);
         match action {
-            TransferAction::Stop => stop_button(label, kind, enabled, press),
+            TransferAction::Stop => stop_button(label, enabled, press),
             _ => small_button(label, kind, enabled, press),
         }
     };

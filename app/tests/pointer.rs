@@ -40,11 +40,7 @@ fn Controls() -> impl IntoElement {
                 .test_id("primary")
                 .on_press(|| {}),
         )
-        .child(
-            sandhill::window::danger_button("Stop")
-                .test_id("red")
-                .on_press(|| {}),
-        )
+        .child(sandhill::window::danger_button("Stop", || {}).test_id("red"))
         .child(
             widgets::button("Continue", None, Kind::Plain, Size::Card)
                 .test_id("welcome")

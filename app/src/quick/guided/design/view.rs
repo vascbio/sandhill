@@ -17,7 +17,7 @@ use super::{DesignGuide, EXPLANATION, EXPLANATION_ATAC, sheet_file, skipped_page
 use crate::icons::icon;
 use crate::look;
 use crate::quick::guided::copying::{copied, copies, typed};
-use crate::quick::view::{FACT_LABEL, field, gp, heading, line, pill, small_button};
+use crate::quick::view::{FACT_LABEL, field, gp, heading, line, pill, red_button, small_button};
 use crate::welcome::widgets::{self, Kind};
 use crate::workbench::Workbench;
 
@@ -465,10 +465,8 @@ pub(super) fn groups_table(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> Vie
                         .test_id(&format!("design-remove-cancel-{}", ix + 1)),
                     )
                     .child(
-                        small_button("Remove", Kind::Danger, true, move || {
-                            remove.design_remove_group(ix)
-                        })
-                        .test_id(&format!("design-remove-{}", ix + 1)),
+                        red_button("Remove", true, move || remove.design_remove_group(ix))
+                            .test_id(&format!("design-remove-{}", ix + 1)),
                     ),
             );
             continue;

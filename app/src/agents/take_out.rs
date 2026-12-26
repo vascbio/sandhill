@@ -1077,12 +1077,10 @@ pub(crate) fn question(wb: &Workbench, asked: TakeOut) -> View {
                     .on_press(move || cancel.take_out.set(None)),
                 !working,
             ))
-            .child(widgets::enabled(
-                widgets::button(verb, None, Kind::Danger, Size::Row)
-                    .test_id("agent-take-out-confirm")
-                    .on_press(move || confirm(&confirm_wb)),
-                !working,
-            )),
+            .child(
+                widgets::red_button(verb, Size::Row, !working, move || confirm(&confirm_wb))
+                    .test_id("agent-take-out-confirm"),
+            ),
     )
 }
 

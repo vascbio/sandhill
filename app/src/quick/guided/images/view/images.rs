@@ -18,7 +18,7 @@ use crate::quick::guided::copying::{typed, yes_no};
 use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, tick, title};
 use crate::quick::guided::view::{bold, column, prose, row, t};
 use crate::quick::single_cell::python::download::decimal_size;
-use crate::quick::view::{field, gp, line, pill, small_button};
+use crate::quick::view::{field, gp, line, pill, red_button, small_button};
 use crate::welcome::widgets::Kind;
 
 /// Where Your images is.
@@ -928,7 +928,7 @@ fn copies_card(page: &Page, a: &Actions) -> View {
                             .test_id("images-delete-cancel"),
                     )
                     .child(
-                        small_button("Delete", Kind::Danger, true, move || delete())
+                        red_button("Delete", true, move || delete())
                             .test_id("images-delete-confirm"),
                     ),
             );

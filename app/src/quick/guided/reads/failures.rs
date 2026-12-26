@@ -22,7 +22,7 @@ use crate::quick::guided::listed;
 use crate::quick::guided::view::{GUIDE_CARD_WIDTH, column, row, t};
 use crate::quick::single_cell::python::download::decimal_size;
 use crate::quick::view::{gp, line, small_button};
-use crate::welcome::widgets::Kind;
+use crate::welcome::widgets::{self, Kind};
 
 /// A failure's way forward, as a button beside it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -517,13 +517,8 @@ pub fn ask_inline(
             small_button("Cancel", Kind::Plain, true, act(cancel)).test_id(&format!("{id}-cancel")),
         )
         .child(
-            small_button(
-                verb,
-                if danger { Kind::Danger } else { Kind::Primary },
-                true,
-                act(confirm),
-            )
-            .test_id(&format!("{id}-confirm")),
+            widgets::verb_button(verb, danger, widgets::Size::Row, true, act(confirm))
+                .test_id(&format!("{id}-confirm")),
         )
 }
 

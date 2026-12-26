@@ -801,12 +801,10 @@ fn replace_row(d: &FolderDialog, save: &SaveFile, entry: Entry) -> View {
         )
         .child(dynamic(move || {
             let (d, save, entry) = (replace.0.clone(), replace.1.clone(), entry.clone());
-            widgets::enabled(
-                widgets::button("Replace", None, Kind::Danger, Size::Row),
-                !writing.get(),
-            )
+            widgets::red_button("Replace", Size::Row, !writing.get(), move || {
+                d.replace_file(&save, &entry)
+            })
             .test_id("chooser-replace")
-            .on_press(move || d.replace_file(&save, &entry))
         }))
 }
 

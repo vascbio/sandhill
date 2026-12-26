@@ -412,12 +412,10 @@ fn ask_row(
                 .on_press(move || cancel.ask_remove(&h1, None)),
         )
         .child(
-            widgets::enabled(
-                widgets::button("Remove", None, Kind::Danger, Size::Card),
-                !busy,
-            )
-            .test_id("footprint-reads-remove")
-            .on_press(move || remove.remove(h3.clone(), item.clone())),
+            widgets::red_button("Remove", Size::Card, !busy, move || {
+                remove.remove(h3.clone(), item.clone())
+            })
+            .test_id("footprint-reads-remove"),
         )
         .into_element()
 }

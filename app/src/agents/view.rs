@@ -319,10 +319,9 @@ fn chat_actions(wb: &Workbench, c: Option<Conversation>) -> AnyElement {
             .child(
                 row()
                     .child(button("Cancel", move || confirm.set(false)))
-                    .child(
-                        widgets::button("Remove", None, Kind::Danger, Size::Row)
-                            .on_press(move || change_conversation(&workbench, &info, None, true)),
-                    ),
+                    .child(widgets::red_button("Remove", Size::Row, true, move || {
+                        change_conversation(&workbench, &info, None, true)
+                    })),
             )
             .into_element();
     }

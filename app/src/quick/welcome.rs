@@ -590,10 +590,9 @@ pub fn recent(w: &Welcome) -> Option<View> {
                         widgets::button("Cancel", None, Kind::Plain, Size::Row)
                             .on_press(move || e.deleting.set(None)),
                     )
-                    .child(
-                        widgets::button("Delete", None, Kind::Danger, Size::Row)
-                            .on_press(move || delete(&yes, delete_path.clone())),
-                    ),
+                    .child(widgets::red_button("Delete", Size::Row, true, move || {
+                        delete(&yes, delete_path.clone())
+                    })),
             );
         } else if actions.as_deref() == Some(&path) {
             let (reveal, project, forget, ask) =

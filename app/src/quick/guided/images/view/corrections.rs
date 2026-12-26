@@ -23,7 +23,7 @@ use super::{Actions, Mark, Page, WIDE, cell, mark_line, muted, number_cell, swat
 use crate::look;
 use crate::quick::guided::reads::view::{ok_line, scrolling_table, table_box, table_row};
 use crate::quick::guided::view::{bold, column, row, t};
-use crate::quick::view::{gp, line, pill, small_button};
+use crate::quick::view::{gp, line, pill, red_button, small_button};
 use crate::welcome::widgets::Kind;
 
 /// The corrections asked for so far.
@@ -428,10 +428,7 @@ pub fn undo_row(page: &Page, a: &Actions, c: Correction) -> View {
             small_button("Cancel", Kind::Plain, true, move || cancel())
                 .test_id("quality-undo-cancel"),
         )
-        .child(
-            small_button("Undo", Kind::Danger, true, move || undo())
-                .test_id("quality-undo-confirm"),
-        )
+        .child(red_button("Undo", true, move || undo()).test_id("quality-undo-confirm"))
 }
 
 /// The note once corrected: what went out of date and what stayed.

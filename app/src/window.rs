@@ -2303,8 +2303,10 @@ pub fn button(label: &str, primary: bool) -> View {
 /// The red verb of a question asked in a row (the shared rules: Cancel,
 /// then the verb, red only when it removes or stops something): white on
 /// the red buttons' own deeper red in both appearances (`look::danger_fill`).
-pub fn danger_button(label: &str) -> View {
-    labelled(None, label, look::ButtonKind::Danger)
+/// Made with what it does, as a double click that began before it came does
+/// nothing (`welcome::widgets::red_button`).
+pub fn danger_button(label: &str, act: impl Fn() + 'static) -> View {
+    labelled(None, label, look::ButtonKind::Danger).on_press(not_by_double_click(act))
 }
 
 /// [`button`] led by an icon (a kernel's language, a file's kind).
@@ -2377,6 +2379,36 @@ pub(crate) mod double_click_tests {
     use nsh_engine::EngineConfig;
     use nsh_testing::Headless;
 
+    /// `C` drawn, once it shows `first`.
+    pub(crate) fn start<C: nsh_core::element::Component>(first: &str) -> Headless
+    where
+        C::Props: Default,
+    {
+        let mut config = EngineConfig::new(nsh_testing::windowed_root::<C>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(400.0), px(200.0));
+        config.clock = nsh_core::time::Clock::manual(SystemTime::now());
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for_within(first, Duration::from_secs(10)).unwrap();
+        app.pause_clock().unwrap();
+        app
+    }
+
+    /// A press on `selector` that the Mac counted as `clicks` in a row (0:
+    /// the keyboard's). The test tool counts anew on every button.
+    pub(crate) fn click_counted(app: &mut Headless, selector: &str, clicks: u32) {
+        let button = app.screen().id(selector).unwrap();
+        app.engine().control().dispatch_event(
+            button,
+            nsh_core::EventKind::Press,
+            nsh_core::EventPayload::Press(nsh_core::PressEvent {
+                clicks,
+                ..Default::default()
+            }),
+        );
+        app.settle();
+    }
+
     /// `C` shows the button `start`, then `stop` in its place, and says
     /// "started N, stopped N".
     pub(crate) fn stops_only_when_meant<C: nsh_core::element::Component>(
@@ -2386,13 +2418,7 @@ pub(crate) mod double_click_tests {
     where
         C::Props: Default,
     {
-        let mut config = EngineConfig::new(nsh_testing::windowed_root::<C>());
-        config.environment.os = nsh_core::platform::Os::MacOs;
-        config.viewport = nsh_core::geometry::size(px(400.0), px(200.0));
-        config.clock = nsh_core::time::Clock::manual(SystemTime::now());
-        let mut app = Headless::start(config).unwrap();
-        app.wait_for_within(start, Duration::from_secs(10)).unwrap();
-        app.pause_clock().unwrap();
+        let mut app = self::start::<C>(start);
         app.press(start).unwrap();
         said(&app, "started 1, stopped 0");
         app.press(stop).unwrap();

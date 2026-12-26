@@ -26,7 +26,7 @@ use crate::quick::guided::reads::view::{
 };
 use crate::quick::guided::view::{bold, column, look_at_note, prose, row, t};
 use crate::quick::single_cell::python::download::decimal_size;
-use crate::quick::view::{field, gp, line, pill, small_button, stop_button};
+use crate::quick::view::{field, gp, line, pill, red_button, small_button, stop_button};
 use crate::welcome::widgets::Kind;
 
 /// What the step makes (`FIND_MAKES`).
@@ -507,7 +507,7 @@ fn failure_card(page: &Page, a: &Actions, f: &Failure, progress: Option<&CellPro
                             v = v.child(muted(last));
                         }
                         vec![
-                            stop_button("Stop Download", Kind::Plain, !*stopping, move || stop())
+                            stop_button("Stop Download", !*stopping, move || stop())
                                 .test_id("find-send-stop"),
                         ]
                     }
@@ -527,7 +527,7 @@ fn failure_card(page: &Page, a: &Actions, f: &Failure, progress: Option<&CellPro
                             false,
                         ));
                         vec![
-                            stop_button("Stop Sending", Kind::Plain, !*stopping, move || stop())
+                            stop_button("Stop Sending", !*stopping, move || stop())
                                 .test_id("find-send-stop"),
                         ]
                     }
@@ -1563,8 +1563,7 @@ pub(super) fn find_again_bar(page: &Page, a: &Actions) -> Option<View> {
         vec![
             small_button("Cancel", Kind::Plain, true, move || cancel())
                 .test_id("find-again-cancel"),
-            small_button("Find Again", Kind::Danger, !busy, move || go())
-                .test_id("find-again-confirm"),
+            red_button("Find Again", !busy, move || go()).test_id("find-again-confirm"),
         ],
     ))
 }

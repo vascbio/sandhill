@@ -26,7 +26,7 @@ use crate::quick::guided::copying::{copies, typed};
 use crate::quick::guided::images::view::{Act, Do, Mark, bar, card, dropdown, muted, split};
 use crate::quick::guided::reads::view::title;
 use crate::quick::guided::view::{bold, column, look_at_note, prose, row, t};
-use crate::quick::view::{field, gp, line, pill};
+use crate::quick::view::{field, gp, line, pill, red_button};
 use crate::welcome::widgets::Kind;
 
 /// The column on the left: "Lane", the kDa scale, the table's row names.
@@ -862,6 +862,7 @@ fn removing_row(page: &Page, d: &Do) -> Option<View> {
     let cancel = d.act(|wb| wb.blots_remove_ask(None));
     let escape = cancel.clone();
     look::on_escape(move || escape());
+    let remove = d.act(move |wb| wb.blots_remove_lane(lane));
     Some(
         row()
             .gap(px(look::GAP_8))
@@ -880,13 +881,7 @@ fn removing_row(page: &Page, d: &Do) -> Option<View> {
                 "blots-remove-cancel",
                 cancel,
             ))
-            .child(button(
-                "Remove",
-                Kind::Danger,
-                !page.g.sending,
-                "blots-remove",
-                d.act(move |wb| wb.blots_remove_lane(lane)),
-            )),
+            .child(red_button("Remove", !page.g.sending, move || remove()).test_id("blots-remove")),
     )
 }
 

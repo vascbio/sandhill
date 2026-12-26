@@ -18,7 +18,7 @@ use super::{act, small_button};
 use crate::icons::{file_icon, icon, picture};
 use crate::layout::Panel;
 use crate::look::{self, palette};
-use crate::welcome::widgets::Kind;
+use crate::welcome::widgets::{Kind, Size, red_button};
 use crate::workbench::Workbench;
 
 /// Lines drawn before "Show all".
@@ -655,11 +655,10 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
                                     }),
                             )
                             .child(
-                                small_button("Throw away", Kind::Danger)
-                                    .test_id(&format!("hunk-discard-{at}"))
-                                    .on_press(move || {
-                                        apply_lines(&w2, LinesOp::Discard, d.clone())
-                                    }),
+                                red_button("Throw away", Size::Row, true, move || {
+                                    apply_lines(&w2, LinesOp::Discard, d.clone())
+                                })
+                                .test_id(&format!("hunk-discard-{at}")),
                             );
                     } else {
                         row = row

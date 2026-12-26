@@ -683,6 +683,12 @@ differs, this wins.
   after 1m 12s. Run it again to continue.". A double click on Run, or on
   the Stop that asks, doesn't reach the Stop that takes its place; so too
   in the Guides' transfers, in Jobs and in the Viewer (Juanjose, 2026-12-25).
+  The same for every red button, in a row that asks ("Remove name?") or on
+  a card: the second click of a double click never lands on it (Juanjose,
+  2026-12-25). One press meant for it acts at once, also soon after, and
+  the keyboard as before. Sandhill's own red buttons are made only with that
+  rule in them (`widgets::red_button`, `window::danger_button`); the Mac's
+  own dialogs, such as the one that stops a project's kernels, don't have it.
   Stop ends the step at any moment, also before R or Python has taken it
   up, and leaves the line "Stopped by you after 1m 12s" in the step's
   History (Juanjose, 2026-12-22). Whatever ends a run early, the older files

@@ -40,13 +40,13 @@ pub enum Size {
     Pill,
 }
 
-/// Kit's variants as Welcome uses them.
+/// Kit's variants as Welcome uses them. The red one is no kind of its own:
+/// only [`red_button`] makes it.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
     /// Kit's secondary: a light fill and an edge.
     Plain,
     Primary,
-    Danger,
     /// The AI pane's main button, in the accent (`look::ButtonKind::Ink`).
     Ink,
     /// The AI pane's other choices on a card, as words
@@ -58,18 +58,39 @@ pub enum Kind {
 /// size with an optional 14 px icon. A disabled one is faded and takes no
 /// presses.
 pub fn button(label: &str, icon_name: Option<&str>, kind: Kind, size: Size) -> View {
+    let kind = match kind {
+        Kind::Plain => look::ButtonKind::Plain,
+        Kind::Primary => look::ButtonKind::Primary,
+        Kind::Ink => look::ButtonKind::Ink,
+        Kind::Ghost => look::ButtonKind::Ghost,
+    };
+    labelled(label, icon_name, kind, size)
+}
+
+/// The red button of a question, in a row or on a card: what removes or
+/// stops something. The second click of a double click that began before it
+/// came never lands on it (Juanjose, 2026-12-25), so it is made with what
+/// it does; `on` as [`enabled`].
+pub fn red_button(label: &str, size: Size, on: bool, act: impl Fn() + 'static) -> View {
+    let b = labelled(label, None, look::ButtonKind::Danger, size);
+    enabled(b.on_press(crate::window::not_by_double_click(act)), on)
+}
+
+/// The verb of a question, after its Cancel: red when it removes or stops
+/// something (`red`), else the main action.
+pub fn verb_button(label: &str, red: bool, size: Size, on: bool, act: impl Fn() + 'static) -> View {
+    if red {
+        return red_button(label, size, on, act);
+    }
+    enabled(button(label, None, Kind::Primary, size).on_press(act), on)
+}
+
+fn labelled(label: &str, icon_name: Option<&str>, kind: look::ButtonKind, size: Size) -> View {
     let (h, pad) = match size {
         Size::Row => (look::control_row(), look::GAP_8),
         Size::Card => (look::control_card(), 12.0),
         Size::Welcome => (control_welcome(), 14.0),
         Size::Pill => (look::ai_button(), look::AI_BUTTON_PAD),
-    };
-    let kind = match kind {
-        Kind::Plain => look::ButtonKind::Plain,
-        Kind::Primary => look::ButtonKind::Primary,
-        Kind::Danger => look::ButtonKind::Danger,
-        Kind::Ink => look::ButtonKind::Ink,
-        Kind::Ghost => look::ButtonKind::Ghost,
     };
     let fg = move || look::button_label(kind);
     let mut b = view()
@@ -648,7 +669,53 @@ impl<T: Interactive + Sized> Tip for T {}
 
 #[cfg(test)]
 mod tests {
+    use nsh_core::prelude::*;
+
     use crate::look::{Palette, contrast::contrast};
+
+    /// "Remove…", then its question in the row: Cancel and the red verb, as
+    /// Welcome and the Guides make it and as the main window does.
+    #[component]
+    fn Asks() -> impl IntoElement {
+        let (asking, removed) = (signal(false), signal(0));
+        let remove = move || removed.update(|n| *n += 1);
+        view()
+            .child(dynamic(move || {
+                let row = view().flex_row().justify_end();
+                if !asking.get() {
+                    return row.child(
+                        super::button("Remove…", None, super::Kind::Plain, super::Size::Row)
+                            .on_press(move || asking.set(true)),
+                    );
+                }
+                row.child(
+                    super::red_button("Remove", super::Size::Row, true, remove).test_id("red"),
+                )
+                .child(crate::window::danger_button("Remove", remove).test_id("main-window"))
+                .child(super::red_button("Off", super::Size::Row, false, remove))
+            }))
+            .child(text(move || format!("removed {}", removed.get())))
+    }
+
+    /// The second click of the double click that asked removes nothing; one
+    /// meant for the red button does at once, and so does the keyboard's.
+    #[test]
+    fn a_double_click_never_lands_on_a_red_button() {
+        use crate::window::double_click_tests::{click_counted, said, start};
+        let mut app = start::<Asks>("text:Remove…");
+        app.press("label:Remove…").unwrap();
+        let mut removed = 0;
+        for red in ["id:red", "id:main-window"] {
+            click_counted(&mut app, red, 2);
+            said(&app, &format!("removed {removed}"));
+            for meant in [1, 0] {
+                click_counted(&mut app, red, meant);
+                removed += 1;
+                said(&app, &format!("removed {removed}"));
+            }
+        }
+        assert_eq!(app.screen().enabled("label:Off"), Ok(false));
+    }
 
     /// A field's placeholder never reads as typed text: in both
     /// appearances it is opaque and well apart from the text (in Dark it

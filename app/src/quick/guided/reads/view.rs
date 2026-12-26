@@ -21,7 +21,9 @@ use crate::quick::guided::view::{
     text_tile,
 };
 use crate::quick::single_cell::python::download::decimal_size;
-use crate::quick::view::{GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button, stop_button};
+use crate::quick::view::{
+    GUIDE_NUMBER_FIELD, field, gp, line, pill, red_button, small_button, stop_button,
+};
 use crate::units::duration;
 use crate::welcome::widgets::{self, Kind};
 
@@ -2466,7 +2468,7 @@ pub fn count_footer(page: &CountPage, a: &CountActions) -> View {
                 },
                 vec![
                     log(),
-                    stop_button("Stop", Kind::Plain, !page.reads.sending, act(&a.stop_ask))
+                    stop_button("Stop", !page.reads.sending, act(&a.stop_ask))
                         .test_id("reads-stop"),
                 ],
             )
@@ -2602,10 +2604,7 @@ pub(crate) fn stop_row(question: &str, detail: String, cancel: &Act, stop: &Act,
             small_button("Cancel", Kind::Plain, true, act(cancel))
                 .test_id(&format!("{id}-stop-cancel")),
         )
-        .child(
-            stop_button("Stop", Kind::Danger, true, act(stop))
-                .test_id(&format!("{id}-stop-confirm")),
-        )
+        .child(red_button("Stop", true, act(stop)).test_id(&format!("{id}-stop-confirm")))
 }
 
 /// The rail's line for the FASTQ steps: Your reads' summary, Count the

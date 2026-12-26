@@ -557,10 +557,11 @@ fn bar(wb: &Workbench, path: &str, said: OnDisk) -> View {
                         "on-disk-cancel",
                         Box::new(move || cancel_wb.on_disk.set(None)),
                     ),
-                    crate::window::danger_button("Save Over")
-                        .h(move || px(look::control_row()))
-                        .test_id("on-disk-save-over")
-                        .on_press(move || save_over(&save_wb, save_path.clone())),
+                    crate::window::danger_button("Save Over", move || {
+                        save_over(&save_wb, save_path.clone())
+                    })
+                    .h(move || px(look::control_row()))
+                    .test_id("on-disk-save-over"),
                 ],
             )
         }

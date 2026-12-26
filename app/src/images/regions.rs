@@ -20,7 +20,7 @@ use super::view as iv;
 use crate::look::{self, palette};
 use crate::quick::guided::images::area_facts::{self, SavedSquare};
 use crate::quick::guided::images::view::{Act, dropdown_with, toggle};
-use crate::quick::view::{pill, small_button};
+use crate::quick::view::{pill, red_button, small_button};
 use crate::welcome::widgets::Kind;
 use crate::workbench::Workbench;
 
@@ -1224,7 +1224,7 @@ pub fn section(wb: &Workbench, doc: &Doc) -> Option<View> {
                     .test_id("image-region-remove-cancel"),
                 )
                 .child(
-                    small_button("Remove", Kind::Danger, true, move || {
+                    red_button("Remove", true, move || {
                         let mut list = k2.regions.clone();
                         list.retain(|r| {
                             !(r.field == k2.field
@@ -1370,7 +1370,7 @@ fn squares_rows(
                         .test_id("image-square-remove-cancel"),
                     )
                     .child(
-                        small_button("Remove", Kind::Danger, !k.busy, move || {
+                        red_button("Remove", !k.busy, move || {
                             wb2.images_remove_square(channel, &id);
                             doc2.regions.reset();
                         })

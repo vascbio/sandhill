@@ -504,7 +504,7 @@ fn name_field(wb: &Workbench, row: Memo<Row>) -> View {
 /// "Delete name?" in the row, with Cancel before the red Delete (a
 /// server's file, which can't be put back).
 fn delete_ask(wb: &Workbench, r: &Row) -> View {
-    use crate::welcome::widgets::{Kind, Size, button};
+    use crate::welcome::widgets::{Kind, Size, button, red_button};
     let p = palette();
     let (no, yes, escape) = (wb.clone(), wb.clone(), wb.clone());
     // Escape is Cancel; the light neutral tint (the shared rules; it was
@@ -530,9 +530,10 @@ fn delete_ask(wb: &Workbench, r: &Row) -> View {
                 .on_press(move || files::answer_delete(&no, false)),
         )
         .child(
-            button("Delete", None, Kind::Danger, Size::Row)
-                .test_id("files-delete-confirm")
-                .on_press(move || files::answer_delete(&yes, true)),
+            red_button("Delete", Size::Row, true, move || {
+                files::answer_delete(&yes, true)
+            })
+            .test_id("files-delete-confirm"),
         )
 }
 

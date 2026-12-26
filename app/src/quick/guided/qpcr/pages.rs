@@ -27,7 +27,7 @@ use crate::quick::guided::reads::view::{
     scrolling_table, sideways, table_box, table_row, tick, title,
 };
 use crate::quick::guided::view::{bold, column, look_at_note, prose, row, t};
-use crate::quick::view::{field, gp, line, pill, small_button};
+use crate::quick::view::{field, gp, line, pill, red_button, small_button};
 use crate::welcome::widgets::Kind;
 
 /// What a page is drawn from.
@@ -2187,13 +2187,10 @@ pub fn wells_body(page: &Page, d: &Do) -> View {
                         "qpcr-leave-out-cancel",
                         cancel,
                     ))
-                    .child(button(
-                        "Leave Out",
-                        Kind::Danger,
-                        !page.g.sending,
-                        "qpcr-leave-out-confirm",
-                        leave,
-                    )),
+                    .child(
+                        red_button("Leave Out", !page.g.sending, move || leave())
+                            .test_id("qpcr-leave-out-confirm"),
+                    ),
             );
             continue;
         }

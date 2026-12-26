@@ -1310,16 +1310,15 @@ fn interrupted(w: &Welcome, found: &QuickReadiness, busy: bool) -> Option<View> 
                                 .on_press(move || cancel_w.ready.confirm.set(None)),
                         )
                         .child(
-                            btn(verb, if undo { Kind::Danger } else { Kind::Primary }, !busy)
-                                .test_id(&format!("interrupted-go-{ix}"))
-                                .on_press(move || {
-                                    go_w.quick_start_install(
-                                        call.clone(),
-                                        Section::Interrupted,
-                                        title.clone(),
-                                        None,
-                                    )
-                                }),
+                            widgets::verb_button(verb, undo, Size::Card, !busy, move || {
+                                go_w.quick_start_install(
+                                    call.clone(),
+                                    Section::Interrupted,
+                                    title.clone(),
+                                    None,
+                                )
+                            })
+                            .test_id(&format!("interrupted-go-{ix}")),
                         ),
                 )
                 .into_element(),
@@ -2207,9 +2206,10 @@ fn record_rows(w: &Welcome, found: &QuickReadiness, busy: bool) -> Vec<AnyElemen
         )
         .child(btn("Cancel", Kind::Plain, true).on_press(move || cancel.ready.clear_review()))
         .child(
-            btn("Remove", Kind::Danger, !busy && count > 0)
-                .test_id("quick-remove-record-go")
-                .on_press(move || go.quick_remove_selected()),
+            widgets::red_button("Remove", Size::Card, !busy && count > 0, move || {
+                go.quick_remove_selected()
+            })
+            .test_id("quick-remove-record-go"),
         )
     } else {
         let (all, none, ask) = (q.selected, q.selected, w.clone());

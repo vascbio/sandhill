@@ -24,7 +24,7 @@ use crate::look;
 use crate::quick::guided::count;
 use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, title, top};
 use crate::quick::guided::view::{bold, column, prose, row, t};
-use crate::quick::view::{gp, line, small_button};
+use crate::quick::view::{gp, line, red_button, small_button};
 use crate::welcome::widgets::Kind;
 
 pub const CHECK_PROSE: &str = "Look at the outlines before anything is measured: a check sheet of random patches from every sample, the outlines on every field, and fixes that go into the record and the report.";
@@ -694,10 +694,7 @@ fn fix_list(page: &Page, a: &Actions, check: &CheckFacts) -> View {
                         small_button("Cancel", Kind::Plain, true, move || cancel())
                             .test_id("check-undo-cancel"),
                     )
-                    .child(
-                        small_button("Undo", Kind::Danger, !busy, move || go())
-                            .test_id("check-undo-confirm"),
-                    ),
+                    .child(red_button("Undo", !busy, move || go()).test_id("check-undo-confirm")),
             );
             continue;
         }

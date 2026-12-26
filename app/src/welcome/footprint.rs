@@ -1171,12 +1171,13 @@ fn review(w: &Welcome, f: &FootprintPage, reviewed: &[Reviewed]) -> View {
     v.child(widgets::dialog_buttons(vec![
         widgets::button("Cancel", None, Kind::Plain, Size::Card)
             .on_press(move || cancel_f.reset(&cancel_w)),
-        widgets::enabled(
-            widgets::button("Uninstall", None, Kind::Danger, Size::Card),
+        widgets::red_button(
+            "Uninstall",
+            Size::Card,
             reviewed.iter().all(can_run),
+            move || run_f.run(&run_w),
         )
-        .test_id("uninstall-confirm")
-        .on_press(move || run_f.run(&run_w)),
+        .test_id("uninstall-confirm"),
     ]))
 }
 

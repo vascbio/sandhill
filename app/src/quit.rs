@@ -621,12 +621,14 @@ fn card_view(s: &State) -> View {
                 Answer::Keep,
             ));
             if failed {
-                buttons = buttons.child(wide(
-                    "Force Stop and Quit",
-                    welcome::widgets::Kind::Danger,
-                    true,
-                    Answer::Force,
-                ));
+                let size = welcome::widgets::Size::Card;
+                buttons = buttons.child(
+                    welcome::widgets::red_button("Force Stop and Quit", size, true, || {
+                        answer(Answer::Force)
+                    })
+                    .w_full()
+                    .test_id("quit-force-stop-and-quit"),
+                );
             } else if devices.is_some() {
                 buttons = buttons.child(wide(
                     "Stop All and Quit",

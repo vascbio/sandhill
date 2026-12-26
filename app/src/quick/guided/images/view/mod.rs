@@ -46,7 +46,7 @@ use crate::quick::guided::reads::view::{
     numeric_column_width, scrolling_table, table_box, table_row,
 };
 use crate::quick::guided::view::{bold, t};
-use crate::quick::view::{gp, line, small_button, stop_button};
+use crate::quick::view::{gp, line, red_button, small_button, stop_button};
 use crate::welcome::widgets::Kind;
 
 /// What one drawing of a step reads.
@@ -910,8 +910,7 @@ pub fn running_footer(page: &Page, a: &Actions, message: String, what: &str) -> 
             vec![
                 small_button("Cancel", Kind::Plain, true, move || cancel(false))
                     .test_id("images-stop-cancel"),
-                stop_button("Stop", Kind::Danger, true, move || stop())
-                    .test_id("images-stop-confirm"),
+                red_button("Stop", true, move || stop()).test_id("images-stop-confirm"),
             ],
         ));
     }
@@ -922,7 +921,7 @@ pub fn running_footer(page: &Page, a: &Actions, message: String, what: &str) -> 
         format!("{message} · {elapsed} so far"),
         vec![
             small_button("Show Log", Kind::Plain, true, move || log()).test_id("images-show-log"),
-            stop_button("Stop", Kind::Plain, true, move || ask(true)).test_id("images-stop"),
+            stop_button("Stop", true, move || ask(true)).test_id("images-stop"),
         ],
     ))
 }
