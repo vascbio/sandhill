@@ -36,6 +36,9 @@ use crate::workbench::Workbench;
 #[derive(Clone, Copy)]
 pub struct CodeEditors {
     focused: Signal<Option<Focused>>,
+    /// The editor given the keyboard (`give`), until one is heard to have
+    /// taken it.
+    given: Stored<Option<Rc<EditorApi>>>,
     /// Counts the selection reports of the editors (`follow`).
     moves: Signal<u64>,
     /// What the Edit items can do there, read by the menu bar: it is made
@@ -92,6 +95,7 @@ impl Default for CodeEditors {
         let moves = signal(0u64);
         Self {
             focused,
+            given: stored(None),
             moves,
             edit: computed(move || {
                 let editor = focused.with(|f| f.as_ref().map(|f| f.editor.clone()))?;
@@ -125,6 +129,12 @@ impl Default for CodeEditors {
 }
 
 impl CodeEditors {
+    /// A code editor or the chat box has the keyboard: known as it takes
+    /// it, a frame or so before the window hears.
+    pub(crate) fn taken(&self) -> bool {
+        self.focused.with_untracked(Option::is_some)
+    }
+
     /// What Edit ▸ Cut and Copy can do: `None` unless a code editor or
     /// the chat box has the keyboard, when the Edit items are macOS's.
     pub fn edit_menu(&self) -> Option<EditorMenu> {
@@ -165,8 +175,33 @@ impl CodeEditors {
         true
     }
 
+    /// Gives `editor` the keyboard. One pressed at that very moment, which
+    /// isn't heard until after, keeps it (`focus`).
+    pub(crate) fn give(&self, editor: Rc<EditorApi>) {
+        self.given.replace(Some(editor.clone()));
+        editor.focus();
+    }
+
     /// `editor` has the keyboard now.
     fn focus(&self, id: u64, editor: Target, window: WindowRef) {
+        // Another than the one given it is heard first: it was pressed
+        // before, and has just lost the keyboard to that one.
+        if let Some(given) = self.given.replace(None) {
+            match &editor {
+                Target::Code { api, .. } => {
+                    if let Some(api) = api.api::<EditorApi>()
+                        && !Rc::ptr_eq(&api, &given)
+                    {
+                        api.focus();
+                    }
+                }
+                Target::Chat { api, .. } => {
+                    if let Some(api) = api.api::<RichEditorApi>() {
+                        api.focus();
+                    }
+                }
+            }
+        }
         self.focused.set(Some(Focused { id, editor, window }));
     }
 
@@ -239,4 +274,100 @@ pub fn follow_chat(
 /// Some code is selected: a selection that is more than a caret.
 fn any_selected(selections: &[EditorSelection]) -> bool {
     selections.iter().any(|s| s.anchor != s.head)
+}
+
+/// Two editors, one given the keyboard as the other is pressed.
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use nsh_testing::Headless;
+
+    use super::*;
+
+    #[component]
+    fn Cells() -> impl IntoElement {
+        let wb = Workbench::new("local".into());
+        let editors = wb.code_editors;
+        let cell = |text: &str| {
+            let cell = crate::editor::code_editor("python", text, |_| {});
+            (
+                follow(&wb, cell.element, cell.api, false).into_element(),
+                cell.api,
+            )
+        };
+        let (first, first_api) = cell("len('TP53')");
+        let (second, second_api) = cell("len('EGFR')");
+        let has_it = move |api: ComponentRef<Editor>| {
+            editors.focused.with(|focused| match focused {
+                Some(Focused {
+                    editor: Target::Code { api: has, .. },
+                    ..
+                }) => *has == api,
+                _ => false,
+            })
+        };
+        let ended = signal(0);
+        let settle = move || {
+            spawn(async move {
+                // Longer than the editors take to tell.
+                timer(Duration::from_millis(200)).await;
+                ended.update(|n| *n += 1);
+            });
+        };
+        let give = move || editors.give(first_api.api::<EditorApi>().unwrap());
+        view()
+            .size_full()
+            .child(view().h(px(80.0)).child(first))
+            .child(view().h(px(80.0)).child(second))
+            .child(
+                text("Give")
+                    .on_press(move || {
+                        give();
+                        settle();
+                    })
+                    .test_id("give"),
+            )
+            .child(
+                text("Press and give")
+                    .on_press(move || {
+                        give();
+                        // What is heard of the second, pressed before that.
+                        let (id, window) = (next_id(), desktop::current_window());
+                        let (api, read_only) = (second_api, false);
+                        editors.focus(id, Target::Code { api, read_only }, window);
+                        editors.forget(id);
+                        settle();
+                    })
+                    .test_id("both"),
+            )
+            .child(text(move || {
+                let has = match (has_it(first_api), has_it(second_api)) {
+                    (true, _) => "first",
+                    (_, true) => "second",
+                    _ => "neither",
+                };
+                format!("{} ended, {has} has it", ended.get())
+            }))
+    }
+
+    #[test]
+    fn an_editor_pressed_as_another_is_given_the_keyboard_keeps_it() {
+        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Cells>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(400.0), px(300.0));
+        let mut app = Headless::start(config).unwrap();
+        let wait = Duration::from_secs(10);
+        app.wait_for_within("id:give", wait).unwrap();
+        app.press("id:give").unwrap();
+        app.wait_for_within("text:1 ended, first has it", wait)
+            .unwrap();
+        app.press("id:both").unwrap();
+        app.wait_for_within("text:2 ended, second has it", wait)
+            .unwrap();
+        // The one given it and no other: it has it.
+        app.press("id:give").unwrap();
+        app.wait_for_within("text:3 ended, first has it", wait)
+            .unwrap();
+    }
 }

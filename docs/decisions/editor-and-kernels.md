@@ -148,7 +148,8 @@ by sentence); where an older plan differs, this wins.
   table, the Signal, the pipeline's map, its rendered page or another
   project in front, or its column hidden), what is typed does not reach
   it. Its editor has the keyboard again when it is back, unless something
-  else has it by then (Juanjose, 2026-12-23).
+  else has it by then (Juanjose, 2026-12-23). A cell pressed at that very
+  moment keeps it, also as a change on disk is shown (2026-12-25).
 - When two Quarto chunks would share an id, each gets its own internal
   id and keeps its own results. The document text stays as written.
   Sandhill asks for a rerun when it cannot identify the owner of an

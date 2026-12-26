@@ -201,7 +201,7 @@ impl Workbench {
         let wb = self.clone();
         self.keyboard_back(move || {
             if let Some((api, _)) = wb.find.editor(order) {
-                api.focus();
+                wb.code_editors.give(api);
             }
         });
     }
@@ -216,6 +216,12 @@ impl Workbench {
             for _ in 0..5 {
                 timer(std::time::Duration::from_millis(20)).await;
                 if wb.document_load() != load || untracked(|| wb.document_covered()) {
+                    return;
+                }
+                // An editor pressed in the meantime keeps it: the window
+                // hadn't heard yet, and what was typed next, or Shift+Return,
+                // went to the cell before (Juanjose, 2026-12-25).
+                if wb.code_editors.taken() {
                     return;
                 }
                 let taken = wb.inner.keyboard.get();
@@ -422,6 +428,63 @@ impl Workbench {
             Some(last) => *last = seq.max(*last),
             None => drop(seen.insert(session.to_string(), seq)),
         }
+    }
+}
+
+/// Who has the keyboard after an editor was made again, on a screen whose
+/// window hasn't heard yet that an editor took it.
+#[cfg(test)]
+mod keyboard_tests {
+    use std::time::Duration;
+
+    use nsh_core::prelude::*;
+    use nsh_testing::Headless;
+
+    use crate::workbench::Workbench;
+
+    #[component]
+    fn Cells() -> impl IntoElement {
+        let wb = Workbench::new("local".into());
+        wb.follow_keyboard(Some(signal(false)));
+        let given = signal(0);
+        let cell = crate::editor::code_editor("python", "len('TP53')", |_| {});
+        let cell = crate::editor::edit_menu::follow(&wb, cell.element, cell.api, false);
+        let ended = signal(0);
+        view()
+            .size_full()
+            .child(view().h(px(80.0)).test_id("cell").child(cell))
+            .child(
+                text("Made again")
+                    .on_press(move || {
+                        wb.keyboard_back(move || given.update(|n| *n += 1));
+                        spawn(async move {
+                            // Longer than it is waited for.
+                            timer(Duration::from_millis(200)).await;
+                            ended.update(|n| *n += 1);
+                        });
+                    })
+                    .test_id("again"),
+            )
+            .child(text(move || {
+                format!("ended {}, given {}", ended.get(), given.get())
+            }))
+    }
+
+    #[test]
+    fn the_editor_pressed_meanwhile_keeps_it() {
+        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Cells>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(400.0), px(300.0));
+        let mut app = Headless::start(config).unwrap();
+        let wait = Duration::from_secs(10);
+        app.wait_for_within("id:again", wait).unwrap();
+        // Nothing has it: it goes back.
+        app.press("id:again").unwrap();
+        app.wait_for_within("text:ended 1, given 1", wait).unwrap();
+        // An editor took it: it stays there.
+        app.type_text("id:cell", "").unwrap();
+        app.press("id:again").unwrap();
+        app.wait_for_within("text:ended 2, given 1", wait).unwrap();
     }
 }
 
