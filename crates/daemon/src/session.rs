@@ -1401,7 +1401,7 @@ impl Actor {
             ..cell
         });
         let source = cell.as_ref().and_then(|cell| {
-            crate::sidecar::source_for_run(self.journal.blobs(), cell, &code, document)
+            crate::sidecar::source_for_run(&self.journal, &self.record.id, cell, &code, document)
         });
         let source = source.as_ref();
         let msg = run_request(code.clone(), quiet, source.and_then(|s| s.figure));
@@ -2171,9 +2171,9 @@ impl Actor {
 
 /// The execute request of a run. A tool's `quiet` one must never leave the
 /// session waiting for an answer, nor cancel the user's code when it fails.
-/// `figure` is the size its plots are asked to have, in inches: the request
-/// says it, so it holds for this run alone, however it ends.
-fn run_request(code: String, quiet: bool, figure: Option<(f64, f64)>) -> JupyterMessage {
+/// `figure` is the size its plots are asked to have: the request says it, so
+/// it holds for this run alone, however it ends.
+fn run_request(code: String, quiet: bool, figure: Option<crate::qmd::Asked>) -> JupyterMessage {
     let request = ExecuteRequest {
         code,
         silent: false,
@@ -2186,7 +2186,7 @@ fn run_request(code: String, quiet: bool, figure: Option<(f64, f64)>) -> Jupyter
         return JupyterMessage::new(request, None);
     };
     let mut content = json!(request);
-    content[redraw::ASKED] = redraw::asked(figure);
+    redraw::ask(&mut content, figure);
     let msg_type = "execute_request".into();
     JupyterMessage::new(UnknownMessage { msg_type, content }, None)
 }

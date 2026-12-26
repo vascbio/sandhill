@@ -770,6 +770,21 @@ impl Journal {
             .optional()?)
     }
 
+    /// The code of `file`'s cells that ran in this session, or is to run
+    /// there before anything asked for from now on, where it holds `token`:
+    /// in that order, without what failed or was stopped.
+    pub fn code_with(&self, session_id: &str, file: &str, token: &str) -> Result<Vec<String>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT code FROM runs
+             WHERE session_id = ?1 AND cell_file = ?2 AND quiet = 0 AND instr(code, ?3) > 0
+               AND (finished_ms IS NULL OR status = 'ok')
+             ORDER BY rowid",
+        )?;
+        let rows = stmt.query_map([session_id, file, token], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn run_by_msg_id(&self, msg_id: &str) -> Result<Option<RunRecord>> {
         Ok(self
             .conn

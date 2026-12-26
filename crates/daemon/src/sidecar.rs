@@ -108,16 +108,17 @@ pub(crate) struct ChunkSource {
     pub text: String,
     /// The chunk's whole code, when the run sends only some lines.
     pub part: Option<ChunkPart>,
-    /// The size its options ask its plots to have (`qmd::figure_size`).
-    pub figure: Option<(f64, f64)>,
+    /// The size its plots are asked to have (`qmd::figure_size`).
+    pub figure: Option<crate::qmd::Asked>,
 }
 
 /// Capture the source before the kernel starts. Use the editor's unsaved
 /// text when supplied, or the file for a run requested directly from the
 /// daemon. The ID and code must agree before this text can identify the
-/// run.
+/// run. `session` is where it is about to run.
 pub(crate) fn source_for_run(
-    store: &BlobStore,
+    journal: &Journal,
+    session: &str,
     cell: &sandhill_proto::CellRef,
     code: &str,
     document: Option<QuartoRun>,
@@ -139,11 +140,17 @@ pub(crate) fn source_for_run(
         let code = whole.to_owned();
         Some(ChunkPart { lines, code })
     };
-    match store.put(text.as_bytes()) {
+    // Sizes for all plots that knitr was given there.
+    let set = journal.code_with(session, &cell.file, "opts_chunk");
+    let set = set.unwrap_or_else(|err| {
+        tracing::warn!(file = %path.display(), "could not look for figure sizes: {err}");
+        Vec::new()
+    });
+    match journal.blobs().put(text.as_bytes()) {
         Ok(hash) => Some(ChunkSource {
             text: hash,
             part,
-            figure: crate::qmd::figure_size(&text, chunk),
+            figure: crate::qmd::figure_size(&text, chunk, &set),
         }),
         Err(err) => {
             tracing::warn!(file = %path.display(), "could not keep Quarto source: {err}");

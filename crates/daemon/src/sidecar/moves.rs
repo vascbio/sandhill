@@ -230,7 +230,7 @@ mod tests {
                 text: Some(text.into()),
                 lines,
             };
-            let source = source_for_run(self.journal.blobs(), &cell, code, Some(document));
+            let source = source_for_run(&self.journal, "s", &cell, code, Some(document));
             self.runs += 1;
             let run = format!("r{}", self.runs);
             let new = NewRun {

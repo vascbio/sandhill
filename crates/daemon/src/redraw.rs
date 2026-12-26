@@ -22,11 +22,17 @@ const SAVED: &str = "SANDHILL_SAVED";
 
 /// Where a run's request says how large its plots are to be: Ark reads this
 /// field by itself, and `R_KEEP` and `PYTHON_KEEP` do as it does.
-pub const ASKED: &str = "positron";
+const ASKED: &str = "positron";
 
-/// What it says: the width and height in inches, 96 points each.
-pub fn asked((width, height): (f64, f64)) -> Value {
-    serde_json::json!({ "fig-width": width, "fig-height": height })
+/// Beside it: whether that is the whole document's size, which matplotlib
+/// has only until the user's code sets another, as when Quarto renders it.
+const WHOLE: &str = "sandhill_whole_document";
+
+/// Has the request with `content` ask for plots of `size`: their width and
+/// height in inches, 96 points each.
+pub fn ask(content: &mut Value, size: crate::qmd::Asked) {
+    content[ASKED] = serde_json::json!({ "fig-width": size.width, "fig-height": size.height });
+    content[WHOLE] = size.whole.into();
 }
 
 /// Keeps the recordings of the last plots an IRkernel session showed, so
@@ -76,7 +82,8 @@ pub const R_KEEP: &str = r#"tryCatch(local({
 /// again: IPython's figure formatters are wrapped to remember each figure and
 /// add its id to the image's metadata. Run once, at start, before matplotlib
 /// sets the formatters up. A run that asks for a size (`ASKED`) has it as
-/// matplotlib's own for new figures, unless its code sets another.
+/// matplotlib's own for new figures, unless its code sets another; the whole
+/// document's (`WHOLE`) not where code that ran before has set one.
 pub const PYTHON_KEEP: &str = r#"def _sandhill_keep_figures():
     try:
         import IPython.core.pylabtools as tools
@@ -123,12 +130,18 @@ pub const PYTHON_KEEP: &str = r#"def _sandhill_keep_figures():
 
     def size(*_):
         try:
-            asked = shell.kernel.get_parent("shell")["content"]["positron"]
+            content = shell.kernel.get_parent("shell")["content"]
+            asked = content["positron"]
             asked = [asked["fig-width"], asked["fig-height"]]
-            from matplotlib import rcParams
+            import matplotlib
+            rcParams = matplotlib.rcParams
+            before = rcParams["figure.figsize"]
+            if content.get("sandhill_whole_document"):
+                if list(before) != list(matplotlib.rcParamsOrig["figure.figsize"]):
+                    return
         except Exception:
             return
-        was[:] = [asked, rcParams["figure.figsize"]]
+        was[:] = [asked, before]
         rcParams["figure.figsize"] = asked
 
     def back(*_):

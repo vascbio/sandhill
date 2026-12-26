@@ -80,14 +80,21 @@ by sentence); where an older plan differs, this wins.
   - A link of the text to a place in the same document (`[…](#qc-results)`,
     `@fig-volcano`) goes there (Juanjose, 2026-12-25): by ⌘-click, or by
     F12 with the caret in it; with ⌘ held it is underlined. A plain click
-    puts the caret in it, as in any other text: chosen while building, for
-    Juanjose to confirm.
+    puts the caret in it, as in any other text (Juanjose was shown this on
+    2026-12-25 and left it so).
   - The chunk options `fig-width` and `fig-height` (`fig.width` and
     `fig.height` in `.Rmd`), in inches, are the size of the chunk's plots,
     at most as wide as a plot and as the page (Juanjose, 2026-12-25). One
-    of them alone goes with knitr's 7 × 5. Python chunks follow them too,
-    though Quarto itself doesn't in a document with Python alone: chosen
-    while building, for Juanjose to confirm.
+    of them alone goes with Quarto's 7 × 5. Python chunks follow them too,
+    though Quarto itself doesn't in a document with Python alone (Juanjose
+    was shown this on 2026-12-25 and left it so).
+  - The sizes can be given for the whole document too (Juanjose,
+    2026-12-25): in its header, at the top level or under `format: html:`
+    (which wins), and with knitr in `knitr::opts_chunk$set(fig.width = …)`,
+    once that chunk has run in the session. As when Quarto renders it, a
+    chunk's own option wins, then `opts_chunk$set`, then the header. In
+    Python a size that the code gave Matplotlib itself wins over the
+    header's.
   - After the AI adds, changes or deletes a chunk on a Quarto page
     (`add_cell`, `edit_cell`, `delete_cell`), the file stays unsaved, as
     in today's Source view, so he can look and undo before saving

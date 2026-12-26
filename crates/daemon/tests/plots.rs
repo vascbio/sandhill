@@ -641,6 +641,11 @@ async fn r_plots_show_under_their_cell() {
 /// are its plots' size in inches, 96 points each; one alone goes with
 /// Quarto's own 7 by 5. Whether one line runs or it ends in an error, the
 /// next chunk's plots are as they were.
+///
+/// The document's header says it for every chunk without its own, and in R a
+/// chunk that gave knitr's `opts_chunk$set` another one, once it has run: the
+/// chunk behind it in the queue has it already. In Python a size that the
+/// code gave matplotlib stays, as when Quarto renders the document.
 #[tokio::test]
 async fn a_chunks_plots_have_the_size_its_options_ask_for() {
     let kernels = common::installed(&["python3", "ark", "ir"]).await;
@@ -657,83 +662,139 @@ async fn a_chunks_plots_have_the_size_its_options_ask_for() {
         ask.output().is_ok_and(|out| out.status.success())
     });
     if !real {
-        let stand_in = "rcParams = {'figure.figsize': [6.4, 4.8]}\n";
+        let stand_in = "rcParams = {'figure.figsize': [6.4, 4.8]}\nrcParamsOrig = dict(rcParams)\n";
         std::fs::write(folder.join("matplotlib.py"), stand_in).unwrap();
     }
     for kernel in kernels {
-        let (language, draw, fail) = match kernel {
+        // What every chunk's plots are from now on, in the code's own way.
+        let (language, draw, fail, sets) = match kernel {
             "python3" => (
                 "python",
                 "import matplotlib; print(*matplotlib.rcParams['figure.figsize'])",
                 "1 / 0",
+                "matplotlib.rcParams['figure.figsize'] = [6, 2]",
             ),
-            _ => ("r", "plot(1:3)", "stop('no')"),
+            // knitr itself may not be there.
+            _ => (
+                "r",
+                "plot(1:3)",
+                "stop('no')",
+                "opts_chunk <- list(set = function(...) invisible())\nopts_chunk$set(fig.width = 6)",
+            ),
         };
-        let text = format!(
+        let chunks = format!(
             "```{{{language} sized, fig.width=5, fig.height = 3}}\n{draw}\nx = 1\n```\n\n\
              ```{{{language}}}\n#| label: plain\n{draw}\n```\n\n\
-             ```{{{language}}}\n#| label: fails\n#| fig-height: 3\n{draw}\n{fail}\n```\n"
+             ```{{{language}}}\n#| label: fails\n#| fig-height: 3\n{draw}\n{fail}\n```\n\n\
+             ```{{{language}}}\n#| label: sets\n{sets}\n```\n\n\
+             ```{{{language}}}\n#| label: sets-and-fails\nopts_chunk$set(fig.width = 9)\n{fail}\n```\n"
         );
+        let header =
+            "---\nfig-width: 9\nformat:\n  html:\n    fig-width: 4\n    fig-height: 2\n---\n\n";
         let file = folder.join(format!("{kernel}.qmd"));
-        std::fs::write(&file, &text).unwrap();
+        std::fs::write(&file, &chunks).unwrap();
         let session = client.start_session(kernel, folder.to_str()).await;
         let session = session.unwrap().id;
         client.subscribe(&session, None).await.unwrap();
+        let whole = format!("{header}{chunks}");
         let mut shown = Vec::new();
-        for (id, line) in [
-            ("sized", None),
-            ("plain", None),
-            ("fails", None),
-            ("plain", None),
-            ("sized", Some(0)),
+        for (text, id, line) in [
+            (&chunks, "sized", None),
+            (&chunks, "plain", None),
+            (&chunks, "fails", None),
+            (&chunks, "plain", None),
+            (&chunks, "sized", Some(0)),
+            (&whole, "plain", None),
+            (&whole, "sized", None),
+            (&whole, "fails", None),
+            (&whole, "sets", None),
+            (&whole, "plain", None),
+            (&whole, "sets-and-fails", None),
+            (&whole, "sized", None),
+            (&whole, "plain", None),
         ] {
-            let chunks = sandhill_daemon::qmd::parse_chunks(&text);
-            let chunk = chunks.iter().find(|c| c.cell_id == id).unwrap();
-            let code = match line {
-                Some(line) => chunk.code.lines().nth(line).unwrap(),
-                None => &chunk.code,
-            };
-            let run: RunStarted = client
-                .call(Call::Execute {
-                    session: session.clone(),
-                    code: code.into(),
-                    cell: Some(CellRef {
-                        file: file.to_string_lossy().into_owned(),
-                        cell_id: id.into(),
-                    }),
-                    quiet: false,
-                    by: None,
-                    quarto_text: Some(text.clone()),
-                    chunk_lines: line.map(|line| (line as u32, line as u32)),
-                })
-                .await
-                .unwrap();
-            let mut size = None;
-            loop {
-                let event = tokio::time::timeout(TIMEOUT, client.next_event()).await;
-                let event = event.expect("timed out").expect("connection closed");
-                if event.run.as_deref() != Some(run.run.as_str()) {
-                    continue;
-                }
-                let content = &event.content;
-                match event.msg_type.as_str() {
-                    "stream" => {
-                        let said = content["text"].as_str().unwrap_or_default();
-                        let mut sides = said.split_whitespace().map(|n| n.parse::<f32>().unwrap());
-                        size = sides.next().zip(sides.next());
-                    }
-                    "display_data" => size = Some(inches(&mut client, content).await),
-                    EVENT_RUN_FINISHED => break,
-                    _ => {}
-                }
+            let run = run_chunk(&mut client, &session, &file, text, id, line).await;
+            // The next one is asked for while this one still runs.
+            if id != "sets" {
+                shown.push((id, plot_size(&mut client, &run).await));
             }
-            shown.push(size.unwrap_or_else(|| panic!("{kernel}: {id} drew nothing")));
         }
-        let plain = shown[1];
-        assert_ne!(plain, (5.0, 3.0), "{kernel}");
-        let expected = [(5.0, 3.0), plain, (7.0, 3.0), plain, (5.0, 3.0)];
+        let plain = shown[1].1;
+        assert!(plain.is_some_and(|plain| plain != (5.0, 3.0)), "{kernel}");
+        // Python's own size has both sides.
+        let expected = [
+            ("sized", Some((5.0, 3.0))),
+            ("plain", plain),
+            ("fails", Some((7.0, 3.0))),
+            ("plain", plain),
+            ("sized", Some((5.0, 3.0))),
+            ("plain", Some((4.0, 2.0))),
+            ("sized", Some((5.0, 3.0))),
+            ("fails", Some((4.0, 3.0))),
+            ("plain", Some((6.0, 2.0))),
+            ("sets-and-fails", None),
+            ("sized", Some((5.0, 3.0))),
+            ("plain", Some((6.0, 2.0))),
+        ];
         assert_eq!(shown, expected, "{kernel}");
         client.shutdown(&session).await.unwrap();
+    }
+}
+
+/// Runs chunk `id` of the document `text`, or that line of it.
+async fn run_chunk(
+    client: &mut Client,
+    session: &str,
+    file: &Path,
+    text: &str,
+    id: &str,
+    line: Option<usize>,
+) -> String {
+    let chunks = sandhill_daemon::qmd::parse_chunks(text);
+    let chunk = chunks.iter().find(|c| c.cell_id == id).unwrap();
+    let code = match line {
+        Some(line) => chunk.code.lines().nth(line).unwrap(),
+        None => &chunk.code,
+    };
+    let run: RunStarted = client
+        .call(Call::Execute {
+            session: session.into(),
+            code: code.into(),
+            cell: Some(CellRef {
+                file: file.to_string_lossy().into_owned(),
+                cell_id: id.into(),
+            }),
+            quiet: false,
+            by: None,
+            quarto_text: Some(text.into()),
+            chunk_lines: line.map(|line| (line as u32, line as u32)),
+        })
+        .await
+        .unwrap();
+    run.run
+}
+
+/// How large the plot of `run` is, once it has ended: as shown, or as the
+/// chunk printed it.
+async fn plot_size(client: &mut Client, run: &str) -> Option<(f32, f32)> {
+    let mut size = None;
+    loop {
+        let event = tokio::time::timeout(TIMEOUT, client.next_event()).await;
+        let event = event.expect("timed out").expect("connection closed");
+        if event.run.as_deref() != Some(run) {
+            continue;
+        }
+        let content = &event.content;
+        match event.msg_type.as_str() {
+            "stream" => {
+                let said = content["text"].as_str().unwrap_or_default();
+                let mut sides = said.split_whitespace().map(|n| n.parse::<f32>().unwrap());
+                size = sides.next().zip(sides.next());
+            }
+            "display_data" => size = Some(inches(client, content).await),
+            EVENT_RUN_FINISHED => return size,
+            _ => {}
+        }
     }
 }
 
