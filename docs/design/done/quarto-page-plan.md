@@ -810,6 +810,7 @@ Pictures: `docs/design/ui/quarto-page/phase-4/`.
   width is followed now, the rest still is not.]
 - **Not the same everywhere, left as it is**: rendered Markdown (`.md`, text
   cells of notebooks) loads pictures from the web in Restricted Mode too.
+  [2026-12-25: not any more (`docs/decisions/files.md`).]
 
 Typing in the text and scrolling are as quick as before. In a chunk the
 test shows about 4 ms more for each key, which the real report below does

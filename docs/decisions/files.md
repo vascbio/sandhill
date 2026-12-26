@@ -74,7 +74,11 @@ wins.
   text cells [Quarto text cells replaced on 2026-12-04: the Quarto page
   shows the text as typed, with its pictures under their lines
   (`editor-and-kernels.md`); `docs/design/done/quarto-page-plan.md`]) shows tables and images: project images through the daemon
-  (none outside the project), `https://` images, notebook attachments.
+  (none outside the project), `https://` images, notebook attachments. In
+  Restricted Mode nothing is asked of the web: where such an image would be
+  stands its description with "(Restricted Mode: trust this folder to load
+  pictures from the web.)", and the project's own images and the attachments
+  still show (Juanjose, 2026-12-25).
 - File history (Juanjose, 2026-11-18): Files and the command palette open a
   tab with saved and opened versions on the left and a diff against the
   current file on the right. Restore is one undoable editor edit, not a

@@ -6,14 +6,19 @@
 //!
 //! nsh's text view draws the pictures; this only rewrites each picture's
 //! address before the Markdown reaches it: a project file becomes the
-//! private copy the daemon sent, an attachment its `data:` address.
+//! private copy the daemon sent, an attachment its `data:` address. In
+//! Restricted Mode nothing is asked of the web, however the picture is
+//! written (Juanjose, 2026-12-25): what the Markdown makes is gone over, and
+//! such a picture is the line that says so.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use nsh_base::TextViewElement;
+use nsh_base::text_view::{Document, Parser};
 use nsh_core::prelude::*;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::media::cache::MediaFile;
 use crate::workbench::Workbench;
@@ -45,6 +50,25 @@ impl Default for MdImages {
 }
 
 impl MdImages {
+    /// `view` showing the Markdown `source` gives, of a document in
+    /// `folder`, with a notebook cell's `attachments`.
+    pub fn show(
+        &self,
+        wb: &Workbench,
+        view: TextViewElement,
+        folder: String,
+        attachments: Option<Value>,
+        source: impl Fn() -> String + 'static,
+    ) -> TextViewElement {
+        let (this, here) = (self.clone(), wb.clone());
+        let written =
+            computed(move || this.rewrite(&here, &source(), &folder, attachments.as_ref()));
+        let restricted = wb.restricted_signal();
+        let markdown = move || (!restricted.get()).then(|| SharedString::from(written.get()));
+        let document = move || (restricted.get()).then(|| without_web(&written.get()));
+        view.markdown(markdown).document(document)
+    }
+
     /// `markdown` with its pictures' addresses resolved for a document in
     /// `folder` (absolute), with a notebook cell's `attachments`. Reading it
     /// in a reactive closure redraws once project pictures arrive.
@@ -100,6 +124,39 @@ impl MdImages {
             this.changes.update(|n| *n += 1);
         });
         String::new()
+    }
+}
+
+/// What `markdown` makes, with words in place of each picture that isn't on
+/// this Mac or written in its address.
+fn without_web(markdown: &str) -> Document {
+    fn withhold(node: &mut Value) {
+        if node["type"] == "image" && !stays(node["src"].as_str().unwrap_or_default()) {
+            let alt = node["alt"].as_str().unwrap_or_default();
+            let alt = if alt.is_empty() { "Image" } else { alt };
+            let why = crate::window::restricted_text("load pictures from the web");
+            let words = json!({"type": "text", "text": format!("{alt} ({why})")});
+            *node = json!({"type": "emphasis", "content": [words]});
+        }
+        match node {
+            Value::Object(fields) => fields.values_mut().for_each(withhold),
+            Value::Array(items) => items.iter_mut().for_each(withhold),
+            _ => {}
+        }
+    }
+    let mut document = json!(Parser::new().markdown(markdown));
+    withhold(&mut document);
+    // A document reads back what it wrote.
+    serde_json::from_value(document).unwrap_or_default()
+}
+
+/// Whether a picture at `src` is had without asking anyone: a path, or
+/// written in the address itself.
+fn stays(src: &str) -> bool {
+    let src = src.trim_start();
+    match src.split_once(':') {
+        Some((scheme, _)) if !scheme.contains('/') => scheme.eq_ignore_ascii_case("data"),
+        _ => !src.starts_with("//"),
     }
 }
 
@@ -305,8 +362,11 @@ fn percent_decode(text: &str) -> Result<String, ()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{attachment, percent_decode, project_path, rewrite_images};
-    use serde_json::json;
+    use nsh_base::text_view::Parser;
+    use proptest::prelude::*;
+    use serde_json::{Value, json};
+
+    use super::{attachment, percent_decode, project_path, rewrite_images, stays, without_web};
 
     #[test]
     fn percent_encoding_markdown_images() {
@@ -349,6 +409,63 @@ mod tests {
             out,
             "A ![pic](</tmp/copy.png> \"T\") and ![](<https://x/y.png>)\n```\n![code](z.png)\n```\n*bad (Outside the project)*\n"
         );
+    }
+
+    #[test]
+    fn nothing_is_asked_of_the_web_however_a_picture_is_written() {
+        let web = [
+            "![A](https://x/y.png)",
+            "![A](<HTTPS://x/y.png> \"T\")",
+            "![A][b]\n\n[b]: https://x/y.png",
+            "![b]\n\n[b]: //x/y.png",
+            "Words <img src=\"http://x/y.png\" alt=\"A\" width=\"30\"> after",
+            "<p align=\"center\"><img src=' https://x/y.png'></p>",
+            "[![A](https://x/y.png)](https://x)",
+            "- one\n  - two ![A](https://x/y.png)",
+            "| a |\n|---|\n| ![A](https://x/y.png) |",
+            "> quoted ![A](https://x/y.png)\n\n**![A](ftp://x/y.png)**",
+            "Note[^1]\n\n[^1]: ![A](https://x/y.png)",
+        ];
+        for markdown in web {
+            let made = json!(without_web(markdown)).to_string();
+            assert!(!made.contains("\"src\""), "{markdown}: {made}");
+            let says = "(Restricted Mode: trust this folder to load pictures from the web.)";
+            assert!(made.contains(says), "{markdown}: {made}");
+        }
+        // All else is as it was.
+        let rest = "# QC\n\n![A](</tmp/a: b.png> \"T\") ![](data:image/png;base64,iVBORw0K)\n\n[a link](https://x/y.png) `![A](https://x/y.png)`\n\n- [x] done\n\n| a |\n|--:|\n| 1 |\n\n```r\nx\n```\n";
+        assert_eq!(without_web(rest), Parser::new().markdown(rest));
+    }
+
+    /// The `src` of every picture in `node`.
+    fn sources(node: &Value, found: &mut Vec<String>) {
+        found.extend(node["src"].as_str().map(str::to_owned));
+        match node {
+            Value::Object(fields) => fields.values().for_each(|node| sources(node, found)),
+            Value::Array(items) => items.iter().for_each(|node| sources(node, found)),
+            _ => {}
+        }
+    }
+
+    proptest! {
+        /// Whatever stands around them, only the pictures from the web go.
+        #[test]
+        fn no_picture_is_left_to_the_web(
+            parts in prop::collection::vec(prop::sample::select(vec![
+                "![A](https://x/y.png)", "![](/tmp/a.png)", "![b][b]", "<img src=\"http://x/y\" alt=A>",
+                "[b]: //x/y.png", "[^1]", "[^1]: ", "\n", "\n\n", "- ", "> ", "| a | b |\n|--|--|\n| ",
+                " | ", "**", "`", "$", "```\n", "# ", "<details><summary>", "</summary>", "    ", "TP53",
+            ]), 0..24),
+        ) {
+            let markdown = parts.concat();
+            let (all, made) = (json!(Parser::new().markdown(&markdown)), json!(without_web(&markdown)));
+            let (mut had, mut left) = (Vec::new(), Vec::new());
+            sources(&all, &mut had);
+            sources(&made, &mut left);
+            had.retain(|src| stays(src));
+            prop_assert_eq!(left, had);
+            prop_assert_eq!(made["blocks"].as_array().map(Vec::len), all["blocks"].as_array().map(Vec::len));
+        }
     }
 
     #[test]

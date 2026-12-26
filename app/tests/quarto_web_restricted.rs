@@ -3,8 +3,9 @@
 //! It shows the pictures of its own folder that its text names, and asks
 //! nothing of the web: the picture there says so
 //! (`docs/design/done/quarto-page-plan.md`, phases 4 and 5). Trusted, the page
-//! is there and the picture is asked for. nsh's headless driver loads
-//! neither, so the internet isn't used.
+//! is there and the picture is asked for. A `.md` file and a notebook's text
+//! cells show the same (Juanjose, 2026-12-25), however the picture is
+//! written. nsh's headless driver loads neither, so the internet isn't used.
 
 use std::fs;
 use std::time::Duration;
@@ -15,6 +16,9 @@ use crate::{common, support};
 
 use support::left::start_restricted;
 use support::web::kept;
+
+const MARKDOWN: &str = "id:markdown-page";
+const CELL: &str = "id:text-cell-0";
 
 #[test]
 fn no_page_runs_and_no_picture_is_asked_of_the_web_in_a_folder_that_is_not_trusted() {
@@ -33,6 +37,16 @@ fn no_page_runs_and_no_picture_is_asked_of_the_web_in_a_folder_that_is_not_trust
     );
     fs::write(project.join("pages.qmd"), &text).unwrap();
     fs::write(project.join("other.txt"), "GAPDH\n").unwrap();
+    let markdown = format!(
+        "![Here](small.png)\n\n![One]({web})\n\n![Two][b]\n\n<img src=\"{web}\" alt=\"Three\">\n\n[b]: {web}\n"
+    );
+    fs::write(project.join("notes.md"), &markdown).unwrap();
+    let cells = serde_json::json!({
+        "cells": [{"cell_type": "markdown", "id": "text", "metadata": {}, "source": markdown}],
+        "metadata": {"kernelspec": {"name": "python3", "language": "python", "display_name": "Python 3"}},
+        "nbformat": 4, "nbformat_minor": 5
+    });
+    fs::write(project.join("cells.ipynb"), cells.to_string()).unwrap();
     kept(&project, &text, "");
     let (mut s, mut serve) = start_restricted(&dir, &root, &exe, &project);
     s.app.press("text:pages.qmd").unwrap();
@@ -56,9 +70,32 @@ fn no_page_runs_and_no_picture_is_asked_of_the_web_in_a_folder_that_is_not_trust
     let gap = s.at("text:Last line.").unwrap()[0] - s.at(result).unwrap()[0];
     assert!(gap < 120.0, "{gap} points for a line");
 
+    // From here on no picture can be had, so one that is asked for in
+    // rendered Markdown shows its description alone.
+    s.app.fail_images("*").unwrap();
+    let line = "Restricted Mode: trust this folder to load pictures from the web.";
+    for (file, text) in [("notes.md", MARKDOWN), ("cells.ipynb", CELL)] {
+        s.app.press(&format!("text:{file}")).unwrap();
+        if file == "notes.md" {
+            s.wait_for("id:markdown-view");
+            s.app.press("id:markdown-view").unwrap();
+        }
+        for alt in ["One", "Two", "Three"] {
+            let says = support::literal(&format!("{alt} ({line})"));
+            s.wait_for(&format!("{text} >> text:{says}"));
+            assert!(!s.shows(&format!("{text} >> text:{alt}")), "{file}");
+        }
+        s.wait_for(&format!("{text} >> text:Here"));
+    }
+
     s.say("trust");
+    for alt in ["Here", "One", "Two", "Three"] {
+        s.wait_for(&format!("{CELL} >> text:{alt}"));
+    }
+    assert!(!s.shows(&format!("{CELL} >> text:/Restricted Mode/")));
+    s.app.press("id:file-tab-pages.qmd").unwrap();
     s.wait_for(&format!("{result} >> id:page"));
-    s.wait_for("id:picture-probe");
+    s.wait_for(&format!("id:picture-{web} >> text:/^Could not be loaded/"));
     drop(s);
     let _ = serve.kill();
     let _ = serve.wait();

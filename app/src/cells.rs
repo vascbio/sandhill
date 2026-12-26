@@ -455,6 +455,9 @@ fn cell_list(wb: &Workbench) -> impl IntoElement {
 }
 
 fn text_cell(wb: &Workbench, index: usize, cell: &notebook::Cell) -> View {
+    let source = cell.source.clone();
+    let folder = (wb.notebook).with_untracked(|n| n.as_ref().map(|n| n.folder().to_string()));
+    let folder = folder.unwrap_or_default();
     view()
         .element_ref(&wb.outline.text_cell(index))
         .px(px(8.0))
@@ -466,27 +469,18 @@ fn text_cell(wb: &Workbench, index: usize, cell: &notebook::Cell) -> View {
             // GitHub's width, like rendered Markdown, but keep to the left,
             // lined up with the code cells around them (Juanjose,
             // 2026-11-29).
-            look::editor_document_text()
-                .test_id(&format!("text-cell-{index}"))
-                .max_w(move || px(look::reading_measure()))
-                .markdown({
-                    // Its pictures: the project's, `https://` ones and the
-                    // cell's attachments.
-                    let (wb, source, attachments) =
-                        (wb.clone(), cell.source.clone(), cell.attachments().clone());
-                    let folder = wb
-                        .notebook
-                        .with_untracked(|n| n.as_ref().map(|n| n.folder().to_string()))
-                        .unwrap_or_default();
-                    move || {
-                        Some(SharedString::from(wb.md_images.rewrite(
-                            &wb,
-                            &source,
-                            &folder,
-                            Some(&attachments),
-                        )))
-                    }
-                })
+            // Its pictures: the project's, `https://` ones and the cell's
+            // attachments.
+            wb.md_images
+                .show(
+                    wb,
+                    look::editor_document_text()
+                        .test_id(&format!("text-cell-{index}"))
+                        .max_w(move || px(look::reading_measure())),
+                    folder,
+                    Some(cell.attachments().clone()),
+                    move || source.clone(),
+                )
                 .selectable(true)
                 .selection_color(look::text_highlight),
         )

@@ -201,19 +201,14 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
                         .px(px(24.0))
                         .py(px(16.0))
                         .child(look::reading_page(
-                            look::editor_document_text()
-                                .test_id("markdown-page")
-                                .markdown({
-                                    let (wb, folder) = (images_wb.clone(), folder.clone());
-                                    move || {
-                                        Some(SharedString::from(wb.md_images.rewrite(
-                                            &wb,
-                                            &source.get(),
-                                            &folder,
-                                            None,
-                                        )))
-                                    }
-                                })
+                            (images_wb.md_images)
+                                .show(
+                                    &images_wb,
+                                    look::editor_document_text().test_id("markdown-page"),
+                                    folder.clone(),
+                                    None,
+                                    move || source.get(),
+                                )
                                 .selectable(true)
                                 .selection_color(look::text_highlight),
                         ))
