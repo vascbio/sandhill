@@ -426,6 +426,8 @@ pub fn GhosttyTerminal(
         .capture_keys(crate::keys::capture())
         .on_mouse_up(move |event: &MouseEvent| {
             if event.button == Some(MouseButton::Left) {
+                // At once, for what is typed right behind the press.
+                keyboard.focus();
                 // The stock terminal focuses its text field on a click.
                 // Restore hardware-key focus after the press, leaving
                 // the stock view's hit testing and scroll intact.

@@ -15,6 +15,7 @@ use nsh_base::{
     DataTable, DataTableAlign, DataTableCell, DataTableColumn, DataTableColumnPress,
     DataTableContextMenu, DataTableHeaderCell, DataTablePress, DataTableRows, data_table,
 };
+use nsh_core::element::after_render;
 use nsh_core::keymap::{OverFocused, When};
 use nsh_core::prelude::*;
 use sandhill_proto::{MeasureFacts, OneRowIs};
@@ -155,7 +156,7 @@ impl Moves {
     /// button: the cell's box has it back, once it is made.
     fn box_again(&self) {
         let cell_box = self.ui.cell_box;
-        request_animation_frame(move |_| cell_box.focus());
+        after_render(move || cell_box.focus());
     }
 
     /// Brings the picked cell into view, `clear` of an edge its column was

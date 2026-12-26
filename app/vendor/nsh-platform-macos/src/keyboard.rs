@@ -142,7 +142,14 @@ pub(crate) fn install(surface: &Rc<Surface>) {
             _ => event.as_ptr(),
         }
     });
-    let mask = NSEventMask::KeyDown | NSEventMask::KeyUp | NSEventMask::FlagsChanged;
+    let mask = NSEventMask::KeyDown
+        | NSEventMask::KeyUp
+        | NSEventMask::FlagsChanged
+        // Sandhill: a key behind a press waits for what the app does.
+        | NSEventMask::LeftMouseDown
+        | NSEventMask::LeftMouseUp
+        | NSEventMask::RightMouseDown
+        | NSEventMask::RightMouseUp;
     // SAFETY: the block returns the event it got, or null (consumed); the
     // monitor is removed with the surface.
     let monitor = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &block) };
@@ -157,6 +164,9 @@ pub(crate) fn install(surface: &Rc<Surface>) {
 fn press(surface: &Rc<Surface>, event: &NSEvent) -> bool {
     match event.r#type() {
         NSEventType::KeyDown => {
+            // Sandhill: typed right behind a press, it is for the view the
+            // press gives the keyboard to.
+            surface.await_press();
             // The app's shortcuts keep their precedence: a binding that
             // fires consumes the key before any view or menu sees it.
             if crate::keymap::pressed(surface, event) {
@@ -172,6 +182,13 @@ fn press(surface: &Rc<Surface>, event: &NSEvent) -> bool {
         NSEventType::KeyUp => key_up(surface, event),
         NSEventType::FlagsChanged => {
             flags_changed(surface, event);
+            false
+        }
+        NSEventType::LeftMouseDown
+        | NSEventType::LeftMouseUp
+        | NSEventType::RightMouseDown
+        | NSEventType::RightMouseUp => {
+            surface.pressed.set(true);
             false
         }
         _ => false,

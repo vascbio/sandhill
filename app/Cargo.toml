@@ -124,7 +124,8 @@ opt-level = 3
 # - nsh-platform-macos 0.11.0: wheel and glide handoff at nested scroll
 #   edges, ligatures turned off in code (General's Ligatures), automatic
 #   appearance, the app's accent colour, open dialogs for files and folders,
-#   three clicks on a long output, and where a sideways scroll view starts.
+#   three clicks on a long output, where a sideways scroll view starts, and
+#   keys that wait for the press before them.
 # nsh-engine's copy (a fourth frame buffer per GPU view, for the cell map)
 # was dropped with 0.9.0, which keeps four itself (nsh issue #4415).
 [patch.crates-io]

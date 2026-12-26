@@ -88,6 +88,23 @@ again when the copy is made from a newer release.
   `OpenDialog::files_and_folders` did this; 0.11.0's `FileDialog` picks
   files or folders, not both. Sandhill's choosers that take either (a 10x
   folder or a file, a skill's folder or its zip) use it.
+- `src/surface.rs`, `src/keyboard.rs` and `src/text_input.rs`: what is
+  typed right behind a press is typed where the press was (2026-12-26). A
+  press reaches the app on the engine's thread, and the keyboard goes to its
+  new place with a later batch. A key in between was lost, or went where the
+  keyboard had been: into the cell of a notebook edited before, or into the
+  chat box. 0.10.0 did the same. The key monitor now notes presses too, and
+  the first key after one waits in `Surface::await_press` until the engine
+  has answered them (`EngineControl::flush`; two seconds at most), as a
+  resize waits for its layout. Fields that take the keyboard at the next
+  frame (`auto_focus`) take it then (`focus_waiting`). And a field told to
+  take the keyboard in the batch that makes it goes the same way: at once, it
+  came before the field's settings, which ended the editing again. What an
+  app does only in a later frame is not waited for. The tests' driver
+  answers a press before the next key and never shows the fault: check a
+  change here in a window, with the check aid's `click-type`
+  (`app/src/checks.rs`), in the numbers table, a notebook, a Quarto page,
+  the chat box, the Console and the Terminal.
 
 ## What went with 0.11.0
 
@@ -118,6 +135,7 @@ again when the copy is made from a newer release.
 The wheel handoff for AppKit text inputs does not cover scrolling WebKit
 outputs or handing off a nested native scroll view's remaining glide. The
 release still lacks a code-only ligature switch, an app's own accent
-colour under Multicolor, a dialog for files and folders at once, and a
-horizontal scroll view's start inside another scroll view.
+colour under Multicolor, a dialog for files and folders at once, a
+horizontal scroll view's start inside another scroll view, and keys that
+wait for the press before them.
 Return to the crates.io release once upstream offers these behaviors.

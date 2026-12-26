@@ -790,13 +790,14 @@ section 5 says so:
 0.9.0. The other two stay: 0.11.0 took over some of their changes, and each
 `SANDHILL.md` says which (section 3.4 lists them as they were on 0.8.1).
 Sandhill still waits for:
-- in `nsh-platform-macos`, seven things: a nested scroll view that hands the
+- in `nsh-platform-macos`, eight things: a nested scroll view that hands the
   rest of a scroll and a glide on at its edge; web views in a notebook that
   do the same; the Mac's appearance followed while the window is hidden;
   an app's own accent colour under Multicolor; ligatures off in code alone;
   one dialog for files and folders; a sideways scroll view that starts away
-  from its left edge inside another. The three clicks on a long output are
-  an eighth, of five lines;
+  from its left edge inside another; a key typed right behind a press that
+  waits for what the press does. The three clicks on a long output are a
+  ninth, of five lines;
 - in `nsh-base`: the completion list's look; the snippet blanks an app
   drives; the caret as a text field's; the text view's sizes; typing in
   read-only code and the composer's keys and clipboard calls; the editor's

@@ -5257,24 +5257,68 @@ fn placeholder(
 
 /// A new window can contain the input before its first frame is ready
 /// and the window is ordered front (`autoFocus`).
+///
+/// Sandhill: the field waits in `to_focus`, so that a key that comes before
+/// that frame gives it the keyboard first ([`focus_waiting`]).
 fn auto_focus(surface: &Rc<Surface>, input: &Rc<InputState>) {
     let weak = Rc::downgrade(input);
+    surface.to_focus.borrow_mut().push(weak.clone());
     let mut frames = 0;
     surface.add_draw_callback(move |surface, _| {
         frames += 1;
         let Some(input) = weak.upgrade() else {
             return false;
         };
-        let Some(window) = input.editor.borrow().responder().window() else {
-            // Not on screen yet; an input never shown stops trying.
-            return frames < 120;
-        };
-        if crate::window::awaiting_first_frame(surface, &window) {
-            return true;
+        if focus_ready(surface, &input) {
+            return false;
         }
-        input.focus_editor(false);
-        false
+        // Not on screen yet; an input never shown stops trying.
+        let hidden = input.editor.borrow().responder().window().is_none();
+        let again = !hidden || frames < 120;
+        if !again {
+            forget_waiting(surface, &input);
+        }
+        again
     });
+}
+
+/// Gives `input`, if it still waits ([`auto_focus`]), the keyboard once it
+/// is in a window that shows. Whether it is done with.
+fn focus_ready(surface: &Rc<Surface>, input: &Rc<InputState>) -> bool {
+    let waits = |w: &std::rc::Weak<InputState>| std::ptr::eq(w.as_ptr(), Rc::as_ptr(input));
+    if !surface.to_focus.borrow().iter().any(waits) {
+        return true;
+    }
+    let Some(window) = input.editor.borrow().responder().window() else {
+        return false;
+    };
+    if crate::window::awaiting_first_frame(surface, &window) {
+        return false;
+    }
+    forget_waiting(surface, input);
+    input.focus_editor(false);
+    true
+}
+
+fn forget_waiting(surface: &Surface, input: &Rc<InputState>) {
+    surface
+        .to_focus
+        .borrow_mut()
+        .retain(|w| w.strong_count() > 0 && !std::ptr::eq(w.as_ptr(), Rc::as_ptr(input)));
+}
+
+/// Sandhill: gives the fields that wait for a frame the keyboard now: a key
+/// is here for them ([`Surface::await_press`]).
+pub(crate) fn focus_waiting(surface: &Rc<Surface>) {
+    let waiting: Vec<_> = surface
+        .to_focus
+        .borrow()
+        .iter()
+        .filter_map(std::rc::Weak::upgrade)
+        .collect();
+    for input in waiting {
+        focus_ready(surface, &input);
+    }
 }
 
 /// The input view's frame changed (`crate::view::NshView::place`): places
@@ -6096,6 +6140,13 @@ pub(crate) fn accessibility_element(view: &NshView) -> Retained<NSView> {
 pub(crate) fn focus(view: &NshView) {
     let input = view.state().input.clone();
     if let Some(input) = input {
+        // Sandhill: sent in the batch that makes the field, it comes before
+        // the field's settings, which would end the editing again.
+        if !input.configured.get()
+            && let Some((surface, _, _)) = input.cx.get()
+        {
+            return auto_focus(&surface, &input);
+        }
         input.focus_editor(false);
     }
 }

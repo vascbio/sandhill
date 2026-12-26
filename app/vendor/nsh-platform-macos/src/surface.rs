@@ -89,6 +89,9 @@ enum Message {
     /// Texts painted again out of sparse atlases once the batches kept
     /// quiet ([`crate::text::compact_rasters`]).
     Moved(crate::text::Rasters),
+    /// Sandhill: what the app did about the presses came with the batches
+    /// before ([`Surface::await_press`]).
+    PressAnswered(u64),
 }
 
 /// A batch with `rasters` is about to wait behind `queued`: the batches
@@ -115,6 +118,11 @@ fn supersede(queued: &mut VecDeque<Message>, rasters: &crate::text::Rasters) {
 /// How long the main thread waits for the layout at a new window size
 /// (a frame at 60 Hz): see the module doc.
 const RESIZE_WAIT: std::time::Duration = std::time::Duration::from_millis(16);
+
+/// Sandhill: how long a key waits at most for the app's answer to the press
+/// before it ([`Surface::await_press`]). Only an engine held up for as long
+/// makes it matter; the key then goes where the keyboard is, as before.
+const PRESS_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// How long after a deadline the timer that keeps it fires
 /// ([`Surface::keep_deadline`]): more than a frame, so while the window
@@ -493,6 +501,16 @@ pub(crate) struct Surface {
     /// The deadline the timer scheduled waits for
     /// ([`Surface::keep_deadline`]).
     keeper: Cell<Option<f64>>,
+    /// Sandhill: a mouse button went down or up since the last key
+    /// ([`Surface::await_press`]).
+    pub(crate) pressed: Cell<bool>,
+    /// Sandhill: how often that asked the engine for what the app did about
+    /// it, and the last of these it answered.
+    asked: Cell<u64>,
+    answered: Cell<u64>,
+    /// Sandhill: the fields to take the keyboard at the next frame
+    /// (`crate::text_input::focus_waiting`).
+    pub(crate) to_focus: RefCell<Vec<Weak<crate::text_input::InputState>>>,
     /// The engine missed the deadline of a resize ([`RESIZE_WAIT`]): later
     /// resizes do not wait until it reports one done.
     resize_late: Cell<bool>,
@@ -650,6 +668,10 @@ impl Surface {
             applying: Cell::new(false),
             drain_after_apply: Cell::new(false),
             keeper: Cell::new(None),
+            pressed: Cell::new(false),
+            asked: Cell::new(0),
+            answered: Cell::new(0),
+            to_focus: RefCell::default(),
             resize_late: Cell::new(false),
             revisited: Cell::new(0),
             inputs_lifted: Cell::new(true),
@@ -1050,6 +1072,45 @@ impl Surface {
         }
     }
 
+    /// Sandhill: a key came. A press ends a field's editing at once, and
+    /// where the app puts the keyboard comes in a later batch: a key typed
+    /// right behind it is for the view that has none yet, and was lost, or
+    /// went where the keyboard was. It waits here for the app's answer, as
+    /// a resize does for its layout ([`Surface::await_layout`]), at most
+    /// [`PRESS_WAIT`]; the keys and presses after it stay in the system's
+    /// queue, in order.
+    pub(crate) fn await_press(self: &Rc<Self>) {
+        if self.pressed.get()
+            && self.engine_running()
+            && !self.applying.get()
+            && self.mounter.try_borrow_mut().is_ok()
+            && self.windows.try_borrow_mut().is_ok()
+            && let Some(rx) = self.rx.borrow().clone()
+            && let Some(outbox) = self.outbox.borrow().clone()
+        {
+            self.pressed.set(false);
+            let n = self.asked.get() + 1;
+            self.asked.set(n);
+            self.control(|c| c.flush(move |_| outbox.send(Message::PressAnswered(n))));
+            let deadline = Instant::now() + PRESS_WAIT;
+            quiet(|| {
+                while self.answered.get() < n {
+                    // What waited for a frame comes first, as there.
+                    let queued = self.queued.borrow_mut().pop_front();
+                    let Some(message) = queued.or_else(|| rx.recv_deadline(deadline).ok()) else {
+                        break;
+                    };
+                    self.handle(message, None);
+                }
+                self.write_animations();
+                self.revisit();
+                crate::text_input::sync(self);
+            });
+            self.ensure_ticking();
+        }
+        crate::text_input::focus_waiting(self);
+    }
+
     /// Measures this surface's frames and commits into `monitor` from now
     /// on (`None`: stops). While one measures, the display link runs on
     /// every refresh (it closes the frames).
@@ -1183,6 +1244,7 @@ impl Surface {
                 }
             }
             Message::Moved(rasters) => self.mounter.borrow().show_moved(rasters),
+            Message::PressAnswered(n) => self.answered.set(n),
             Message::LoadChunk(id) => {
                 // The chunk's file name is its id: `is_chunk_name`
                 // (nsh-js) restricted it to a plain `<stem>.js`, so this

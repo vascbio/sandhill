@@ -89,7 +89,8 @@
 //! - `copy`: the Edit menu's Copy, sent to the view with the keyboard
 //!   (a posted Cmd+C reaches no menu while the screen is locked), and
 //!   `select-all`, its Select All; `mouse-click X Y N`: N presses in a
-//!   row at one place (three select a text); `selected`: log what Copy would take
+//!   row at one place (three select a text); `click-type X Y KEYS`: a press
+//!   and what is typed after it, at once; `selected`: log what Copy would take
 //!   now (its length, lines, a sum and its first and last lines) without
 //!   putting it on the clipboard, which is the user's;
 //! - `press KEYS`: a key pressed in the project window (`mod+z`: a letter,
@@ -1044,6 +1045,28 @@ async fn run(dir: &std::path::Path, line: &str) {
                     }
                     timer(Duration::from_millis(30)).await;
                 }
+            }
+        }
+        // A press and what is typed after it, in the event queue at once: a
+        // key that comes before the app has answered the press.
+        "click-type" => {
+            let v: Vec<&str> = arg.split_whitespace().collect();
+            let (Some(x), Some(y), Some(keys)) = (
+                v.first().and_then(|v| v.parse().ok()),
+                v.get(1).and_then(|v| v.parse().ok()),
+                v.get(2).map(|v| v.to_string()),
+            ) else {
+                log(dir, "click-type needs X Y KEYS");
+                return;
+            };
+            let typed = run_on_main_thread(move || {
+                mouse_click(Mouse::Down, x, y, 1)?;
+                mouse_click(Mouse::Up, x, y, 1)?;
+                keys.chars().try_for_each(|c| press(&c.to_string(), false))
+            });
+            if let Ok(Err(err)) = typed.await {
+                log(dir, &err);
+                return;
             }
         }
         "mouse-drag" => {

@@ -2617,9 +2617,12 @@ fn in_the_middle_by(
     });
 }
 
+/// Each cell is pressed and typed in before the next frame, as on a busy
+/// Mac.
 #[test]
 fn a_press_on_a_cell_in_view_never_scrolls() {
-    in_the_middle(false, |app| {
+    let clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+    in_the_middle_by(clock, false, |app| {
         let shown = whole(app);
         let (first, last) = (shown[0], *shown.last().unwrap());
         assert!(last.row - first.row >= 8 && last.col - first.col >= 6);
@@ -2632,15 +2635,31 @@ fn a_press_on_a_cell_in_view_never_scrolls() {
             Pos::new(first.row + 6, first.col + 5),
             last,
         ] {
+            app.pause_clock().unwrap();
             press_cell(app, pos);
             assert_eq!(place(app), first_place, "{pos:?}");
             // Its box has the keyboard, and what is typed is kept as
             // another cell is pressed.
             app.press_key("7").unwrap();
-            assert_eq!(now().1, "7", "typed after a press on {pos:?}");
+            app.press_key("8").unwrap();
+            assert_eq!(now().1, "78", "typed after a press on {pos:?}");
             assert_eq!(place(app), first_place, "typing in {pos:?}");
+            app.resume_clock().unwrap();
+            app.wait(Duration::from_millis(400)).unwrap();
+            app.press_key("9").unwrap();
+            assert_eq!(now().1, "789", "typed later in {pos:?}");
+            assert_eq!(place(app), first_place, "later, in {pos:?}");
         }
-        assert_eq!(now().0.text(first), "7");
+        assert_eq!(now().0.text(first), "789");
+        // A right-click leaves the keys as they are, in that frame too.
+        press_cell(app, first);
+        app.wait(Duration::from_millis(700)).unwrap();
+        app.pause_clock().unwrap();
+        app.right_click(&format!("id:measure-cell-{}-{}", first.row, first.col))
+            .unwrap();
+        app.press_key("6").unwrap();
+        assert_eq!(now().1, "6", "typed right after a right-click");
+        app.resume_clock().unwrap();
     });
 }
 
