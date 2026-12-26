@@ -153,10 +153,17 @@ impl Moves {
     }
 
     /// The table takes the keyboard to itself as it is pressed, with either
-    /// button: the cell's box has it back, once it is made.
+    /// button: the cell's box has it back, once it is made. Text opened to
+    /// change part of it has the caret at its end, as a new box has.
     fn box_again(&self) {
         let cell_box = self.ui.cell_box;
-        after_render(move || cell_box.focus());
+        let end = self.ui.part.get_untracked().then(|| self.ui.text_end());
+        after_render(move || {
+            cell_box.focus();
+            if let Some(end) = end {
+                cell_box.set_selection(end, end);
+            }
+        });
     }
 
     /// Brings the picked cell into view, `clear` of an edge its column was
@@ -173,7 +180,8 @@ impl Moves {
             .ui
             .grid
             .with_untracked(|g| g.text(g.active).to_string());
-        self.ui.typed.set(text);
+        self.ui.typed.set(text.clone());
+        self.ui.shown.set(text);
         self.ui.part.set(true);
         self.ui.box_made.update(|n| *n += 1);
     }
@@ -304,12 +312,12 @@ fn waiting_box(ui: MeasureUi, a: &Actions) -> nsh_core::element::Input {
     let typed = a.typed.clone();
     let typing =
         computed(move || ui.part.get() || ui.composing.get() || ui.typed.with(|t| !t.is_empty()));
-    let initial = ui.typed.get_untracked();
     let mut field = nsh_core::element::input()
         .element_ref(&ui.cell_box)
-        .default_value(initial.clone())
+        .value(move || ui.shown.get())
         .on_change(move |text: &str| {
             ui.typed.set(text.to_string());
+            ui.shown.set(text.to_string());
             typed();
         })
         .on_composition_change(move |c: &Composition| {
@@ -334,12 +342,14 @@ fn waiting_box(ui: MeasureUi, a: &Actions) -> nsh_core::element::Input {
                 Length::from(px(1.0))
             }
         })
-        .px(px(look::GAP_6))
+        // None beside an empty box: with no width left for its text it is
+        // hidden, and the Mac takes the keyboard from a hidden box.
+        .px(move || px(if typing.get() { look::GAP_6 } else { 0.0 }))
         .bg(move || if typing.get() { p.bg } else { look::clear() })
         .test_id("measure-cell-box");
     if part {
-        let n = initial.encode_utf16().count() as u32;
-        field = field.selected_range((n, n));
+        let end = ui.text_end();
+        field = field.selected_range((end, end));
     }
     field
 }
@@ -604,7 +614,7 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                     ui.wants_focus.set(false);
                 }
             });
-            if left.ui.keep() {
+            if left.ui.keep_shown() {
                 (left.a.changed)();
             }
         });

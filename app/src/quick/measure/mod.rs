@@ -242,6 +242,10 @@ pub struct MeasureUi {
     pub kept: crate::look::wide::Kept,
     /// What the waiting text box holds: empty until something is typed.
     pub typed: Signal<String>,
+    /// The text in the box itself: `typed`, and still there once the cell
+    /// keeps it as the keyboard leaves, so that a press on that same cell
+    /// goes on from it.
+    pub shown: Signal<String>,
     /// Part of a cell is being changed (after a double-click): the arrows
     /// move the caret, not the cell.
     pub part: Signal<bool>,
@@ -307,6 +311,7 @@ impl MeasureUi {
             grid: signal(grid),
             kept: crate::look::wide::Kept::default(),
             typed: signal(String::new()),
+            shown: signal(String::new()),
             part: signal(false),
             box_made: signal(0),
             cell_box: element_ref(),
@@ -361,17 +366,37 @@ impl MeasureUi {
     /// Keeps what the box holds in the picked cell: false when nothing
     /// changed. The box empties and waits again.
     pub fn keep(&self) -> bool {
+        let changed = self.keep_shown();
+        self.clear_box();
+        changed
+    }
+
+    /// Keeps it as the keyboard leaves: the text stays in the box, unseen.
+    pub fn keep_shown(&self) -> bool {
         let (part, typed) = (self.part.get_untracked(), self.typed.get_untracked());
         let mut changed = false;
         if part || !typed.is_empty() {
             self.grid.update(|g| changed = g.enter(&typed));
         }
-        self.clear_box();
+        self.wait_again();
         changed
     }
 
     /// Drops what was typed: the cell shows what it held.
     pub fn clear_box(&self) {
+        if !self.shown.with_untracked(String::is_empty) {
+            self.shown.set(String::new());
+        }
+        self.wait_again();
+    }
+
+    /// The end of the text being typed, in UTF-16 units.
+    pub fn text_end(&self) -> u32 {
+        self.typed.with_untracked(|t| t.encode_utf16().count()) as u32
+    }
+
+    /// The box holds nothing more to keep.
+    fn wait_again(&self) {
         if self.part.get_untracked() {
             self.part.set(false);
         }

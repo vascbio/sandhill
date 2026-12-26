@@ -142,6 +142,7 @@ fn Shown() -> impl IntoElement {
     ui.wants_focus.set(s.focus);
     if !s.typed.is_empty() {
         ui.typed.set(s.typed.clone());
+        ui.shown.set(s.typed.clone());
     }
     *NOW.lock().unwrap() = None;
     effect(move || {
@@ -888,6 +889,10 @@ fn typing_return_tab_paste_and_undo_in_the_grid() {
         let (g, typed, _) = now();
         assert!(typed.is_empty());
         assert_eq!(g.text(Pos::new(2, 2)), "");
+        // What is typed next begins anew.
+        app.press_key("4").unwrap();
+        assert_eq!(now().1, "4", "typed after Escape");
+        app.press_key("escape").unwrap();
         // The arrows move.
         app.press_key("up").unwrap();
         assert_eq!(now().0.active, Pos::new(1, 2));
@@ -2698,6 +2703,24 @@ fn a_cell_pressed_again_still_takes_the_keys() {
         assert_eq!(now().0.active, pos, "the caret's in its text");
         app.press_key("enter").unwrap();
         assert_eq!(now().0.active, Pos::new(pos.row + 1, pos.col));
+        // So do two on the cell picked, and the caret is at the text's end.
+        settle(app);
+        press_cell(app, pos);
+        settle(app);
+        app.press_at(&cell, on).unwrap();
+        app.press_at(&cell, on).unwrap();
+        settle(app);
+        let before = now().0.text(pos).to_string();
+        assert_eq!(now().1, before, "its text is open");
+        app.press_key("8").unwrap();
+        assert_eq!(now().1, format!("{before}8"));
+        // A press on the cell being typed in goes on from its text, however
+        // long after.
+        press_cell(app, pos);
+        settle(app);
+        app.press_key("9").unwrap();
+        let typed = now().1;
+        assert!(typed.contains(&before) && typed.contains('9'), "{typed}");
     });
 }
 
