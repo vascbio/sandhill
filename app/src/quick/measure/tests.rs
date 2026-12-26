@@ -142,7 +142,6 @@ fn Shown() -> impl IntoElement {
     ui.wants_focus.set(s.focus);
     if !s.typed.is_empty() {
         ui.typed.set(s.typed.clone());
-        ui.shown.set(s.typed.clone());
     }
     *NOW.lock().unwrap() = None;
     effect(move || {
@@ -3003,6 +3002,45 @@ fn undo_goes_on_with_its_cell_out_of_view() {
             assert_eq!(now().0.active, next);
             app.wait_for("id:measure-cell-box").unwrap();
             assert_eq!(hidden(app, next), [0.0; 4]);
+        });
+    }
+}
+
+/// Scrolled away while it is typed in, a cell keeps what was typed, and the
+/// keys go on.
+#[test]
+fn a_cell_scrolled_away_as_it_is_typed_in_keeps_the_keys() {
+    for remakes in [false, true] {
+        in_the_middle(remakes, |app| {
+            let last = *whole(app).last().unwrap();
+            press_cell(app, last);
+            app.type_text("id:measure-cell-box", "7").unwrap();
+            app.wheel("id:measure-grid", point(px(-5000.0), px(-5000.0)))
+                .unwrap();
+            app.wait(Duration::from_millis(400)).unwrap();
+            assert_eq!(cell_at(app, last), None);
+            assert_eq!((now().0.text(last), now().1.as_str()), ("7", ""));
+            app.press_key("mod+z").unwrap();
+            assert_eq!(now().0.text(last), "", "{remakes}");
+            app.press_key("up").unwrap();
+            assert_eq!(now().0.active, Pos::new(last.row - 1, last.col));
+            // What an input method had not ended goes with the box, and the
+            // table still hears the keys and a press.
+            app.compose("id:measure-cell-box", "ni").unwrap();
+            app.wheel("id:measure-grid", point(px(-5000.0), px(-5000.0)))
+                .unwrap();
+            app.wait(Duration::from_millis(400)).unwrap();
+            app.press_key("down").unwrap();
+            assert_eq!(now().0.active, last, "{remakes}");
+            app.compose("id:measure-cell-box", "ni").unwrap();
+            app.wheel("id:measure-grid", point(px(-5000.0), px(-5000.0)))
+                .unwrap();
+            let first = Pos::new(1, 1);
+            press_cell(app, first);
+            app.type_text("id:measure-cell-box", "5").unwrap();
+            app.press_key("tab").unwrap();
+            assert_eq!(now().0.text(first), "5");
+            assert_eq!(now().0.active, Pos::new(1, 2));
         });
     }
 }

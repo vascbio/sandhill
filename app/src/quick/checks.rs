@@ -52,6 +52,7 @@
 //!   `quick measure-one-row sample|experiment|repeat`: what one row is,
 //!   answered. `quick measure-state`: the picked cell, whether the
 //!   grid has the keyboard, and what its text box holds. `quick
+//!   measure-show ROW COL`: that cell scrolled to, not picked. `quick
 //!   measure-panel choose|options|methods` (Options… is a dialog, Q1378,
 //!   with `quick measure-option title|axis|kind VALUE` and `quick
 //!   measure-options-preview|keep|cancel`), `quick measure-pairs` (Change…
@@ -751,6 +752,17 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
                     });
                 }
             });
+            Ok(String::new())
+        }
+        "measure-show" => {
+            let mut v = rest.split_whitespace().map(str::parse::<u32>);
+            let (Some(Ok(row)), Some(Ok(col))) = (v.next(), v.next()) else {
+                return Err("measure-show ROW COL".into());
+            };
+            let (_, ui) = wb.measure_ui().ok_or("no typed table is shown")?;
+            let row = row.checked_sub(1);
+            ui.kept
+                .show((row, format!("g{}", col.saturating_sub(1))), 0.0);
             Ok(String::new())
         }
         "measure-state" => {

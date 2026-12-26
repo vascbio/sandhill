@@ -25,6 +25,8 @@ static NOW: Mutex<Option<Now>> = Mutex::new(None);
 /// The views that hear a press and a drag, the newest last: the table's
 /// layer over its cells is one, which a press on the Mac lands on.
 static LAYERS: Mutex<Vec<NodeId>> = Mutex::new(Vec::new());
+/// What the box outside the table holds.
+static ELSEWHERE: Mutex<String> = Mutex::new(String::new());
 static TURN: Mutex<()> = Mutex::new(());
 
 #[component]
@@ -52,6 +54,13 @@ fn ExploreScreen() -> impl IntoElement {
     });
     view()
         .size_full()
+        // Another place to type in, as the message box beside the page.
+        .child(
+            nsh_core::element::input()
+                .on_change(|text: &str| *ELSEWHERE.lock().unwrap() = text.to_string())
+                .h(px(24.0))
+                .test_id("elsewhere"),
+        )
         .child(crate::quick::view::explored_guide(&wb))
 }
 
@@ -244,5 +253,30 @@ fn two_clicks_on_the_cell_being_typed_in_open_its_text() {
         app.press_key("3").unwrap();
         app.press_key("escape").unwrap();
         assert_eq!((now().0.text(pos), now().1.as_str()), ("", ""));
+    });
+}
+
+/// A name is kept as the keyboard goes elsewhere, and the page drawn again
+/// by it leaves the keyboard there. Back on a cell, typing replaces.
+#[test]
+fn the_keyboard_stays_where_it_went() {
+    let (grid, facts) = empty();
+    explored(grid, facts, |app| {
+        let pos = Pos::new(1, 1);
+        press(app, pos);
+        keys(app, "12");
+        app.type_text("id:elsewhere", "").unwrap();
+        keys(app, "a");
+        press(app, pos);
+        keys(app, "34");
+        assert_eq!(now().1, "34");
+        press(app, Pos::new(0, 1));
+        keys(app, "dm");
+        app.type_text("id:elsewhere", "").unwrap();
+        keys(app, "bc");
+        let (grid, typed, facts) = now();
+        assert_eq!((grid.text(pos), typed.as_str()), ("34", ""));
+        assert_eq!(facts.groups.value, ["dm"]);
+        assert_eq!(*ELSEWHERE.lock().unwrap(), "abc");
     });
 }

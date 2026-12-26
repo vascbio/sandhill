@@ -199,8 +199,7 @@ impl Moves {
                 .grid
                 .with_untracked(|g| g.text(g.active).to_string());
         }
-        self.ui.typed.set(text.clone());
-        self.ui.shown.set(text);
+        self.ui.typed.set(text);
         self.ui.part.set(true);
         self.ui.box_made.update(|n| *n += 1);
     }
@@ -340,10 +339,9 @@ fn waiting_box(ui: MeasureUi, a: &Actions) -> nsh_core::element::Input {
         computed(move || ui.part.get() || ui.composing.get() || ui.typed.with(|t| !t.is_empty()));
     let mut field = nsh_core::element::input()
         .element_ref(&ui.cell_box)
-        .value(move || ui.shown.get())
+        .value(move || ui.typed.get())
         .on_change(move |text: &str| {
             ui.typed.set(text.to_string());
-            ui.shown.set(text.to_string());
             typed();
         })
         .on_composition_change(move |c: &Composition| {
@@ -661,6 +659,24 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
         let left = moves.clone();
         box_ref.on_focus_out(move || {
             ui.keyboard.set(false);
+            let made = untracked(|| ui.kept.made());
+            if !made && ui.composing.get_untracked() {
+                // Scrolled out of view, the box took it along.
+                ui.composing.set(false);
+            }
+            if left.ui.part.get_untracked() || !left.ui.typed.with_untracked(String::is_empty) {
+                // A press or a key in the table keeps what is typed before
+                // the box goes to another cell. So the keyboard went
+                // elsewhere, and a page drawn again by what is kept now
+                // leaves it there; or the cell was scrolled out of view.
+                if made {
+                    ui.wants_focus.set(false);
+                }
+                if left.ui.keep() {
+                    (left.a.changed)();
+                }
+                return;
+            }
             // The picked cell's box is made again as it moves (or scrolls
             // into view): it takes the keyboard back unless the keyboard
             // went elsewhere for good.
@@ -669,9 +685,6 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                     ui.wants_focus.set(false);
                 }
             });
-            if left.ui.keep_shown() {
-                (left.a.changed)();
-            }
         });
         bind_keys(&moves);
     }
