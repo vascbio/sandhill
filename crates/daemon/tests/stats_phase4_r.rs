@@ -392,7 +392,7 @@ fn survival_runs_as_a_request_and_as_its_script() {
         group: String::new(),
         reason: "Lost to follow-up at once".into(),
         measure: None,
-        at: None,
+        ..Default::default()
     }];
     let r = request_and_script(
         &rscript,

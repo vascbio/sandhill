@@ -294,6 +294,70 @@ fn a_control_only_found_stays_the_group_it_was_once_a_result_compared_with_it() 
 }
 
 #[test]
+fn a_value_left_out_goes_with_its_group_and_is_asked_for_only_when_it_may_be_there() {
+    let without = "\tVehicle\tEnza\t\nExp 1\t5.2\t12.4\t\nExp 2\t9.9\t5.9\t\nExp 3\t3.3\t8.1\t\nExp 4\t3.1\t10.0\t\n";
+    let left_out = || {
+        let mut t = groups();
+        assert!(kept::leave_out(
+            &mut t.facts,
+            &mut t.grid,
+            Pos::new(2, 2),
+            "a spill".into()
+        ));
+        t.follow();
+        assert_eq!(t.asked().left_out.len(), 1);
+        t
+    };
+    let asks = |t: &Table| kept::unsettled(&t.facts).len();
+    // Its column is gone, and nothing in the table is new.
+    let mut t = left_out();
+    t.paste(without);
+    assert_eq!((t.asked().left_out.len(), asks(&t)), (0, 0));
+    // Kept so when the table is opened again.
+    let card = serde_json::to_string(&t.facts).unwrap();
+    let (mut facts, mut grid) = (
+        serde_json::from_str(&card).unwrap(),
+        Grid::from_tsv(&t.grid.tsv()),
+    );
+    kept::open(&mut facts, &mut grid);
+    assert_eq!(facts.left_out, t.facts.left_out);
+    assert!(kept::unsettled(&facts).is_empty());
+    // Undone, it is left out again; pasted back, the page asks.
+    t.undo();
+    assert_eq!((t.asked().left_out.len(), asks(&t)), (1, 0));
+    t.redo();
+    t.paste(PSA);
+    assert_eq!((t.asked().left_out.len(), asks(&t)), (0, 1));
+    // Its row alone.
+    let mut t = left_out();
+    t.paste("\tVehicle\tR1881\tEnza\nExp 1\t5.2\t39.0\t12.4\nExp 3\t3.3\t30.3\t8.1\nExp 4\t3.1\t22.9\t10.0\n\t\t\t\n");
+    assert_eq!((t.asked().left_out.len(), asks(&t)), (0, 0));
+    // One of the wells of an experiment: the others were there before.
+    let wells = "\tVehicle\tR1881\nExp 1\t5.2\t39.0\nExp 1\t9.9\t38.1\nExp 1\t5.0\t40.2\nExp 2\t2.3\t17.8\nExp 2\t2.6\t18.4\n";
+    let mut t = Table::pasted(wells);
+    t.say(|m| m.one_row_is = Some(Known::told(OneRowIs::Well)));
+    assert!(kept::leave_out(
+        &mut t.facts,
+        &mut t.grid,
+        Pos::new(2, 1),
+        "a spill".into()
+    ));
+    t.follow();
+    t.paste(&(wells.replace("Exp 1\t9.9\t38.1\n", "") + "\t\t\n"));
+    assert_eq!((t.asked().left_out.len(), asks(&t)), (0, 0));
+    t.type_in(4, 2, "18.5");
+    assert_eq!((t.asked().left_out.len(), asks(&t)), (0, 0));
+    // A column with another name and other numbers may be it.
+    let mut t = left_out();
+    t.paste(
+        &PSA.replace("R1881", "DHT")
+            .replace("39.0", "3.90")
+            .replace("17.8", "1.78"),
+    );
+    assert_eq!((t.asked().left_out.len(), asks(&t)), (0, 1));
+}
+
+#[test]
 fn a_control_that_is_deleted_gives_way_and_the_page_says_so() {
     let mut t = groups();
     t.compare_with("R1881");
@@ -845,6 +909,11 @@ mod any_order {
             let left = left.filter(|p| !t.grid.text(*p).is_empty());
             let left: BTreeSet<usize> = left.map(|p| self.value(p)).collect();
             prop_assert_eq!(&left, &out);
+            // One that went with its group is asked for only once a value
+            // has its names again.
+            for (_, l) in kept::unsettled(&t.facts) {
+                prop_assert!(kept::fitting(l, &t.facts, &t.grid) > 0, "asks for {:?}", l);
+            }
             let asked = kept::asked(&t.facts, &t.grid);
             let at = |l: &sandhill_proto::LeftOut| {
                 self.value(t.grid.at_place(l.at.as_ref().unwrap()).unwrap())

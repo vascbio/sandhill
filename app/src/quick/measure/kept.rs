@@ -12,7 +12,7 @@
 //! kept without a place, the page says that the result counts it, and the
 //! person answers.
 
-use sandhill_proto::{CompareSpec, LeftOut, MeasureFacts, SeveralMeasures, XyKind};
+use sandhill_proto::{CompareSpec, Gone, LeftOut, MeasureFacts, SeveralMeasures, XyKind};
 
 use super::grid::{Grid, Pos};
 use super::spec::{self, Turn};
@@ -82,6 +82,25 @@ impl<'a> Values<'a> {
             Layout::People(time, _) => Pos::new(pos.row, *time),
             _ => pos,
         }
+    }
+
+    /// Whether the row at `pos` is known by its number only: the same name
+    /// may be another row's once one is gone.
+    fn by_number(&self, pos: Pos) -> bool {
+        match &self.layout {
+            Layout::Several(..) => true,
+            Layout::Xy(_) | Layout::Turned(_) => false,
+            _ => self.grid.names[pos.row - 1].is_empty(),
+        }
+    }
+
+    /// The cells whose value has the names of `l`.
+    fn named(&self, l: &LeftOut) -> Vec<Pos> {
+        let fits = |pos: &Pos| {
+            self.at(*pos).is_some_and(|n| same_names(&n, l))
+                || self.once(*pos).iter().any(|n| same_names(n, l))
+        };
+        self.cells().into_iter().filter(fits).collect()
     }
 
     /// Every cell that holds something, once each.
@@ -236,25 +255,44 @@ pub fn not_applied(facts: &MeasureFacts, grid: &Grid) -> Vec<Left> {
         .collect()
 }
 
-/// What was left out once and is in no cell now, so the result counts it:
-/// by its number in What we know, with what is known of it.
+/// Whether `l` is left out in a cell of the table.
+fn held(l: &LeftOut) -> bool {
+    l.at.is_some() && l.gone.is_none()
+}
+
+/// Whether the page asks where `l` is.
+pub fn waits(l: &LeftOut) -> bool {
+    l.at.is_none() || l.gone == Some(Gone::Back)
+}
+
+/// What was left out once and is in no cell known now, so the result counts
+/// it: by its number in What we know, with what is known of it. Not one that
+/// left the table with its row or column.
 pub fn unsettled(facts: &MeasureFacts) -> Vec<(usize, &LeftOut)> {
     facts
         .left_out
         .iter()
         .enumerate()
-        .filter(|(_, l)| l.at.is_none())
+        .filter(|(_, l)| waits(l))
         .collect()
 }
 
 /// How many values have the names of `l` now.
 pub fn fitting(l: &LeftOut, facts: &MeasureFacts, grid: &Grid) -> usize {
+    Values::of(facts, grid).named(l).len()
+}
+
+/// Whether `l`, which a paste took away, may be in the table again: a value
+/// has its names and is the same, or nothing had these names `before`.
+fn back(l: &LeftOut, facts: &MeasureFacts, before: &Grid, grid: &Grid) -> bool {
     let values = Values::of(facts, grid);
-    let fits = |pos: &Pos| {
-        values.at(*pos).is_some_and(|n| same_names(&n, l))
-            || values.once(*pos).iter().any(|n| same_names(n, l))
-    };
-    values.cells().iter().filter(|pos| fits(pos)).count()
+    let mut found = values.named(l);
+    let was = l.at.as_ref().map_or("", |at| &at.text);
+    if found.iter().any(|pos| same_text(grid.text(*pos), was)) {
+        return true;
+    }
+    found.retain(|pos| !values.by_number(*pos));
+    !found.is_empty() && (l.gone == Some(Gone::Back) || fitting(l, facts, before) == 0)
 }
 
 fn same_names(a: &LeftOut, b: &LeftOut) -> bool {
@@ -274,9 +312,9 @@ pub fn leave_out(facts: &mut MeasureFacts, grid: &mut Grid, pos: Pos, reason: St
     if !grid.leave_out(pos, reason) {
         return false;
     }
-    facts.left_out.retain(|l| {
-        l.at.is_some() || !(same_names(l, &names) || once.iter().any(|n| same_names(l, n)))
-    });
+    facts
+        .left_out
+        .retain(|l| held(l) || !(same_names(l, &names) || once.iter().any(|n| same_names(l, n))));
     true
 }
 
@@ -297,14 +335,16 @@ pub fn follow(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) {
     if facts.unnamed.is_some() {
         facts.unnamed = Some(unnamed_lines(grid));
     }
-    // A paste that took one out of the table: said until it is answered.
+    // A paste that took one out of the table: said until it is answered,
+    // when it may be there under another name.
     let gone: Vec<LeftOut> = moved::gone(before, grid)
         .into_iter()
-        .filter_map(|(pos, _)| {
+        .filter_map(|(pos, may_be_here)| {
             let place = before.file_place(pos);
-            let was = facts.left_out.iter().find(|l| l.at == place)?;
+            let was = facts.left_out.iter().find(|l| held(l) && l.at == place)?;
             Some(LeftOut {
-                at: None,
+                at: was.at.clone().filter(|_| !may_be_here),
+                gone: (!may_be_here).then_some(Gone::Away),
                 ..was.clone()
             })
         })
@@ -316,9 +356,16 @@ pub fn follow(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) {
         .collect();
     let waiting = std::mem::take(&mut facts.left_out)
         .into_iter()
-        .filter(|l| l.at.is_none())
+        .filter(|l| !held(l))
         .chain(gone);
-    for l in waiting {
+    for mut l in waiting {
+        // Only opened again, it stays as it was.
+        if l.gone.is_some() && before.rows() > 0 {
+            l.gone = Some(match back(&l, facts, before, grid) {
+                true => Gone::Back,
+                false => Gone::Away,
+            });
+        }
         if !now
             .iter()
             .any(|n| same_names(n, &l) && n.reason == l.reason)
@@ -361,6 +408,9 @@ fn find(l: &LeftOut, read: &Values, values: &Values) -> Option<Pos> {
     };
     let found: Vec<Pos> = values.cells().into_iter().filter(fits).collect();
     let only = |found: &[Pos]| (found.len() == 1).then(|| found[0]);
+    if l.gone.is_some() {
+        return None;
+    }
     let Some(at) = &l.at else {
         return only(&found);
     };
@@ -376,12 +426,7 @@ fn find(l: &LeftOut, read: &Values, values: &Values) -> Option<Pos> {
     if !moved.is_empty() {
         return only(&moved);
     }
-    let by_number = |pos: &Pos| match &values.layout {
-        Layout::Several(..) => true,
-        Layout::Xy(_) | Layout::Turned(_) => false,
-        _ => grid.names[pos.row - 1].is_empty(),
-    };
-    match found.iter().any(|pos| !by_number(pos)) {
+    match found.iter().any(|pos| !values.by_number(*pos)) {
         true => only(&found),
         false => place,
     }
@@ -415,6 +460,7 @@ pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
             Some(pos) => {
                 grid.leave_out(pos, l.reason);
             }
+            None if l.gone.is_some() => waiting.push(l),
             None => waiting.push(LeftOut { at: None, ..l }),
         }
     }

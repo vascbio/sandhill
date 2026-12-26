@@ -322,6 +322,35 @@ impl Grid {
         })
     }
 
+    /// Whether the value at `pos` of `other`, this table as it was, may be
+    /// in this one: something is where its row and its column cross, each
+    /// the same as before or one that wasn't there.
+    pub(super) fn may_have(&self, other: &Grid, pos: Pos) -> bool {
+        let Some((row, col)) = other.lines_at(pos) else {
+            return false;
+        };
+        let places = |now: &[Line], was: &[Line], line: Line| -> Vec<usize> {
+            let same = now.iter().position(|l| *l == line);
+            same.map_or_else(
+                || (0..now.len()).filter(|&i| !was.contains(&now[i])).collect(),
+                |i| vec![i],
+            )
+        };
+        let cols = match col {
+            NAMES => vec![0],
+            _ => places(&self.col_ids, &other.col_ids, col)
+                .into_iter()
+                .map(|c| c + 1)
+                .collect(),
+        };
+        places(&self.row_ids, &other.row_ids, row)
+            .into_iter()
+            .any(|r| {
+                cols.iter()
+                    .any(|&c| !self.text(Pos::new(r + 1, c)).is_empty())
+            })
+    }
+
     // ---- Places in the table's file ----
 
     /// Column `col` as shown (0: the rows' names), in the table's file.

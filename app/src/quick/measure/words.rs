@@ -224,6 +224,7 @@ pub fn outdated(counted: &[String], over: &[String]) -> Option<String> {
 pub fn unsettled(l: &LeftOut, fitting: usize) -> String {
     let (now, counts) = match fitting {
         0 => ("no value has that name now".to_string(), "it"),
+        1 => ("one value has that name".to_string(), "it"),
         n => (format!("{n} values have that name"), "them all"),
     };
     format!(

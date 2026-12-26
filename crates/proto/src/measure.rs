@@ -156,6 +156,20 @@ pub struct LeftOut {
     /// several values or none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<CellPlace>,
+    /// Set once a paste took it out of the table with its row or column;
+    /// `at` is where it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gone: Option<Gone>,
+}
+
+/// A value left out that a paste took out of the table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Gone {
+    /// Nothing has its names: there is nothing to say of it.
+    Away,
+    /// A value has its names, which may be it pasted back: the page asks.
+    Back,
 }
 
 /// A value's place in its table's file, and what it holds.

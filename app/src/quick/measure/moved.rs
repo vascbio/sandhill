@@ -313,8 +313,9 @@ pub(super) fn follow_paste(
 }
 
 /// The values left out in `before` that a paste took out of the table:
-/// their places as they were there, with why.
-pub fn gone<'a>(before: &'a Grid, grid: &Grid) -> Vec<(Pos, &'a str)> {
+/// their places as they were there, and whether one may still be here, in a
+/// row or a column that is new.
+pub fn gone(before: &Grid, grid: &Grid) -> Vec<(Pos, bool)> {
     // Undone, a row comes back with redo; only a paste takes one away.
     if grid.can_redo() {
         return Vec::new();
@@ -322,6 +323,8 @@ pub fn gone<'a>(before: &'a Grid, grid: &Grid) -> Vec<(Pos, &'a str)> {
     before
         .left_cells()
         .into_iter()
-        .filter(|(pos, _)| !before.text(*pos).is_empty() && !grid.has_line_of(before, *pos))
+        .map(|(pos, _)| pos)
+        .filter(|pos| !before.text(*pos).is_empty() && !grid.has_line_of(before, *pos))
+        .map(|pos| (pos, grid.may_have(before, pos)))
         .collect()
 }

@@ -296,7 +296,7 @@ fn by_names(case: &Case) -> (MeasureFacts, String) {
         },
         reason: "a spill".into(),
         measure: facts.several.is_some().then(|| "IL-6".into()),
-        at: None,
+        ..LeftOut::default()
     }];
     (facts, file(case, &grid))
 }

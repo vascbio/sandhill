@@ -257,7 +257,7 @@ fn compare_groups_runs_the_drawings_table_and_its_cases() {
         group: "R1881 + Enza".into(),
         reason: "below what the kit measures".into(),
         measure: None,
-        at: None,
+        ..Default::default()
     }];
     let replies = run(
         rscript,
@@ -969,7 +969,7 @@ fn several_measures_meet_the_known_answers() {
             group: "LPS + Dex".into(),
             reason: "below the kit's range".into(),
             measure: Some("IL-6".into()),
-            at: None,
+            ..Default::default()
         }];
         let replies = run(
             rscript,

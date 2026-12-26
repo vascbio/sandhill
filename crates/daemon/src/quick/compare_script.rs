@@ -669,7 +669,7 @@ mod tests {
                 group: "Vehicle".into(),
                 reason: "below the kit's \"range\"".into(),
                 measure: None,
-                at: None,
+                ..Default::default()
             }],
             values_name: Some("PSA in the medium".into()),
             unit: Some("ng/mL".into()),

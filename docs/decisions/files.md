@@ -212,20 +212,22 @@ wins.
   Prism is a plain CSV.
 
 - What is left out of a table (2026-12-26, after Q1844). A value that
-  Leave Out… leaves out belongs to its own cell, not to its names: What we
-  know keeps its line and its column in the table's file, and its text,
-  beside the names, and R finds it by these. So a new name, two names
-  alike or none, a paste and an undo leave it left out; when a paste takes
-  the value itself away, the page says so. Which rows have no name of
-  their own is kept too: their numbers are never read as names, or as X,
-  when the table is opened again. R stops rather than count a value that
-  isn't where the request has it. Tables kept before this held names
-  alone: a record that fits one value is that one; one that fits none or
-  several is never guessed, the page says that a result counts it, and the
-  person leaves it out again or counts it. The same for rows' numbers that
-  an older Sandhill may have taken as X. An older result that used other
-  values says Out of date, with one line why, and is worked out again only
-  when asked for.
+  Leave Out… leaves out belongs to its own cell, not to its names: What
+  we know keeps its line and its column in the table's file, and its
+  text, beside the names, and R finds it by these. So a new name, two
+  names alike or none, a paste and an undo leave it left out. When a
+  paste takes its row or column away, it goes with it; the page asks
+  only when it may still be there under another name, and when a value
+  has its names again. Which rows have no name of their own is kept too:
+  their numbers are never read as names, or as X, when the table is
+  opened again. R stops rather than count a value that isn't where the
+  request has it. Tables kept before this held names alone: a record
+  that fits one value is that one; one that fits none or several is
+  never guessed, the page says that a result counts it, and the person
+  leaves it out again or counts it. The same for rows' numbers that an
+  older Sandhill may have taken as X. An older result that used other
+  values says Out of date, with one line why, and is worked out again
+  only when asked for.
 - What is chosen for a group of a table stays that group's (2026-12-26,
   after Q1844): the control, the pairs compared, the colours and the labels
   follow a new name, a name emptied and typed again, two groups named alike

@@ -1495,7 +1495,7 @@ impl Workbench {
     /// nothing is and it is counted.
     pub fn measure_settle_left_out(&self, n: usize, instead: Option<Pos>) {
         self.measure_change_left_out(|m, g| {
-            if n >= m.left_out.len() || m.left_out[n].at.is_some() {
+            if !m.left_out.get(n).is_some_and(kept::waits) {
                 return;
             }
             let was = m.left_out[n].clone();
