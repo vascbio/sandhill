@@ -94,13 +94,20 @@ options(warnPartialMatchDollar = TRUE)
 requests <- jsonlite::fromJSON("requests.json", simplifyVector = FALSE)
 out <- lapply(requests, function(r) withCallingHandlers(tryCatch({
   result <- sandhill_quick(r)
-  if (identical(r$spec$figure$format, "object") && isTRUE(result$facts$can_test)) {
+  if (identical(r$spec$figure$format, "object") && inherits(sandhill_compare$kept$plot, "ggplot")) {
     built <- ggplot2::ggplot_build(sandhill_compare$kept$plot)
     axis <- built$layout$panel_params[[1L]]$y
     # ggplot2 before 3.5.0 keeps it as `trans`.
     transform <- if (is.null(axis$scale$get_transformation)) axis$scale$trans else axis$scale$get_transformation()
     breaks <- axis$get_breaks()
     result$axis <- list(transform = transform$name, ticks = I(transform$inverse(breaks[is.finite(breaks)])))
+  }
+  if (identical(r$spec$figure$format, "object")) {
+    p <- sandhill_compare$kept$plot
+    of <- function(g) c(g$gp$col, g$gp$fill, unlist(lapply(c(g$grobs, g$children), of)))
+    colours <- of(if (inherits(p, "gtable")) p else ggplot2::ggplotGrob(p))
+    fills <- if (inherits(p, "ggplot")) p$scales$get_scales("fill")
+    result$drawn <- list(colours = I(unique(toupper(colours))), legend = I(as.character(fills$labels)))
   }
   result
 }, error = function(e) list(error = conditionMessage(e))), warning = function(w) {
@@ -592,6 +599,123 @@ fn compare_groups_runs_the_drawings_table_and_its_cases() {
         std::fs::read_to_string(folder.join("results/redrawn/comparisons.tsv")).unwrap(),
         chosen_tsv,
         "the script's chosen pairs differ from Sandhill's"
+    );
+}
+
+/// The colours picked in Options… go by the groups' names, in every kind of
+/// figure: one picked is that group's; a group added since, which has none,
+/// takes Sandhill's for its place, and one that is gone takes no part. A
+/// table of counts colours its outcomes. The names typed there are the
+/// legend's too.
+#[test]
+fn a_figures_colours_and_names_are_its_groups_own() {
+    let Some(rscript) = common::test_rscript() else {
+        return;
+    };
+    if !common::r_has(&rscript, &["jsonlite", "ggplot2", "patchwork", "survival"]) {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let folder = dir.path();
+    std::fs::create_dir_all(folder.join("tables")).unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/left-out.json");
+    let cases: Vec<Value> =
+        serde_json::from_str(&std::fs::read_to_string(fixture).unwrap()).unwrap();
+    let mut asked: Vec<(String, CompareSpec, &str)> = [
+        ("groups side by side", "#4DBBD5"),
+        ("two things varied", "#4DBBD5"),
+        ("several measures", "#4DBBD5"),
+        ("times read as groups", "#4DBBD5"),
+        ("time to an event", "#4DBBD5"),
+        ("a curve, X in the first column", ""),
+        ("two measures, a line", ""),
+    ]
+    .into_iter()
+    .map(|(name, second)| {
+        let case = cases.iter().find(|c| c["name"] == name).expect(name);
+        let mut spec: CompareSpec = serde_json::from_value(case["spec"].clone()).unwrap();
+        spec.table = format!(
+            "tables/{}.tsv",
+            name.replace(|c: char| !c.is_alphabetic(), "-")
+        );
+        std::fs::write(folder.join(&spec.table), case["table"].as_str().unwrap()).unwrap();
+        (name.to_string(), spec, second)
+    })
+    .collect();
+    let mut counts = spec("tables/kras.tsv");
+    let table = "\tResponded\tDid not respond\nwild-type\t11\t5\nmutant\t2\t12\n";
+    std::fs::write(folder.join(&counts.table), table).unwrap();
+    counts.groups = vec!["Responded".into(), "Did not respond".into()];
+    counts.control = None;
+    counts.counts = Some(sandhill_proto::CountsSpec {
+        each_is: Some(sandhill_proto::CountIs::Person),
+        control: Some("wild-type".into()),
+        ..Default::default()
+    });
+    asked.push(("counts".into(), counts, "#D9D9D9"));
+    let (scripts, stem) = (folder.join("scripts"), |i: usize| format!("figure-{i}"));
+    std::fs::create_dir_all(&scripts).unwrap();
+    let stats = sandhill_daemon::quick::compare_script::STATS_R;
+    std::fs::write(scripts.join("sandhill-stats.R"), stats).unwrap();
+    let requests: Vec<QuickRequest> = asked
+        .iter()
+        .enumerate()
+        .map(|(i, (_, spec, _))| {
+            let mut spec = spec.clone();
+            let mut colours = [(spec.groups[0].clone(), "#123456".to_string())].to_vec();
+            colours.push(("Gone".into(), "#654321".into()));
+            spec.options.colours = colours.into_iter().collect();
+            spec.options.names = [(spec.groups[0].clone(), "The first".to_string())].into();
+            let mut figure = self::spec("").figure.unwrap();
+            figure.file = format!("results/figures/{}.png", stem(i));
+            spec.figure = Some(figure);
+            // The script that Sandhill writes draws the same.
+            let script = sandhill_daemon::quick::compare_script::compare_script(
+                &spec,
+                &stem(i),
+                "2026-12-26",
+            );
+            assert!(script.contains("\"#123456\""), "{script}");
+            std::fs::write(scripts.join(format!("{}.R", stem(i))), script).unwrap();
+            spec.figure.as_mut().unwrap().format = "object".into();
+            QuickRequest::CompareGroups {
+                spec: Box::new(spec),
+                live: false,
+                record: false,
+            }
+        })
+        .collect();
+    let replies = run(&rscript, folder, &requests);
+    for ((name, _, second), reply) in asked.iter().zip(&replies) {
+        let drawn: Vec<&str> = reply["drawn"]["colours"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{name}: {reply}"))
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(drawn.contains(&"#123456"), "{name}: {drawn:?}");
+        assert!(
+            second.is_empty() || drawn.contains(second),
+            "{name}: {drawn:?}"
+        );
+        assert!(!drawn.contains(&"#654321"), "{name}: {drawn:?}");
+        assert!(!drawn.contains(&"#7F7F7F"), "{name}: {drawn:?}");
+        if name == "two things varied" {
+            let legend = serde_json::json!(["The first", "R1881"]);
+            assert_eq!(reply["drawn"]["legend"], legend, "{name}");
+        }
+    }
+    let all = r#"for (f in Sys.glob("scripts/figure-*.R")) tryCatch(source(f, local = new.env()),
+  error = function(e) stop(f, ": ", conditionMessage(e)))"#;
+    let out = Command::new(&rscript)
+        .args(["--vanilla", "-e", all])
+        .current_dir(folder)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
     );
 }
 

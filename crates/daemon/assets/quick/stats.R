@@ -848,6 +848,23 @@ sandhill_compare <- local({
            paste(sprintf("%s (%s)", where, left$reason), collapse = "; "), ".")
   }
 
+  # A figure's colours, each by its name: the one picked in Options…, else
+  # the palette's at its place. A group that came after they were picked has
+  # one too, and one that is gone takes no part.
+  colours_of <- function(o, of, palette = NPG) {
+    out <- stats::setNames(palette[(seq_along(of) - 1L) %% length(palette) + 1L], of)
+    picked <- unlist(o$colours)
+    at <- match(of, names(picked))
+    out[!is.na(at)] <- picked[at[!is.na(at)]]
+    out
+  }
+  # The names that a figure shows for its groups: the table's, or those
+  # typed in Options….
+  shown_names <- function(o, groups) {
+    typed <- unlist(o$names) %||% character()
+    vapply(groups, function(g) if (nzchar(typed[g] %||% "") && !is.na(typed[g])) typed[[g]] else g, "")
+  }
+
   read_table <- function(s) {
     t <- read_cells(s)
     lines <- lines_of(t)
@@ -1064,13 +1081,12 @@ sandhill_compare <- local({
     tr <- switch(scale, doubling = log2, tenfold = log10, identity)
     back <- switch(scale, doubling = function(x) 2^x, tenfold = function(x) 10^x, identity)
     # Each group keeps its colour whatever the order.
-    colours <- unlist(o$colours) %||% stats::setNames(NPG[(seq_along(groups) - 1L) %% length(NPG) + 1L], groups)
+    colours <- colours_of(o, groups)
     # The order by the mean is the first measure's when there are several.
     first <- if (several) used[used$measure == measures[1L], , drop = FALSE] else used
     means <- vapply(groups, function(g) mean(tr(first$value[first$group == g])), numeric(1))
     groups <- switch(o$order %||% "table", mean_up = groups[order(means)], mean_down = groups[order(-means)], groups)
-    names_shown <- unlist(o$names) %||% character()
-    shown <- vapply(groups, function(g) if (nzchar(names_shown[g] %||% "") && !is.na(names_shown[g])) names_shown[[g]] else g, "")
+    shown <- shown_names(o, groups)
     m <- middle(s)
     marks <- o$marks %||% "p"
     cmp_all <- res$comparisons
@@ -1399,7 +1415,7 @@ sandhill_compare <- local({
     scale <- o[["axis"]] %||% (if (ratios) "doubling" else "even")
     tr <- switch(scale, doubling = log2, tenfold = log10, identity)
     back <- switch(scale, doubling = function(x) 2^x, tenfold = function(x) 10^x, identity)
-    colours <- unlist(o$colours) %||% stats::setNames(NPG[(seq_along(groups) - 1L) %% length(NPG) + 1L], groups)
+    colours <- colours_of(o, groups)
     m <- middle(s)
     nc <- length(groups)
     w <- 0.8 / nc
@@ -1448,7 +1464,7 @@ sandhill_compare <- local({
       ggplot2::geom_errorbar(data = stat, ggplot2::aes(x = x, ymin = mean, ymax = mean), width = w * 0.8, linewidth = 0.7) +
       ggplot2::geom_point(data = used, ggplot2::aes(x = x, y = value, fill = group), shape = 21,
                           size = switch(o$dot_size %||% "medium", small = 1.8, large = 3.6, 2.6), stroke = 0.4) +
-      ggplot2::scale_fill_manual(values = colours, breaks = groups, name = NULL)
+      ggplot2::scale_fill_manual(values = colours, breaks = groups, labels = unname(shown_names(o, groups)), name = NULL)
     if (!is.null(br) && nrow(br)) {
       p <- p + ggplot2::geom_segment(data = br, ggplot2::aes(x = x, xend = xend, y = y, yend = y), linewidth = 0.3) +
         ggplot2::geom_segment(data = br, ggplot2::aes(x = x, xend = x, y = y, yend = tick), linewidth = 0.3) +
@@ -1604,7 +1620,7 @@ sandhill_compare <- local({
 
   list(run = run, figure = figure, draw = draw, kept = kept, pval = pval, sentences = sentences, pword = pword, read_cells = read_cells,
        lines_of = lines_of, row_names_of = row_names_of, leave_out = leave_out, read_cells_done = read_cells_done,
-       left_out_words = left_out_words)
+       left_out_words = left_out_words, colours_of = colours_of)
 })
 
 # X and Y (phase 3 of docs/design/stats-graphs-plan.md, Q1173–Q1180): a
@@ -2265,7 +2281,7 @@ sandhill_xy <- local({
     o <- s$options %||% list()
     log_x <- models[[model]]$log_x
     nms <- names(per)
-    colours <- unlist(o$colours) %||% stats::setNames(NPG[(seq_along(nms) - 1L) %% length(NPG) + 1L], nms)
+    colours <- sandhill_compare$colours_of(o, nms)
     rng <- range(u$x[if (log_x) u$x > 0 else TRUE])
     grid <- if (log_x) 10^seq(log10(rng[1L]) - 0.15, log10(rng[2L]) + 0.15, length.out = 200L) else seq(rng[1L], rng[2L] * 1.03, length.out = 200L)
     lines <- do.call(rbind, lapply(nms, function(nm) data.frame(x = grid, y = models[[model]]$f(grid, per[[nm]]$curve), series = nm)))
@@ -2305,7 +2321,7 @@ sandhill_xy <- local({
     grid <- data.frame(x = seq(min(d$x), max(d$x), length.out = 100L))
     pr <- stats::predict(l$model, newdata = grid, interval = "confidence")
     band <- data.frame(x = grid$x, fit = pr[, "fit"], low = pr[, "lwr"], high = pr[, "upr"])
-    col <- unlist(o$colours)[1L] %||% NPG[2L]
+    col <- sandhill_compare$colours_of(o, s$xy$series[[1L]]$name %||% "", NPG[2L])[[1L]]
     ggplot2::ggplot() +
       ggplot2::geom_ribbon(data = band, ggplot2::aes(x = x, ymin = low, ymax = high), fill = col, alpha = 0.22) +
       ggplot2::geom_line(data = band, ggplot2::aes(x = x, y = fit), linewidth = 0.7) +
@@ -2761,7 +2777,7 @@ sandhill_survival <- local({
     o <- s$options %||% list()
     sv <- s$survival
     size <- o$text_size %||% 13
-    colours <- unlist(o$colours) %||% stats::setNames(NPG[(seq_along(groups) - 1L) %% length(NPG) + 1L], groups)
+    colours <- sandhill_compare$colours_of(o, groups)
     steps <- do.call(rbind, lapply(groups, function(g) {
       st <- curves[[g]]$steps
       data.frame(time = c(0, st$time), surv = 100 * c(1, st$surv), group = g)
@@ -3140,7 +3156,7 @@ sandhill_counts <- local({
     ct <- s$counts
     size <- o$text_size %||% 13
     rows <- rownames(m); cols <- colnames(m)
-    fills <- unlist(o$colours) %||% stats::setNames(c(NPG[2L], "#d9d9d9", NPG[c(3L, 4L, 5L, 6L)])[seq_along(cols)], cols)
+    fills <- sandhill_compare$colours_of(o, cols, c(NPG[2L], "#d9d9d9", NPG[c(3L, 4L, 5L, 6L)]))
     d <- do.call(rbind, lapply(seq_along(rows), function(i) data.frame(row = rows[i], column = cols, count = m[i, ],
                                                                        share = 100 * m[i, ] / sum(m[i, ]))))
     d$row <- factor(d$row, levels = rows)
