@@ -128,9 +128,9 @@ by sentence); where an older plan differs, this wins.
     names from the internet and open its links in its own box; it reads no
     file of the Mac's, opens no window, downloads nothing and gets no camera
     or microphone. After a link was followed, Back to Result beside Open in
-    the Viewer shows the result anew, without running the chunk (Juanjose,
-    2026-12-25). In Restricted Mode there is its name and Open in the
-    Viewer, as before.
+    the Viewer shows the result anew, without running the chunk; under a
+    notebook's cell it comes under the page (Juanjose, 2026-12-25). In
+    Restricted Mode there is its name and Open in the Viewer, as before.
 - Scripts, Markdown, every other text file, Quarto pages and notebooks
   come back as they were left when another tab or project was in front:
   the unsaved text, the caret and what is selected, the scrolling, folded

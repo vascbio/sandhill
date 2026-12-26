@@ -1,16 +1,15 @@
 //! A web page or an HTML widget under its chunk: the page in a box of one
 //! height, so that it is never drawn anew for its height, then a line with
 //! its name and Open in the Viewer. What a page may load, open and reach is
-//! what it may under a notebook's cell: `cells::web_page` makes both.
+//! what it may under a notebook's cell, and the way back from a link that
+//! was followed in it is the same too (`web_result`).
 //!
 //! A page starts once its block has been in view for a moment, then keeps
 //! what the reader did in it as long as it is alive (`live`); until then
-//! its box says that it loads. A link that is followed opens in the same
-//! box, and the line then has the way back: the page is made again from what
-//! the chunk left, and nothing runs. In a folder that isn't trusted there is
-//! the line alone, and nothing runs unasked.
+//! its box says that it loads. In a folder that isn't trusted there is the
+//! line alone, and nothing runs unasked.
 
-use std::cell::{Cell, OnceCell};
+use std::cell::Cell;
 use std::rc::Rc;
 
 use nsh_core::element::cleanup;
@@ -21,6 +20,7 @@ use serde_json::Value;
 use super::live::{Live, REST, SETTLE};
 use crate::look::{self, palette};
 use crate::notebook::{self, Page};
+use crate::web_result::Place;
 use crate::workbench::Workbench;
 
 /// A web result: a page made anew only when another run left it.
@@ -40,21 +40,6 @@ impl Found {
             title: notebook::page_title(output),
         })
     }
-}
-
-/// Where the reader is in a result's box.
-#[derive(Clone, Copy)]
-struct Place {
-    /// A link was followed: the box shows another page.
-    away: Signal<bool>,
-    /// How often they went back to the result.
-    backs: Signal<u32>,
-}
-
-/// Whether the page at `now` is another than `result`, not a place in it.
-fn is_another(result: &str, now: &str) -> bool {
-    let page = |address: &str| address.split('#').next().map(str::to_owned);
-    page(result) != page(now)
 }
 
 /// How tall a web result is before it is drawn.
@@ -77,10 +62,7 @@ pub(super) fn result(
 ) -> AnyElement {
     let restricted = wb.restricted_signal();
     let (page_wb, live, page) = (wb.clone(), live.clone(), found.page.clone());
-    let place = Place {
-        away: signal(false),
-        backs: signal(0),
-    };
+    let place = Place::new();
     view()
         .gap(px(look::GAP_4))
         .child(dynamic(move || {
@@ -150,7 +132,7 @@ fn shown(wb: &Workbench, live: &Live, block: SharedString, page: Page, place: Pl
     // One that starts again starts with the result.
     effect(move || {
         if alive.get().is_none() {
-            place.away.set(false);
+            place.at_result();
         }
     });
     let pressed = live.clone();
@@ -214,34 +196,8 @@ fn running(
         let Some(source) = source.get() else {
             return said("Loading the page…".into(), None);
         };
-        let (loaded, ended) = (loaded.clone(), ended.clone());
-        // Another web view for each way back: one that stays loads nothing
-        // again, as its source is the same.
-        let backs = move || vec![place.backs.get()];
-        each(
-            backs,
-            |n| *n,
-            move |_, _| {
-                let (source, loaded, ended) = (source.clone(), loaded.clone(), ended.clone());
-                // The result's own address, once it has loaded.
-                let result = Rc::new(OnceCell::<String>::new());
-                let of = result.clone();
-                let loaded = move |now: &WebNavigation| {
-                    let result = of.get_or_init(|| now.url.clone());
-                    place.away.set(is_another(result, &now.url));
-                    loaded();
-                };
-                crate::cells::web_page(by_address, loaded, move || source.clone())
-                    // Another page shows before all of it has come, and may never.
-                    .on_load_start(move |now: &WebNavigation| {
-                        if result.get().is_some_and(|r| is_another(r, &now.url)) {
-                            place.away.set(true);
-                        }
-                    })
-                    // The Mac needed its memory, or it crashed.
-                    .on_process_terminated(move |_: &str| ended("The page stopped.".into()))
-            },
-        )
+        let page = place.page(by_address, source, loaded.clone(), ended.clone());
+        page.into_element()
     })
     .into_element()
 }
@@ -311,49 +267,5 @@ fn line(wb: &Workbench, key: u64, found: &Found, place: Place) -> View {
                     wb.layout.open(crate::layout::RightTab::Viewer);
                 }),
         )
-        .child(dynamic(move || {
-            place.away.get().then(|| {
-                crate::viewers::bar_button(Some("previous"), "Back to Result")
-                    .test_id("result-back")
-                    .on_press(move || {
-                        batch(|| {
-                            place.away.set(false);
-                            place.backs.update(|n| *n += 1);
-                        });
-                    })
-            })
-        }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::is_another;
-
-    #[test]
-    fn a_followed_link_leaves_the_result() {
-        // As the HTML itself, and as a file the daemon serves.
-        let served = "http://127.0.0.1:8790/pages/a1/umap.html";
-        for (result, now, another) in [
-            (
-                "about:blank",
-                "https://www.ncbi.nlm.nih.gov/gene/7157",
-                true,
-            ),
-            ("about:blank", "about:blank", false),
-            ("about:blank", "about:blank#markers", false),
-            (
-                served,
-                "http://127.0.0.1:8790/pages/a1/umap.html#cd3e",
-                false,
-            ),
-            (served, "http://127.0.0.1:8790/pages/a1/genes.html", true),
-            (
-                served,
-                "http://127.0.0.1:8790/pages/a1/umap.html?cluster=2",
-                true,
-            ),
-        ] {
-            assert_eq!(is_another(result, now), another, "{result} -> {now}");
-        }
-    }
+        .child(place.back())
 }

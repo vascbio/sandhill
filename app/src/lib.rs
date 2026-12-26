@@ -55,6 +55,7 @@ pub mod title_tabs;
 pub mod tree;
 pub mod units;
 pub mod viewers;
+mod web_result;
 pub mod welcome;
 pub mod window;
 pub mod workbench;

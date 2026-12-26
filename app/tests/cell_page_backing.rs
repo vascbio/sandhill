@@ -16,12 +16,18 @@
 //! - Switched to Light, nothing is under either page: the column shows
 //!   through, as before; switched back to Dark, white again.
 //!
+//! Then, with a third page that the daemon serves as a file, as R's viewer
+//! has it: once a link in a page was followed there is a way back, which
+//! makes the page anew (Juanjose, 2026-12-25). What WebKit says when it goes
+//! somewhere is said by hand.
+//!
 //! Skips (with a message) when sandhilld isn't built.
 
 use std::process::Stdio;
 use std::time::Duration;
 
 use nsh_core::platform::ColorScheme;
+use nsh_core::{EventKind, EventPayload, PayloadValue};
 use nsh_testing::Headless;
 
 use crate::{common, support};
@@ -68,14 +74,27 @@ fn until(app: &mut Headless, what: &str, wait: Duration, done: impl Fn(Option<u3
 
 /// A notebook's code cell with one saved output, the web page `html`.
 fn cell_with_page(id: &str, html: &str) -> serde_json::Value {
+    cell_with(
+        id,
+        serde_json::json!({"text/html": html, "text/plain": "<widget>"}),
+    )
+}
+
+fn cell_with(id: &str, data: serde_json::Value) -> serde_json::Value {
     serde_json::json!({
         "cell_type": "code", "id": id, "metadata": {}, "execution_count": 1,
         "source": format!("{id}_widget()"),
-        "outputs": [{
-            "output_type": "display_data", "metadata": {},
-            "data": {"text/html": html, "text/plain": "<widget>"}
-        }]
+        "outputs": [{"output_type": "display_data", "metadata": {}, "data": data}]
     })
+}
+
+/// The page under `cell` says what WebKit does when it goes to `address`.
+fn goes(app: &mut Headless, cell: &str, event: EventKind, address: &str) {
+    let view = app.screen().id(&page(cell)).unwrap();
+    let said = vec![("url", PayloadValue::Str(address.into()))];
+    let control = app.engine().control();
+    control.dispatch_event(view, event, EventPayload::Map(said));
+    app.wait(Duration::from_millis(300)).unwrap();
 }
 
 #[test]
@@ -92,6 +111,8 @@ fn a_cells_page_has_white_under_it_in_dark_only() {
     for folder in [&home, &project] {
         std::fs::create_dir_all(folder).unwrap();
     }
+    let table = project.join("table.html");
+    std::fs::write(&table, "<html><body>DUSP1 2.94</body></html>").unwrap();
     let notebook = serde_json::json!({
         "nbformat": 4, "nbformat_minor": 5,
         "metadata": {"kernelspec": {"name": "python3", "language": "python", "display_name": "Python 3"}},
@@ -109,6 +130,13 @@ fn a_cells_page_has_white_under_it_in_dark_only() {
                 "<script>/* a widget */</script>\
                  <style>body{background:#14213d;color:#e5e5e5}</style>\
                  <h3>GSE52778: changed genes</h3><p>DUSP1 2.94</p>",
+            ),
+            cell_with(
+                "served",
+                serde_json::json!({
+                    "application/vnd.sandhill.page+json": {"path": table, "title": "DUSP1"},
+                    "text/plain": "<widget>"
+                }),
             ),
         ]
     });
@@ -159,6 +187,37 @@ fn a_cells_page_has_white_under_it_in_dark_only() {
     until(&mut app, "the pages white in Dark again", wait, |c| {
         c == Some(0xFFFFFFFF)
     });
+
+    // A link followed in a page: its HTML has no address of its own, a file
+    // has the daemon's.
+    let served = "http://127.0.0.1:8790/pages/a1/table.html";
+    for (cell, own) in [("plain", "about:blank"), ("served", served)] {
+        let back = format!("id:outputs-{cell} >> id:result-back");
+        app.wait_for_within(&page(cell), wait).unwrap();
+        let first = app.screen().id(&page(cell)).unwrap();
+        for (event, address) in [
+            (EventKind::LoadStart, own.to_string()),
+            (EventKind::Load, own.to_string()),
+            (EventKind::Load, format!("{own}#dusp1")),
+        ] {
+            goes(&mut app, cell, event, &address);
+            assert!(
+                !app.screen().matches(&back).unwrap(),
+                "{cell}: back from {address}"
+            );
+        }
+        goes(
+            &mut app,
+            cell,
+            EventKind::LoadStart,
+            "https://example.org/DUSP1",
+        );
+        app.wait_for_within(&back, wait).unwrap();
+        app.press(&back).unwrap();
+        app.wait_for_gone(&back, wait).unwrap();
+        let now = app.screen().id(&page(cell)).unwrap();
+        assert_ne!(now, first, "{cell}: the page is the one that was left");
+    }
 
     drop(app);
     let _ = serve.kill();

@@ -10,6 +10,7 @@ use crate::look::{self, palette};
 use crate::notebook::{self, CellKind, Shown};
 use crate::panes::files::names::NewKind;
 use crate::units::duration;
+use crate::web_result::Place;
 use crate::workbench::{Picture, RunView, Session, Workbench};
 
 pub fn editor_pane(wb: &Workbench) -> View {
@@ -918,31 +919,31 @@ pub(crate) fn render_output(
         Shown::Table(table) => output_table(table),
         Shown::Page(page) => {
             let by_address = matches!(page, notebook::Page::File(_) | notebook::Page::Url(_));
-            // Each page's source: its HTML, or what the workbench fetched for
-            // it (a blob's HTML, a plotly figure's page, a served file's
-            // address).
-            let source = move || -> Option<Result<String, String>> {
-                let fetched = |key: &str| match pages.with(|p| p.get(key).cloned()) {
-                    Some(Picture::Ready(v, _)) => Some(Ok(v)),
-                    Some(Picture::Failed(e)) => Some(Err(e)),
-                    _ => None,
+            // Each page's source, once it is there: its HTML, or what the
+            // workbench fetched for it (a blob's HTML, a plotly figure's
+            // page, a served file's address). No page is made before, so
+            // the first to load in its box is the result.
+            let source = computed(move || {
+                let fetched = |key: &str| match pages.with(|p| p.get(key).cloned())? {
+                    Picture::Ready(v, _) => Some(v),
+                    Picture::Failed(_) if by_address => None,
+                    Picture::Failed(e) => Some(format!(
+                        "<p style=\"font: 13px -apple-system\">The page could not be shown: {e}</p>"
+                    )),
+                    Picture::Loading => None,
                 };
                 match &page {
-                    notebook::Page::Html(h) => Some(Ok(h.clone())),
-                    notebook::Page::Url(u) => Some(Ok(u.clone())),
+                    notebook::Page::Html(h) => Some(h.clone()),
+                    notebook::Page::Url(u) => Some(u.clone()),
                     other => fetched(&crate::workbench::page_key(other)),
                 }
-            };
-            let source = move || match source() {
-                Some(Ok(source)) => source,
-                _ if by_address => "about:blank".into(),
-                Some(Err(e)) => format!(
-                    "<p style=\"font: 13px -apple-system\">The page could not be shown: {e}</p>"
-                ),
-                None => String::new(),
-            };
-            web_frame()
-                .child(web_page(by_address, |_| (), source))
+            });
+            let place = Place::new();
+            let page = dynamic(move || Some(place.page(by_address, source.get()?, || (), |_| ())));
+            view()
+                .gap(px(look::GAP_4))
+                .child(web_frame().bg(look::web_page_backing()).child(page))
+                .child(place.back())
                 .into_element()
         }
     }
