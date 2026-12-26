@@ -907,6 +907,22 @@ impl Agents {
             .with(|all| all.iter().find(|c| c.info.id == id).cloned())
     }
 
+    /// What `read` finds in the open conversation, told again only when it
+    /// changes. [`Self::current`] changes with each word any agent says: a
+    /// part that follows that one is made again each time, and a press that
+    /// comes just then goes to a button that is gone (Dismiss and Add to
+    /// Notes did nothing; Juanjose, 2026-12-25).
+    fn of_current<T: PartialEq + 'static>(
+        &self,
+        read: impl Fn(&Conversation) -> T + 'static,
+    ) -> Memo<Option<T>> {
+        let (selected, conversations) = (self.selected, self.conversations);
+        computed(move || {
+            let id = selected.get()?;
+            conversations.with(|all| all.iter().find(|c| c.info.id == id).map(&read))
+        })
+    }
+
     fn current_read_only(&self) -> bool {
         let Some(id) = self.selected.get() else {
             return false;

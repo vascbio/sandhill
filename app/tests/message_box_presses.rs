@@ -3,10 +3,15 @@
 //! apart: the row keeps its parts and only what they show follows the
 //! reports. Before, every report and every key typed made the row again,
 //! and a press that reached a pill just replaced was lost (the full test
-//! run lost a press on Send that way). Against a fresh home, an isolated
+//! run lost a press on Send that way). So do the cards' buttons in the
+//! conversation (Juanjose, 2026-12-25). Against a fresh home, an isolated
 //! daemon and a Codex stand-in; it never contacts a provider.
 
-use std::{process::Stdio, time::Duration};
+use std::{
+    path::Path,
+    process::Stdio,
+    time::{Duration, Instant},
+};
 
 use nsh_core::{
     element::Root,
@@ -144,6 +149,7 @@ fn presses_land_while_reports_stream_in() {
         stop,
         "Stop was made again as Send"
     );
+    stays(&mut app, "id:agent-take-out-resend", ring);
 
     // Send sends what was just typed, each time; typing doesn't make the
     // row again either.
@@ -165,6 +171,71 @@ fn presses_land_while_reports_stream_in() {
         .unwrap_or_else(|err| panic!("the press on Send for {words:?} was lost: {err}"));
     }
 
+    // The buttons of the conversation's cards stay the same views too, and
+    // take their presses: a suggestion for the project notes, a failed
+    // turn, a question.
+    let say = |app: &mut Headless, words: &str| {
+        app.type_text("id:agent-composer", words).unwrap();
+        app.press_key("enter").unwrap();
+    };
+    say(&mut app, "Note the dexamethasone comparison");
+    stays(&mut app, "id:agent-notes-add", ring);
+    app.press("id:agent-notes-dismiss").unwrap();
+    app.wait_for_gone("id:agent-notes-card", soon)
+        .unwrap_or_else(|err| panic!("the press on Dismiss was lost: {err}"));
+    say(&mut app, "Fail this turn");
+    stays(&mut app, "id:agent-try-again", ring);
+    say(&mut app, "Install apeglm");
+    stays(&mut app, "id:agent-ask-main", ring);
+    app.press("id:agent-ask-main").unwrap();
+    app.wait_for_within("text:Installed apeglm.", soon)
+        .unwrap_or_else(|err| panic!("the press on Allow once was lost: {err}"));
+
+    say(&mut app, "Ask me a question");
+    app.wait_for_within("id:agent-question-option", wait)
+        .unwrap();
+    app.press("id:agent-question-option").unwrap();
+    stays(&mut app, "id:agent-answer-question", ring);
+    app.press("id:agent-answer-question").unwrap();
+    app.wait_for_within("text:Got your answer: Bar", soon)
+        .unwrap_or_else(|err| panic!("the press on Answer was lost: {err}"));
+
+    // A step stays as the next one comes.
+    say(
+        &mut app,
+        "Page tool notes_read {} | notes_read {} | notes_read {}",
+    );
+    let steps = |app: &mut Headless, n: usize| {
+        app.wait_until(&format!("{n} steps"), wait, |s| {
+            s.count("id:agent-step") == Ok(n)
+        })
+        .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+        app.screen().id("id:agent-step >> nth=0").unwrap()
+    };
+    let first = steps(&mut app, 1);
+    let next = || std::fs::write(bin.join("go-on"), "").unwrap();
+    next();
+    assert_eq!(steps(&mut app, 2), first, "the first step was made again");
+    next();
+    app.wait_for_within("label:Send", wait).unwrap();
+
+    // And in what opens from the pane: how full the conversation is, the
+    // modes, and the list of conversations.
+    for (opens, button) in [
+        ("id:agent-context", "id:ctx-compact"),
+        ("id:agent-mode", "id:agent-mode-item >> nth=0"),
+    ] {
+        app.press(opens).unwrap();
+        stays(&mut app, button, ring);
+        app.press(opens).unwrap();
+        app.wait_for_gone(button, soon).unwrap();
+    }
+    app.press("id:agent-history").unwrap();
+    stays(&mut app, "id:agent-history-item", |_| kept(&state));
+    app.press("id:agent-history-item").unwrap();
+    app.wait_for_gone("id:agent-history-search", soon)
+        .unwrap_or_else(|err| panic!("the press on the conversation was lost: {err}"));
+
     // The reports stop.
     app.type_text("id:agent-composer", "Stop streaming")
         .unwrap();
@@ -174,4 +245,45 @@ fn presses_land_while_reports_stream_in() {
     drop(app);
     let _ = serve.kill();
     let _ = serve.wait();
+}
+
+/// What stands at `selector` is still the same view after a few more
+/// reports: one made again with each loses a press that comes just then.
+/// `used` says what the last report told.
+fn stays(app: &mut Headless, selector: &str, used: impl Fn(&Headless) -> Option<String>) {
+    let wait = Duration::from_secs(45);
+    app.wait_for_within(selector, wait)
+        .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    let before = app.screen().id(selector).unwrap();
+    for _ in 0..3 {
+        let (last, start) = (used(app), Instant::now());
+        while used(app) == last {
+            assert!(start.elapsed() < wait, "no report came for {wait:?}");
+            app.wait(Duration::from_millis(20)).unwrap();
+        }
+    }
+    assert_eq!(
+        app.screen().id(selector).unwrap(),
+        before,
+        "{selector} was made again as reports came in"
+    );
+}
+
+/// How full the tray's line says the conversation is.
+fn ring(app: &Headless) -> Option<String> {
+    let mut said = app.screen().texts().into_iter();
+    said.find(|text| text.ends_with("% of context"))
+        .map(str::to_owned)
+}
+
+/// The tokens of the last report the daemon kept, where no line says how
+/// full the conversation is.
+fn kept(state: &Path) -> Option<String> {
+    let folder = std::fs::read_dir(state.join("terminals")).ok()?;
+    let mut reports = folder.flatten().filter_map(|conversation| {
+        let report = std::fs::read(conversation.path().join("agent.json")).ok()?;
+        let report: serde_json::Value = serde_json::from_slice(&report).ok()?;
+        Some(report["status"]["last"]["input"].as_u64()?.to_string())
+    });
+    reports.next()
 }

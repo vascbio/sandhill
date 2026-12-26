@@ -1927,42 +1927,48 @@ fn work(
         parts
     };
     let workbench = wb.clone();
+    let steps = move || {
+        // Made once; only the header and a running step's time
+        // follow the clock, so an opened step keeps its selection
+        // and scroll while the agent works.
+        let lines = chat::story::lines(&parts, untracked(|| now.get()));
+        // A thread runs from each step's mark to the next step's
+        // (Juanjose, 2026-12-18, Q1473): it stood beside the steps
+        // as a half-point line.
+        let threads: Vec<bool> = (0..lines.len())
+            .map(|at| matches!(lines.get(at + 1), Some(chat::story::Line::Step { .. })))
+            .collect();
+        let mut list = view()
+            .test_id("agent-steps")
+            .gap(px(look::AI_STEPS_GAP))
+            .fades_in();
+        for (line, thread) in lines.into_iter().zip(threads) {
+            list = list.child(story_line(&workbench, line, now, thread));
+        }
+        match &todos {
+            Some(items) => view()
+                .gap(px(look::GAP_8))
+                .child(
+                    super::todos::card(&card_turn, items, state == WorkState::Working)
+                        .mt(px(look::GAP_4)),
+                )
+                .child(list),
+            None => list,
+        }
+    };
+    // A running turn's steps stand in the row itself: in a part of their own
+    // each new step would make them all again, and a press on one that came
+    // just then would do nothing (Juanjose, 2026-12-25).
+    let steps = if state.ended() {
+        when(move || open.get(), steps).into_element()
+    } else {
+        steps().into_element()
+    };
     let mut contents = view()
         .w_full()
         .gap(px(look::GAP_4))
         .child(header)
-        .child(when(
-            move || open.get(),
-            move || {
-                // Made once; only the header and a running step's time
-                // follow the clock, so an opened step keeps its selection
-                // and scroll while the agent works.
-                let lines = chat::story::lines(&parts, untracked(|| now.get()));
-                // A thread runs from each step's mark to the next step's
-                // (Juanjose, 2026-12-18, Q1473): it stood beside the steps
-                // as a half-point line.
-                let threads: Vec<bool> = (0..lines.len())
-                    .map(|at| matches!(lines.get(at + 1), Some(chat::story::Line::Step { .. })))
-                    .collect();
-                let mut list = view()
-                    .test_id("agent-steps")
-                    .gap(px(look::AI_STEPS_GAP))
-                    .fades_in();
-                for (line, thread) in lines.into_iter().zip(threads) {
-                    list = list.child(story_line(&workbench, line, now, thread));
-                }
-                match &todos {
-                    Some(items) => view()
-                        .gap(px(look::GAP_8))
-                        .child(
-                            super::todos::card(&card_turn, items, state == WorkState::Working)
-                                .mt(px(look::GAP_4)),
-                        )
-                        .child(list),
-                    None => list,
-                }
-            },
-        ));
+        .child(steps);
     for ask in asks {
         contents = contents.child(ask_card(wb, &ask));
     }
@@ -2535,12 +2541,15 @@ fn project_file<'a>(project: &str, path: &'a str) -> Option<&'a str> {
 }
 
 fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
-    let Some(c) = wb.agents.current() else {
+    let open = wb
+        .agents
+        .of_current(|c| (c.info.id.clone(), c.info.kind.clone(), c.info.running));
+    let Some((terminal, kind, running)) = open.get() else {
         return view().into_element();
     };
-    let agent = super::kind_of(&c.info.kind).map_or(c.info.kind.as_str(), |k| k.name);
+    let agent = super::kind_of(&kind).map_or(kind.as_str(), |k| k.name);
     let caption = chat::ask_view(ask, None, agent);
-    let can_answer = c.info.running && !turned_off(&c.info.kind) && wb.trusted();
+    let can_answer = running && !turned_off(&kind) && wb.trusted();
     let plan = caption.plan.is_some();
     // KokonutUI's approval (Juanjose, 2026-12-18, Q1470, Q1471, Q1478): the
     // kind's mark in its tint (green for a command), the sentence, the
@@ -2581,7 +2590,6 @@ fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
     }
     let send = {
         let wb = wb.clone();
-        let terminal = c.info.id;
         let id = ask.id.clone();
         move |answer| {
             wb.agents.call(

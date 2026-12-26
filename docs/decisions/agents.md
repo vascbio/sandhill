@@ -606,6 +606,10 @@ differs, this wins.
   Ask AI and the editor's right-click "Ask AI About Selection" put the cell
   (a # chip) or the selected code (a chip named "file:12–18") in the box
   and send nothing.
+- As a message goes out (2026-12-25, small faults Juanjose asked to have
+  mended; how is as built that day): The buttons in a
+  conversation (a suggested note's, a question's, a step's row) are not
+  made again while any agent goes on talking, so a press on one lands.
 - The agent's work (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`):
   while an agent works, its steps show in plain words, one line each with
   an icon and how long it took, under "Working for …" (across whose words

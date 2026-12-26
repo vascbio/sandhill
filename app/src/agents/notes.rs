@@ -183,26 +183,30 @@ fn part(label: &str, items: &[String], one_line: bool) -> Option<View> {
 /// that says so with Open; once dismissed, nothing. `step` is the
 /// suggestion's step in the open conversation.
 pub(crate) fn card(wb: &Workbench, step: String, section: NotesSection) -> AnyElement {
-    let Some(conversation) = wb.agents.current() else {
+    let asked = wb
+        .agents
+        .of_current(|c| (c.info.id.clone(), c.info.kind.clone()));
+    let Some((conversation, kind)) = asked.get() else {
         return view().into_element();
     };
-    let key = format!("{}/{step}", conversation.info.id);
-    let kind = conversation.info.kind.clone();
+    let key = format!("{conversation}/{step}");
     let who = super::kind_of(&kind).map_or("The agent", |k| k.name);
-    let name = conversation.name();
+    let title = section.title.clone();
     let notes = wb.agents.notes.summary;
+    let state = {
+        let key = key.clone();
+        computed(move || {
+            notes.with(|now| {
+                now.as_ref()
+                    .map(|now| (now.decided.get(&key).copied(), now.titles.contains(&title)))
+            })
+        })
+    };
     let wb = wb.clone();
     dynamic(move || {
         // Until the daemon has said, nothing: a card already decided
         // doesn't flash its buttons.
-        let Some((decided, replaces)) = notes.with(|now| {
-            now.as_ref().map(|now| {
-                (
-                    now.decided.get(&key).copied(),
-                    now.titles.contains(&section.title),
-                )
-            })
-        }) else {
+        let Some((decided, replaces)) = state.get() else {
             return view().into_element();
         };
         let p = palette();
@@ -225,7 +229,7 @@ pub(crate) fn card(wb: &Workbench, step: String, section: NotesSection) -> AnyEl
             None => {
                 let (dismiss, add) = (wb.clone(), wb.clone());
                 let (dismiss_key, add_key) = (key.clone(), key.clone());
-                let added = (section.clone(), who.to_string(), name.clone());
+                let section_now = section.clone();
                 // On KokonutUI's tray and card, Add to Notes in ink
                 // (Juanjose, 2026-12-18, Q1469, Q1470).
                 let body = view()
@@ -264,7 +268,10 @@ pub(crate) fn card(wb: &Workbench, step: String, section: NotesSection) -> AnyEl
                                 super::surfaces::ink_button("Add to Notes")
                                     .test_id("agent-notes-add")
                                     .on_press(move || {
-                                        decide(&add, add_key.clone(), Some(added.clone()))
+                                        let name = add.agents.current_untracked();
+                                        let name = name.map(|c| c.name()).unwrap_or_default();
+                                        let added = (section_now.clone(), who.to_string(), name);
+                                        decide(&add, add_key.clone(), Some(added))
                                     }),
                             ),
                     );
