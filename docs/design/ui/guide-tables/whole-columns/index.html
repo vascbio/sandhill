@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>表格里的数字和名字都看得全</title>
+<style>
+  .part { margin-top: 28px; }
+  .part h3 { margin-bottom: 6px; }
+  .part h4 { margin: 18px 0 0; }
+  .pair { --gx-grid-min: 320px; margin-top: 12px; }
+  .pair figure { margin: 0; min-width: 0; }
+  .pair img { border-radius: 6px; display: block; width: 100%; height: auto; box-sizing: border-box; }
+  .part .gx-grid + ul { margin-top: 14px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">向导、数据浏览器、Explore · 2026-12-26</span>
+    <h1>表格里的数字和名字都看得全</h1>
+    <p class="gx-lede">每一列现在按里面的字有多宽来定，字号调大也不会切成“20…”。表格比页面宽时，可以左右滚动。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">还差 Explore 里输入数字的表格</span>
+      <span class="gx-chip">还没推送</span>
+    </div>
+  </header>
+
+  <section class="part">
+    <h3>1. 数据浏览器</h3>
+    <h4>平常的字号（14）</h4>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="data-14-light-before.jpg" alt="浅色，以前：样本名、细胞系和总数都被切掉，显示成 GSM127…、N052…、20992…"><figcaption>浅色，以前。样本名和总数都被切掉。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="data-14-light-after.jpg" alt="浅色，现在：样本名、细胞系、处理和总数都完整"><figcaption>浅色，现在。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="data-14-dark-before.jpg" alt="深色，以前：样本名、细胞系和总数都被切掉"><figcaption>深色，以前。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="data-14-dark-after.jpg" alt="深色，现在：样本名、细胞系、处理和总数都完整"><figcaption>深色，现在。</figcaption></figure></div>
+    </div>
+    <h4>最大的字号（18）</h4>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="data-18-light-before.jpg" alt="浅色，以前：总数只剩 209…，细胞系只剩 N613…"><figcaption>浅色，以前。字越大，切得越多。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="data-18-light-after.jpg" alt="浅色，现在：每一列都完整"><figcaption>浅色，现在。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="data-18-dark-before.jpg" alt="深色，以前：总数只剩 209…，细胞系只剩 N613…"><figcaption>深色，以前。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="data-18-dark-after.jpg" alt="深色，现在：每一列都完整"><figcaption>深色，现在。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>图里是公开的人类数据：气道平滑肌细胞的 RNA-seq（GSE52778）。</li>
+      <li>表格再长，每一列也只量几段最长的字。上下滚动时不再量，列宽也不会变。</li>
+      <li>最左边的行名现在也能拖宽。你拖过的列会保持你给的宽度。</li>
+      <li>特别长的文字还是会用 … 收尾，拖宽那一列就能看全。</li>
+      <li>顺手修好一个毛病：换到新版界面库以后，拖一次列边只能动 10 个点。现在拖多远就动多远。</li>
+    </ul>
+  </section>
+
+  <section class="part">
+    <h3>2. Explore 的结果表</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="measures-light-before.jpg" alt="浅色，以前：最后一列的标题只显示 p, 3 measur…"><figcaption>浅色，字号 18，以前。最后一列的标题被切掉。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="measures-light-after.jpg" alt="浅色，现在：最后一列的标题完整，p, 3 measures (Holm’s)"><figcaption>浅色，字号 18，现在。看得出用的是 Holm 的方法。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="measures-dark-before.jpg" alt="深色，以前：最后一列的标题只显示 p, 3 measur…"><figcaption>深色，以前。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="measures-dark-after.jpg" alt="深色，现在：最后一列的标题完整"><figcaption>深色，现在。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>图里的数字是设计时编的例子，不是真的实验。</li>
+      <li>比较、两因素方差分析、曲线、生存和计数的结果表都这样改了。</li>
+    </ul>
+  </section>
+
+  <section class="part">
+    <h3>3. 向导里的表格</h3>
+    <ul>
+      <li>测序、免疫荧光、RT-qPCR 和 Western blot 向导的表格都改了，比如“Median genes per cell”这样的标题和长的样本名。</li>
+      <li>Signal 标签里的列表也一样。</li>
+      <li>长句子还是用 … 收尾，把鼠标放上去能看到全文。</li>
+      <li>这些表格没有拍图。测试在 12 到 18 的每个字号下都画了一遍，数字、名字和标题都没有被切掉。</li>
+    </ul>
+  </section>
+
+  <h2>还没做的</h2>
+  <ul>
+    <li>Explore 里输入数字的那张表格，长名字现在还会切成“Patient…”。另一条线程正在改同一张表格，等它合并后再改。</li>
+  </ul>
+</gx-page>
+</body>
+</html>
