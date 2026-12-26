@@ -9,7 +9,7 @@
 use std::path::Path;
 
 use sandhill_daemon::quick::compare_script::compare_script;
-use sandhill_proto::{CompareSpec, QuickRequest};
+use sandhill_proto::{CompareSpec, GroupTest, OneRowIs, QuickRequest};
 use serde_json::Value;
 
 use crate::common;
@@ -92,6 +92,14 @@ fn what_is_left_out_is_not_in_the_numbers_of_any_kind_of_table() {
         requests.extend([asks(&spec), asks(&bare), asks(&moved)]);
         asked.push(spec);
     }
+    // An experiment that lacks the value left out, in a test of pairs.
+    for i in ["groups side by side", "several measures"] {
+        let mut spec = asked[cases.iter().position(|c| c["name"] == i).unwrap()].clone();
+        spec.one_row_is = OneRowIs::Experiment;
+        spec.test = Some(GroupTest::Wilcoxon);
+        spec.output = Some("results/stats/pairs".into());
+        requests.push(asks(&spec));
+    }
     let replies = run_requests(&rscript, folder, &requests);
     let expected: Vec<(usize, &str, &str)> = cases
         .iter()
@@ -127,10 +135,47 @@ fn what_is_left_out_is_not_in_the_numbers_of_any_kind_of_table() {
                 ));
             }
         }
+        // The methods say it, and count what is left.
+        let methods = |n: usize| replies[n]["facts"]["methods"].as_str().unwrap_or_default();
+        let (said, bare) = (methods(0), methods(1));
+        let sentence = said.split(". ").find(|s| s.contains(" left out: "));
+        if !sentence.is_some_and(|s| s.starts_with("1 ") && s.ends_with("(a spill)")) {
+            wrong.push(format!(
+                "{name}: its methods don't say what is left out: {said}"
+            ));
+        }
+        let rest = |s: &str| {
+            let left_out = |s: &&str| !s.ends_with("was left out") && !s.contains(" left out: ");
+            s.split(". ")
+                .filter(left_out)
+                .collect::<Vec<_>>()
+                .join(". ")
+        };
+        if rest(said) != rest(bare) {
+            wrong.push(format!("{name}: its methods count otherwise: {said}"));
+        }
         let error = replies[2]["error"].as_str().unwrap_or_default();
         if !error.contains("was left out, and the table has changed since") {
             wrong.push(format!("{name}: counts a value that isn't where it was"));
         }
+    }
+    let methods = |n: usize| replies[n]["facts"]["methods"].as_str().unwrap_or_default();
+    let places = methods(
+        3 * cases
+            .iter()
+            .position(|c| c["name"] == "two things varied")
+            .unwrap(),
+    );
+    assert!(
+        places.contains(", 2 to 3 separate samples in each place."),
+        "{places}"
+    );
+    let pairs = replies.len() - 2;
+    for (n, lacks) in [(pairs, "Exp 2"), (pairs + 1, "Exp 2 (IL-6)")] {
+        let said = methods(n);
+        let gap = format!("{lacks} was left out of the test because it lacks Vehicle");
+        assert!(said.contains(&gap), "{said}");
+        assert!(!said.contains("each with every group"), "{said}");
     }
     // Script and Methods…: the saved script leaves out the same value, in
     // each of the script's forms.

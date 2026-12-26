@@ -836,6 +836,18 @@ sandhill_compare <- local({
   }
   read_cells_done <- function(long) long[, setdiff(names(long), c(".line", ".column", ".text")), drop = FALSE]
 
+  # The methods' sentence on what was left out: each value by the names it
+  # has in the table, and why; `none` when nothing was.
+  left_out_words <- function(long, none = "No value was left out.", one = "value", many = "values") {
+    left <- long[!long$used, , drop = FALSE]
+    if (!nrow(left)) return(none)
+    parts <- list(left$row, if (is.null(left$rep)) left$group else paste(left$series %||% left$group, left$rep, sep = " · "), left$measure)
+    if (one != "value") parts <- parts[1L]
+    where <- vapply(seq_len(nrow(left)), function(i) paste(Filter(nzchar, unlist(lapply(parts, `[`, i))), collapse = ", "), "")
+    paste0(nrow(left), " ", if (nrow(left) == 1L) paste(one, "was") else paste(many, "were"), " left out: ",
+           paste(sprintf("%s (%s)", where, left$reason), collapse = "; "), ".")
+  }
+
   read_table <- function(s) {
     t <- read_cells(s)
     lines <- lines_of(t)
@@ -997,16 +1009,10 @@ sandhill_compare <- local({
                                                          length(unique(counts$row[counts$used])), sum(counts$used))
       else if (identical(s$one_row_is, "experiment")) sprintf("in %d independent experiments%s",
                                                               length(unique(counts$row[counts$used])),
-                                                              if (isTRUE(res$gap_mixed)) "" else ", each with every group")
+                                                              if (isTRUE(res$gap_mixed) || nrow(res$left_out_blocks)) "" else ", each with every group")
       else if (identical(s$one_row_is, "repeat")) "as repeats of one sample in each group" else
       sprintf("in %s separate samples", paste(table(factor(counts$group[counts$used], levels = unique(counts$group))), collapse = ", "))
     what <- what %||% (if (is.null(s$values_name)) "The values were" else paste(s$values_name, "was"))
-    left <- long[!long$used, , drop = FALSE]
-    where <- if (nrow(left) && !is.null(left$measure)) sprintf("%s, %s, %s", left$row, left$group, left$measure) else
-      sprintf("%s, %s", left$row, left$group)
-    left_words <- if (nrow(left)) paste0(nrow(left), if (nrow(left) == 1L) " value was" else " values were", " left out: ",
-                                         paste(sprintf("%s (%s)", where, left$reason), collapse = "; "), ".") else
-      "No value was left out."
     gaps <- if (nrow(res$left_out_blocks)) paste0(" ", paste(sprintf("%s was left out of the test because it lacks %s; it shows in the figure.",
                                                                  res$left_out_blocks$block, res$left_out_blocks$lacks), collapse = " ")) else ""
     mixed <- res$mixed %||% ""
@@ -1015,14 +1021,14 @@ sandhill_compare <- local({
         " (two-sided; its p-values and intervals worked out exactly, by numerical integration)"
     } else " (two-sided)"
     model <- if (nzchar(mixed)) " The mixed model was fitted by REML with nlme, its degrees of freedom nlme's own." else ""
-    if (isTRUE(res$gap_mixed)) model <- paste0(model, " ", sub("\\. The mixed model uses every value there is.*$", "",
-      res$checks$text[res$checks$kind == "gap_mixed"][1L]), "; the mixed model used every other value.")
+    if (isTRUE(res$gap_mixed)) model <- paste0(model, " ", paste(sub("\\. The mixed model uses every value there is.*$", "",
+      res$checks$text[res$checks$kind == "gap_mixed"]), collapse = ". "), "; the mixed model used every other value.")
     control <- if ((s[["compare"]] %||% "control") == "control") paste(" with", s$control %||% unlist(s$groups)[1L] %||%
       as.character(res$groups$group[1L])) else ""
     paste0(what, " measured ", rows, ". Values were compared ", if (ratios) "as ratios (log2)" else "as measured",
            ". Groups were compared", control, " by ", the_test(s, k, mixed), exact, ".", model, " Figures show every value, ",
            if (middle(s)$line == "median") "the median and the quartiles" else paste("the mean and its",
-             switch(middle(s)$bar, sd = "SD", sem = "SEM", "95% confidence interval")), ". ", left_words, gaps, " ",
+             switch(middle(s)$bar, sd = "SD", sem = "SEM", "95% confidence interval")), ". ", left_out_words(long), gaps, " ",
            paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
   }
 
@@ -1318,10 +1324,17 @@ sandhill_compare <- local({
       ck$text <- paste0(m, ": ", ck$text)
       ck
     })) %||% data.frame()
-    first <- long[long$measure == measures[1L], , drop = FALSE]
+    # The samples with a value of any measure, and every measure's gaps.
+    each <- long[!duplicated(long$line), , drop = FALSE]
+    each$used <- each$line %in% long$line[long$used]
+    first <- per[[1L]]
+    gaps <- gather("left_out_blocks")
+    first$left_out_blocks <- if (nrow(gaps)) data.frame(block = sprintf("%s (%s)", gaps$block, gaps$measure), lacks = gaps$lacks) else gaps
+    first$gap_mixed <- any(vapply(per, function(p) isTRUE(p$gap_mixed), logical(1)))
+    first$checks <- checks
     what <- paste(join_and(measures), if (nzchar(s$values_name %||% "")) paste0("(", s$values_name, ")") else "", "were")
     what <- gsub("  +", " ", what)
-    methods_text <- paste0(methods(s, per[[1L]], long, k, ratios, versions, counts = first, what = what),
+    methods_text <- paste0(methods(s, first, long, k, ratios, versions, counts = each, what = what),
                            sprintf(" Each of the %d measures was compared alike, and the p-values of all %d comparisons were adjusted across the measures with %s method.",
                                    length(measures), nrow(cmp), across_words(length(measures))))
     list(can_test = all(can), why = why,
@@ -1512,19 +1525,20 @@ sandhill_compare <- local({
     overall <- if (nrow(ov)) paste(vapply(seq_len(nrow(ov)), function(i) sprintf("%s %s", switch(ov$term[i],
       interplay = "Interplay", columns = s$column_name %||% "Columns", rows = s[["row_name"]] %||% "Rows", block = "Experiment"), f_words(i)), ""),
       collapse = "; ") else ""
+    # How many are in each place, and whether every experiment is in all.
     reps <- length(unique(used$rep))
+    n <- range(table(factor(used$row, levels = rows), factor(used$group, levels = groups)))
     methods_text <- paste0(if (is.null(s$values_name)) "The values were" else paste(s$values_name, "was"), " measured in ",
       length(rows), " ", words$rows, " and ", length(groups), " ", words$column, " groups, ", switch(s$repeat_is %||% "sample",
-        experiment = sprintf("in %d independent experiments, each with every place", reps),
+        experiment = sprintf("in %d independent experiments%s", reps, if (n[1L] == reps) ", each with every place" else ""),
         subject = sprintf("each subject followed down the %s of its column", words$rows),
-        sprintf("%d separate samples in each place", reps)), ". Values were compared ", if (ratios) "as ratios (log2)" else "as measured",
+        sprintf("%s separate samples in each place", paste(unique(n), collapse = " to "))), ". Values were compared ", if (ratios) "as ratios (log2)" else "as measured",
       " by ", tolower(substr(two_way_test(s), 1L, 1L)), substr(two_way_test(s), 2L, 10000L), " (two-sided",
       if (isFALSE(res$exact)) "; Dunnett's p-values and intervals from the multivariate t, mvtnorm, with a fixed seed" else
         if (grepl("Dunnett", two_way_test(s))) "; Dunnett's p-values and intervals worked out exactly, by numerical integration" else "", ").",
       if (identical(s$repeat_is, "subject")) " The mixed model was fitted by REML with nlme, its degrees of freedom nlme's own." else "",
       " Figures show every value, the mean and its 95% confidence interval. ",
-      if (any(!long$used)) sprintf("%d values were left out: %s.", sum(!long$used), paste(sprintf("%s, %s · %s (%s)", long$row[!long$used],
-        long$group[!long$used], long$rep[!long$used], long$reason[!long$used]), collapse = "; ")) else "No value was left out.", " ",
+      left_out_words(long), " ",
       paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
     list(can_test = res$can_test, why = res$why %||% "", test = two_way_test(s), sentence = sentence, overall = overall,
          anova = ov, comparisons = cmp, groups = res$groups, checks = res$checks, spread = NULL,
@@ -1589,7 +1603,8 @@ sandhill_compare <- local({
   }
 
   list(run = run, figure = figure, draw = draw, kept = kept, pval = pval, sentences = sentences, pword = pword, read_cells = read_cells,
-       lines_of = lines_of, row_names_of = row_names_of, leave_out = leave_out, read_cells_done = read_cells_done)
+       lines_of = lines_of, row_names_of = row_names_of, leave_out = leave_out, read_cells_done = read_cells_done,
+       left_out_words = left_out_words)
 })
 
 # X and Y (phase 3 of docs/design/stats-graphs-plan.md, Q1173–Q1180): a
@@ -1926,6 +1941,7 @@ sandhill_xy <- local({
     y_name <- s$values_name %||% "Y"
     y_unit <- s$unit %||% ""
     checks <- check("", "", "")[0L, ]
+    left_words <- trimws(paste(sandhill_compare$left_out_words(long, none = ""), ""), "left")
     versions <- c(R = as.character(getRversion()))
     if (requireNamespace("ggplot2", quietly = TRUE)) versions <- c(versions, ggplot2 = as.character(utils::packageVersion("ggplot2")))
     if (!is.null(s$sandhill)) versions <- c(versions, Sandhill = s$sandhill)
@@ -1979,7 +1995,7 @@ sandhill_xy <- local({
       out$methods <- paste0(y_name, " and ", lower_first(x_name), " were measured in ", plural(l$n, xy$row_word %||% "row", xy$rows_word %||% "rows"),
         ". A straight line was fitted by least squares (R's lm), with 95% intervals for its slope and intercept, and Pearson's correlation ",
         "with its 95% interval (Fisher's z); Spearman's rank correlation is given beside it. Each row was left out in turn to see whether ",
-        "one moved the line. ", paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
+        "one moved the line. ", left_words, paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
       if (!is.null(s$output)) {
         dir.create(s$output, recursive = TRUE, showWarnings = FALSE)
         utils::write.table(long, file.path(s$output, "values.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
@@ -2069,7 +2085,7 @@ sandhill_xy <- local({
         if (model == "standard4") "a four-parameter logistic curve on log10 of the concentration (R's nls)" else "a straight line (R's lm)",
         "; each sample's wells were averaged, read off the curve and multiplied by its dilution (", num(dil), " times). Samples outside the ",
         "standards were not read off. Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). ",
-        paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
+        left_words, paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
       if (!is.null(s$output)) {
         dir.create(s$output, recursive = TRUE, showWarnings = FALSE)
         utils::write.table(long, file.path(s$output, "values.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
@@ -2220,7 +2236,7 @@ sandhill_xy <- local({
       if (!is.null(xy$fix_top)) sprintf(" The %s was fixed at %s.", if (model == "decay") "start" else "top", num(xy$fix_top)) else "",
       if (nrow(cmp)) sprintf(" IC50s were compared %s, as ratios with 95%% intervals%s.", if (all(cmp$paired)) "inside each experiment (paired t-test on log10 IC50)" else
         "between separate experiments (Welch's t-test on log10 IC50)", if (nrow(cmp) > 1L) ", with Holm's adjustment" else "") else "",
-      " ", paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
+      " ", left_words, paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
     if (!is.null(s$output)) {
       dir.create(s$output, recursive = TRUE, showWarnings = FALSE)
       utils::write.table(long, file.path(s$output, "values.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
@@ -2720,6 +2736,7 @@ sandhill_survival <- local({
       if (k == 1L) "." else sprintf(", and compared %s by the %s test%s. Hazard ratios with 95%% intervals came from %s.",
         if (k > 2L) "across the groups" else "between the groups", test_w,
         if (k > 2L && nrow(pairs)) ", then between each pair with Holm's adjustment" else "", hz),
+      sub("^(.)", " \\1", sandhill_compare$left_out_words(long, none = "", one = person, many = people)),
       " Analysed with R's survival package (survfit, survdiff, coxph). ",
       paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
     if (!is.null(s$output)) {
