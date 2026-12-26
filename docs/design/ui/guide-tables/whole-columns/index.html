@@ -22,7 +22,6 @@
     <h1>表格里的数字和名字都看得全</h1>
     <p class="gx-lede">每一列现在按里面的字有多宽来定，字号调大也不会切成“20…”。表格比页面宽时，可以左右滚动。</p>
     <div class="gx-chips">
-      <span class="gx-chip">还差 Explore 里输入数字的表格</span>
       <span class="gx-chip">还没推送</span>
     </div>
   </header>
@@ -67,7 +66,31 @@
   </section>
 
   <section class="part">
-    <h3>3. 向导里的表格</h3>
+    <h3>3. Explore 里输入数字的表格</h3>
+    <h4>平常的字号（14）</h4>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="input-14-light-before.jpg" alt="浅色，以前：行名都显示成 Donor N…，组名显示成 dexameth…"><figcaption>浅色，以前。四个行名看起来一样，组名也被切掉。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="input-14-light-after.jpg" alt="浅色，现在：行名、组名和数字都完整"><figcaption>浅色，现在。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="input-14-dark-before.jpg" alt="深色，以前：行名都显示成 Donor N…，组名显示成 dexameth…"><figcaption>深色，以前。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="input-14-dark-after.jpg" alt="深色，现在：行名、组名和数字都完整"><figcaption>深色，现在。</figcaption></figure></div>
+    </div>
+    <h4>最大的字号（18）</h4>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="input-18-light-before.jpg" alt="浅色，以前：选中的数字显示成 209927…，组名和行名也被切掉"><figcaption>浅色，以前。连选中的数字也被切掉。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="input-18-light-after.jpg" alt="浅色，现在：行名、组名和数字都完整"><figcaption>浅色，现在。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="input-18-dark-before.jpg" alt="深色，以前：选中的数字显示成 209927…，组名和行名也被切掉"><figcaption>深色，以前。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="input-18-dark-after.jpg" alt="深色，现在：行名、组名和数字都完整"><figcaption>深色，现在。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>图里是同一批公开的人类数据：每个样本一共有多少条 reads。只截了表格的前几列。</li>
+      <li>打字的时候，那一列会跟着变宽。</li>
+      <li>格子里写了很长的话，最后还是用 … 收尾，把鼠标放上去能看到全文。</li>
+      <li>表格和图并排时，放不下的部分可以左右滚动。以前会伸出页面的右边，被切掉。</li>
+    </ul>
+  </section>
+
+  <section class="part">
+    <h3>4. 向导里的表格</h3>
     <ul>
       <li>测序、免疫荧光、RT-qPCR 和 Western blot 向导的表格都改了，比如“Median genes per cell”这样的标题和长的样本名。</li>
       <li>Signal 标签里的列表也一样。</li>
@@ -75,11 +98,6 @@
       <li>这些表格没有拍图。测试在 12 到 18 的每个字号下都画了一遍，数字、名字和标题都没有被切掉。</li>
     </ul>
   </section>
-
-  <h2>还没做的</h2>
-  <ul>
-    <li>Explore 里输入数字的那张表格，长名字现在还会切成“Patient…”。另一条线程正在改同一张表格，等它合并后再改。</li>
-  </ul>
 </gx-page>
 </body>
 </html>
