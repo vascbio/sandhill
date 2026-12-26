@@ -16,7 +16,7 @@ use sandhill_proto::{
 use super::words::{self, Button, Mark, RefLine};
 use super::{Asking, PipelineGuide, Way, atac};
 use crate::icons::{icon, picture};
-use crate::look;
+use crate::look::{self, columns::cut_text};
 use crate::quick::guided::reads::reference_send::{
     CONTINUE_COUNTING, Card, TransferAction, transfer_view,
 };
@@ -1186,7 +1186,6 @@ pub(crate) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
     } else {
         look::row()
     };
-    let (name_w, state_w, aligned_w) = (row_h * 6.0, row_h * 9.0, row_h * 2.6);
     let paired = state.samples.iter().all(|s| s.paired);
     let bold_cell = |s: &str| cell_text(s.to_string()).font_weight(FontWeight::SEMIBOLD);
     let mark_cell = |name: &str, color: AdaptiveColor, words_: String| {
@@ -1205,12 +1204,41 @@ pub(crate) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
             .child(look::motion::spinner(look::icon_small))
             .child(cell_text(words_))
     };
-    let group_w = row_h * 4.;
-    let (name_w, state_w) = if is_atac {
-        (row_h * 5.2, row_h * 7.6)
-    } else {
-        (name_w, state_w)
+    let study_label = |step: PipelineStudyStep| {
+        if cut {
+            words::cut_study_row(step)
+        } else if chip {
+            words::chip_study_row(step)
+        } else {
+            words::study_row(step)
+        }
     };
+    use look::columns::{column as fits, mark, words as face};
+    let (name_least, state_least) = if is_atac { (5.2, 7.6) } else { (6.0, 9.0) };
+    let mut names = fits("Sample").words(state.samples.iter().map(|s| &s.name));
+    if !is_atac {
+        // The study's rows stand under the samples' names.
+        names = names.words(state.study.iter().map(|r| study_label(r.step)));
+    }
+    let name_w = names.least(row_h * name_least).width();
+    let assigned = || {
+        (state.samples.iter())
+            .filter_map(|s| s.atac.as_ref())
+            .map(|a| &a.sample.assignment)
+    };
+    let group_w = if is_atac {
+        fits("Group")
+            .words(assigned().map(|a| &a.group))
+            .least(row_h * 4.0)
+            .width()
+    } else {
+        0.0
+    };
+    // A failure's reason may be long: it is cut, whole under the pointer.
+    let state_w = fits("State")
+        .holds(face().widest(state.samples.iter().map(words::row_state)) + mark())
+        .least(row_h * state_least)
+        .width();
     let atac_numbers: Vec<_> = if is_atac {
         state
             .samples
@@ -1230,6 +1258,8 @@ pub(crate) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
     } else {
         Vec::new()
     };
+    let paired_heading = if paired { "Read pairs" } else { "Reads" };
+    let rna_numbers: Vec<[String; 2]> = state.samples.iter().map(sample_numbers).collect();
     let widths = if is_atac {
         std::array::from_fn(|i| {
             numeric_column_width(
@@ -1238,10 +1268,27 @@ pub(crate) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
             )
         })
     } else {
-        [row_h * 3.2, 0.0, 0.0]
+        let number = |heading: &str, i: usize, least: f32| {
+            fits(heading)
+                .digits(rna_numbers.iter().map(|row| &row[i]))
+                .least(row_h * least)
+                .width()
+        };
+        [
+            number(paired_heading, 0, 3.2),
+            number("Aligned", 1, 2.6),
+            0.0,
+        ]
     };
-    let [reads_w, fragments_w, peaks_w] = widths;
-    let control_w = if chip { row_h * 5.2 } else { 0.0 };
+    let [reads_w, aligned_w, _] = widths;
+    let control_w = if chip {
+        fits("Control")
+            .words(assigned().filter_map(|a| a.control.as_ref()))
+            .least(row_h * 5.2)
+            .width()
+    } else {
+        0.0
+    };
     let mut header = table_row(true, false)
         .test_id("pipeline-headings")
         .child(cell(name_w).child(bold_cell("Sample")))
@@ -1254,11 +1301,7 @@ pub(crate) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
         }
     } else {
         header = header
-            .child(cell(reads_w).items_end().child(bold_cell(if paired {
-                "Read pairs"
-            } else {
-                "Reads"
-            })))
+            .child(cell(reads_w).items_end().child(bold_cell(paired_heading)))
             .child(cell(aligned_w).items_end().child(bold_cell("Aligned")));
     }
     let mut table = table_box().test_id("pipeline-rows").child(header);
@@ -1284,14 +1327,15 @@ pub(crate) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
         }
         let state_cell: View = match s.stage {
             PipelineSampleStage::Done => mark_cell("step.done", p.ok, "Done".into()),
-            PipelineSampleStage::Failed => mark_cell(
-                "step.failed",
-                p.err,
-                match words::failed_reason(&s.name, &state.failures) {
-                    Some(why) => format!("Failed · {why}"),
-                    None => "Failed".into(),
-                },
-            ),
+            PipelineSampleStage::Failed => match words::failed_reason(&s.name, &state.failures) {
+                Some(why) => view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(look::GAP_4))
+                    .child(icon("step.failed", look::icon_small, p.err))
+                    .child(cut_text(format!("Failed · {why}"), |t| t)),
+                None => mark_cell("step.failed", p.err, "Failed".into()),
+            },
             _ if stopped => view().child(cell_text("Stopped").text_color(p.muted)),
             PipelineSampleStage::Waiting if !s.retrying => {
                 view().child(cell_text("Waiting").text_color(p.muted))
@@ -1300,51 +1344,42 @@ pub(crate) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
         };
         if let Some(values) = atac_numbers.get(ix) {
             let atac_data = s.atac.as_ref();
-            table = table.child(
-                table_row(false, ix % 2 == 1)
-                    .test_id(&format!("pipeline-progress-{ix}"))
-                    // Cut in the middle, as the map's popup does:
-                    // GM12878_CTCF_rep1 and _rep2 differ only at their
-                    // ends (Juanjose's real ChIP-seq run, 2026-12-09).
-                    .child(cell(name_w).child(
-                        cell_text(s.name.clone()).text_overflow(nsh_core::EllipsizeMode::Middle),
-                    ))
-                    .child(
-                        cell(group_w).child(cell_text(
-                            atac_data
-                                .map(|a| a.sample.assignment.group.clone())
-                                .unwrap_or_default(),
-                        )),
-                    )
-                    .children(chip.then(|| {
-                        let control = atac_data
-                            .and_then(|a| a.sample.assignment.control.clone())
-                            .unwrap_or_else(|| "–".into());
-                        cell(control_w).child(
-                            cell_text(control).text_overflow(nsh_core::EllipsizeMode::Middle),
+            table =
+                table.child(
+                    table_row(false, ix % 2 == 1)
+                        .test_id(&format!("pipeline-progress-{ix}"))
+                        .child(cell(name_w).child(cell_text(s.name.clone())))
+                        .child(
+                            cell(group_w).child(cell_text(
+                                atac_data
+                                    .map(|a| a.sample.assignment.group.clone())
+                                    .unwrap_or_default(),
+                            )),
                         )
-                    }))
-                    .child(cell(state_w).child(state_cell))
-                    .children(
-                        values
-                            .iter()
-                            .zip(widths)
-                            .enumerate()
-                            .map(|(i, (value, width))| {
+                        .children(chip.then(|| {
+                            let control = atac_data
+                                .and_then(|a| a.sample.assignment.control.clone())
+                                .unwrap_or_else(|| "–".into());
+                            cell(control_w).child(cell_text(control))
+                        }))
+                        .child(cell(state_w).child(state_cell))
+                        .children(values.iter().zip(widths).enumerate().map(
+                            |(i, (value, width))| {
                                 let value = if i == 2 && atac::is_control(s) {
                                     "–".to_owned()
                                 } else {
                                     value.clone()
                                 };
                                 numeric_cell(width, cell_text(value).tabular_nums())
-                            }),
-                    ),
-            );
+                            },
+                        )),
+                );
         } else {
             table = table.child(sample_row(
                 ix,
                 s,
                 state_cell,
+                &rna_numbers[ix],
                 (name_w, state_w, reads_w, aligned_w),
             ));
         }
@@ -1353,37 +1388,25 @@ pub(crate) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
     // samples' (Juanjose, 2026-12-14, Q1335; a second header inside it
     // until then).
     let mut study = None;
+    let mut study_columns = 0.0;
     if !state.study.is_empty() {
-        let label = |step: PipelineStudyStep| {
-            if cut {
-                words::cut_study_row(step)
-            } else if chip {
-                words::chip_study_row(step)
-            } else {
-                words::study_row(step)
-            }
-        };
         let (study_w, study_state_w) = if is_atac {
             // A label longer than the samples' first columns ("Counting the
             // fragments in the peaks · Sandhill, after nf-core", cut off on
             // the CTCF run) takes room from the study's State column, whose
-            // words are short; the table keeps its width.
+            // words are short; the two tables are one width.
             let first = name_w + group_w + control_w;
-            let rest = state_w + reads_w + fragments_w + peaks_w;
-            let font = format!("{}px {}", look::small(), look::UI_FONT);
-            let longest = state
-                .study
-                .iter()
-                .map(|r| measure_text(&font, &label(r.step)).0)
-                .fold(0.0_f32, f32::max)
-                .ceil()
-                + look::GAP_6
+            let whole = first + state_w + widths.iter().sum::<f32>();
+            let study_w = fits("The study")
+                .words(state.study.iter().map(|r| study_label(r.step)))
+                .least(first)
+                .width()
                 + look::GAP_2;
-            let wanted = longest.clamp(first, first + rest - row_h * 5.0);
-            (wanted, first + rest - wanted)
+            (study_w, (whole - study_w).max(row_h * 5.0))
         } else {
             (name_w, state_w)
         };
+        study_columns = study_w + study_state_w;
         let study_header = table_row(true, false)
             .child(cell(study_w).child(bold_cell("The study")))
             .child(cell(study_state_w).child(bold_cell("State")));
@@ -1401,13 +1424,13 @@ pub(crate) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
                 _ => view().child(cell_text("Waiting").text_color(p.muted)),
             };
             let state_cell = if is_atac && r.step == PipelineStudyStep::GroupTracks {
-                view().child(cell_text(group_states(state, r.state)).text_color(p.muted))
+                cut_text(group_states(state, r.state), |t| t.text_color(p.muted))
             } else {
                 state_cell
             };
             let row = table_row(false, ix % 2 == 1)
                 .test_id(&format!("pipeline-study-{ix}"))
-                .child(cell(study_w).child(cell_text(label(r.step))))
+                .child(cell(study_w).child(cell_text(study_label(r.step))))
                 .child(cell(study_state_w).child(state_cell));
             study_table = study_table.child(if is_atac {
                 row
@@ -1417,10 +1440,8 @@ pub(crate) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
         }
         study = Some(study_table);
     }
-    let mut columns = name_w + group_w + control_w + state_w + widths.iter().sum::<f32>();
-    if !is_atac {
-        columns += aligned_w;
-    }
+    let columns =
+        (name_w + group_w + control_w + state_w + widths.iter().sum::<f32>()).max(study_columns);
     let fit = |table: View| scrolling_table(table, columns);
     match study {
         Some(study) => view()
@@ -1469,41 +1490,36 @@ fn group_states(state: &PipelineRunState, fallback: PipelineStepState) -> String
     }
 }
 
+/// A sample's reads and the share aligned, once it is done.
+fn sample_numbers(s: &PipelineSampleProgress) -> [String; 2] {
+    use crate::quick::guided::reads::words::{percent, reads_cell};
+    if s.stage != PipelineSampleStage::Done {
+        return Default::default();
+    }
+    [
+        s.reads.map(reads_cell).unwrap_or_default(),
+        s.percent_aligned.map(percent).unwrap_or_default(),
+    ]
+}
+
 fn sample_row(
     ix: usize,
     s: &PipelineSampleProgress,
     state_cell: View,
+    [reads, aligned]: &[String; 2],
     (name_w, state_w, reads_w, aligned_w): (f32, f32, f32, f32),
 ) -> View {
-    let done = s.stage == PipelineSampleStage::Done;
+    let number = |width: f32, said: &str| {
+        cell(width)
+            .items_end()
+            .child(cell_text(said.to_string()).tabular_nums())
+    };
     table_row(false, ix % 2 == 1)
         .test_id(&format!("pipeline-progress-{ix}"))
         .child(cell(name_w).child(cell_text(s.name.clone())))
         .child(cell(state_w).child(state_cell))
-        .child(
-            cell(reads_w).items_end().child(
-                cell_text(if done {
-                    s.reads
-                        .map(crate::quick::guided::reads::words::reads_cell)
-                        .unwrap_or_default()
-                } else {
-                    String::new()
-                })
-                .tabular_nums(),
-            ),
-        )
-        .child(
-            cell(aligned_w).items_end().child(
-                cell_text(if done {
-                    s.percent_aligned
-                        .map(crate::quick::guided::reads::words::percent)
-                        .unwrap_or_default()
-                } else {
-                    String::new()
-                })
-                .tabular_nums(),
-            ),
-        )
+        .child(number(reads_w, reads))
+        .child(number(aligned_w, aligned))
 }
 
 /// A question asked in its row: bold words, one line, Cancel before the

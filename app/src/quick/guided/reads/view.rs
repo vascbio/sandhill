@@ -14,7 +14,7 @@ use sandhill_proto::{
 use super::words::{self, Device, Way};
 use super::{Matching, ReadsGuide, cells, reference_send, references};
 use crate::icons::{icon, picture};
-use crate::look;
+use crate::look::{self, columns::cut_text};
 use crate::quick::guided::copying::{copies, typed, yes_no};
 use crate::quick::guided::view::{
     GUIDE_CARD_WIDTH, beside_notes, bold, check_line, column, prose, result_table, row, t,
@@ -108,6 +108,12 @@ pub(crate) fn cell(width: f32) -> View {
         .overflow_hidden()
 }
 
+/// A cell for what may be long without end (files, a reason): `least` wide,
+/// more where the table has room, the whole under the pointer where it is cut.
+pub(crate) fn long_cell(least: f32, text: View) -> View {
+    cell(least).flex_grow(1.0).child(text)
+}
+
 pub(crate) fn cell_text(s: impl Into<String>) -> Text {
     widgets::line(s).text_size(move || px(look::small()))
 }
@@ -118,17 +124,7 @@ pub(crate) fn numeric_column_width<'a>(
     heading: &str,
     values: impl IntoIterator<Item = &'a str>,
 ) -> f32 {
-    let size = look::small();
-    let family = look::UI_FONT;
-    let heading = measure_text(&format!("600 {size}px {family}"), heading).0;
-    let font = format!("tabular-nums {size}px {family}");
-    values
-        .into_iter()
-        .map(|value| measure_text(&font, value).0)
-        .fold(heading, f32::max)
-        .ceil()
-        + look::GAP_4
-        + look::GAP_2
+    look::columns::column(heading).digits(values).width()
 }
 
 pub(crate) fn numeric_cell(width: f32, label: Text) -> View {
@@ -178,12 +174,18 @@ pub(crate) use look::wide::sideways;
 
 /// A step's table in the one scroller for wide tables.
 pub(crate) fn scrolling_table(table: View, columns_width: f32) -> View {
-    // Include the row insets and the table's border in the scrollable width.
-    let width = columns_width + 2.0 * look::GAP_8 + look::GAP_2;
+    let width = look::columns::with_insets(columns_width);
     view()
         .w_full()
         .min_w(px(0.0))
         .child(sideways().w_full().child(table.min_w(px(width))))
+}
+
+/// The same for a table with a [`long_cell`]: as wide as the page has room
+/// for, from `least` to `whole`, where the long column shows whole too.
+pub(crate) fn growing_table(table: View, least: f32, whole: f32) -> View {
+    let whole = look::columns::with_insets(whole);
+    scrolling_table(table.w_full().max_w(px(whole)), least)
 }
 
 /// A tick with no words, named for the screen reader; a dash when some
@@ -373,16 +375,55 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
     let usable = !page.fixed && !page.reads.saving;
     let row_h = look::row();
     let single_cell = page.reads.single_cell;
-    let (tick_w, name_w, reads_w, files_w, size_w, more_w) = (
-        row_h * 3.0,
-        row_h * 4.5,
-        row_h * 2.5,
-        row_h * 11.0,
-        row_h * 2.8,
-        row_h * 1.2,
-    );
     let experiments = page.experiment_column();
-    let experiment_w = row_h * 5.2;
+    let rows: Vec<ReadsRow> = (samples.iter())
+        .map(|sample| reads_row(page, sample, single_cell))
+        .collect();
+    // Each as wide as what it holds, never narrower than drawn; the files
+    // are cut where the page has no more room for them.
+    use look::columns::column as fits;
+    let tick_w = fits("Count")
+        .beside_heading(look::icon() + look::GAP_4)
+        .least(row_h * 3.0)
+        .width();
+    let name_w = fits(if single_cell { "Library" } else { "Sample" })
+        .words(samples.iter().map(|s| &s.name))
+        .least(row_h * 4.5)
+        .width();
+    let sample_w = fits("Sample")
+        .words(samples.iter().map(|s| s.sample_name()))
+        .least(row_h * 4.5)
+        .width();
+    let experiment_w = fits("Experiment")
+        .holds(crate::quick::samples::view::caret_button_width(
+            samples.iter().map(experiment_name),
+        ))
+        .least(row_h * 5.2)
+        .width()
+        + look::GAP_2;
+    let reads_heading = if single_cell {
+        "Runs and lanes"
+    } else {
+        "Reads"
+    };
+    let reads_w = fits(reads_heading)
+        .words(rows.iter().map(|r| &r.layout))
+        .least(row_h * if single_cell { 5.0 } else { 2.5 })
+        .width();
+    let files_w = row_h * 11.0;
+    let files_whole = fits("Files")
+        .words(rows.iter().map(|r| &r.files))
+        .least(files_w)
+        .width();
+    let size_w = fits("Size")
+        .digits(rows.iter().map(|r| &r.size))
+        .least(row_h * 2.8)
+        .width();
+    let kit_w = fits("Kit")
+        .words(rows.iter().map(|r| &r.kit))
+        .least(row_h * 8.0)
+        .width();
+    let more_w = row_h * 1.2;
     let ticked = samples.iter().filter(|s| s.included).count();
     let all = if ticked == samples.len() && ticked > 0 {
         Some(true)
@@ -408,22 +449,14 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
             ),
         )
         .child(cell(name_w).child(bold_cell(if single_cell { "Library" } else { "Sample" })))
-        .children(single_cell.then(|| cell(name_w).child(bold_cell("Sample"))))
+        .children(single_cell.then(|| cell(sample_w).child(bold_cell("Sample"))))
         .children(experiments.then(|| cell(experiment_w).child(bold_cell("Experiment"))))
-        .child(
-            cell(if single_cell { row_h * 5.0 } else { reads_w }).child(bold_cell(
-                if single_cell {
-                    "Runs and lanes"
-                } else {
-                    "Reads"
-                },
-            )),
-        )
-        .child(cell(files_w).child(bold_cell("Files")))
+        .child(cell(reads_w).child(bold_cell(reads_heading)))
+        .child(long_cell(files_w, view().child(bold_cell("Files"))))
         .child(cell(size_w).items_end().child(bold_cell("Size")))
-        .children(single_cell.then(|| cell(row_h * 8.0).child(bold_cell("Kit"))))
+        .children(single_cell.then(|| cell(kit_w).child(bold_cell("Kit"))))
         .child(cell(more_w));
-    let mut table = table_box().child(header);
+    let mut table = table_box().test_id("reads-table").child(header);
     // A sample left out once counting started (Don't Count, Leave Out) is
     // no longer counted: its row reads as unticked.
     let left_out = |name: &str| {
@@ -432,59 +465,17 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
             .as_ref()
             .is_some_and(|state| state.left_out.iter().any(|l| l.sample == name))
     };
-    for (ix, sample) in samples.iter().enumerate() {
+    for (ix, (sample, words)) in samples.iter().zip(rows).enumerate() {
         let counted = sample.included && !left_out(&sample.name);
         let colour = if counted { p.text } else { p.muted };
-        let paired = sample.lanes.first().is_some_and(|l| l.read2.is_some());
-        let evidence = page.reads.state.as_ref().and_then(|state| {
-            state
-                .quick_check
-                .samples
-                .iter()
-                .find(|row| row.sample == sample.name)?
-                .kit
-                .as_ref()
-        });
-        let kit = evidence.and_then(|row| row.kit).or(sample.kit);
-        let kits = kit
-            .map(|kit| {
-                evidence.map_or_else(
-                    || kit.label().into(),
-                    |row| format!("{} · {:.0}% valid", kit.label(), row.percent_valid_barcodes),
-                )
-            })
-            .unwrap_or_else(|| "Find from reads".into());
-        let layout = if single_cell {
-            let runs = sample
-                .lanes
-                .iter()
-                .map(|lane| lane.run.as_deref())
-                .collect::<std::collections::HashSet<_>>()
-                .len();
-            let lanes = sample.lanes.len();
-            format!(
-                "{runs} {} · {lanes} {}",
-                if runs == 1 { "run" } else { "runs" },
-                if lanes == 1 { "lane" } else { "lanes" }
-            )
-        } else if paired {
-            "Paired".into()
-        } else {
-            "Single".into()
-        };
-        let files: Vec<&str> = sample
-            .lanes
-            .iter()
-            .flat_map(|l| l.files())
-            .map(|f| words::file_name(&f.path))
-            .collect();
         let name_cell = |sample_name, label: &str| {
+            let width = if sample_name { sample_w } else { name_w };
             let contents = if page.reads.renaming == Some((ix, sample_name)) {
                 let (done, cancel) = (a.rename_done.clone(), a.rename_cancel.clone());
                 view()
                     .child(widgets::on_escape(
                         field(page.rename, "")
-                            .w(px(name_w - look::GAP_6))
+                            .w(px(width - look::GAP_6))
                             .label(if sample_name {
                                 format!("Sample name for {}", sample.name)
                             } else {
@@ -498,7 +489,7 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
             } else {
                 view().child(cell_text(label.to_owned()).text_color(colour))
             };
-            cell(name_w).child(contents)
+            cell(width).child(contents)
         };
         let toggle = {
             let a = a.tick.clone();
@@ -536,12 +527,8 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
                     .child(typed(page.rename))
             } else {
                 let open = a.experiment.clone();
-                let label = sample
-                    .experiment
-                    .as_deref()
-                    .unwrap_or("Not in an experiment");
                 crate::quick::samples::view::caret_button(
-                    label,
+                    experiment_name(sample),
                     usable && sample.included,
                     experiment_w - look::GAP_8,
                     &format!("reads-experiment-{ix}"),
@@ -557,43 +544,104 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
                 .child(name_cell(false, &sample.name))
                 .children(single_cell.then(|| name_cell(true, sample.sample_name())))
                 .children(experiments.then(experiment_cell))
+                .child(cell(reads_w).child(cell_text(words.layout).text_color(colour)))
+                .child(long_cell(
+                    files_w,
+                    cut_text(words.files, |t| {
+                        t.text_overflow(nsh_core::EllipsizeMode::Middle)
+                            .text_color(colour)
+                    }),
+                ))
                 .child(
-                    cell(if single_cell { row_h * 5.0 } else { reads_w })
-                        .child(cell_text(layout).text_color(colour)),
-                )
-                .child(
-                    cell(files_w).child(
-                        cell_text(files.join(", "))
-                            .number_of_lines(1)
-                            .text_overflow(nsh_core::EllipsizeMode::Middle)
-                            .text_color(colour),
-                    ),
-                )
-                .child(
-                    cell(size_w).items_end().child(
-                        cell_text(decimal_size(words::sample_bytes(sample)))
-                            .tabular_nums()
-                            .text_color(colour),
-                    ),
+                    cell(size_w)
+                        .items_end()
+                        .child(cell_text(words.size).tabular_nums().text_color(colour)),
                 )
                 .children(
-                    single_cell
-                        .then(|| cell(row_h * 8.0).child(cell_text(kits).text_color(colour))),
+                    single_cell.then(|| cell(kit_w).child(cell_text(words.kit).text_color(colour))),
                 )
                 .child(cell(more_w).child(menu)),
         );
     }
-    let mut columns = tick_w + name_w + files_w + size_w + more_w;
-    columns += if single_cell {
-        // The sample's name, its runs and lanes, and its kit.
-        name_w + row_h * 13.0
-    } else {
-        reads_w
-    };
+    let mut columns = tick_w + name_w + reads_w + files_w + size_w + more_w;
+    if single_cell {
+        columns += sample_w + kit_w;
+    }
     if experiments {
         columns += experiment_w;
     }
-    scrolling_table(table, columns)
+    growing_table(table, columns, columns + files_whole - files_w)
+}
+
+/// A row's words in the table of samples.
+struct ReadsRow {
+    layout: String,
+    files: String,
+    size: String,
+    kit: String,
+}
+
+fn experiment_name(sample: &sandhill_proto::ReadsSample) -> &str {
+    sample
+        .experiment
+        .as_deref()
+        .unwrap_or("Not in an experiment")
+}
+
+fn reads_row(
+    page: &ReadsPage,
+    sample: &sandhill_proto::ReadsSample,
+    single_cell: bool,
+) -> ReadsRow {
+    let paired = sample.lanes.first().is_some_and(|l| l.read2.is_some());
+    let evidence = page.reads.state.as_ref().and_then(|state| {
+        state
+            .quick_check
+            .samples
+            .iter()
+            .find(|row| row.sample == sample.name)?
+            .kit
+            .as_ref()
+    });
+    let found = evidence.and_then(|row| row.kit).or(sample.kit);
+    let kit = found
+        .map(|kit| {
+            evidence.map_or_else(
+                || kit.label().into(),
+                |row| format!("{} · {:.0}% valid", kit.label(), row.percent_valid_barcodes),
+            )
+        })
+        .unwrap_or_else(|| "Find from reads".into());
+    let layout = if single_cell {
+        let runs = sample
+            .lanes
+            .iter()
+            .map(|lane| lane.run.as_deref())
+            .collect::<std::collections::HashSet<_>>()
+            .len();
+        let lanes = sample.lanes.len();
+        format!(
+            "{runs} {} · {lanes} {}",
+            if runs == 1 { "run" } else { "runs" },
+            if lanes == 1 { "lane" } else { "lanes" }
+        )
+    } else if paired {
+        "Paired".into()
+    } else {
+        "Single".into()
+    };
+    let files: Vec<&str> = sample
+        .lanes
+        .iter()
+        .flat_map(|l| l.files())
+        .map(|f| words::file_name(&f.path))
+        .collect();
+    ReadsRow {
+        layout,
+        files: files.join(", "),
+        size: decimal_size(words::sample_bytes(sample)),
+        kit,
+    }
 }
 
 /// The quiet button under the table: Several Experiments… adds the
@@ -1682,28 +1730,68 @@ fn sample_rows(
 ) -> View {
     let p = gp();
     let row_h = look::row();
-    let (name_w, state_w, reads_w, counted_w) =
-        (row_h * 5.0, row_h * 4.0, row_h * 3.2, row_h * 2.6);
+    let done = |s: &ReadsSampleProgress| s.stage == ReadsSampleStage::Done;
+    // A sample's numbers: its reads, what was counted, its median genes.
+    let numbers: Vec<[String; 3]> = (samples.iter())
+        .map(|s| {
+            let when_done = |value: Option<String>| value.filter(|_| done(s)).unwrap_or_default();
+            [
+                when_done(s.reads.map(words::reads_cell)),
+                s.cells.as_ref().map_or_else(
+                    || when_done(s.percent_counted.map(words::percent)),
+                    |cells| words::reads_cell(cells.called as u64),
+                ),
+                (s.cells.as_ref())
+                    .and_then(|c| c.median_genes)
+                    .map_or_else(String::new, |n| words::reads_cell(n.round() as u64)),
+            ]
+        })
+        .collect();
+    let headings = [
+        if paired { "Read pairs" } else { "Reads" },
+        if single_cell { "Cells" } else { "Counted" },
+        "Median genes per cell",
+    ];
+    let shown = if single_cell { 3 } else { 2 };
+    let name_heading = if single_cell { "Library" } else { "Sample" };
+    let name_w = look::columns::column(name_heading)
+        .words(samples.iter().map(|s| &s.name))
+        .least(row_h * 5.0)
+        .width();
+    let state = |s: &ReadsSampleProgress| match check
+        .and_then(|state| super::check::row_check(state, &s.name))
+    {
+        Some(super::check::RowCheck::Checked) if s.stage == ReadsSampleStage::Waiting => {
+            "Checked".to_string()
+        }
+        Some(super::check::RowCheck::Checking) if s.stage == ReadsSampleStage::Waiting => {
+            "Checking".to_string()
+        }
+        _ => words::row_state(s.stage),
+    };
+    let state_w = look::columns::column("State")
+        .holds(look::columns::words().widest(samples.iter().map(state)) + look::columns::mark())
+        .least(row_h * 4.0)
+        .width();
+    let widths: Vec<f32> = [3.2, 2.6, 5.5][..shown]
+        .iter()
+        .enumerate()
+        .map(|(ix, rows)| {
+            look::columns::column(headings[ix])
+                .digits(numbers.iter().map(|n| &n[ix]))
+                .least(row_h * rows)
+                .width()
+        })
+        .collect();
     let bold_cell = |s: &str| cell_text(s.to_string()).font_weight(FontWeight::SEMIBOLD);
     let mut table = table_box().test_id("reads-rows").child(
         table_row(true, false)
-            .child(cell(name_w).child(bold_cell(if single_cell { "Library" } else { "Sample" })))
+            .child(cell(name_w).child(bold_cell(name_heading)))
             .child(cell(state_w).child(bold_cell("State")))
-            .child(cell(reads_w).items_end().child(bold_cell(if paired {
-                "Read pairs"
-            } else {
-                "Reads"
-            })))
-            .child(cell(counted_w).items_end().child(bold_cell(if single_cell {
-                "Cells"
-            } else {
-                "Counted"
-            })))
-            .children(single_cell.then(|| {
-                cell(row_h * 5.5)
-                    .items_end()
-                    .child(bold_cell("Median genes per cell"))
-            })),
+            .children(
+                (widths.iter().zip(headings))
+                    .map(|(width, heading)| cell(*width).items_end().child(bold_cell(heading))),
+            ),
     );
     for (ix, s) in samples.iter().enumerate() {
         let checked = check.and_then(|state| super::check::row_check(state, &s.name));
@@ -1744,52 +1832,19 @@ fn sample_rows(
                 .child(cell_text(words::row_state(s.stage))),
             ReadsSampleStage::Waiting => view().child(cell_text("Waiting").text_color(p.muted)),
         };
-        let done = s.stage == ReadsSampleStage::Done;
         table = table.child(
             table_row(false, ix % 2 == 1)
                 .test_id(&format!("reads-progress-{ix}"))
                 .child(cell(name_w).child(cell_text(s.name.clone())))
                 .child(cell(state_w).child(state))
-                .child(
-                    cell(reads_w).items_end().child(
-                        cell_text(if done {
-                            s.reads.map(words::reads_cell).unwrap_or_default()
-                        } else {
-                            String::new()
-                        })
-                        .tabular_nums(),
-                    ),
-                )
-                .child(
-                    cell(counted_w).items_end().child(
-                        cell_text(if let Some(cells) = &s.cells {
-                            words::reads_cell(cells.called as u64)
-                        } else if done {
-                            s.percent_counted.map(words::percent).unwrap_or_default()
-                        } else {
-                            String::new()
-                        })
-                        .tabular_nums(),
-                    ),
-                )
-                .children(single_cell.then(|| {
-                    cell(row_h * 5.5).items_end().child(
-                        cell_text(
-                            s.cells
-                                .as_ref()
-                                .and_then(|c| c.median_genes)
-                                .map_or_else(String::new, |n| words::reads_cell(n.round() as u64)),
-                        )
-                        .tabular_nums(),
-                    )
+                .children((widths.iter().zip(&numbers[ix])).map(|(width, number)| {
+                    cell(*width)
+                        .items_end()
+                        .child(cell_text(number.clone()).tabular_nums())
                 })),
         );
     }
-    let mut columns = name_w + state_w + reads_w + counted_w;
-    if single_cell {
-        columns += row_h * 5.5;
-    }
-    scrolling_table(table, columns)
+    scrolling_table(table, name_w + state_w + widths.iter().sum::<f32>())
 }
 
 /// The reference's line once it is ready.

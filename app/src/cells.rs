@@ -1126,17 +1126,17 @@ fn column_width<'a>(
 /// The table's columns at today's sizes, measured in the font they are
 /// drawn in, with the room at each cell's sides.
 fn column_widths(table: &notebook::html_table::Table) -> Vec<(f32, f32)> {
-    let family = nsh_core::css_font_families(&look::mono_family());
-    let font = |weight: u16| format!("{weight} {}px {family}", look::small());
-    let (normal, semibold) = (font(400), font(600));
-    let measure = |font: &str, text: &str| nsh_core::element::measure_text(font, text).0;
+    let (words, heading) = (
+        look::columns::words().code(),
+        look::columns::heading().code(),
+    );
     let pad = 2.0 * look::GAP_8;
     (table.columns.iter().enumerate())
         .map(|(column, name)| {
             let texts = table.rows.iter().filter_map(|row| row.get(column));
             let (start, whole) =
-                column_width(measure(&semibold, name), texts.map(String::as_str), |t| {
-                    measure(&normal, t)
+                column_width(heading.width(name), texts.map(String::as_str), |t| {
+                    words.width(t)
                 });
             (start + pad, whole + pad)
         })

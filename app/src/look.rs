@@ -7,6 +7,7 @@
 //! version, so a size given as a closure (`move || px(look::small())`)
 //! changes at once in every window when General changes it.
 
+pub mod columns;
 pub mod controls;
 pub mod data;
 pub mod motion;
@@ -31,10 +32,11 @@ struct Live {
     see_through: u8,
 }
 
+thread_local! {
+    static LIVE: RefCell<Option<Live>> = const { RefCell::new(None) };
+}
+
 fn live() -> Live {
-    thread_local! {
-        static LIVE: RefCell<Option<Live>> = const { RefCell::new(None) };
-    }
     let version = crate::settings::changed();
     LIVE.with(|cell| {
         let mut cell = cell.borrow_mut();
@@ -48,6 +50,14 @@ fn live() -> Live {
         }
         cell.clone().expect("just made")
     })
+}
+
+/// This thread's app drawn at Interface size `ui`, its settings left alone.
+#[cfg(test)]
+pub(crate) fn draw_at(ui: f32) {
+    let mut now = live();
+    now.typography.ui_size = ui;
+    LIVE.set(Some(now));
 }
 
 /// The Interface size the row, strip and tab heights below are given at:

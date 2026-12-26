@@ -85,6 +85,14 @@ pub fn verb_button(label: &str, red: bool, size: Size, on: bool, act: impl Fn() 
     enabled(button(label, None, Kind::Primary, size).on_press(act), on)
 }
 
+/// How wide a [`button`] of a row is with `label` and no icon.
+pub fn row_button_width(label: &str) -> f32 {
+    look::columns::Face::sized(look::label())
+        .width(label)
+        .ceil()
+        + 2.0 * (look::GAP_8 + look::HAIRLINE)
+}
+
 fn labelled(label: &str, icon_name: Option<&str>, kind: look::ButtonKind, size: Size) -> View {
     let (h, pad) = match size {
         Size::Row => (look::control_row(), look::GAP_8),

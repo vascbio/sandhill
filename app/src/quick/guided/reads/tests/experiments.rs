@@ -733,3 +733,48 @@ fn the_experiments_table_scrolls_to_its_buttons() {
     let mut app = headless::<FirstSize>(3000.0);
     goes_on(&mut app, "id:experiments-table");
 }
+
+/// The step's table and an experiment's own, with long names.
+#[component]
+fn LongExperiments() -> impl IntoElement {
+    use crate::quick::guided::whole_tables::LONG;
+    let mut run = made(counted_run(), &[0]);
+    let long = "LNCaP shTP53 with R1881 for 24 hours";
+    for experiment in &mut run.experiments {
+        experiment.name = long.into();
+        experiment.folder_name = long.into();
+    }
+    run.experiments[2].samples = (1..=12).map(|n| format!("{}_{n}", LONG[0])).collect();
+    run.outside = LONG.map(str::to_string).to_vec();
+    let mut deleted = run.clone();
+    deleted.experiments[0].analysis_missing = true;
+    let counted: &'static ReadsRunState = Box::leak(Box::new(ReadsRunState {
+        samples: LONG
+            .map(|name| ReadsSampleProgress {
+                reads: Some(1_031_400_000),
+                percent_counted: Some(100.0),
+                library_type: Some("ISR".into()),
+                ..progress(name, ReadsSampleStage::Done)
+            })
+            .to_vec(),
+        ..Default::default()
+    }));
+    view()
+        .child(step_drawing("some", Some(run.clone()), true, |_| {}))
+        .child(step_drawing("deleted", Some(deleted), true, |_| {}))
+        .child(step_drawing("early", Some(run), false, |_| {}))
+        .child(counted_body(&lncap(), Some(counted), None))
+}
+
+#[test]
+fn the_experiments_tables_cut_nothing_at_any_size() {
+    crate::quick::guided::whole_tables::nothing_cut(
+        &[
+            "id:some >> id:experiments-table",
+            "id:deleted >> id:experiments-table",
+            "id:early >> id:experiments-table",
+            "id:counted-in-samples",
+        ],
+        || config::<LongExperiments>(4000.0),
+    );
+}

@@ -828,84 +828,12 @@ pub(crate) fn most_changed(s: &Shown) -> Option<View> {
         if top.rows.is_empty() {
             return line("No region passed the cutoffs.", p.muted).into_element();
         }
-        let (opened, closed) = crate::panes::signal::change_colours(&wb);
-        let cell = |w: f32| {
-            view()
-                .flex_row()
-                .items_center()
-                .w(px(w))
-                .flex_none()
-                .min_w(px(0.0))
-        };
-        let muted = |said: &str| t(said.to_string()).text_color(p.muted).number_of_lines(1);
-        let mut rows = column().gap(px(0.0)).test_id("atac-most-changed").child(
-            view()
-                .flex_row()
-                .items_center()
-                .h(move || px(look::dense_row()))
-                .px(px(look::GAP_6))
-                .border_b(px(look::HAIRLINE))
-                .border_b_color(p.line)
-                .child(cell(92.0).child(muted("Change")))
-                .child(cell(84.0).justify_end().child(muted("Fold change")))
-                .child(cell(12.0))
-                .child(view().flex_1().min_w(px(0.0)).child(muted("Region")))
-                .child(cell(120.0).child(muted("Nearest gene")))
-                .child(cell(24.0)),
-        );
-        for (at, change) in top.rows.iter().enumerate() {
-            let up = change.fold > 0.0;
-            let go = wb.clone();
-            let id = change.id.clone();
-            rows = rows.child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .h(move || px(look::dense_row()))
-                    .px(px(look::GAP_6))
-                    .child(
-                        cell(92.0)
-                            .gap(px(look::GAP_4))
-                            .child(t(if up { "▲" } else { "▼" }).text_color(if up {
-                                opened
-                            } else {
-                                closed
-                            }))
-                            .child(t(if up {
-                                words.up_title()
-                            } else {
-                                words.down_title()
-                            })),
-                    )
-                    .child(cell(84.0).justify_end().child(
-                        t(crate::panes::signal::place::fold_said(change.fold)).tabular_nums(),
-                    ))
-                    .child(cell(12.0))
-                    .child(
-                        view().flex_1().min_w(px(0.0)).child(
-                            t(crate::panes::signal::place::place_said(
-                                &change.chromosome,
-                                change.start,
-                                change.end,
-                            ))
-                            .tabular_nums()
-                            .number_of_lines(1)
-                            .select_text(),
-                        ),
-                    )
-                    .child(cell(120.0).child(t(change.gene.clone()).italic().number_of_lines(1)))
-                    .child(
-                        cell(24.0).justify_center().child(
-                            look::icon_button("signal", false, || false)
-                                .label("Show in the Signal".to_string())
-                                .tooltip(look::tip("Show in the Signal"))
-                                .test_id(&format!("atac-most-changed-{at}"))
-                                .on_press(move || go.show_signal_region(id.clone())),
-                        ),
-                    ),
-            );
-        }
-        rows.into_element()
+        let colours = crate::panes::signal::change_colours(&wb);
+        let go = wb.clone();
+        changed_table(&top.rows, words, colours, move |id| {
+            go.show_signal_region(id)
+        })
+        .into_element()
     });
     Some(
         column()
@@ -915,6 +843,121 @@ pub(crate) fn most_changed(s: &Shown) -> Option<View> {
             ))
             .child(header)
             .child(table),
+    )
+}
+
+/// The most changed regions, each with its button to the Signal.
+fn changed_table(
+    changes: &[sandhill_proto::SignalChange],
+    words: sandhill_proto::RegionWords,
+    (opened, closed): (AdaptiveColor, AdaptiveColor),
+    go: impl Fn(String) + Clone + 'static,
+) -> View {
+    use crate::panes::signal::place::{fold_said, place_said};
+    let p = gp();
+    let place = |c: &sandhill_proto::SignalChange| place_said(&c.chromosome, c.start, c.end);
+    // Each column whole; a page too narrow for them scrolls the table.
+    let face = look::columns::words();
+    let column_w = |heading: &str, widest: f32, least: f32| {
+        (face.width(heading).max(widest).ceil() + look::GAP_6).max(least)
+    };
+    let mark = face.width("▲").max(face.width("▼")).ceil() + look::GAP_4;
+    let ways = [words.up_title(), words.down_title()];
+    let change_w = column_w("Change", face.widest(ways) + mark, 92.0);
+    let fold_w = column_w(
+        "Fold change",
+        look::columns::digits().widest(changes.iter().map(|c| fold_said(c.fold))),
+        84.0,
+    );
+    let region_w = column_w(
+        "Region",
+        look::columns::digits().widest(changes.iter().map(place)),
+        0.0,
+    );
+    let gene_w = column_w(
+        "Nearest gene",
+        face.italic().widest(changes.iter().map(|c| &c.gene)),
+        120.0,
+    );
+    let cell = |w: f32| {
+        view()
+            .flex_row()
+            .items_center()
+            .w(px(w))
+            .flex_none()
+            .min_w(px(0.0))
+    };
+    let muted = |said: &str| t(said.to_string()).text_color(p.muted).number_of_lines(1);
+    let mut rows = column().gap(px(0.0)).test_id("atac-most-changed").child(
+        view()
+            .flex_row()
+            .items_center()
+            .h(move || px(look::dense_row()))
+            .px(px(look::GAP_6))
+            .border_b(px(look::HAIRLINE))
+            .border_b_color(p.line)
+            .child(cell(change_w).child(muted("Change")))
+            .child(cell(fold_w).justify_end().child(muted("Fold change")))
+            .child(cell(12.0))
+            .child(view().flex_1().min_w(px(region_w)).child(muted("Region")))
+            .child(cell(gene_w).child(muted("Nearest gene")))
+            .child(cell(24.0)),
+    );
+    for (at, change) in changes.iter().enumerate() {
+        let up = change.fold > 0.0;
+        let go = go.clone();
+        let id = change.id.clone();
+        rows = rows.child(
+            view()
+                .flex_row()
+                .items_center()
+                .h(move || px(look::dense_row()))
+                .px(px(look::GAP_6))
+                .child(
+                    cell(change_w)
+                        .gap(px(look::GAP_4))
+                        .child(t(if up { "▲" } else { "▼" }).text_color(if up {
+                            opened
+                        } else {
+                            closed
+                        }))
+                        .child(t(if up {
+                            words.up_title()
+                        } else {
+                            words.down_title()
+                        })),
+                )
+                .child(
+                    cell(fold_w)
+                        .justify_end()
+                        .child(t(fold_said(change.fold)).tabular_nums()),
+                )
+                .child(cell(12.0))
+                .child(
+                    view().flex_1().min_w(px(region_w)).child(
+                        t(place(change))
+                            .tabular_nums()
+                            .number_of_lines(1)
+                            .select_text(),
+                    ),
+                )
+                .child(cell(gene_w).child(t(change.gene.clone()).italic().number_of_lines(1)))
+                .child(
+                    cell(24.0).justify_center().child(
+                        look::icon_button("signal", false, || false)
+                            .label("Show in the Signal".to_string())
+                            .tooltip(look::tip("Show in the Signal"))
+                            .test_id(&format!("atac-most-changed-{at}"))
+                            .on_press(move || go(id.clone())),
+                    ),
+                ),
+        );
+    }
+    let whole = change_w + fold_w + region_w + gene_w + 12.0 + 24.0 + 2.0 * look::GAP_6;
+    view().w_full().min_w(px(0.0)).child(
+        look::wide::sideways()
+            .w_full()
+            .child(rows.w_full().min_w(px(whole))),
     )
 }
 
@@ -1646,5 +1689,50 @@ mod tests {
         step_figures::plot_settings(&mut plot, true, GuidedKind::BulkAtacseq);
         assert!(plot.regions);
         assert_eq!(plot.label.as_deref(), Some(NEAREST_GENE));
+    }
+
+    /// The table on a page and in one too narrow for it.
+    #[component]
+    fn Changed() -> impl IntoElement {
+        let change = |fold: f64, start: u32, gene: &str| sandhill_proto::SignalChange {
+            chromosome: "chr12".into(),
+            start,
+            end: start + 1_250,
+            fold,
+            gene: gene.into(),
+            ..Default::default()
+        };
+        let rows = [
+            change(10.4, 111_894_402, "ENSG00000289901.2"),
+            change(-2.1, 122_400_811, "MIR1302-2HG"),
+        ];
+        let table = |id: &str, width: f32| {
+            let words = GuidedKind::BulkAtacseq.region_words();
+            view().w(px(width)).test_id(id).child(changed_table(
+                &rows,
+                words,
+                (gp().ok, gp().err),
+                |_| {},
+            ))
+        };
+        view()
+            .child(table("wide", 900.0))
+            .child(table("narrow", 320.0))
+    }
+
+    #[test]
+    fn the_most_changed_regions_cut_nothing_at_any_size() {
+        crate::quick::guided::whole_tables::nothing_cut(
+            &[
+                "id:wide >> id:atac-most-changed",
+                "id:narrow >> id:atac-most-changed",
+            ],
+            || {
+                let root = nsh_testing::windowed_root::<Changed>();
+                let mut config = nsh_engine::EngineConfig::new(root);
+                config.environment.os = nsh_core::platform::Os::MacOs;
+                config
+            },
+        );
     }
 }

@@ -419,16 +419,26 @@ pub(super) fn groups_table(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> Vie
     let wb = &s.wb;
     let names = design_sample_names(&a.groups, a.paired);
     let cell = |w: f32| view().w(px(w)).flex_shrink_0().min_w(px(0.0));
+    let count_heading = if a.atac() { "Replicates" } else { "Samples" };
+    let small = look::columns::words();
+    // A group's name whole, its field with room for as many letters at
+    // every size; the count with its two buttons.
+    let name_w = (small.widest(a.groups.iter().map(|g| &g.name)).ceil() + look::GAP_6)
+        .max(look::columns::letters(GROUP_NAME));
+    let counts = small.widest(a.groups.iter().map(|g| g.samples.to_string()));
+    let count_w = (counts.ceil()
+        + widgets::row_button_width("−")
+        + widgets::row_button_width("+")
+        + 2.0 * look::GAP_4)
+        .max(small.width(count_heading).ceil())
+        .max(GROUP_COUNT);
     let mut table = view().gap(px(look::GAP_2)).child(
         view()
             .flex_row()
             .items_center()
             .gap(px(look::GAP_8))
-            .child(cell(GROUP_NAME).child(line("Group", p.muted)))
-            .child(cell(GROUP_COUNT).child(line(
-                if a.atac() { "Replicates" } else { "Samples" },
-                p.muted,
-            )))
+            .child(cell(name_w).child(line("Group", p.muted)))
+            .child(cell(count_w).child(line(count_heading, p.muted)))
             .child(line("Names for the tubes", p.muted)),
     );
     let many = a.groups.len() > 1;
@@ -476,7 +486,7 @@ pub(super) fn groups_table(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> Vie
             view()
                 .child(widgets::on_escape(
                     field(wb.guide.design_text, "")
-                        .w(px(GROUP_NAME - look::GAP_6))
+                        .w(px(name_w - look::GAP_6))
                         .label(format!("New name for {}", group.name))
                         .test_id("design-rename-field")
                         .on_submit(move |_: &str| done.design_rename_done()),
@@ -521,9 +531,9 @@ pub(super) fn groups_table(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> Vie
             .items_center()
             .gap(px(look::GAP_8))
             .min_h(move || px(look::row()))
-            .child(cell(GROUP_NAME).child(name))
+            .child(cell(name_w).child(name))
             .child(
-                cell(GROUP_COUNT)
+                cell(count_w)
                     .child(count)
                     .child(copied(group.samples.to_string())),
             )
@@ -546,7 +556,7 @@ pub(super) fn groups_table(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> Vie
     }
     // ChIP-seq, CUT&RUN and CUT&Tag: the controls after the groups.
     if a.chip_cut() {
-        table = table.children(super::chip::controls_row(a, GROUP_NAME, GROUP_COUNT));
+        table = table.children(super::chip::controls_row(a, name_w, count_w));
     }
     let add = {
         let wb = wb.clone();

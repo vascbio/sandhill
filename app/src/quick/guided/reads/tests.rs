@@ -256,14 +256,21 @@ fn YourReads() -> impl IntoElement {
         .child(reads_drawing("fixed", &mac, &fixed, true))
 }
 
-fn headless<C: Component>(height: f32) -> Headless
+fn config<C: Component>(height: f32) -> EngineConfig
 where
     C::Props: Default,
 {
     let mut config = EngineConfig::new(nsh_testing::windowed_root::<C>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1100.0), px(height));
-    crate::quick::guided::fading_tables::start(config)
+    config
+}
+
+fn headless<C: Component>(height: f32) -> Headless
+where
+    C::Props: Default,
+{
+    crate::quick::guided::fading_tables::start(config::<C>(height))
 }
 
 fn has(app: &Headless, query: &str) -> bool {
@@ -1284,4 +1291,74 @@ fn NarrowCells() -> impl IntoElement {
 fn single_cells_reads_scroll_on_a_narrow_page() {
     let mut app = headless::<NarrowCells>(3000.0);
     goes_on(&mut app, "id:reads-row-0");
+}
+
+pub(super) fn cell_metrics() -> sandhill_proto::ReadsCellMetrics {
+    sandhill_proto::ReadsCellMetrics {
+        kit: sandhill_proto::ReadsKit::TenxV3,
+        called: 12_345,
+        median_genes: Some(3_210.0),
+        median_molecules: Some(11_870.0),
+        mean_reads: Some(48_020.0),
+        percent_valid_barcodes: 96.4,
+        percent_reads_in_cells: Some(88.8),
+        percent_saturation: Some(54.4),
+        clear_cliff: true,
+    }
+}
+
+/// The samples' tables with long names, one experiment's name longer still.
+#[component]
+fn LongNames() -> impl IntoElement {
+    use crate::quick::guided::whole_tables::LONG;
+    let mut bulk = run42();
+    bulk.samples.truncate(2);
+    for (row, name) in bulk.samples.iter_mut().zip(LONG) {
+        *row = sample(name, true);
+        row.experiment = Some("LNCaP shTP53 with R1881 for 24 hours".into());
+    }
+    let mut cells = bulk.clone();
+    for row in &mut cells.samples {
+        row.experiment = None;
+        row.sample_name = Some("Patient_12_tumour_core_left_lobe".into());
+        row.kit = Some(sandhill_proto::ReadsKit::TenxV3);
+        row.lanes = vec![row.lanes[0].clone(); 8];
+    }
+    let several = ReadsGuide {
+        experiments_from: Some(sandhill_proto::ExperimentsFrom::Folders),
+        ..Default::default()
+    };
+    let mut library = reviewing(plan(64 * GIB, 16, ReadsIndex::SingleCell));
+    library.single_cell = true;
+    let counted = |single_cell: bool| {
+        let mut state = counting(ReadsStage::CountingSamples);
+        state.samples.truncate(2);
+        for (row, name) in state.samples.iter_mut().zip(LONG) {
+            row.name = name.into();
+            row.cells = single_cell.then(cell_metrics);
+        }
+        state.samples[1].stage = ReadsSampleStage::FindingCells;
+        ReadsGuide {
+            single_cell,
+            ..with_state(state)
+        }
+    };
+    view()
+        .child(reads_drawing("bulk", &bulk, &several, false))
+        .child(reads_drawing("cells", &cells, &library, false))
+        .child(count_drawing("counting", &counted(false), false, false))
+        .child(count_drawing("finding", &counted(true), false, false))
+}
+
+#[test]
+fn the_samples_tables_cut_nothing_at_any_size() {
+    crate::quick::guided::whole_tables::nothing_cut(
+        &[
+            "id:bulk >> id:reads-table",
+            "id:cells >> id:reads-table",
+            "id:counting >> id:reads-rows",
+            "id:finding >> id:reads-rows",
+        ],
+        || config::<LongNames>(6000.0),
+    );
 }

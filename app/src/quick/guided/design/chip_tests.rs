@@ -144,13 +144,18 @@ fn draw(make: fn() -> Case, wait: &str) -> String {
     app.screen().texts().join("|")
 }
 
-fn shown(make: fn() -> Case, wait: &str) -> (Headless, std::sync::MutexGuard<'static, ()>) {
-    let turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+/// The page of one case, for one start; `SERIAL` is held.
+fn config(make: fn() -> Case) -> EngineConfig {
     *CASE.lock().unwrap() = Some(make);
     let mut config = EngineConfig::new(nsh_testing::windowed_root::<Page>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1600.0), px(1600.0));
-    let mut app = crate::quick::guided::fading_tables::start(config);
+    config
+}
+
+fn shown(make: fn() -> Case, wait: &str) -> (Headless, std::sync::MutexGuard<'static, ()>) {
+    let turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = crate::quick::guided::fading_tables::start(config(make));
     app.wait_for_within(wait, LIMIT).unwrap();
     (app, turn)
 }
@@ -475,4 +480,22 @@ fn the_groups_table_copies_a_cell_under_each_column_name() {
             "IgG | 2 | Vehicle_IgG, R1881_IgG: one for each group"
         ]
     );
+}
+
+#[test]
+fn the_groups_table_cuts_nothing_at_any_size() {
+    let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let case = || {
+        let a = answers(
+            ChipPlanMethod::CutRun,
+            "AR",
+            &[("LNCaP shTP53 R1881 24h", 12), ("Vehicle", 3)],
+        );
+        let design = DesignGuide {
+            answers: Some(a.clone()),
+            ..DesignGuide::default()
+        };
+        (plan(a), design)
+    };
+    crate::quick::guided::whole_tables::nothing_cut(&["id:design-groups"], || config(case));
 }

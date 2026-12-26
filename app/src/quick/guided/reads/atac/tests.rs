@@ -17,19 +17,27 @@ use crate::quick::guided::reads::{
     pipeline::{Asking, PipelineGuide},
     view::Act,
 };
+use crate::quick::guided::whole_tables::LONG;
 use crate::workbench::{Picture, Workbench, page_key};
 
 const LIMIT: Duration = Duration::from_secs(10);
 const NAMES: [&str; 4] = ["GM12878_1", "GM12878_2", "K562_1", "K562_2"];
 
-fn app<C: Component>(height: f32) -> Headless
+fn config<C: Component>(height: f32) -> EngineConfig
 where
     C::Props: Default,
 {
     let mut config = EngineConfig::new(nsh_testing::windowed_root::<C>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1100.), px(height));
-    crate::quick::guided::fading_tables::start(config)
+    config
+}
+
+fn app<C: Component>(height: f32) -> Headless
+where
+    C::Props: Default,
+{
+    crate::quick::guided::fading_tables::start(config::<C>(height))
 }
 
 fn has(app: &Headless, id: &str, line: &str) {
@@ -86,6 +94,7 @@ fn reads_page(id: &str, pending: bool, from_sheet: bool, no_guess: bool, fixed: 
     let names: &[&str] = match (no_guess, id) {
         (true, "one-group") => &["GM12878"],
         (true, _) => &["GM12878a", "GM12878b", "K562a", "K562b"],
+        (false, "long") => &LONG,
         (false, _) => &NAMES,
     };
     let selection = ReadsSelection {
@@ -526,10 +535,22 @@ fn chip_page_kinds(
     method: ChipMethod,
     mixed: bool,
 ) -> View {
+    let named = |name: &str| match id {
+        "long-chip" => format!("{name}_R1881_24h"),
+        _ => name.to_string(),
+    };
+    let chip_row = |i: usize| {
+        let row = chip_row(i);
+        AtacAssignment {
+            sample: named(&row.sample),
+            control: row.control.as_deref().map(named),
+            ..row
+        }
+    };
     let samples = CHIP
         .iter()
         .map(|&(name, _, _)| ReadsSample {
-            name: name.into(),
+            name: named(name),
             included: name != "K562_H3K27me3_1" && !(short && name == "K562_CTCF_1"),
             lanes: vec![ReadsLane {
                 run: None,
@@ -596,7 +617,7 @@ fn chip_page_kinds(
                 } else {
                     51
                 };
-                (name.to_owned(), n)
+                (named(name), n)
             })
             .collect(),
         nothing_guessed: false,
@@ -1102,5 +1123,50 @@ fn the_tables_copy_a_cell_under_each_column_name() {
     assert_eq!(
         quality[1],
         "K562_CTCF_1 | 19.7 M | 36 | 96.8% | 15.9 M | 0.88 | 18.4% | 2.41 | 1.62 | 52,310"
+    );
+}
+
+/// The three Guides' samples and their Read quality, with long names.
+#[component]
+fn LongNames() -> impl IntoElement {
+    let long = |mut report: AtacQuality| {
+        report.samples.truncate(2);
+        for (row, name) in report.samples.iter_mut().zip(LONG) {
+            row.sample = name.into();
+        }
+        report.samples
+    };
+    let cut = |spike: bool| {
+        let mut samples = long(chip_report());
+        for row in &mut samples {
+            row.mitochondrial = Some(0.0312);
+            row.duplicates = Some(0.1);
+            row.under_120 = Some(0.62);
+            row.spike_in_reads = Some(1_234_567);
+            row.spike_in_share = Some(0.0312);
+        }
+        cut_quality::table(&samples, ChipTarget::Factor, spike)
+    };
+    view()
+        .child(reads_page("long", true, false, false, false))
+        .child(reads_page("fixed", false, false, false, true))
+        .child(chip_page("long-chip", true, false))
+        .child(quality::table(&long(report(true, false))))
+        .child(chip_quality::table(&long(chip_report())))
+        .child(cut(true))
+}
+
+#[test]
+fn the_samples_and_read_quality_cut_nothing_at_any_size() {
+    crate::quick::guided::whole_tables::nothing_cut(
+        &[
+            "id:long >> id:atac-reads-table",
+            "id:fixed >> id:atac-reads-table",
+            "id:long-chip >> id:chip-reads-table",
+            "id:atac-quality-table",
+            "id:chip-quality-table",
+            "id:cut-quality-table",
+        ],
+        || config::<LongNames>(6000.0),
     );
 }

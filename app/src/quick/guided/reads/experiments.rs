@@ -18,10 +18,10 @@ mod phase_three;
 pub use phase_three::{PlanPanel, SimilarityPanel};
 
 use super::view::{
-    Act, act, cell, cell_text, footer_bar, mark_line, muted, scrolling_table, table_box, table_row,
-    title,
+    Act, act, cell, cell_text, footer_bar, growing_table, long_cell, mark_line, muted,
+    scrolling_table, table_box, table_row, title,
 };
-use crate::look;
+use crate::look::{self, columns::cut_text};
 use crate::quick::guided::copying::typed;
 use crate::quick::guided::view::{column, prose};
 use crate::quick::view::{field, gp, small_button};
@@ -170,8 +170,12 @@ fn lines(state: &ReadsExperiments) -> Vec<View> {
     out
 }
 
+fn heading(label: &str) -> Text {
+    cell_text(label.to_string()).font_weight(FontWeight::SEMIBOLD)
+}
+
 fn header_cell(width: f32, label: &str) -> View {
-    cell(width).child(cell_text(label.to_string()).font_weight(FontWeight::SEMIBOLD))
+    cell(width).child(heading(label))
 }
 
 /// The name cell: the arrow, or the field while a name is typed: the
@@ -221,17 +225,62 @@ fn name_cell(
 fn table(page: &ExperimentsPage, state: &ReadsExperiments, a: &ExperimentsActions) -> View {
     let p = gp();
     let h = look::row();
-    let (name_w, n_w, names_w, made_w) = (h * 5.5, h * 2.6, h * 13.0, h * 8.0);
     // Once some are made, an experiment added later is made from its row.
     let some_made = state
         .experiments
         .iter()
         .any(|e| e.analysis.is_some() && !e.analysis_missing);
+    use look::columns::{column as fits, words};
+    let experiments = &state.experiments;
+    let outside = (!state.outside.is_empty()).then_some("In no experiment");
+    let name_w = fits("Experiment")
+        .holds(crate::quick::samples::view::caret_button_width(
+            (experiments.iter().map(|e| e.name.as_str())).chain(outside),
+        ))
+        .least(h * 5.5)
+        .width()
+        + look::GAP_2;
+    let n_w = fits("Samples")
+        .digits(experiments.iter().map(|e| e.samples.len().to_string()))
+        .digits([state.outside.len().to_string()])
+        .least(h * 2.6)
+        .width();
+    let names_w = h * 13.0;
+    let names_whole = fits("Their names")
+        .words(experiments.iter().map(|e| e.samples.join(", ")))
+        .words([state.outside.join(", ")])
+        .least(names_w)
+        .width();
+    // An analysis with Open, or how it stands with its buttons.
+    let made = |e: &sandhill_proto::ReadsExperiment| {
+        let button = widgets::row_button_width;
+        let can_make = page.counted && !e.samples.is_empty();
+        let into_plan = if can_make {
+            look::GAP_4 + button("Into the Plan…")
+        } else {
+            0.0
+        };
+        match (&e.analysis, e.analysis_missing) {
+            (Some(_), false) => words().width(&e.folder_name).ceil() + look::GAP_8 + button("Open"),
+            (Some(_), true) => {
+                words().width("Deleted").ceil() + look::GAP_8 + button("Make Again") + into_plan
+            }
+            (None, _) if can_make && some_made => button("Make Analysis") + into_plan,
+            (None, _) if can_make => into_plan,
+            (None, _) => words().width("After counting"),
+        }
+    };
+    let made_w = (experiments.iter())
+        .fold(fits("Analysis").words(["In no analysis"]), |column, e| {
+            column.holds(made(e))
+        })
+        .least(h * 8.0)
+        .width();
     let mut table = table_box().test_id("experiments-table").child(
         table_row(true, false)
             .child(header_cell(name_w, "Experiment"))
             .child(header_cell(n_w, "Samples"))
-            .child(header_cell(names_w, "Their names"))
+            .child(long_cell(names_w, view().child(heading("Their names"))))
             .child(header_cell(made_w, "Analysis")),
     );
     for (ix, experiment) in state.experiments.iter().enumerate() {
@@ -308,13 +357,10 @@ fn table(page: &ExperimentsPage, state: &ReadsExperiments, a: &ExperimentsAction
                 .child(
                     cell(n_w).child(cell_text(experiment.samples.len().to_string()).tabular_nums()),
                 )
-                .child(
-                    cell(names_w).child(
-                        cell_text(experiment.samples.join(", "))
-                            .number_of_lines(1)
-                            .text_overflow(nsh_core::EllipsizeMode::Tail),
-                    ),
-                )
+                .child(long_cell(
+                    names_w,
+                    cut_text(experiment.samples.join(", "), |t| t),
+                ))
                 .child(cell(made_w).child(analysis)),
         );
     }
@@ -332,17 +378,15 @@ fn table(page: &ExperimentsPage, state: &ReadsExperiments, a: &ExperimentsAction
                     "experiments-name-outside",
                 ))
                 .child(cell(n_w).child(cell_text(state.outside.len().to_string()).tabular_nums()))
-                .child(
-                    cell(names_w).child(
-                        cell_text(state.outside.join(", "))
-                            .number_of_lines(1)
-                            .text_overflow(nsh_core::EllipsizeMode::Tail),
-                    ),
-                )
+                .child(long_cell(
+                    names_w,
+                    cut_text(state.outside.join(", "), |t| t),
+                ))
                 .child(cell(made_w).child(cell_text("In no analysis").text_color(p.muted))),
         );
     }
-    scrolling_table(table, name_w + n_w + names_w + made_w)
+    let whole = name_w + n_w + names_whole + made_w;
+    growing_table(table, whole - names_whole + names_w, whole)
 }
 
 /// The step's page.
@@ -509,15 +553,31 @@ pub fn counted_body(
     // place, as the pipeline's own page shows it.
     let pipeline = from_pipeline(state);
     let h = look::row();
-    let (name_w, reads_w, counted_w, type_w) = (h * 6.0, h * 4.5, h * 3.5, h * 4.0);
+    use look::columns::column as fits;
+    let library =
+        |row: &ReadsSampleProgress| row.library_type.clone().unwrap_or_else(|| "–".into());
+    let counted_heading = if pipeline { "Aligned" } else { "Counted" };
+    let name_w = fits("Sample")
+        .words(rows.iter().map(|r| &r.name))
+        .least(h * 6.0)
+        .width();
+    let reads_w = fits("Reads")
+        .digits(rows.iter().map(|r| reads(r.reads)))
+        .least(h * 4.5)
+        .width();
+    let counted_w = fits(counted_heading)
+        .digits(rows.iter().map(|r| percent(r.percent_counted)))
+        .least(h * 3.5)
+        .width();
+    let type_w = fits("Library type")
+        .words(rows.iter().map(library))
+        .least(h * 4.0)
+        .width();
     let mut table = table_box().test_id("counted-in-samples").child(
         table_row(true, false)
             .child(header_cell(name_w, "Sample"))
             .child(header_cell(reads_w, "Reads"))
-            .child(header_cell(
-                counted_w,
-                if pipeline { "Aligned" } else { "Counted" },
-            ))
+            .child(header_cell(counted_w, counted_heading))
             .child(header_cell(type_w, "Library type")),
     );
     for (ix, row) in rows.iter().enumerate() {
@@ -528,9 +588,7 @@ pub fn counted_body(
                 .child(
                     cell(counted_w).child(cell_text(percent(row.percent_counted)).tabular_nums()),
                 )
-                .child(cell(type_w).child(cell_text(
-                    row.library_type.clone().unwrap_or_else(|| "–".into()),
-                ))),
+                .child(cell(type_w).child(cell_text(library(row)))),
         );
     }
     column()

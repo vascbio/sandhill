@@ -283,6 +283,18 @@ fn draw(
     draw_named(window, case, echo, false)
 }
 
+/// The page of one case; `SERIAL` is held.
+fn config(window: (f32, f32), case: fn() -> Quick, echo: bool, patterned: bool) -> EngineConfig {
+    *WINDOW.lock().unwrap() = window;
+    *CASE.lock().unwrap() = case;
+    *ECHO.lock().unwrap() = echo;
+    *PATTERNED.lock().unwrap() = patterned;
+    let mut config = EngineConfig::new(nsh_testing::windowed_root::<Page>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(window.0), px(window.1 + 24.0));
+    config
+}
+
 /// [`draw`], the samples named by a pattern when `patterned`.
 fn draw_named(
     window: (f32, f32),
@@ -291,14 +303,7 @@ fn draw_named(
     patterned: bool,
 ) -> (Headless, MutexGuard<'static, ()>) {
     let turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    *WINDOW.lock().unwrap() = window;
-    *CASE.lock().unwrap() = case;
-    *ECHO.lock().unwrap() = echo;
-    *PATTERNED.lock().unwrap() = patterned;
-    let mut config = EngineConfig::new(nsh_testing::windowed_root::<Page>());
-    config.environment.os = nsh_core::platform::Os::MacOs;
-    config.viewport = nsh_core::geometry::size(px(window.0), px(window.1 + 24.0));
-    let mut app = crate::quick::guided::fading_tables::start(config);
+    let mut app = crate::quick::guided::fading_tables::start(config(window, case, echo, patterned));
     app.wait_for_within("id:guide-samples-table", LIMIT)
         .unwrap();
     (app, turn)
@@ -942,4 +947,13 @@ fn an_explored_tables_samples_stay_where_they_are_as_a_level_is_set() {
         app.wait(Duration::from_millis(200)).unwrap();
         assert_eq!(place(&app, "id:quick-factor-1-S16"), scrolled, "{level}");
     }
+}
+
+/// Your samples with factors wider together than the page, at every size.
+#[test]
+fn the_samples_table_cuts_nothing_at_any_size() {
+    let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    crate::quick::guided::whole_tables::nothing_cut(&["id:guide-samples-table"], || {
+        config((1400.0, 900.0), wide, false, false)
+    });
 }

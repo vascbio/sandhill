@@ -359,7 +359,10 @@ pub(super) fn table(samples: &[AtacQualitySample]) -> View {
             values.iter().filter_map(|row| row[i].as_deref()),
         )
     });
-    let sample_width = look::dense_row() * 3.8;
+    let sample_width = look::columns::column("Sample")
+        .words(samples.iter().map(|s| &s.sample))
+        .least(look::dense_row() * 3.8)
+        .width();
     let mut header = table_row(true, false)
         .test_id("atac-quality-headings")
         .child(cell(sample_width).child(cell_text("Sample").font_weight(FontWeight::SEMIBOLD)));
@@ -373,10 +376,7 @@ pub(super) fn table(samples: &[AtacQualitySample]) -> View {
     for (i, (sample, values)) in samples.iter().zip(values).enumerate() {
         let mut row = table_row(false, i % 2 == 1)
             .test_id(&format!("atac-quality-row-{i}"))
-            .child(cell(sample_width).child(
-                // Cut in the middle: replicates differ at their ends.
-                cell_text(sample.sample.clone()).text_overflow(nsh_core::EllipsizeMode::Middle),
-            ));
+            .child(cell(sample_width).child(cell_text(sample.sample.clone())));
         for (ix, (value, width)) in values.into_iter().zip(widths).enumerate() {
             let color = if value.is_none() {
                 p.faint

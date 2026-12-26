@@ -183,14 +183,21 @@ fn States() -> impl IntoElement {
         .child(drawn("also-count", also_count, true))
 }
 
-fn headless<C: Component>(height: f32) -> Headless
+fn config<C: Component>(height: f32) -> EngineConfig
 where
     C::Props: Default,
 {
     let mut config = EngineConfig::new(nsh_testing::windowed_root::<C>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1100.0), px(height));
-    crate::quick::guided::fading_tables::start(config)
+    config
+}
+
+fn headless<C: Component>(height: f32) -> Headless
+where
+    C::Props: Default,
+{
+    crate::quick::guided::fading_tables::start(config::<C>(height))
 }
 
 fn has(app: &Headless, query: &str) -> bool {
@@ -344,4 +351,48 @@ fn Narrow() -> impl IntoElement {
 fn the_table_scrolls_on_a_narrow_page() {
     let mut app = headless::<Narrow>(3000.0);
     goes_on(&mut app, "id:quality-table");
+}
+
+/// Both ways and a single-cell count, with long names.
+#[component]
+fn LongNames() -> impl IntoElement {
+    use crate::quick::guided::whole_tables::LONG;
+    let named = |mut quality: ReadsQuality| -> &'static ReadsQuality {
+        quality.samples.truncate(2);
+        for (row, name) in quality.samples.iter_mut().zip(LONG) {
+            row.sample = name.into();
+            row.percent_ribosomal = Some(100.0);
+        }
+        Box::leak(Box::new(quality))
+    };
+    let mut cells = quick_quality();
+    cells.route = ReadsRoute::SingleCell;
+    for row in &mut cells.samples {
+        row.cells = Some(crate::quick::guided::reads::tests::cell_metrics());
+    }
+    let mut full = page(ReadsRoute::Pipeline, Some(named(pipeline_quality())));
+    full.experiments = vec![(
+        "LNCaP shTP53 with R1881 for 24 hours".into(),
+        LONG.map(str::to_string).to_vec(),
+    )];
+    view()
+        .child(drawn("full", full, true))
+        .child(drawn(
+            "quick",
+            page(ReadsRoute::Quick, Some(named(quick_quality()))),
+            true,
+        ))
+        .child(drawn(
+            "cells",
+            page(ReadsRoute::SingleCell, Some(named(cells))),
+            true,
+        ))
+}
+
+#[test]
+fn the_table_cuts_nothing_at_any_size() {
+    crate::quick::guided::whole_tables::nothing_cut(
+        &["full", "quick", "cells"].map(|id| format!("id:{id} >> id:quality-table")),
+        || config::<LongNames>(4000.0),
+    );
 }

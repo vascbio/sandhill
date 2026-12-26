@@ -3,17 +3,20 @@
 use std::collections::BTreeMap;
 
 use nsh_core::prelude::*;
-use sandhill_proto::{GuidedOutcome, ReadsOrganism};
+use sandhill_proto::{GuidedOutcome, ReadsOrganism, ReadsSample};
 
 use super::{CONFIRM_FIRST, Draft};
-use crate::look;
+use crate::look::{
+    self,
+    columns::{column as fits, cut_text, letters, words as words_face},
+};
 use crate::quick::guided::copying::{typed, yes_no};
 use crate::quick::guided::reads::{
     ReadsGuide,
     pipeline::words::{listed, number_word},
     view::{
-        Act, ReadsActions, act, card, cell, cell_text, footer_bar, mark_line, muted, ok_line,
-        sideways, table_box, table_row, tick, title,
+        Act, ReadsActions, act, card, cell, cell_text, footer_bar, long_cell, mark_line, muted,
+        ok_line, scrolling_table, table_box, table_row, tick, title,
     },
     words,
 };
@@ -308,22 +311,30 @@ fn table(page: &Page, a: &ReadsActions, edited: &Act, editable: bool) -> View {
     let draft = page.draft;
     let samples = &draft.selection.samples;
     let h = look::dense_row();
-    let (use_w, sample_w, group_w, replicate_w, reads_w, size_w, menu_w) = (
-        h * 2.7,
-        h * 6.0,
-        h * 4.6,
-        h * 3.5,
-        h * 4.8,
-        h * 2.8,
-        h * 1.3,
-    );
-    let files_cell = || {
-        view()
-            .flex_1()
-            .min_w(px(h * 3.))
-            .pr(px(look::GAP_6))
-            .overflow_hidden()
+    let guess = draft.pending && !draft.edited && draft.selection.sample_sheet.is_none();
+    let used = |sample: &ReadsSample| used(page, sample);
+    // What a row's fields say once they are words; a field the user types
+    // in has room for as many letters at every size, and never grows.
+    let said = |value: fn(&super::GroupField) -> Signal<String>| -> Vec<String> {
+        (samples.iter())
+            .filter(|sample| !(editable && used(sample)))
+            .filter_map(|sample| draft.groups.iter().find(|g| g.sample == sample.name))
+            .map(|group| value(group).get_untracked())
+            .collect()
     };
+    let use_w = use_width(h);
+    let sample_w = sample_width(samples, guess, h * 6.0);
+    let group_w = fits("Group")
+        .words(said(|g| g.group))
+        .least(letters(h * 4.6))
+        .width();
+    let replicate_w = fits("Replicate")
+        .words(said(|g| g.replicate))
+        .least(letters(h * 3.5))
+        .width();
+    let reads_w = reads_width(samples, h * 4.8);
+    let size_w = size_width(samples, h * 2.8);
+    let menu_w = h * 1.3;
     let bold_cell = |s: &str| cell_text(s).font_weight(FontWeight::SEMIBOLD);
     let n = samples.iter().filter(|s| s.included).count();
     let all = if n == 0 {
@@ -353,16 +364,12 @@ fn table(page: &Page, a: &ReadsActions, edited: &Act, editable: bool) -> View {
             .child(cell(group_w).child(bold_cell("Group")))
             .child(cell(replicate_w).child(bold_cell("Replicate")))
             .child(cell(reads_w).child(bold_cell("Reads")))
-            .child(files_cell().child(bold_cell("Files")))
+            .child(long_cell(h * FILES, view().child(bold_cell("Files"))))
             .child(cell(size_w).items_end().child(bold_cell("Size")))
             .child(cell(menu_w)),
     );
     for (ix, sample) in samples.iter().enumerate() {
-        let used =
-            sample.included
-                && !page.guide.pipeline.state.as_ref().is_some_and(|state| {
-                    state.left_out.iter().any(|row| row.sample == sample.name)
-                });
+        let used = used(sample);
         let colour = if used { p.text } else { p.muted };
         let toggle = a.tick.clone();
         let menu = a.menu.clone();
@@ -405,48 +412,8 @@ fn table(page: &Page, a: &ReadsActions, edited: &Act, editable: bool) -> View {
                 ))
                 .child(typed(page.name))
         } else {
-            cell(sample_w).child(
-                row()
-                    .gap(px(look::GAP_4))
-                    .child(
-                        cell_text(sample.name.clone())
-                            .number_of_lines(1)
-                            .text_color(colour),
-                    )
-                    .children(
-                        (draft.pending && !draft.edited && draft.selection.sample_sheet.is_none())
-                            .then(|| {
-                                cell_text("Guess")
-                                    .select_none()
-                                    .text_color(p.muted)
-                                    .px(px(look::GAP_4))
-                                    .rounded(px(look::CONTROL_RADIUS))
-                                    .bg(p.ink(look::ROW_HOVER))
-                            }),
-                    ),
-            )
+            cell(sample_w).child(name_and_guess(&sample.name, guess, colour))
         };
-        let layout = if sample
-            .lanes
-            .first()
-            .is_some_and(|lane| lane.read2.is_some())
-        {
-            "Paired"
-        } else {
-            "Single"
-        };
-        let layout = if sample.lanes.len() > 1 {
-            format!("{layout} · {} lanes", sample.lanes.len())
-        } else {
-            layout.into()
-        };
-        let files = sample
-            .lanes
-            .iter()
-            .flat_map(|lane| lane.files())
-            .map(|file| words::file_name(&file.path))
-            .collect::<Vec<_>>()
-            .join(", ");
         table = table.child(
             table_row(false, ix % 2 == 1)
                 .test_id(&format!("atac-reads-row-{ix}"))
@@ -473,18 +440,11 @@ fn table(page: &Page, a: &ReadsActions, edited: &Act, editable: bool) -> View {
                     replicate_w,
                     "replicate",
                 ))
-                .child(cell(reads_w).child(cell_text(layout).text_color(colour)))
-                .child(
-                    files_cell().child(
-                        cell_text(files)
-                            .number_of_lines(1)
-                            .text_overflow(nsh_core::EllipsizeMode::Tail)
-                            .text_color(p.muted),
-                    ),
-                )
+                .child(cell(reads_w).child(cell_text(reads_said(sample)).text_color(colour)))
+                .child(files_cell(sample, h))
                 .child(
                     cell(size_w).items_end().child(
-                        cell_text(decimal_size(words::sample_bytes(sample)))
+                        cell_text(size_said(sample))
                             .tabular_nums()
                             .text_color(colour),
                     ),
@@ -496,15 +456,104 @@ fn table(page: &Page, a: &ReadsActions, edited: &Act, editable: bool) -> View {
                 }))),
         );
     }
-    view().child(sideways().w_full().child(table.min_w(px(use_w
-        + sample_w
-        + group_w
-        + replicate_w
-        + reads_w
-        + size_w
-        + menu_w
-        + h * 4.
-        + look::GAP_12))))
+    scrolling_table(
+        table,
+        use_w + sample_w + group_w + replicate_w + reads_w + size_w + menu_w + h * FILES,
+    )
+}
+
+/// The least room of the files, in rows; they take what the page has more.
+pub(super) const FILES: f32 = 4.0;
+
+/// The step still uses the sample: ticked, and not left out by the run.
+pub(super) fn used(page: &Page, sample: &ReadsSample) -> bool {
+    sample.included
+        && !page
+            .guide
+            .pipeline
+            .state
+            .as_ref()
+            .is_some_and(|state| state.left_out.iter().any(|row| row.sample == sample.name))
+}
+
+/// "Use" beside its tick, for all samples.
+pub(super) fn use_width(h: f32) -> f32 {
+    fits("Use")
+        .beside_heading(look::icon() + look::GAP_4)
+        .least(h * 2.7)
+        .width()
+}
+
+/// The names whole, each with its Guess while the groups are guesses.
+pub(super) fn sample_width(samples: &[ReadsSample], guess: bool, least: f32) -> f32 {
+    let names = words_face().widest(samples.iter().map(|s| &s.name)).ceil();
+    let tag = if guess {
+        look::GAP_4 + words_face().width("Guess").ceil() + 2.0 * look::GAP_4
+    } else {
+        0.0
+    };
+    fits("Sample").holds(names + tag).least(least).width()
+}
+
+pub(super) fn name_and_guess(name: &str, guess: bool, colour: AdaptiveColor) -> View {
+    let p = gp();
+    row()
+        .gap(px(look::GAP_4))
+        .child(cell_text(name.to_string()).text_color(colour))
+        .children(guess.then(|| {
+            cell_text("Guess")
+                .select_none()
+                .text_color(p.muted)
+                .px(px(look::GAP_4))
+                .rounded(px(look::CONTROL_RADIUS))
+                .bg(p.ink(look::ROW_HOVER))
+        }))
+}
+
+/// "Paired · 2 lanes".
+pub(super) fn reads_said(sample: &ReadsSample) -> String {
+    let first = sample.lanes.first();
+    let layout = if first.is_some_and(|lane| lane.read2.is_some()) {
+        "Paired"
+    } else {
+        "Single"
+    };
+    if sample.lanes.len() > 1 {
+        format!("{layout} · {} lanes", sample.lanes.len())
+    } else {
+        layout.into()
+    }
+}
+
+pub(super) fn reads_width(samples: &[ReadsSample], least: f32) -> f32 {
+    fits("Reads")
+        .words(samples.iter().map(reads_said))
+        .least(least)
+        .width()
+}
+
+pub(super) fn size_said(sample: &ReadsSample) -> String {
+    decimal_size(words::sample_bytes(sample))
+}
+
+pub(super) fn size_width(samples: &[ReadsSample], least: f32) -> f32 {
+    fits("Size")
+        .digits(samples.iter().map(size_said))
+        .least(least)
+        .width()
+}
+
+/// A sample's files, by name.
+pub(super) fn files_cell(sample: &ReadsSample, h: f32) -> View {
+    let muted = gp().muted;
+    let files: Vec<&str> = (sample.lanes.iter())
+        .flat_map(|lane| lane.files())
+        .map(|file| words::file_name(&file.path))
+        .collect();
+    long_cell(
+        h * FILES,
+        cut_text(files.join(", "), |t| t.text_color(muted)),
+    )
 }
 
 #[cfg(test)]

@@ -16,14 +16,17 @@ use sandhill_proto::{
 };
 
 use super::Draft;
-use super::inputs::Page;
-use crate::look;
+use super::inputs::{self, Page};
+use crate::look::{
+    self,
+    columns::{column as fits, letters, words as words_face},
+};
 use crate::quick::guided::copying::{typed, yes_no};
 use crate::quick::guided::reads::{
     pipeline::words::listed,
     view::{
-        Act, ReadsActions, act, card, cell, cell_text, footer_bar, mark_line, muted, ok_line,
-        sideways, table_box, table_row, tick, title,
+        Act, ReadsActions, act, card, cell, cell_text, footer_bar, long_cell, mark_line, muted,
+        ok_line, scrolling_table, table_box, table_row, tick, title,
     },
     words,
 };
@@ -891,24 +894,43 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
     let draft = page.draft;
     let samples = &draft.selection.samples;
     let h = look::dense_row();
-    let (use_w, sample_w, group_w, replicate_w, antibody_w, control_w, reads_w, size_w, menu_w) = (
-        h * 2.7,
-        h * 7.4,
-        h * 4.0,
-        h * 3.3,
-        h * 4.6,
-        h * 7.0,
-        h * 3.0,
-        h * 2.8,
-        h * 1.3,
-    );
-    let files_cell = || {
-        view()
-            .flex_1()
-            .min_w(px(h * 3.))
-            .pr(px(look::GAP_6))
-            .overflow_hidden()
+    let guess = draft.pending && !draft.edited && draft.selection.sample_sheet.is_none();
+    let controls = included_controls(draft);
+    // As in ATAC-seq's table: words whole, a field the user types in with
+    // room for as many letters at every size.
+    let said = |value: fn(&super::GroupField) -> Signal<String>| -> Vec<String> {
+        (samples.iter())
+            .filter(|sample| !(editable && inputs::used(page, sample)))
+            .filter_map(|sample| draft.groups.iter().find(|f| f.sample == sample.name))
+            .filter(|fields| !fields.is_control())
+            .map(|fields| value(fields).get_untracked())
+            .collect()
     };
+    let use_w = inputs::use_width(h);
+    let sample_w = inputs::sample_width(samples, guess, h * 7.4);
+    let group_w = fits("Group")
+        .words(said(|f| f.group))
+        .least(letters(h * 4.0))
+        .width();
+    let replicate_w = fits("Replicate")
+        .words(said(|f| f.replicate))
+        .least(letters(h * 3.3))
+        .width();
+    let antibody_w = fits("Antibody")
+        // The antibody's own cell, then the arrow's place.
+        .holds(words_face().widest(said(|f| f.antibody)) + look::GAP_6 + h)
+        .holds(menu_width(["Input DNA", "IgG"]))
+        .least(letters(h * 4.6))
+        .width();
+    let control_w = fits("Control")
+        .holds(menu_width(
+            (controls.iter().map(String::as_str)).chain(["Choose…"]),
+        ))
+        .least(h * 7.0)
+        .width();
+    let reads_w = inputs::reads_width(samples, h * 3.0);
+    let size_w = inputs::size_width(samples, h * 2.8);
+    let menu_w = h * 1.3;
     let bold_cell = |s: &str| cell_text(s).font_weight(FontWeight::SEMIBOLD);
     let n = samples.iter().filter(|s| s.included).count();
     let all = if n == 0 {
@@ -940,11 +962,13 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
             .child(cell(antibody_w).child(bold_cell("Antibody")))
             .child(cell(control_w).child(bold_cell("Control")))
             .child(cell(reads_w).child(bold_cell("Reads")))
-            .child(files_cell().child(bold_cell("Files")))
+            .child(long_cell(
+                h * inputs::FILES,
+                view().child(bold_cell("Files")),
+            ))
             .child(cell(size_w).items_end().child(bold_cell("Size")))
             .child(cell(menu_w)),
     );
-    let controls = included_controls(draft);
     let kind_word = draft
         .groups
         .iter()
@@ -957,7 +981,6 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
                     chip.choice.method.control_kind()
                 })
         });
-    let guess = draft.pending && !draft.edited && draft.selection.sample_sheet.is_none();
     let rows_of = |control_rows: bool, table: View, ix_start: &mut usize| -> View {
         let mut table = table;
         for (ix, sample) in samples.iter().enumerate() {
@@ -966,17 +989,14 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
                     continue;
                 }
                 // A file with no row yet is a sample.
-                table = table.child(plain_row(a, sample, ix, editable));
+                table = table.child(plain_row(a, sample, ix, editable, (use_w, sample_w)));
                 continue;
             };
             if fields.is_control() != control_rows {
                 continue;
             }
             *ix_start += 1;
-            let used = sample.included
-                && !page.guide.pipeline.state.as_ref().is_some_and(|state| {
-                    state.left_out.iter().any(|row| row.sample == sample.name)
-                });
+            let used = inputs::used(page, sample);
             let colour = if used { p.text } else { p.muted };
             let toggle = a.tick.clone();
             let menu = a.menu.clone();
@@ -999,23 +1019,8 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
                 }
             };
             let dash = |width: f32| cell(width).child(cell_text("–").text_color(p.muted));
-            let name_cell = cell(sample_w).child(
-                in_cell()
-                    .gap(px(look::GAP_4))
-                    .child(
-                        cell_text(sample.name.clone())
-                            .number_of_lines(1)
-                            .text_color(colour),
-                    )
-                    .children(guess.then(|| {
-                        cell_text("Guess")
-                            .select_none()
-                            .text_color(p.muted)
-                            .px(px(look::GAP_4))
-                            .rounded(px(look::CONTROL_RADIUS))
-                            .bg(p.ink(look::ROW_HOVER))
-                    })),
-            );
+            let name_cell =
+                cell(sample_w).child(inputs::name_and_guess(&sample.name, guess, colour));
             let (group_cell, replicate_cell, antibody_cell, control_cell) = if control_rows {
                 let kind = fields.control_kind.get_untracked().unwrap_or(kind_word);
                 let set = c.control_kind.clone();
@@ -1113,27 +1118,6 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
                     cell(control_w).child(control),
                 )
             };
-            let layout = if sample
-                .lanes
-                .first()
-                .is_some_and(|lane| lane.read2.is_some())
-            {
-                "Paired"
-            } else {
-                "Single"
-            };
-            let layout = if sample.lanes.len() > 1 {
-                format!("{layout} · {} lanes", sample.lanes.len())
-            } else {
-                layout.into()
-            };
-            let files = sample
-                .lanes
-                .iter()
-                .flat_map(|lane| lane.files())
-                .map(|file| words::file_name(&file.path))
-                .collect::<Vec<_>>()
-                .join(", ");
             table = table.child(
                 table_row(false, (*ix_start).is_multiple_of(2))
                     .test_id(&format!("chip-reads-row-{ix}"))
@@ -1152,18 +1136,14 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
                     .child(replicate_cell)
                     .child(antibody_cell)
                     .child(control_cell)
-                    .child(cell(reads_w).child(cell_text(layout).text_color(colour)))
                     .child(
-                        files_cell().child(
-                            cell_text(files)
-                                .number_of_lines(1)
-                                .text_overflow(nsh_core::EllipsizeMode::Tail)
-                                .text_color(p.muted),
-                        ),
+                        cell(reads_w)
+                            .child(cell_text(inputs::reads_said(sample)).text_color(colour)),
                     )
+                    .child(inputs::files_cell(sample, h))
                     .child(
                         cell(size_w).items_end().child(
-                            cell_text(decimal_size(words::sample_bytes(sample)))
+                            cell_text(inputs::size_said(sample))
                                 .tabular_nums()
                                 .text_color(colour),
                         ),
@@ -1203,17 +1183,27 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
         let mut count = 0;
         table = rows_of(true, table, &mut count);
     }
-    view().child(sideways().w_full().child(table.min_w(px(use_w
-        + sample_w
-        + group_w
-        + replicate_w
-        + antibody_w
-        + control_w
-        + reads_w
-        + size_w
-        + menu_w
-        + h * 4.
-        + look::GAP_12))))
+    scrolling_table(
+        table,
+        use_w
+            + sample_w
+            + group_w
+            + replicate_w
+            + antibody_w
+            + control_w
+            + reads_w
+            + size_w
+            + menu_w
+            + h * inputs::FILES,
+    )
+}
+
+/// How wide a [`menu_cell`] is with the widest of `labels` whole.
+fn menu_width<'a>(labels: impl IntoIterator<Item = &'a str>) -> f32 {
+    words_face().widest(labels).ceil()
+        + look::GAP_2
+        + look::icon_small()
+        + 2.0 * (look::GAP_4 + look::HAIRLINE)
 }
 
 /// A file the guesses gave no row: drawn as a sample to type in.
@@ -1222,12 +1212,13 @@ fn plain_row(
     sample: &sandhill_proto::ReadsSample,
     ix: usize,
     editable: bool,
+    (use_w, sample_w): (f32, f32),
 ) -> View {
     let p = gp();
     let toggle = a.tick.clone();
     table_row(false, false)
         .child(
-            cell(look::dense_row() * 2.7)
+            cell(use_w)
                 .child(tick(
                     Some(sample.included),
                     editable,
@@ -1236,7 +1227,5 @@ fn plain_row(
                 ))
                 .child(yes_no(sample.included)),
         )
-        .child(
-            cell(look::dense_row() * 7.4).child(cell_text(sample.name.clone()).text_color(p.muted)),
-        )
+        .child(cell(sample_w).child(cell_text(sample.name.clone()).text_color(p.muted)))
 }

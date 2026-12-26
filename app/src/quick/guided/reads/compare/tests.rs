@@ -322,14 +322,21 @@ fn States() -> impl IntoElement {
         .child(drawing("refused", refused))
 }
 
-fn headless<C: Component>(height: f32) -> Headless
+fn config<C: Component>(height: f32) -> EngineConfig
 where
     C::Props: Default,
 {
     let mut config = EngineConfig::new(nsh_testing::windowed_root::<C>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1100.0), px(height));
-    crate::quick::guided::fading_tables::start(config)
+    config
+}
+
+fn headless<C: Component>(height: f32) -> Headless
+where
+    C::Props: Default,
+{
+    crate::quick::guided::fading_tables::start(config::<C>(height))
 }
 
 fn has(app: &Headless, query: &str) -> bool {
@@ -612,4 +619,25 @@ fn Narrow() -> impl IntoElement {
 fn the_samples_table_scrolls_on_a_narrow_page() {
     let mut app = headless::<Narrow>(3000.0);
     goes_on(&mut app, "id:compare-samples");
+}
+
+#[component]
+fn LongNames() -> impl IntoElement {
+    let mut c = drawn();
+    c.samples.truncate(2);
+    for (row, name) in (c.samples.iter_mut()).zip(crate::quick::guided::whole_tables::LONG) {
+        row.sample = name.into();
+        row.library_pipeline = Some("ISF".into());
+    }
+    c.differ[4].gene_name = "ENSG00000289901.2".into();
+    let both = Box::leak(Box::new(c));
+    view().child(drawing("both", page(both)))
+}
+
+#[test]
+fn the_tables_cut_nothing_at_any_size() {
+    crate::quick::guided::whole_tables::nothing_cut(
+        &["id:compare-samples", "id:compare-differ"],
+        || config::<LongNames>(3000.0),
+    );
 }

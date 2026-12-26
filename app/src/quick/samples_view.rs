@@ -262,6 +262,14 @@ pub(crate) fn caret_button(
     }
 }
 
+/// How wide a [`caret_button`] is with the widest of `labels` whole.
+pub(crate) fn caret_button_width<T: AsRef<str>>(labels: impl IntoIterator<Item = T>) -> f32 {
+    look::columns::words().widest(labels).ceil()
+        + 2.0 * look::GAP_4
+        + look::GAP_2
+        + look::icon_small()
+}
+
 /// A tick box with no words beside it, named for the screen reader; a
 /// dash when only some are ticked.
 fn tick(on: Option<bool>, usable: bool, label: &str, change: impl Fn(bool) + 'static) -> View {
@@ -294,11 +302,9 @@ fn radio(on: bool, usable: bool, label: &str, pick: impl Fn() + 'static) -> View
 
 /// The table's text measured in the small size, bold or not.
 fn measure(text: &str, bold: bool, size: f32) -> f32 {
-    let font = format!("{}{size}px system-ui", if bold { "600 " } else { "" });
-    text.split('\n')
-        .map(|line| measure_text(&font, line).0)
-        .fold(0.0, f32::max)
-        .ceil()
+    let face = look::columns::Face::sized(size);
+    let face = if bold { face.weight(600) } else { face };
+    face.width(text).ceil()
 }
 
 /// Ends a Reason panel, saving its reason for the samples left out.
@@ -564,8 +570,17 @@ fn sample_table(
             factor_min.max(widest + chooser_chrome)
         })
         .collect();
-    let keep_w = look::row() * 2.5;
-    let metric_w = look::row() * 2.0;
+    let keep_w = look::columns::column("Keep")
+        .beside_heading(look::icon() + look::GAP_4)
+        .least(look::row() * 2.5)
+        .width();
+    let metric_w = |heading: &str, of: fn(&(u64, u64)) -> u64| {
+        look::columns::column(heading)
+            .words((rows.iter()).filter_map(|(_, metrics)| Some(count(of(metrics.as_ref()?)))))
+            .least(look::row() * 2.0)
+            .width()
+    };
+    let metrics_w = [metric_w("Cells", |m| m.0), metric_w("Genes", |m| m.1)];
     let add_w = look::row() * 3.5;
     let inset = look::GAP_8;
     let width = sample_w
@@ -573,7 +588,11 @@ fn sample_table(
         + columns.iter().sum::<f32>()
         + add_w
         + inset * 2.0
-        + if single_cell { metric_w * 2.0 } else { 0.0 };
+        + if single_cell {
+            metrics_w.iter().sum()
+        } else {
+            0.0
+        };
     let line_row = || {
         view()
             .flex_row()
@@ -752,8 +771,8 @@ fn sample_table(
     }
     if single_cell {
         header = header
-            .child(cell(metric_w).child(bold("Cells")))
-            .child(cell(metric_w).child(bold("Genes")));
+            .child(cell(metrics_w[0]).child(bold("Cells")))
+            .child(cell(metrics_w[1]).child(bold("Genes")));
     }
     header = header.child(cell(add_w).child(add_factor_menu(wb, q, busy || q.inputs.is_none())));
     let mut list = view();
@@ -861,8 +880,8 @@ fn sample_table(
             );
         }
         if let Some((cells, genes)) = metrics {
-            for n in [cells, genes] {
-                r = r.child(cell(metric_w).child(cell_text(count(*n)).text_color(colour)));
+            for (n, width) in [cells, genes].into_iter().zip(metrics_w) {
+                r = r.child(cell(width).child(cell_text(count(*n)).text_color(colour)));
             }
         }
         // + Factor's place, so each row shares out the same room as the

@@ -125,14 +125,21 @@ fn reviewing(plan: PipelinePlan) -> PipelineGuide {
     }
 }
 
-fn headless<C: Component>(height: f32) -> Headless
+fn config<C: Component>(height: f32) -> EngineConfig
 where
     C::Props: Default,
 {
     let mut config = EngineConfig::new(nsh_testing::windowed_root::<C>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1100.0), px(height));
-    crate::quick::guided::fading_tables::start(config)
+    config
+}
+
+fn headless<C: Component>(height: f32) -> Headless
+where
+    C::Props: Default,
+{
+    crate::quick::guided::fading_tables::start(config::<C>(height))
 }
 
 fn has(app: &Headless, query: &str) -> bool {
@@ -1178,3 +1185,47 @@ fn the_rna_seq_pipelines_card_continues_counting() {
 mod atac;
 mod chip;
 mod cut;
+
+/// The run's rows in each Guide, with long names.
+#[component]
+fn LongRows() -> impl IntoElement {
+    use crate::quick::guided::whole_tables::LONG;
+    let named = |mut state: PipelineRunState| {
+        state.samples.truncate(2);
+        for (row, name) in state.samples.iter_mut().zip(LONG) {
+            row.name = name.into();
+            if let Some(row) = &mut row.atac {
+                row.sample.assignment.group = "LNCaP shTP53 R1881".into();
+                row.sample.assignment.control = Some(format!("{name}_input"));
+            }
+        }
+        state.samples[1].stage = PipelineSampleStage::FindingPeaks;
+        state
+    };
+    let done = [PipelineSampleStage::Done; 8];
+    let peaks = named(atac::state(&done[..4], PipelineStage::Running));
+    let mut controls = named(chip::chip_state(&done));
+    controls.study = peaks.study.clone();
+    let at = |id: &str, state: PipelineRunState, peaks: bool| {
+        view().test_id(id).child(view::rows(&state, false, peaks))
+    };
+    view()
+        .child(at("rna", named(last_state()), false))
+        .child(at("atac", peaks, true))
+        .child(at("chip", controls, true))
+}
+
+#[test]
+fn the_runs_rows_cut_nothing_at_any_size() {
+    crate::quick::guided::whole_tables::nothing_cut(
+        &[
+            "id:rna >> id:pipeline-rows",
+            "id:rna >> id:pipeline-study",
+            "id:atac >> id:pipeline-rows",
+            "id:atac >> id:pipeline-study",
+            "id:chip >> id:pipeline-rows",
+            "id:chip >> id:pipeline-study",
+        ],
+        || config::<LongRows>(3000.0),
+    );
+}

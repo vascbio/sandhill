@@ -349,7 +349,7 @@ fn measurements(
     out
 }
 
-fn table(samples: &[AtacQualitySample], target: ChipTarget, spike: bool) -> View {
+pub(super) fn table(samples: &[AtacQualitySample], target: ChipTarget, spike: bool) -> View {
     let p = gp();
     let headings = headings(target, spike);
     let values: Vec<_> = samples
@@ -365,7 +365,10 @@ fn table(samples: &[AtacQualitySample], target: ChipTarget, spike: bool) -> View
         })
         .collect();
     let spike_column = headings.iter().position(|h| *h == "Spike-in reads");
-    let sample_width = look::dense_row() * 4.6;
+    let sample_width = look::columns::column("Sample")
+        .words(samples.iter().map(|s| &s.sample))
+        .least(look::dense_row() * 4.6)
+        .width();
     let mut header = table_row(true, false)
         .test_id("cut-quality-headings")
         .child(cell(sample_width).child(cell_text("Sample").font_weight(FontWeight::SEMIBOLD)));
@@ -404,10 +407,7 @@ fn table(samples: &[AtacQualitySample], target: ChipTarget, spike: bool) -> View
         }
         let mut drawn = table_row(false, odd)
             .test_id(&format!("cut-quality-row-{i}"))
-            .child(cell(sample_width).child(
-                // Cut in the middle: replicates differ at their ends.
-                cell_text(sample.sample.clone()).text_overflow(nsh_core::EllipsizeMode::Middle),
-            ));
+            .child(cell(sample_width).child(cell_text(sample.sample.clone())));
         odd = !odd;
         for (ix, (value, width)) in values.into_iter().zip(&widths).enumerate() {
             let thin_spike =

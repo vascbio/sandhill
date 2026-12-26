@@ -146,6 +146,7 @@ pub(crate) fn copied(words: impl IntoReactive<SharedString>) -> View {
         .opacity(0.0)
         .pointer_events(PointerEvents::None)
         .accessibility_elements_hidden(true)
+        .test_id("copied")
         .child(text(words).text_size(move || px(look::small())))
 }
 

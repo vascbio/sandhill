@@ -172,8 +172,8 @@ fn percent1(v: Option<f64>) -> String {
     v.map(|v| format!("{v:.1}%")).unwrap_or_default()
 }
 
-/// A table's column: its title, its width in rows, whether it is a number,
-/// and each sample's cell with whether it is a warning.
+/// A table's column: its title, its least width in rows, whether it is a
+/// number, and each sample's cell with whether it is a warning.
 struct Column {
     title: &'static str,
     width: f32,
@@ -408,24 +408,34 @@ fn table(quality: &ReadsQuality, route: ReadsRoute, experiments: &[(String, Vec<
     let row_h = look::row();
     let paired = quality.samples.iter().all(|s| s.paired);
     let cols = columns(route, paired);
-    let name_w = row_h * 4.0;
+    let name_heading = if route == ReadsRoute::SingleCell {
+        "Library"
+    } else {
+        "Sample"
+    };
+    let name_w = look::columns::column(name_heading)
+        .words(quality.samples.iter().map(|s| &s.sample))
+        .least(row_h * 4.0)
+        .width();
+    let widths: Vec<f32> = (cols.iter())
+        .map(|c| {
+            look::columns::column(c.title)
+                .digits(quality.samples.iter().map(|s| (c.value)(s).0))
+                .least(row_h * c.width)
+                .width()
+        })
+        .collect();
     let bold_cell = |s: &str| cell_text(s.to_string()).font_weight(FontWeight::SEMIBOLD);
-    let mut header = table_row(true, false).child(cell(name_w).child(bold_cell(
-        if route == ReadsRoute::SingleCell {
-            "Library"
-        } else {
-            "Sample"
-        },
-    )));
-    for c in &cols {
-        let mut x = cell(row_h * c.width);
+    let mut header = table_row(true, false).child(cell(name_w).child(bold_cell(name_heading)));
+    for (c, width) in cols.iter().zip(&widths) {
+        let mut x = cell(*width);
         if c.number {
             x = x.items_end();
         }
         header = header.child(x.child(bold_cell(c.title)));
     }
     let mut boxed = table_box().test_id("quality-table").child(header);
-    let whole_w = name_w + cols.iter().map(|c| row_h * c.width).sum::<f32>();
+    let whole_w = name_w + widths.iter().sum::<f32>();
     for (ix, (begins, s)) in grouped(quality, experiments).into_iter().enumerate() {
         if let Some(name) = begins {
             boxed = boxed.child(
@@ -437,9 +447,9 @@ fn table(quality: &ReadsQuality, route: ReadsRoute, experiments: &[(String, Vec<
         let mut r = table_row(false, ix % 2 == 1)
             .test_id(&format!("quality-row-{ix}"))
             .child(cell(name_w).child(cell_text(s.sample.clone())));
-        for c in &cols {
+        for (c, width) in cols.iter().zip(&widths) {
             let (value, warn) = (c.value)(s);
-            let mut x = cell(row_h * c.width);
+            let mut x = cell(*width);
             if c.number {
                 x = x.items_end();
             }

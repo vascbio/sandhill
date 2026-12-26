@@ -282,7 +282,7 @@ fn measurements(sample: &AtacQualitySample) -> [Option<String>; 9] {
     ]
 }
 
-fn table(samples: &[AtacQualitySample]) -> View {
+pub(super) fn table(samples: &[AtacQualitySample]) -> View {
     let p = gp();
     let values: Vec<_> = samples.iter().map(measurements).collect();
     let widths: [_; 9] = std::array::from_fn(|i| {
@@ -291,7 +291,10 @@ fn table(samples: &[AtacQualitySample]) -> View {
             values.iter().filter_map(|row| row[i].as_deref()),
         )
     });
-    let sample_width = look::dense_row() * 4.6;
+    let sample_width = look::columns::column("Sample")
+        .words(samples.iter().map(|s| &s.sample))
+        .least(look::dense_row() * 4.6)
+        .width();
     let mut header = table_row(true, false)
         .test_id("chip-quality-headings")
         .child(cell(sample_width).child(cell_text("Sample").font_weight(FontWeight::SEMIBOLD)));
@@ -332,10 +335,7 @@ fn table(samples: &[AtacQualitySample]) -> View {
         }
         let mut drawn = table_row(false, odd)
             .test_id(&format!("chip-quality-row-{i}"))
-            .child(cell(sample_width).child(
-                // Cut in the middle: replicates differ at their ends.
-                cell_text(sample.sample.clone()).text_overflow(nsh_core::EllipsizeMode::Middle),
-            ));
+            .child(cell(sample_width).child(cell_text(sample.sample.clone())));
         odd = !odd;
         for (ix, (value, width)) in values.into_iter().zip(widths).enumerate() {
             let low_depth = ix == 3

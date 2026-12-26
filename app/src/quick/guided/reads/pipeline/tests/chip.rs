@@ -10,7 +10,7 @@ use sandhill_proto::{
 use super::*;
 
 /// K562 and GM12878 CTCF with their inputs: samples first, then controls.
-fn chip_state(stages: &[PipelineSampleStage; 8]) -> PipelineRunState {
+pub(super) fn chip_state(stages: &[PipelineSampleStage; 8]) -> PipelineRunState {
     let names = [
         ("K562_CTCF_1", "K562", Some("K562_input_1")),
         ("K562_CTCF_2", "K562", Some("K562_input_2")),

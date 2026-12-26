@@ -106,7 +106,6 @@ fn percent(v: Option<f64>) -> String {
 fn sample_table(c: &ReadsComparison) -> View {
     let row_h = look::row();
     let paired = c.samples.iter().all(|s| s.paired);
-    let name_w = row_h * 4.0;
     let columns: [(&str, f32, bool); 6] = [
         (if paired { "Read pairs" } else { "Reads" }, 3.6, true),
         ("Kept, quick", 3.4, true),
@@ -115,41 +114,55 @@ fn sample_table(c: &ReadsComparison) -> View {
         ("Aligned, full", 4.0, true),
         ("Library type, both", 8.0, false),
     ];
+    let rows: Vec<[String; 6]> = (c.samples.iter())
+        .map(|s| {
+            [
+                s.reads
+                    .map(crate::quick::guided::reads::words::reads_cell)
+                    .unwrap_or_default(),
+                percent(s.kept_quick),
+                percent(s.kept_pipeline),
+                percent(s.counted_quick),
+                percent(s.aligned_pipeline),
+                library_both(s.library_quick.as_deref(), s.library_pipeline.as_deref()),
+            ]
+        })
+        .collect();
+    let name_w = look::columns::column("Sample")
+        .words(c.samples.iter().map(|s| &s.sample))
+        .least(row_h * 4.0)
+        .width();
+    let widths: [f32; 6] = std::array::from_fn(|i| {
+        let (title, least, _) = columns[i];
+        look::columns::column(title)
+            .digits(rows.iter().map(|row| &row[i]))
+            .least(row_h * least)
+            .width()
+    });
     let bold_cell = |s: &str| cell_text(s.to_string()).font_weight(FontWeight::SEMIBOLD);
     let mut header = table_row(true, false).child(cell(name_w).child(bold_cell("Sample")));
-    for (title, width, number) in columns {
-        let mut x = cell(row_h * width);
+    for ((title, _, number), width) in columns.into_iter().zip(widths) {
+        let mut x = cell(width);
         if number {
             x = x.items_end();
         }
         header = header.child(x.child(bold_cell(title)));
     }
     let mut boxed = table_box().test_id("compare-samples").child(header);
-    for (ix, s) in c.samples.iter().enumerate() {
-        let values = [
-            s.reads
-                .map(crate::quick::guided::reads::words::reads_cell)
-                .unwrap_or_default(),
-            percent(s.kept_quick),
-            percent(s.kept_pipeline),
-            percent(s.counted_quick),
-            percent(s.aligned_pipeline),
-            library_both(s.library_quick.as_deref(), s.library_pipeline.as_deref()),
-        ];
+    for (ix, (s, values)) in c.samples.iter().zip(rows).enumerate() {
         let mut r = table_row(false, ix % 2 == 1)
             .test_id(&format!("compare-sample-{ix}"))
             .child(cell(name_w).child(cell_text(s.sample.clone())));
-        for ((_, width, number), value) in columns.iter().zip(values) {
-            let mut x = cell(row_h * width);
-            if *number {
+        for (((_, _, number), width), value) in columns.into_iter().zip(widths).zip(values) {
+            let mut x = cell(width);
+            if number {
                 x = x.items_end();
             }
             r = r.child(x.child(cell_text(value).tabular_nums()));
         }
         boxed = boxed.child(r);
     }
-    let widths = columns.iter().map(|(_, width, _)| row_h * width);
-    scrolling_table(boxed, name_w + widths.sum::<f32>())
+    scrolling_table(boxed, name_w + widths.iter().sum::<f32>())
 }
 
 /// A table row as tall as its wrapped words.
@@ -173,6 +186,17 @@ fn wrap_row(odd: bool) -> View {
 /// The genes that differ most, as mean counts, with why.
 fn differ_table(c: &ReadsComparison) -> View {
     let row_h = look::row();
+    let rows = differ_rows(&c.differ);
+    let gene_w = look::columns::column("Gene")
+        .words(rows.iter().map(|row| &row[0]))
+        .least(row_h * 4.0)
+        .width();
+    let [quick_w, full_w] = [("Quick count", 1), ("Full pipeline", 2)].map(|(heading, i)| {
+        look::columns::column(heading)
+            .digits(rows.iter().map(|row| &row[i]))
+            .least(row_h * 3.6)
+            .width()
+    });
     let bold_cell = |s: &str| cell_text(s.to_string()).font_weight(FontWeight::SEMIBOLD);
     let why = |s: String, header: bool| {
         let text_ = t(s);
@@ -191,31 +215,23 @@ fn differ_table(c: &ReadsComparison) -> View {
         .test_id("compare-differ")
         .child(
             table_row(true, false)
-                .child(cell(row_h * 4.0).child(bold_cell("Gene")))
-                .child(
-                    cell(row_h * 3.6)
-                        .items_end()
-                        .child(bold_cell("Quick count")),
-                )
-                .child(
-                    cell(row_h * 3.6)
-                        .items_end()
-                        .child(bold_cell("Full pipeline")),
-                )
+                .child(cell(gene_w).child(bold_cell("Gene")))
+                .child(cell(quick_w).items_end().child(bold_cell("Quick count")))
+                .child(cell(full_w).items_end().child(bold_cell("Full pipeline")))
                 .child(why("Why".into(), true)),
         );
-    for (ix, [gene, quick, full, reason]) in differ_rows(&c.differ).into_iter().enumerate() {
+    for (ix, [gene, quick, full, reason]) in rows.into_iter().enumerate() {
         boxed = boxed.child(
             wrap_row(ix % 2 == 1)
                 .test_id(&format!("compare-differ-{ix}"))
-                .child(cell(row_h * 4.0).child(cell_text(gene)))
+                .child(cell(gene_w).child(cell_text(gene)))
                 .child(
-                    cell(row_h * 3.6)
+                    cell(quick_w)
                         .items_end()
                         .child(cell_text(quick).tabular_nums()),
                 )
                 .child(
-                    cell(row_h * 3.6)
+                    cell(full_w)
                         .items_end()
                         .child(cell_text(full).tabular_nums()),
                 )

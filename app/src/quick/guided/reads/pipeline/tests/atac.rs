@@ -197,7 +197,7 @@ fn peak_review_draws_first_ready_waiting_and_refused_start() {
     );
 }
 
-fn state(stages: &[PipelineSampleStage], stage: PipelineStage) -> PipelineRunState {
+pub(super) fn state(stages: &[PipelineSampleStage], stage: PipelineStage) -> PipelineRunState {
     let mut state = done_state();
     state.stage = stage;
     state.counts = (stage == PipelineStage::Done).then(|| ATAC_COUNTS.into());

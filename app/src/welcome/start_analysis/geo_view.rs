@@ -488,15 +488,6 @@ fn study_card(w: &Welcome, d: &GeoData, study: &GeoStudy, single_cell: bool) -> 
 
 // ---- Choose samples ------------------------------------------------------
 
-/// The CSS font the table's text is measured in.
-fn font(bold: bool) -> String {
-    format!(
-        "{}{}px system-ui",
-        if bold { "600 " } else { "" },
-        look::small()
-    )
-}
-
 /// The table's column widths: Keep, Title, GSM, each label, then Download
 /// for single-cell, each its widest text and the padding.
 fn measure_table(d: &mut GeoData) {
@@ -504,14 +495,10 @@ fn measure_table(d: &mut GeoData) {
     if d.width_size == size && !d.widths.is_empty() {
         return;
     }
-    let (regular, bold) = (font(false), font(true));
+    let (regular, bold) = (look::columns::words(), look::columns::heading());
     let measure = |text: &str, header: bool| -> f32 {
-        let f = if header { &bold } else { &regular };
-        text.lines()
-            .map(|line| measure_text(f, line).0)
-            .fold(0.0, f32::max)
-            .ceil()
-            + 2.0 * look::GAP_8
+        let face = if header { bold } else { regular };
+        face.width(text).ceil() + 2.0 * look::GAP_8
     };
     let column = |label: &str, cells: &mut dyn Iterator<Item = &str>| -> f32 {
         cells.fold(measure(label, true), |width, text| {
