@@ -409,13 +409,7 @@ async fn subscribe(
     chat_from: Option<u64>,
     out: mpsc::UnboundedSender<FromHost>,
 ) {
-    // Taking the live feed and the ends together means nothing falls
-    // between what is read from disk and what arrives live.
-    let (mut live, end, chat_end) = {
-        let log = shared.log.lock().unwrap();
-        let chat = shared.chat.lock().unwrap();
-        (shared.live.subscribe(), log.end(), chat.next())
-    };
+    let (mut live, end, chat_end) = shared.follow();
     let recent = from.is_none();
     let from = from.map_or_else(|| end.saturating_sub(RECENT), |f| f.min(end));
     let Ok((start, bytes)) = log::read(shared.paths.dir(), from, end) else {
@@ -438,12 +432,7 @@ async fn subscribe(
     {
         return;
     }
-    let agent = shared.agent.lock().unwrap().clone();
-    if !agent.is_null() {
-        let _ = out.send(FromHost::Agent { value: agent });
-    }
-    if let Some(exit) = shared.exit.lock().unwrap().clone() {
-        let _ = out.send(FromHost::Exit { exit });
+    if !send_state(&out, &shared) {
         return;
     }
     loop {
@@ -469,9 +458,12 @@ async fn subscribe(
                 let _ = out.send(FromHost::Exit { exit });
                 return;
             }
-            // A slow client fell behind: catch up from disk.
+            // A slow client fell behind: catch up from disk, and with the
+            // agent's state as it is now, which the disk's output and
+            // conversation don't say.
             Err(broadcast::error::RecvError::Lagged(_)) => {
-                let end = shared.log.lock().unwrap().end();
+                let (fresh, end, chat_end) = shared.follow();
+                live = fresh;
                 let Ok((start, bytes)) = log::read(shared.paths.dir(), next, end) else {
                     return;
                 };
@@ -480,16 +472,33 @@ async fn subscribe(
                 }
                 next = end;
                 if chat_from.is_some() {
-                    let chat_end = shared.chat.lock().unwrap().next();
                     if !send_chat(&out, &shared, next_chat, chat_end) {
                         return;
                     }
                     next_chat = chat_end;
                 }
+                if !send_state(&out, &shared) {
+                    return;
+                }
             }
             Err(broadcast::error::RecvError::Closed) => return,
         }
     }
+}
+
+/// Sends what the agent last reported, and the program's end once it has
+/// ended: `false` then, as nothing comes after it.
+fn send_state(out: &mpsc::UnboundedSender<FromHost>, shared: &Shared) -> bool {
+    let agent = shared.agent.lock().unwrap().clone();
+    if !agent.is_null() {
+        let _ = out.send(FromHost::Agent { value: agent });
+    }
+    let exit = shared.exit.lock().unwrap().clone();
+    let goes_on = exit.is_none();
+    if let Some(exit) = exit {
+        let _ = out.send(FromHost::Exit { exit });
+    }
+    goes_on
 }
 
 /// Sends the conversation's entries from `from` up to `end` from disk.
@@ -541,6 +550,15 @@ impl Shared {
             // Record the reason before the reaper can publish the exit.
             activity.stopped = self.stop_program(false);
         }
+    }
+
+    /// The live feed from now on, and where the output and the conversation
+    /// on the disk end. Taken together, so that nothing falls between what
+    /// is read from there and what arrives live.
+    fn follow(&self) -> (broadcast::Receiver<Live>, u64, u64) {
+        let log = self.log.lock().unwrap();
+        let chat = self.chat.lock().unwrap();
+        (self.live.subscribe(), log.end(), chat.next())
     }
 
     fn publish(&self, bytes: &[u8]) {
@@ -829,4 +847,110 @@ fn write_json(path: &Path, value: &Value) -> Result<()> {
     std::fs::write(&tmp, serde_json::to_vec(value)?)?;
     std::fs::rename(&tmp, path)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A terminal whose program prints nothing by itself.
+    fn quiet(dir: &Path) -> Arc<Shared> {
+        let mut program = std::process::Command::new("/bin/cat");
+        let pty::Pty { master, child } = pty::spawn(&mut program, 80, 24).unwrap();
+        pty::set_nonblocking(master.as_raw_fd()).unwrap();
+        // SAFETY: `master` is the pseudo-terminal's open descriptor, owned by
+        // the `AsyncFd` from here on.
+        let master = unsafe { AsyncFd::register(master) }.map_err(std::io::Error::from);
+        Arc::new(Shared {
+            paths: Paths::new(dir),
+            log: Mutex::new(LogWriter::create(dir).unwrap()),
+            chat: Mutex::new(ChatLog::open(dir).unwrap()),
+            asks: Mutex::default(),
+            listeners: Mutex::default(),
+            queued: Mutex::default(),
+            live: broadcast::channel(1024).0,
+            agent: Mutex::new(Value::Null),
+            kind: String::new(),
+            usage_root: None,
+            project: None,
+            account: None,
+            activity: Mutex::new(None),
+            exit: Mutex::new(None),
+            input: mpsc::unbounded_channel().0,
+            master: Arc::new(master.unwrap()),
+            pid: child.id(),
+            child: Mutex::new(Some(child)),
+            interrupt: Mutex::default(),
+        })
+    }
+
+    /// Everything that the follower of `shared` is told until it waits again.
+    async fn told(out: &mut mpsc::UnboundedReceiver<FromHost>) -> Vec<FromHost> {
+        let mut told = Vec::new();
+        while let Ok(message) = tokio::time::timeout(Duration::from_millis(300), out.recv()).await {
+            let Some(message) = message else { break };
+            told.push(message);
+        }
+        told
+    }
+
+    /// The program prints more than a follower can take at once, right after
+    /// the agent said that it waits for the user: that was lost, and the
+    /// window went on saying "working". This runs on one thread, so the
+    /// follower takes nothing until the test waits for it.
+    #[tokio::test]
+    async fn a_follower_that_falls_behind_hears_the_newest_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = quiet(dir.path());
+        shared.report(json!({"state": "busy"}));
+        let (out, mut heard) = mpsc::unbounded_channel();
+        let follower = tokio::spawn(subscribe(shared.clone(), None, Some(0), out));
+        told(&mut heard).await;
+
+        shared.report(json!({"state": "waiting", "message": "May I?"}));
+        shared.add_chat(json!({"kind": "ask", "id": "one"}));
+        for _ in 0..3000 {
+            shared.publish(b"line\r\n");
+        }
+        let (mut states, mut printed, mut asks) = (Vec::new(), 0, 0);
+        for message in told(&mut heard).await {
+            match message {
+                FromHost::Agent { value } => states.push(value["state"].clone()),
+                FromHost::Output { offset, data } => {
+                    assert_eq!(offset, printed, "output is missing or comes twice");
+                    let engine = base64::engine::general_purpose::STANDARD;
+                    printed += engine.decode(data).unwrap().len() as u64;
+                }
+                FromHost::Chat { .. } => asks += 1,
+                _ => {}
+            }
+        }
+        assert_eq!(states, ["waiting"]);
+        assert_eq!((printed, asks), (3000 * 6, 1));
+
+        // The program's end is told also when it comes while behind.
+        shared.report(json!({"state": "idle"}));
+        for _ in 0..3000 {
+            shared.publish(b"line\r\n");
+        }
+        let exit = TerminalExit {
+            code: Some(0),
+            signal: None,
+            ended_ms: 1,
+            idle: false,
+        };
+        *shared.exit.lock().unwrap() = Some(exit.clone());
+        let _ = shared.live.send(Live::Exit(exit));
+        let last = told(&mut heard).await;
+        let state = last.iter().rev().find_map(|message| match message {
+            FromHost::Agent { value } => Some(value["state"].clone()),
+            _ => None,
+        });
+        assert_eq!(state, Some(json!("idle")));
+        let ends = last.iter().filter(|m| matches!(m, FromHost::Exit { .. }));
+        assert_eq!(ends.count(), 1);
+        assert!(matches!(last.last(), Some(FromHost::Exit { .. })));
+        follower.await.unwrap();
+        shared.stop_program(true);
+    }
 }
