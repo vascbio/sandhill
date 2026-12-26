@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Stop、Console 和 Jobs 的四个小毛病</title>
+<style>
+  .fault { margin-top: 28px; }
+  .fault h3 { margin-bottom: 6px; }
+  .fault h4 { margin: 18px 0 0; }
+  .pair { --gx-grid-min: 320px; margin-top: 12px; }
+  .pair figure { margin: 0; min-width: 0; }
+  .pair img { border-radius: 6px; display: block; width: 100%; height: auto; box-sizing: border-box; }
+  .fault .gx-grid + ul { margin-top: 14px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Stop、Console、Jobs · 2026-12-25</span>
+    <h1>四个小毛病都修好了</h1>
+    <p class="gx-lede">按 Stop，后面的代码不会再接着跑。Console 的输入行总能看全，Jobs 的两行字也不再被切掉。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">图里是 R 自带的人类数据</span>
+      <span class="gx-chip">还没推送</span>
+    </div>
+  </header>
+
+  <section class="fault">
+    <h3>1. 按 Stop，后面几行也不跑了</h3>
+    <ul>
+      <li>以前，用 Ark（运行 R 的两种内核之一）一次跑好几行时，Stop 只停正在跑的那一行，后面的会接着跑，最后还显示一切正常。</li>
+      <li>现在后面的都不跑，会写一行红字 Stopped，Console 里也会显示 failed after 和时间，不再当作正常跑完。Console、单元格、代码块和向导里的步骤都一样。</li>
+      <li>有些计算中途停不下来，比如 <code>solve()</code>。这一行会先算完，然后停。</li>
+      <li>已经开着的 R 要重新启动一次，才会用上这个修正。</li>
+    </ul>
+  </section>
+
+  <section class="fault">
+    <h3>2. Console 满了，输入行也看得全</h3>
+    <h4>R 停掉的时候</h4>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="stopped-before-light.jpg" alt="浅色，以前：The kernel stopped. 下面的输入行被切掉一半"><figcaption>浅色，以前。输入行只露出一半。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="stopped-after-light.jpg" alt="浅色，现在：The kernel stopped. 和它下面的输入行都完整"><figcaption>浅色，现在。输入行完整，红字在它上面。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="stopped-before-dark.jpg" alt="深色，以前：The kernel stopped. 下面的输入行被切掉一半"><figcaption>深色，以前。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="stopped-after-dark.jpg" alt="深色，现在：The kernel stopped. 和它下面的输入行都完整"><figcaption>深色，现在。</figcaption></figure></div>
+    </div>
+    <h4>把 Console 拖到最矮</h4>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="lowest-before-light.jpg" alt="浅色，以前：只看得到旧的结果，看不到红字和输入行"><figcaption>浅色，以前。红字和输入行都看不到。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="lowest-after-light.jpg" alt="浅色，现在：Choose a kernel to run code in the Console. 和输入行都在"><figcaption>浅色，现在。两行都在。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="lowest-before-dark.jpg" alt="深色，以前：只看得到旧的结果，看不到红字和输入行"><figcaption>深色，以前。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="lowest-after-dark.jpg" alt="深色，现在：Choose a kernel to run code in the Console. 和输入行都在"><figcaption>深色，现在。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>Console 最矮的高度从 80 点改成了 92 点，正好放下这两行。</li>
+    </ul>
+  </section>
+
+  <section class="fault">
+    <h3>3. Jobs 里每个任务的两行字都看得全</h3>
+    <h4>平常的字号</h4>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="jobs-before-light.jpg" alt="浅色，以前：任务的名字和时间被切掉一截，挤在一起"><figcaption>浅色，以前。名字和时间都被切掉一截。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="jobs-after-light.jpg" alt="浅色，现在：任务的名字和时间都完整"><figcaption>浅色，现在。两行都完整。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="jobs-before-dark.jpg" alt="深色，以前：任务的名字和时间被切掉一截，挤在一起"><figcaption>深色，以前。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="jobs-after-dark.jpg" alt="深色，现在：任务的名字和时间都完整"><figcaption>深色，现在。</figcaption></figure></div>
+    </div>
+    <h4>最大的字号，最窄的中间栏</h4>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="narrow-before-light.jpg" alt="浅色，以前：两行字切得更多"><figcaption>浅色，以前。字越大，切得越多。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="narrow-after-light.jpg" alt="浅色，现在：两行字都完整，长名字用省略号收尾"><figcaption>浅色，现在。行会跟着字号变高。太长的名字用 … 收尾。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="narrow-before-dark.jpg" alt="深色，以前：两行字切得更多"><figcaption>深色，以前。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="narrow-after-dark.jpg" alt="深色，现在：两行字都完整，长名字用省略号收尾"><figcaption>深色，现在。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="fault">
+    <h3>4. 后台程序重新启动时 R 刚好停掉，不会一直显示“运行中”</h3>
+    <ul>
+      <li>以前，这种时候那次运行会永远显示在运行。碰得特别巧时，Sandhill 的后台程序自己也启动不了。</li>
+      <li>现在运行会结束，之前已经出来的结果都还在。R 和 Python 都一样。</li>
+    </ul>
+  </section>
+
+  <h2>还有这些地方停不下来</h2>
+  <ul>
+    <li>代码用 <code>system()</code> 运行别的程序时，R 会忽略 Stop，后面几行还是会跑。向导里的步骤会每 2 秒自动再停一次。在 Console 里，等那个程序跑完，再按一次 Stop。</li>
+    <li>用 Ark 时，如果 R 停在 <code>browser()</code> 等你输入，Stop 结束不了它。</li>
+    <li>这两处以前就是这样，这次没有改。</li>
+  </ul>
+</gx-page>
+</body>
+</html>
