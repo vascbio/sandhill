@@ -3,7 +3,8 @@
 //! outside the code it is meant for (`SessionHandle::interrupt`). A kernel
 //! that hasn't taken the run up yet drops an interrupt, so the start is held
 //! still here: Stop is sure to come first. `app/tests/guide_stop.rs` presses
-//! the Guide's own Stop. And a run given to a kernel that has just ended.
+//! the Guide's own Stop. And a run given to a kernel that has just ended, or
+//! that ends as the daemon starts again.
 //! Missing kernels skip with a message.
 
 use crate::common;
@@ -16,8 +17,11 @@ use sandhill_daemon::blobs::BlobStore;
 use sandhill_daemon::journal::Journal;
 use sandhill_daemon::kernel;
 use sandhill_daemon::session::{SessionHandle, Start};
-use sandhill_proto::{EVENT_RUN_FINISHED, EVENT_SESSION_ENDED, Event, RunFinished, skips};
-use tokio::sync::broadcast::Receiver;
+use sandhill_proto::{
+    EVENT_RUN_FINISHED, EVENT_SESSION_ENDED, Event, RunFinished, SessionStatus, skips,
+};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{broadcast::Receiver, oneshot};
 
 const SOON: Duration = Duration::from_secs(20);
 
@@ -423,5 +427,155 @@ async fn a_run_isnt_given_to_a_kernel_that_has_just_ended() {
         assert!(!kernel.session.is_running(), "{name}");
         let event = tokio::time::timeout(SOON, events.recv()).await;
         assert_eq!(event.unwrap().unwrap().msg_type, EVENT_SESSION_ENDED);
+    }
+}
+
+/// When R or Python ends, with a daemon that starts again taking it back in
+/// the middle of a run.
+#[derive(Debug, Clone, Copy)]
+enum Ends {
+    /// Before the daemon looks.
+    Before,
+    /// As the daemon connects: its first port still answers, the next has
+    /// closed, and then its process goes.
+    Connecting,
+    /// Right after: the connection breaks once it is made, and its process
+    /// goes a little later.
+    Connected,
+}
+
+/// Has the kernel's connection file name another port in place of its own.
+/// What comes in there goes on to the kernel, until the returned sender is
+/// dropped; the receiver hears that the daemon has come.
+async fn door(file: &Path, name: &str) -> (oneshot::Sender<()>, oneshot::Receiver<()>) {
+    let door = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let to = names_port(file, name, door.local_addr().unwrap().port());
+    let (open, shut) = oneshot::channel();
+    let (came, arrived) = oneshot::channel();
+    tokio::spawn(async move {
+        let (mut daemon, _) = door.accept().await.unwrap();
+        let _ = came.send(());
+        let mut kernel = TcpStream::connect(("127.0.0.1", to)).await.unwrap();
+        tokio::select! {
+            _ = tokio::io::copy_bidirectional(&mut daemon, &mut kernel) => {}
+            _ = shut => {}
+        }
+    });
+    (open, arrived)
+}
+
+/// Writes `port` into the connection file and returns the one it had.
+fn names_port(file: &Path, name: &str, port: u16) -> u16 {
+    let mut saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    let had = saved[name].as_u64().unwrap();
+    saved[name] = port.into();
+    std::fs::write(file, saved.to_string()).unwrap();
+    had.try_into().unwrap()
+}
+
+/// R or Python ends just as a daemon starts again: the run that was going
+/// ends too, with what it had said, and so does the session. It went on as
+/// "running" for ever, and in the middle of connecting the daemon never came
+/// up at all.
+async fn ends_as_its_taken_back(name: &str, code: &str, ends: Ends) {
+    eprintln!("testing {name}, {ends:?}");
+    let mut kernel = Kernel::start(name).await;
+    let begun = kernel._dir.path().join("begun");
+    let code = code.replace("{begun}", &serde_json::json!(begun).to_string());
+    let (run, mut events) = kernel.execute(&code).await;
+    there(&begun).await;
+    let said = async { while events.recv().await.unwrap().msg_type != "stream" {} };
+    tokio::time::timeout(SOON, said).await.unwrap();
+    kernel.session.detach();
+    let id = kernel.session.id.clone();
+    let record = |kernel: &Kernel| {
+        let sessions = kernel.journal.sessions().unwrap();
+        sessions.into_iter().find(|r| r.id == id).unwrap()
+    };
+    let mine = record(&kernel);
+    let file = mine.connection_file.clone();
+    let dies = async |kernel: &Kernel| {
+        kernel.signal("-KILL");
+        while kernel.is_there() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+
+    let again = SessionHandle::reattach(kernel.journal.clone(), mine);
+    let again = match ends {
+        Ends::Before => {
+            dies(&kernel).await;
+            again.await
+        }
+        Ends::Connecting => {
+            let (_open, arrived) = door(&file, "iopub_port").await;
+            let closed = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+            names_port(&file, "shell_port", closed.local_addr().unwrap().port());
+            drop(closed);
+            let again = tokio::spawn(again);
+            arrived.await.unwrap();
+            // On to the closed one, which it asks again and again.
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            dies(&kernel).await;
+            let again = tokio::time::timeout(SOON, again).await;
+            again.expect("the daemon never came up").unwrap()
+        }
+        Ends::Connected => {
+            let (shell, _) = door(&file, "shell_port").await;
+            // The daemon comes here once it is through the first.
+            let (_open, arrived) = door(&file, "control_port").await;
+            let again = tokio::spawn(again);
+            arrived.await.unwrap();
+            drop(shell);
+            let again = again.await.unwrap();
+            dies(&kernel).await;
+            again
+        }
+    };
+    if let Ok(session) = again {
+        kernel.session = session;
+    }
+
+    let started = Instant::now();
+    while record(&kernel).status != SessionStatus::Ended {
+        assert!(
+            started.elapsed() < SOON,
+            "{name}, {ends:?}: the session goes on"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let runs = kernel.journal.console_runs(&id, 1).unwrap();
+    assert_eq!(runs[0].run_id, run);
+    let how = (runs[0].status.as_deref(), runs[0].finished_ms.is_some());
+    assert_eq!(
+        how,
+        (Some("unknown"), true),
+        "{name}, {ends:?}: the run goes on"
+    );
+    let events = kernel.journal.run_events(&run, i64::MAX).unwrap();
+    assert!(events[0].1.to_string().contains("GAPDH"), "{events:?}");
+    let last = events.last().unwrap();
+    assert_eq!(last.0, EVENT_RUN_FINISHED);
+}
+
+#[tokio::test]
+async fn a_run_ends_with_an_r_that_ends_as_the_daemon_starts_again() {
+    for name in kernels("r").await {
+        let code = "cat('GAPDH\\n'); invisible(file.create({begun})); Sys.sleep(600)";
+        for ends in [Ends::Before, Ends::Connecting, Ends::Connected] {
+            ends_as_its_taken_back(&name, code, ends).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_run_ends_with_a_python_that_ends_as_the_daemon_starts_again() {
+    for name in kernels("python").await {
+        let code =
+            "import time\nprint('GAPDH', flush=True)\nopen({begun}, 'w').close()\ntime.sleep(600)";
+        for ends in [Ends::Before, Ends::Connecting, Ends::Connected] {
+            ends_as_its_taken_back(&name, code, ends).await;
+        }
     }
 }

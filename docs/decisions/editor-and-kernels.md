@@ -532,6 +532,14 @@ by sentence); where an older plan differs, this wins.
     didn’t run."
   - The Console says the same over the prompt, and the code stands at the
     prompt still, also at that of the kernel chosen next.
+- **A run ends with an R or Python that ends while the daemon is away or
+  starts again** (Juanjose, 2026-12-25), as after any other loss of a kernel:
+  what it had shown stays, and nothing says "running" any more. That went on
+  for ever, and when the kernel ended in the middle of being taken back the
+  daemon never came up at all.
+  - A daemon that takes a kernel back stops trying once its process is gone,
+    not after a time: one that is only busy is waited for.
+  - Runs that earlier daemons left so end as the daemon starts.
 - **Sandhill's own reads and the user's code don't stop each other**
   (Juanjose, 2026-12-24). A read is what Sandhill asks a session by itself
   (`quiet`): a table's page, Variables, Help, packages, a cell map, a figure

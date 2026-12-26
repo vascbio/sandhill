@@ -265,6 +265,10 @@ impl Daemon {
         }
         for record in journal.sessions()? {
             if record.status == SessionStatus::Ended {
+                // An earlier Sandhill could leave runs of it going.
+                if let Err(err) = crate::session::end_runs(&journal, &record.id) {
+                    tracing::warn!("cannot end the runs of {}: {err:#}", record.id);
+                }
                 continue;
             }
             let id = record.id.clone();

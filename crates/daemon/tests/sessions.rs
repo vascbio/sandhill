@@ -828,6 +828,21 @@ async fn shutdown_ends_the_session() {
         !sandhill_daemon::kernel::pid_alive(info.pid.unwrap()),
         "kernel process should be gone"
     );
+
+    // Daemons before 2026-12-25 left a run going whose kernel had ended
+    // without them: it ends as the next one starts.
+    let state = daemon.daemon.state().clone();
+    daemon.stop();
+    let journal = sandhill_daemon::journal::Journal::open(
+        &state.db_path(),
+        sandhill_daemon::blobs::BlobStore::new(state.blobs_dir()),
+    )
+    .unwrap();
+    let left = journal.insert_run("left", &info.id, "gone", "TP53", Default::default());
+    left.unwrap();
+    let _second = TestDaemon::start(dir.path()).await;
+    let runs = journal.console_runs(&info.id, 1).unwrap();
+    assert_eq!(runs[0].status.as_deref(), Some("unknown"), "{runs:?}");
 }
 
 /// Force stop, the user's choice after a shutdown failed, kills a kernel

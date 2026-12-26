@@ -68,6 +68,8 @@ const ARK_LSP_TIMEOUT: Duration = Duration::from_secs(5);
 const LANGUAGE_SEND_TIMEOUT: Duration = Duration::from_millis(100);
 /// Why a session ended whose kernel was found gone.
 const EXITED: &str = "kernel process exited";
+/// How a run ended whose reply never came.
+const UNKNOWN: &str = "unknown";
 /// How long a kernel that can't be reached is given to be gone: its
 /// connection closes a moment before its process has ended.
 const ENDING: Duration = Duration::from_secs(1);
@@ -348,7 +350,8 @@ impl SessionHandle {
     }
 
     /// Reconnects to a kernel that kept running while the daemon was down.
-    /// Fails (and marks the session ended) if the kernel is gone.
+    /// Fails (and marks the session ended, and what ran in it) if the kernel
+    /// is gone, or goes meanwhile.
     pub async fn reattach(
         journal: Arc<Journal>,
         mut record: SessionRecord,
@@ -359,6 +362,15 @@ impl SessionHandle {
             // unverified. A live PID alone cannot supply its birth identity.
             bail!("kernel ownership is unverified");
         }
+        // The ports of a kernel that is ending close before its process is
+        // gone, and a closed port is asked again for ever.
+        let process = identity.clone();
+        let ends = async {
+            match &process {
+                Some(kernel) => gone(kernel).await,
+                None => std::future::pending().await,
+            }
+        };
         let attempt = async {
             // The process recorded at start, by birth as well as PID: a
             // kernel that exited may have its PID reused by any program.
@@ -396,7 +408,11 @@ impl SessionHandle {
             tokio::time::sleep(Duration::from_millis(300)).await;
             anyhow::Ok((conn, rx, identity, ark))
         };
-        match attempt.await {
+        let taken = tokio::select! {
+            taken = attempt => taken,
+            () = ends => Err(anyhow!("its kernel process ended")),
+        };
+        match taken {
             Ok((mut conn, rx, identity, ark)) => {
                 rule!(
                     "a session id names one kernel launch for its whole life",
@@ -440,7 +456,9 @@ impl SessionHandle {
                 // arrives every earlier run has finished.
                 let probe = JupyterMessage::new(KernelInfoRequest {}, None);
                 let probe_id = probe.header.msg_id.clone();
-                conn.shell.send(probe).await?;
+                // Not sent when the kernel is ending. The session goes on
+                // until its process is gone, and asks again until then.
+                let probe_dropped = conn.shell.send(probe).await.is_err();
                 let checker = crate::checker::Source::Adopted {
                     kernel: record.kernel.clone(),
                     project: record
@@ -452,6 +470,7 @@ impl SessionHandle {
                 let begin = Begin {
                     runs,
                     probe_id: Some(probe_id),
+                    probe_dropped,
                     ark,
                     asking,
                     kernel: Some(identity),
@@ -461,6 +480,9 @@ impl SessionHandle {
                 Ok(Self::spawn(record, journal, conn, rx, begin))
             }
             Err(err) => {
+                if let Err(err) = end_runs(&journal, &record.id) {
+                    tracing::error!("cannot end the runs of {}: {err:#}", record.id);
+                }
                 end_session(
                     &journal,
                     &record.id,
@@ -504,7 +526,7 @@ impl SessionHandle {
             kernel: begin.kernel,
             runs: begin.runs,
             probe_id: begin.probe_id,
-            probe_dropped: false,
+            probe_dropped: begin.probe_dropped,
             prelude: begin.prelude,
             busy: None,
             ark: begin.ark,
@@ -802,6 +824,8 @@ struct Begin {
     /// tells when they are done.
     runs: HashMap<String, RunState>,
     probe_id: Option<String>,
+    /// That request couldn't be sent.
+    probe_dropped: bool,
     /// The code run at start (see `startup`).
     prelude: Option<String>,
     ark: bool,
@@ -948,7 +972,7 @@ fn run_end(
 ) -> Option<(&str, Option<u64>)> {
     match (reply, idle, recovered) {
         (Some((status, count)), true, _) => Some((status.as_str(), *count)),
-        (None, true, true) => Some(("unknown", None)),
+        (None, true, true) => Some((UNKNOWN, None)),
         _ => None,
     }
 }
@@ -2341,6 +2365,39 @@ fn version_number(said: &str) -> String {
 }
 
 /// Marks a session ended in the journal and records why.
+/// Returns once the process has ended.
+async fn gone(kernel: &crate::lifecycle::ProcessIdentity) {
+    while kernel.alive() {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Ends the runs of a session whose kernel ended with no daemon there to
+/// see it, as [`Actor::finish`] ends those of one that is watched. What they
+/// had shown by then stays.
+pub(crate) fn end_runs(journal: &Arc<Journal>, session_id: &str) -> Result<()> {
+    let left = journal.unfinished_runs(session_id)?;
+    if left.is_empty() {
+        return Ok(());
+    }
+    let sidecars = SidecarUpdates::start(journal.clone());
+    for run in left {
+        let content = RunFinished {
+            status: UNKNOWN.into(),
+            execution_count: None,
+        };
+        journal.finish_run(&run.id, UNKNOWN, None)?;
+        journal.append(
+            session_id,
+            Some(&run.id),
+            EVENT_RUN_FINISHED,
+            serde_json::to_value(content)?,
+        )?;
+        sidecars.queue(&run.id);
+    }
+    Ok(())
+}
+
 fn end_session(journal: &Journal, session_id: &str, reason: &str) -> Option<Event> {
     if let Err(err) = journal.set_session_status(session_id, SessionStatus::Ended) {
         tracing::error!("cannot mark session {session_id} ended: {err}");
