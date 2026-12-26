@@ -89,10 +89,13 @@
 //! - `copy`: the Edit menu's Copy, sent to the view with the keyboard
 //!   (a posted Cmd+C reaches no menu while the screen is locked), and
 //!   `select-all`, its Select All; `mouse-click X Y N`: N presses in a
-//!   row at one place (three select a text); `click-type X Y KEYS`: a press
-//!   and what is typed after it, at once; `selected`: log what Copy would take
-//!   now (its length, lines, a sum and its first and last lines) without
-//!   putting it on the clipboard, which is the user's;
+//!   row at one place (three select a text); `click-type X Y KEYS [MS]`: a
+//!   press and what is typed after it (`⇥`, `⏎` and `⎋` are Tab, Return and
+//!   Escape), at once or with MS between the keys; `selected`: log what
+//!   Copy would take now (its length, lines, a sum and its first and last
+//!   lines) without putting it on the clipboard, which is the user's;
+//!   `compose TEXT`: text an input method has not ended yet, in the view
+//!   with the keyboard, and `compose-end TEXT`, what it ends as;
 //! - `press KEYS`: a key pressed in the project window (`mod+z`: a letter,
 //!   a digit, `space`, `tab`, `enter`, `escape`, `up`, `down`, `left`, `right`,
 //!   `pageup`, `pagedown`, `home`, `end`, `plus` or `minus`, alone or with
@@ -1006,6 +1009,13 @@ async fn run(dir: &std::path::Path, line: &str) {
                 }
             }
         }
+        "compose" | "compose-end" => {
+            let (text, end) = (arg.clone(), cmd == "compose-end");
+            if let Ok(Err(err)) = run_on_main_thread(move || compose(&text, end)).await {
+                log(dir, &err);
+                return;
+            }
+        }
         "mouse-move" | "mouse-down" | "mouse-up" => {
             let v: Vec<f64> = arg
                 .split_whitespace()
@@ -1054,17 +1064,35 @@ async fn run(dir: &std::path::Path, line: &str) {
             let (Some(x), Some(y), Some(keys)) = (
                 v.first().and_then(|v| v.parse().ok()),
                 v.get(1).and_then(|v| v.parse().ok()),
-                v.get(2).map(|v| v.to_string()),
+                v.get(2),
             ) else {
-                log(dir, "click-type needs X Y KEYS");
+                log(dir, "click-type needs X Y KEYS [MS]");
                 return;
             };
-            let typed = run_on_main_thread(move || {
+            let mut keys: Vec<String> = keys
+                .chars()
+                .map(|c| match c {
+                    '⇥' => "tab".into(),
+                    '⏎' => "enter".into(),
+                    '⎋' => "escape".into(),
+                    c => c.to_string(),
+                })
+                .collect();
+            let gap = v.get(3).and_then(|v| v.parse().ok());
+            let later = keys.split_off(if gap.is_some() { 1 } else { keys.len() });
+            let mut typed = run_on_main_thread(move || {
                 mouse_click(Mouse::Down, x, y, 1)?;
                 mouse_click(Mouse::Up, x, y, 1)?;
-                keys.chars().try_for_each(|c| press(&c.to_string(), false))
-            });
-            if let Ok(Err(err)) = typed.await {
+                keys.iter().try_for_each(|k| press(k, false))
+            })
+            .await;
+            for k in later {
+                timer(Duration::from_millis(gap.unwrap_or(0))).await;
+                if matches!(typed, Ok(Ok(()))) {
+                    typed = run_on_main_thread(move || press(&k, false)).await;
+                }
+            }
+            if let Ok(Err(err)) = typed {
                 log(dir, &err);
                 return;
             }
@@ -1423,6 +1451,48 @@ fn press(keys: &str, direct: bool) -> Result<(), String> {
             }
         } else {
             app.postEvent_atStart(&event, false);
+        }
+    }
+    Ok(())
+}
+
+/// Text an input method composes in the view with the keyboard, not ended
+/// yet, or with `end` the text it ends as.
+fn compose(text: &str, end: bool) -> Result<(), String> {
+    use nsh_platform_macos::objc2::{MainThreadMarker, msg_send};
+    use nsh_platform_macos::objc2_app_kit::NSApplication;
+    use nsh_platform_macos::objc2_foundation::{NSNotFound, NSRange, NSString};
+    let mtm = MainThreadMarker::new().ok_or("Not on the main thread")?;
+    let app = NSApplication::sharedApplication(mtm);
+    let view = app
+        .mainWindow()
+        .or_else(|| app.windows().iter().find(|w| w.isVisible()))
+        .and_then(|w| w.firstResponder())
+        .ok_or("compose: no view has the keyboard")?;
+    let (text, all) = (
+        NSString::from_str(text),
+        NSRange::new(NSNotFound as usize, 0),
+    );
+    let caret = NSRange::new(text.length(), 0);
+    // SAFETY: NSTextInputClient's own messages, on the main thread, to a
+    // view that answers them.
+    unsafe {
+        let takes: bool = msg_send![
+            &*view,
+            respondsToSelector: nsh_platform_macos::objc2::sel!(setMarkedText:selectedRange:replacementRange:)
+        ];
+        if !takes {
+            return Err("compose: the view with the keyboard takes no text".into());
+        }
+        if end {
+            let _: () = msg_send![&*view, insertText: &*text, replacementRange: all];
+        } else {
+            let _: () = msg_send![
+                &*view,
+                setMarkedText: &*text,
+                selectedRange: caret,
+                replacementRange: all
+            ];
         }
     }
     Ok(())

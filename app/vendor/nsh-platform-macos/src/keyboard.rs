@@ -165,11 +165,16 @@ fn press(surface: &Rc<Surface>, event: &NSEvent) -> bool {
     match event.r#type() {
         NSEventType::KeyDown => {
             // Sandhill: typed right behind a press, it is for the view the
-            // press gives the keyboard to.
-            surface.await_press();
+            // press gives the keyboard to. A key held down waits for none.
+            if !event.isARepeat() {
+                surface.await_press();
+            }
             // The app's shortcuts keep their precedence: a binding that
             // fires consumes the key before any view or menu sees it.
             if crate::keymap::pressed(surface, event) {
+                // Sandhill: and typed right behind such a key (Tab to the
+                // next cell), for the view it goes to.
+                surface.pressed.set(true);
                 return true;
             }
             // The dev host's reload keeps the key it has always had, as

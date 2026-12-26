@@ -1075,24 +1075,37 @@ impl Surface {
     /// Sandhill: a key came. A press ends a field's editing at once, and
     /// where the app puts the keyboard comes in a later batch: a key typed
     /// right behind it is for the view that has none yet, and was lost, or
-    /// went where the keyboard was. It waits here for the app's answer, as
-    /// a resize does for its layout ([`Surface::await_layout`]), at most
+    /// went where the keyboard was. So is one behind a key the app acts on
+    /// (Tab to the next cell). It waits here for the app's answer, as a
+    /// resize does for its layout ([`Surface::await_layout`]), at most
     /// [`PRESS_WAIT`]; the keys and presses after it stay in the system's
-    /// queue, in order.
+    /// queue, in order. Asked twice: the app binds keys once it hears that
+    /// a view has the keyboard, which the first answer gave it.
     pub(crate) fn await_press(self: &Rc<Self>) {
-        if self.pressed.get()
-            && self.engine_running()
+        if self.pressed.replace(false) {
+            let deadline = Instant::now() + PRESS_WAIT;
+            for _ in 0..2 {
+                self.await_answer(deadline);
+                crate::text_input::focus_waiting(self);
+            }
+        } else {
+            crate::text_input::focus_waiting(self);
+        }
+    }
+
+    /// Applies what the engine sends until it has handled all it was told
+    /// up to now.
+    fn await_answer(self: &Rc<Self>, deadline: Instant) {
+        if self.engine_running()
             && !self.applying.get()
             && self.mounter.try_borrow_mut().is_ok()
             && self.windows.try_borrow_mut().is_ok()
             && let Some(rx) = self.rx.borrow().clone()
             && let Some(outbox) = self.outbox.borrow().clone()
         {
-            self.pressed.set(false);
             let n = self.asked.get() + 1;
             self.asked.set(n);
             self.control(|c| c.flush(move |_| outbox.send(Message::PressAnswered(n))));
-            let deadline = Instant::now() + PRESS_WAIT;
             quiet(|| {
                 while self.answered.get() < n {
                     // What waited for a frame comes first, as there.
@@ -1108,7 +1121,6 @@ impl Surface {
             });
             self.ensure_ticking();
         }
-        crate::text_input::focus_waiting(self);
     }
 
     /// Measures this surface's frames and commits into `monitor` from now

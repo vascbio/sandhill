@@ -97,7 +97,11 @@ again when the copy is made from a newer release.
   the first key after one waits in `Surface::await_press` until the engine
   has answered them (`EngineControl::flush`; two seconds at most), as a
   resize waits for its layout. Fields that take the keyboard at the next
-  frame (`auto_focus`) take it then (`focus_waiting`). And a field told to
+  frame (`auto_focus`) take it then (`focus_waiting`). A key that the app
+  acts on counts as a press does: what is typed right behind Tab or Return
+  in the numbers table is for the cell it goes to. The engine is asked twice,
+  as the app binds its keys once it hears that a view has the keyboard. A
+  key held down waits for nothing. And a field told to
   take the keyboard in the batch that makes it goes the same way: at once, it
   came before the field's settings, which ended the editing again. What an
   app does only in a later frame is not waited for. The tests' driver

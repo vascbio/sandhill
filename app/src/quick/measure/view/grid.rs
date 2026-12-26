@@ -240,33 +240,28 @@ impl Moves {
 /// Sandhill's keys for the grid, while the keyboard is in it.
 fn bind_keys(moves: &Moves) {
     let ui = moves.ui;
-    let typing = computed(move || ui.part.get() || ui.typed.with(|t| !t.is_empty()));
-    let moves = moves.clone();
+    // While an input method composes, its keys (Return ends the
+    // composition) are its own.
+    let ours = computed(move || ui.keyboard.get() && !ui.composing.get() && !ui.renaming.get());
+    let once = KeyOptions {
+        when: When::Always,
+        repeat: false,
+        over_focused: OverFocused::Always,
+        ..Default::default()
+    };
+    let held = KeyOptions {
+        repeat: true,
+        ..once
+    };
+    let bind = |key: &str, options: KeyOptions, act: Rc<dyn Fn()>| {
+        on_key_with(key, options, move |_| act());
+    };
+    let m = moves.clone();
     effect(move || {
-        // While an input method composes, its keys (Return ends the
-        // composition) are its own.
-        if !ui.keyboard.get() || ui.composing.get() || ui.renaming.get() {
+        if !ours.get() {
             return;
         }
-        let part = ui.part.get();
-        let typing = typing.get();
-        // The picked cell is out of view: nothing is changed there unseen.
-        let unseen = !ui.kept.made();
-        let once = KeyOptions {
-            when: When::Always,
-            repeat: false,
-            over_focused: OverFocused::Always,
-            ..Default::default()
-        };
-        let held = KeyOptions {
-            repeat: true,
-            ..once
-        };
-        let bind = |key: &str, options: KeyOptions, act: Rc<dyn Fn()>| {
-            on_key_with(key, options, move |_| act());
-        };
-        let m = moves.clone();
-        let step = move |rows: isize, cols: isize| -> Rc<dyn Fn()> {
+        let step = |rows: isize, cols: isize| -> Rc<dyn Fn()> {
             let m = m.clone();
             Rc::new(move || m.keep_and_step(rows, cols))
         };
@@ -274,27 +269,38 @@ fn bind_keys(moves: &Moves) {
         bind("shift+enter", once, step(-1, 0));
         bind("tab", held, step(0, 1));
         bind("shift+tab", held, step(0, -1));
-        let m = moves.clone();
-        bind("escape", once, Rc::new(move || m.escape()));
-        if !part {
+        let e = m.clone();
+        bind("escape", once, Rc::new(move || e.escape()));
+        if !ui.part.get() {
             bind("up", held, step(-1, 0));
             bind("down", held, step(1, 0));
             bind("left", held, step(0, -1));
             bind("right", held, step(0, 1));
-            if !unseen {
-                let m = moves.clone();
-                bind("mod+v", once, Rc::new(move || m.paste_clipboard()));
-            }
         }
-        if typing {
-            let m = moves.clone();
+    });
+    // Apart from those: bound again as typing begins, a Tab right behind
+    // the first letter would find its binding gone.
+    let typing = computed(move || ui.part.get() || ui.typed.with(|t| !t.is_empty()));
+    let m = moves.clone();
+    effect(move || {
+        if !ours.get() {
+            return;
+        }
+        // The picked cell is out of view: nothing is changed there unseen.
+        let unseen = !ui.kept.made();
+        if !unseen && !ui.part.get() {
+            let m = m.clone();
+            bind("mod+v", once, Rc::new(move || m.paste_clipboard()));
+        }
+        if typing.get() {
+            let m = m.clone();
             bind("mod+z", once, Rc::new(move || m.escape()));
         } else {
             for key in ["backspace", "delete"].into_iter().filter(|_| !unseen) {
-                let m = moves.clone();
+                let m = m.clone();
                 bind(key, held, Rc::new(move || m.clear_cell()));
             }
-            let (u, r) = (moves.clone(), moves.clone());
+            let (u, r) = (m.clone(), m.clone());
             bind("mod+z", held, Rc::new(move || u.undo(true)));
             bind("shift+mod+z", held, Rc::new(move || r.undo(false)));
         }
