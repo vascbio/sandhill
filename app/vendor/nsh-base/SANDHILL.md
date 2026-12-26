@@ -157,6 +157,16 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   `reveal_row` is the table's own keys' way to a row: one that shows stays
   where it is, where `scroll_to_row` brings it to the top. 0.11.0 has none
   of the four (checked 2026-12-25).
+- `src/data_table/mod.rs`, `src/data_table/controller.rs` and
+  `src/data_table/view.rs`: a `DataTable` prop, `start_offset`, where its
+  body starts, as `contentOffset` is a scroll view's (2026-12-25,
+  `app/src/look/wide.rs`). Explore makes the numbers table again at each
+  change, and a new one starts at its top left: `scroll_to_offset` moves
+  the two scroll views, and the cells follow only once those report back,
+  so the table showed its start in between. With the prop the first cells
+  drawn are the ones there. Sideways it needs the change to `src/mount.rs`
+  in nsh-platform-macos's copy. 0.11.0 has no such prop (checked
+  2026-12-25).
 
 - `src/editor/mod.rs` and `src/editor/display.rs`: Sandhill can read the
   current lines of its blocks after an edit. The Quarto page uses its run

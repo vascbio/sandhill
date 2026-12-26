@@ -130,8 +130,18 @@ mod tests {
             }
             scrolling_table(table, 6.0 * COLUMN)
         };
+        // A Guide makes its page again at each change, twice in one turn at
+        // some.
+        let remake = signal(0);
         view()
-            .child(view().w(px(640.0)).child(table("wide")))
+            .child(view().size(px(20.0)).test_id("remake").on_press(move || {
+                remake.update(|n| *n += 1);
+                remake.update(|n| *n += 1);
+            }))
+            .child(dynamic(move || {
+                remake.get();
+                untracked(|| view().w(px(640.0)).child(table("wide")))
+            }))
             .child(view().w(px(900.0)).child(table("fits")))
     }
 
@@ -162,5 +172,31 @@ mod tests {
         app.press_at("id:wide-1-5", point(px(20.0), px(8.0)))
             .unwrap();
         app.wait_for("id:wide-1-5 >> text:pressed").unwrap();
+    }
+
+    /// Its place is the scroll view's own, which nsh keeps: seen with the
+    /// next frame held back.
+    #[test]
+    fn a_wide_table_stays_where_it_is_as_its_page_is_made_again() {
+        let mut config = EngineConfig::new(nsh_testing::windowed_root::<Tables>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(1000.0), px(600.0));
+        config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+        let mut app = start(config);
+        app.wait_for("id:wide-1-5").unwrap();
+        app.scroll("id:wide", px(40.0)).unwrap();
+        let left = |app: &Headless| {
+            let layout = app.screen().layout("id:wide-1-0").unwrap().unwrap();
+            layout.bounds.origin.x
+        };
+        let was = left(&app);
+        assert!(was < px(0.0), "{was:?}");
+        app.press("id:wide-1-5").unwrap();
+        app.wait_for("id:wide-1-5 >> text:pressed").unwrap();
+        app.pause_clock().unwrap();
+        app.press("id:remake").unwrap();
+        // Made again: the cell pressed before is a new one.
+        assert!(!app.screen().matches("id:wide-1-5 >> text:pressed").unwrap());
+        assert_eq!(left(&app), was);
     }
 }

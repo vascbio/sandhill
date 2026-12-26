@@ -52,6 +52,9 @@ pub(crate) struct Mounter {
     /// The views the batch being applied deletes
     /// ([`Mounter::begin_batch`]).
     deleting: FxHashSet<NodeId>,
+    /// Sandhill: the scroll views the batch being applied makes horizontal
+    /// ([`Mounter::begin_batch`]).
+    sideways: FxHashSet<NodeId>,
     /// A batch is being applied: [`Mounter::draw_when_shown`] keeps its
     /// views in `drawn` for [`Mounter::end_batch`].
     batching: Cell<bool>,
@@ -148,6 +151,7 @@ impl Mounter {
             sights: RefCell::default(),
             planned_sights: RefCell::default(),
             deleting: FxHashSet::default(),
+            sideways: FxHashSet::default(),
             batching: Cell::new(false),
             drawn: RefCell::default(),
             released: Rc::default(),
@@ -463,6 +467,19 @@ impl Mounter {
                 MountItem::Delete { id } => Some(*id),
                 _ => None,
             }));
+        // Sandhill: a scroll view inside another is made after the layout,
+        // and its `ScrollConfig` comes after the scroll it is made for: that
+        // one would go along the wrong axis, and x be lost.
+        self.sideways.clear();
+        self.sideways
+            .extend(items.iter().filter_map(|item| match item {
+                MountItem::ScrollConfig {
+                    id,
+                    horizontal: true,
+                    ..
+                } => Some(*id),
+                _ => None,
+            }));
     }
 
     /// Shows the texts `rasters` painted again out of sparse atlases
@@ -583,6 +600,11 @@ impl Mounter {
                     Some(view) => view.reused(*id),
                     None => NshView::mounted(surface.mtm, *id, *kind),
                 };
+                if self.sideways.contains(id)
+                    && let Some(scroll) = view.state_mut().scroll.as_mut()
+                {
+                    scroll.horizontal = true;
+                }
                 // `insert_view` sets autoresizing mask translation right
                 // before attaching a view to an `NSView` hierarchy. Setting it
                 // here eagerly allocates AppKit's ~448-byte `_NSViewLayoutAux`

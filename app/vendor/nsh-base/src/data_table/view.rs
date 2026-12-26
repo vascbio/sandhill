@@ -419,8 +419,16 @@ fn hit_layer(dt: Dt, lead: Lead) -> impl IntoElement {
     let indicator_dt = dt.clone();
     let wheel = dt.clone();
     let (leave, focus, blur) = (dt.clone(), dt.clone(), dt.clone());
+    // Sandhill: both start where the cells do.
+    let start = props.start_offset.get_untracked();
     scroll()
         .element_ref(&dt.vscroll)
+        .when(start.y != Points::ZERO, |v| {
+            v.content_offset(Point {
+                x: Points::ZERO,
+                y: start.y,
+            })
+        })
         .absolute()
         .left_0()
         .right_0()
@@ -480,6 +488,12 @@ fn hit_layer(dt: Dt, lead: Lead) -> impl IntoElement {
                     scroll()
                         .horizontal()
                         .element_ref(&dt.hscroll)
+                        .when(start.x != Points::ZERO, |v| {
+                            v.content_offset(Point {
+                                x: start.x,
+                                y: Points::ZERO,
+                            })
+                        })
                         .flex_1()
                         .scrollbar(false)
                         .bounces(move || props.bounces.get())

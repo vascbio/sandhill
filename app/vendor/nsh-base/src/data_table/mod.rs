@@ -562,6 +562,12 @@ pub struct DataTableProps {
     /// (default true).
     #[prop(default = true)]
     pub bounces: Prop<bool>,
+    /// Where the scrolling body starts (read once), as a scroll view's
+    /// `contentOffset`: the first cells drawn are the ones there. For a
+    /// body no longer than a scroll view holds. Sandhill's change, to be
+    /// offered to nsh.
+    #[prop(default)]
+    pub start_offset: Prop<Point<Points>>,
     /// The cells of the app's own, drawn by `renderCell` where a column's
     /// cells are not just text (a badge, a button). It is called for the
     /// cells in view only, with the cell's text; the app looks up its own

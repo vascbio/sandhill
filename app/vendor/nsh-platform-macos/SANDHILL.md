@@ -27,6 +27,17 @@ again when the copy is made from a newer release.
   can move. The wheel bridge passes unused steps out to the containing
   scroll views. Sandhill uses this for the capped scroll boxes around cell
   outputs.
+- `src/mount.rs`: a scroll view knows from the start that it scrolls
+  sideways (2026-12-25). nsh-core makes a view inside a scroll view after
+  the layout, and sends that view's `ScrollConfig` after the batch's
+  commands, so a horizontal `contentOffset`, or a `scroll_to` sent as the
+  view is made, went along the wrong axis: x was lost, and 0 reported.
+  `Mounter::begin_batch` now looks the direction up for the views the batch
+  makes. The numbers table (`start_offset` in nsh-base's copy) and the
+  Guide's sample table start where they were scrolled this way. The tests'
+  driver makes every view at once and never shows the fault: check a change
+  here in a window. `Core::ensure_created` sends the behaviour before the
+  commands for the same reason, and would be the place for it in nsh.
 - `src/system.rs`: the standalone runner observes
   AppKit's application appearance so System keeps following macOS when the
   host window is hidden. The release still derives the scheme from the
@@ -107,5 +118,6 @@ again when the copy is made from a newer release.
 The wheel handoff for AppKit text inputs does not cover scrolling WebKit
 outputs or handing off a nested native scroll view's remaining glide. The
 release still lacks a code-only ligature switch, an app's own accent
-colour under Multicolor, and a dialog for files and folders at once.
+colour under Multicolor, a dialog for files and folders at once, and a
+horizontal scroll view's start inside another scroll view.
 Return to the crates.io release once upstream offers these behaviors.

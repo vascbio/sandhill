@@ -223,6 +223,15 @@ static KEPT: Mutex<Option<sandhill_proto::GroupFigureOptions>> = Mutex::new(None
 
 /// The drawing, read with `look`.
 fn look_at<T>(s: Drawn, look: impl FnOnce(&mut nsh_testing::Headless) -> T) -> T {
+    look_at_by(nsh_core::time::Clock::system(), s, look)
+}
+
+/// The same by a clock of the test's own, which can hold a frame back.
+fn look_at_by<T>(
+    clock: nsh_core::time::Clock,
+    s: Drawn,
+    look: impl FnOnce(&mut nsh_testing::Headless) -> T,
+) -> T {
     let _turn = TURN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -234,12 +243,16 @@ fn look_at<T>(s: Drawn, look: impl FnOnce(&mut nsh_testing::Headless) -> T) -> T
     // A Mac's press takes the keyboard from the box it is outside of.
     config.environment.idiom = nsh_core::platform::Idiom::Desktop;
     config.viewport = nsh_core::geometry::size(px(1500.), px(1100.));
+    config.clock = clock;
     let mut app = nsh_testing::Headless::start(config).unwrap();
     MASKS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clear();
-    app.observe(|_, batch| take_masks(batch));
+    app.observe(|_, batch| {
+        take_masks(batch);
+        take_cells(batch);
+    });
     app.wait_for_within("id:guided-footer", Duration::from_secs(5))
         .unwrap();
     look(&mut app)
@@ -2584,9 +2597,17 @@ fn near(a: (f32, f32), b: (f32, f32)) -> bool {
 
 /// 40 rows and 40 groups, scrolled both ways to the middle of a cell.
 fn in_the_middle(remakes: bool, look: impl FnOnce(&mut nsh_testing::Headless)) {
+    in_the_middle_by(nsh_core::time::Clock::system(), remakes, look);
+}
+
+fn in_the_middle_by(
+    clock: nsh_core::time::Clock,
+    remakes: bool,
+    look: impl FnOnce(&mut nsh_testing::Headless),
+) {
     let mut s = wide_grid(40, 40);
     s.remakes = remakes;
-    look_at(s, |app| {
+    look_at_by(clock, s, |app| {
         app.wait_for("id:measure-cell-box").unwrap();
         app.type_text("id:measure-cell-box", "").unwrap();
         app.wheel("id:measure-grid", point(px(655.0), px(301.0)))
@@ -2807,6 +2828,91 @@ fn typing_pasting_and_undo_leave_the_table_where_it_is() {
             press_cell(app, first);
             assert_eq!(now().0.text(last), "9");
             assert!(near(place(app), at), "press: {:?}", place(app));
+        });
+    }
+}
+
+/// The cells made since the list was last emptied, by name: each was drawn,
+/// however soon the table went elsewhere.
+static CELLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn take_cells(batch: &nsh_core::MountBatch) {
+    for item in &batch.items {
+        if let nsh_core::MountItem::ViewProps { props, .. } = item
+            && let Some(name) = &props.test_id
+            && name.starts_with("measure-cell-")
+        {
+            CELLS.lock().unwrap().push(name.to_string());
+        }
+    }
+}
+
+/// Explore makes the page again as a change is kept. The new table is drawn
+/// where the one before it was from the first: it stood at its start until
+/// the next frame, held back here, and that showed on a busy Mac.
+#[test]
+fn a_table_made_again_is_never_drawn_at_its_start() {
+    let clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+    in_the_middle_by(clock, true, |app| {
+        let at = place(app);
+        let last = *whole(app).last().unwrap();
+        press_cell(app, last);
+        app.set_clipboard(Some("1\t2\r\n3\t4".into()));
+        for (what, key, text) in [
+            ("paste", "mod+v", "1"),
+            ("undo", "mod+z", ""),
+            ("redo", "shift+mod+z", "1"),
+            ("delete", "backspace", ""),
+        ] {
+            CELLS.lock().unwrap().clear();
+            app.pause_clock().unwrap();
+            app.press_key(key).unwrap();
+            assert_eq!(now().0.text(last), text, "{what}");
+            assert!(near(place(app), at), "{what}: {:?}", place(app));
+            let made = std::mem::take(&mut *CELLS.lock().unwrap());
+            let name = |pos: Pos| format!("measure-cell-{}-{}", pos.row, pos.col);
+            assert!(made.contains(&name(last)), "{what}: made again");
+            assert!(!made.contains(&name(Pos::new(1, 1))), "{what}: its start");
+            app.resume_clock().unwrap();
+            app.wait(Duration::from_millis(400)).unwrap();
+            assert!(near(place(app), at), "{what}, later: {:?}", place(app));
+            assert_eq!(now().0.active, last, "{what}");
+        }
+    });
+}
+
+/// Rows and columns that go away with an undo: the table shows the nearest
+/// that are left, and stays there as they come back.
+#[test]
+fn a_table_that_shrinks_shows_the_nearest_that_is_left() {
+    for remakes in [false, true] {
+        in_the_middle(remakes, |app| {
+            let far = point(px(5000.0), px(5000.0));
+            app.wheel("id:measure-grid", far).unwrap();
+            let end = place(app);
+            let last = *whole(app).last().unwrap();
+            press_cell(app, last);
+            let ten = vec![["7"; 10].join("\t"); 10].join("\r\n");
+            app.set_clipboard(Some(ten));
+            app.press_key("mod+v").unwrap();
+            assert_eq!((now().0.rows(), now().0.cols()), (49, 49));
+            app.wheel("id:measure-grid", far).unwrap();
+            let further = place(app);
+            assert!(further.0 > end.0 + 500.0 && further.1 > end.1 + 100.0);
+            for (what, key, rows) in [
+                ("undo", "mod+z", 40),
+                ("redo", "shift+mod+z", 49),
+                ("undo again", "mod+z", 40),
+            ] {
+                app.press_key(key).unwrap();
+                assert_eq!(now().0.rows(), rows, "{what}");
+                assert!(
+                    near(place(app), end),
+                    "{remakes} {what}: {:?} for {end:?}",
+                    place(app)
+                );
+                assert_eq!(now().0.active, last, "{what}");
+            }
         });
     }
 }

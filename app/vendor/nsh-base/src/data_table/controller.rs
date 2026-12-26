@@ -274,6 +274,8 @@ impl Dt {
     pub(crate) fn new(props: DataTableProps, cx: Scope<DataTableEvent>) -> Dt {
         let classes = props.cell_classes;
         let cell_classes = computed(move || classes.with(|list| index_cell_classes(list)));
+        // Sandhill: where the scroll views start (`content_offset`).
+        let start = props.start_offset.get_untracked();
         let dt = Dt {
             props,
             cx,
@@ -294,8 +296,8 @@ impl Dt {
             row_marks: signal((None, None)),
             wheel_x: signal(None),
             wheel_y: signal(None),
-            scroll_x: signal(Points::ZERO),
-            scroll_y: signal(Points::ZERO),
+            scroll_x: signal(start.x),
+            scroll_y: signal(start.y),
             viewport: signal(Size::default()),
             rows_width: signal(None),
             hover: signal(None),

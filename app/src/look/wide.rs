@@ -3,7 +3,7 @@
 //! 2026-12-23). The Guides', Welcome's and Explore a Table's tables share
 //! this.
 
-use std::cell::{Cell, OnceCell};
+use std::cell::OnceCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -102,24 +102,30 @@ pub fn fading(
 ) -> View {
     // The table answers once it is there.
     let table_is = Rc::new(OnceCell::<Rc<DataTableApi>>::new());
-    let (there, placed) = (signal(false), signal(false));
+    let there = signal(false);
     let seen = signal(None::<Seen>);
-    let table = table.on_scroll(move |event: &DataTableEvent| {
-        if let &DataTableEvent::Scroll(place, total, viewport) = event {
-            seen.set(Some(Seen {
-                place,
-                total,
-                viewport,
-            }));
-        }
-    });
+    // One made again is drawn where the one before it was from the first:
+    // sent there once it was laid out, it showed its start until then.
+    let table =
+        table
+            .start_offset(kept.place.get_untracked())
+            .on_scroll(move |event: &DataTableEvent| {
+                if let &DataTableEvent::Scroll(place, total, viewport) = event {
+                    seen.set(Some(Seen {
+                        place,
+                        total,
+                        viewport,
+                    }));
+                }
+            });
     let api = {
         let table_is = table_is.clone();
         move || there.get().then(|| table_is.get().cloned()).flatten()
     };
-    let once_placed = {
+    let laid_out = computed(move || seen.with(Option::is_some));
+    let once_laid_out = {
         let api = api.clone();
-        move || placed.get().then(&api).flatten()
+        move || laid_out.get().then(&api).flatten()
     };
     let stops = computed({
         let api = api.clone();
@@ -130,33 +136,21 @@ pub fn fading(
                 .unwrap_or_default()
         }
     });
-    // Where it is scrolled is kept, but for the start it is still at as it
-    // is sent to where the one before it was.
-    let sent = Rc::new(Cell::new(false));
-    let moved = computed(move || {
-        placed
-            .get()
-            .then(|| seen.get().map(|seen| seen.place))
-            .flatten()
-    });
-    effect({
-        let sent = sent.clone();
-        move || {
-            if let Some(place) = moved.get()
-                && !(sent.take() && place == Point::default())
-            {
-                // Scrolled by hand: the cell asked for may go out of view.
-                let to = kept.place.get_untracked();
-                if !near(place.x, to.x) || !near(place.y, to.y) {
-                    kept.asked.set(None);
-                }
-                kept.place.set(place);
+    // Where it is scrolled is kept.
+    let moved = computed(move || seen.get().map(|seen| seen.place));
+    effect(move || {
+        if let Some(place) = moved.get() {
+            // Scrolled by hand: the cell asked for may go out of view.
+            let to = kept.place.get_untracked();
+            if !near(place.x, to.x) || !near(place.y, to.y) {
+                kept.asked.set(None);
             }
+            kept.place.set(place);
         }
     });
     let extent = computed(move || seen.get().map(|seen| (seen.total, seen.viewport)));
     effect({
-        let api = once_placed.clone();
+        let api = once_laid_out.clone();
         move || {
             // Asked again as a table that grew has its new size.
             extent.get();
@@ -177,7 +171,7 @@ pub fn fading(
         }
     });
     effect(move || {
-        let made = once_placed().is_none_or(|api| {
+        let made = once_laid_out().is_none_or(|api| {
             let (row, column) = picked.get();
             api.makes_tracked(row, &column)
         });
@@ -194,18 +188,8 @@ pub fn fading(
             let Some(api) = at.api::<DataTableApi>() else {
                 return;
             };
-            let _ = table_is.set(api.clone());
+            let _ = table_is.set(api);
             there.set(true);
-            let sent = sent.clone();
-            // The Mac takes a place only once it has drawn the table.
-            request_animation_frame(move |_| {
-                let place = kept.place.get_untracked();
-                if place != Point::default() {
-                    sent.set(true);
-                    api.scroll_to_offset(place, None);
-                }
-                placed.set(true);
-            });
         })
         .mask_linear(deg(90.0), move || stops.get())
         .child(table)
