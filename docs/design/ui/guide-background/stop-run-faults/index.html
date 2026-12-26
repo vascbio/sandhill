@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Stop、Run 和 R 停掉时的五个小毛病</title>
+<style>
+  .fault { margin-top: 28px; }
+  .fault h3 { margin-bottom: 6px; }
+  .pair { --gx-grid-min: 320px; margin-top: 14px; }
+  .pair figure { margin: 0; min-width: 0; }
+  .pair img { border-radius: 6px; display: block; width: 100%; height: auto; box-sizing: border-box; }
+  .fault .gx-grid + ul { margin-top: 14px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Stop 和 Run · 2026-12-25</span>
+    <h1>五个小毛病都修好了</h1>
+    <p class="gx-lede">按 Stop 不会再把 R 一起停掉；R 自己停了，你按 Run 也不会白按。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">图里的数字是编的，只用来试</span>
+      <span class="gx-chip">还没推送</span>
+    </div>
+  </header>
+
+  <section class="fault">
+    <h3>1. 按 Stop，R 还在</h3>
+    <ul>
+      <li>以前，IRkernel 刚启动，或者正在画最后一张图时按 Stop，整个 R 会停掉，里面的变量也没了。</li>
+      <li>现在 Stop 只停正在运行的代码，R 和变量都留着。</li>
+      <li>刚按 Run 就按 Stop 也有用：代码一开始就停。</li>
+    </ul>
+  </section>
+
+  <section class="fault">
+    <h3>2. Python 不会一直显示“运行中”</h3>
+    <ul>
+      <li>以前，代码刚好跑完的那一下按 Stop，那次运行可能一直显示在运行。</li>
+      <li>现在大约 2 秒后就显示已停止。</li>
+    </ul>
+  </section>
+
+  <section class="fault">
+    <h3>3. R 刚停掉就按 Run，不会白按</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="console-light.jpg" alt="浅色，Console 里写着 R has stopped, so this didn’t run.，刚才的代码还在输入行"><figcaption>浅色。R 停了，代码没有运行，还在输入行里。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="console-dark.jpg" alt="深色，同一处"><figcaption>深色，同一处。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>在文档和向导里，R 或 Python 会自己重新启动，然后运行。你不用再按一次。</li>
+      <li>在 Console 里，不会自己启动，会写一行：R has stopped, so this didn’t run. 你打的代码还在，换一个 R 也还在。</li>
+      <li>重新启动的 R 是空的，以前的变量要重新算。</li>
+      <li>按 Run All 时，如果 R 跑到一半才停，后面的代码块不会在空的 R 里接着跑，也会写 R has stopped, so this didn’t run. 再按一次 Run All 就行。</li>
+    </ul>
+  </section>
+
+  <section class="fault">
+    <h3>4. 项目关着时没能开始的步骤，页面上会说</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="step-light.jpg" alt="浅色，Find changed genes 的页面上有一行字，说 Codex 要运行这一步，但项目关着时没能开始，以及原因"><figcaption>浅色。步骤的页面上有一行字，说没有开始，也说原因。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="step-dark.jpg" alt="深色，同一处"><figcaption>深色，同一处。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>以前只有 AI 知道，你打开项目看不出来。</li>
+      <li>你给这一步选的设置也还在，比如图里的 limma-voom。想运行，直接按右下角的按钮。</li>
+      <li>这一步开始运行，或者你改了它的设置，这行字就没了。</li>
+    </ul>
+  </section>
+
+  <section class="fault">
+    <h3>5. 终端输出太多时，AI 的状态不会停在旧的</h3>
+    <ul>
+      <li>以前，终端一下子输出很多，窗口可能漏掉 AI 最后的状态，比如它已经在等你，窗口还显示它在工作。这种情况很少见。</li>
+      <li>现在窗口总会收到最后的状态。</li>
+    </ul>
+  </section>
+
+  <h2>还没试到的</h2>
+  <ul>
+    <li>单细胞的 Python 向导，用真的 OmicVerse 没有试，因为测试用的 Python 里没有装它。</li>
+    <li>没有用真的 Claude Code 或 Codex 试，用的是替身。</li>
+    <li>Run All 跑到一半 R 才停的情况，只看了代码，没有实际试。</li>
+  </ul>
+
+  <h2>还有一个很小的空档</h2>
+  <ul>
+    <li>R 正在停掉的那不到一秒里按 Run，这次运行还是会交给它，然后显示没有跑完。再按一次 Run 就行。</li>
+  </ul>
+</gx-page>
+</body>
+</html>
