@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use sandhill_proto::*;
 use serde_json::json;
 
+use super::normalise::save_normalise;
 use super::record::{read_analysis, save_lanes, save_samples};
 
 const SAMPLES: [&str; 6] = ["Veh_1", "R1881_1", "Enza_1", "Veh_2", "R1881_2", "Enza_2"];
@@ -109,6 +110,23 @@ impl Bench {
         let mut samples = blots.samples;
         samples.rows.iter_mut().for_each(answer);
         save_samples(&self.project, blots.revision, samples).unwrap();
+    }
+
+    /// Normalise worked out, with this control when one is chosen.
+    fn normalise(&self, control: Option<&str>) -> BlotNormalise {
+        // The bands stand as measured.
+        let mut analysis = self.analysis();
+        for step in &mut analysis.steps {
+            if step.id == GuidedStepId::Bands {
+                step.status = GuidedStatus::Done;
+            }
+        }
+        let file = self.project.join(GUIDED_RECORD);
+        std::fs::write(file, serde_json::to_vec(&analysis).unwrap()).unwrap();
+        let revision = self.blots().revision;
+        let control = control.map(Into::into);
+        let blots = save_normalise(&self.project, revision, None, None, control, false);
+        blots.unwrap().normalise.unwrap()
     }
 
     /// Every sample with its group, those left out in brackets.
@@ -217,4 +235,45 @@ fn a_lane_emptied_doubled_moved_or_not_used_for_a_moment_loses_nothing() {
         bench.lanes(2, false, named(lane, name));
     }
     assert_eq!(bench.rows(), before);
+}
+
+#[test]
+fn normalises_control_follows_its_group_and_says_when_it_is_gone() {
+    let bench = Bench::new();
+    bench.samples(|_| {});
+    assert_eq!(bench.normalise(None).reference.as_deref(), Some("Veh"));
+    assert_eq!(
+        bench.normalise(Some("Enza")).reference.as_deref(),
+        Some("Enza")
+    );
+    // Typed anew in Your samples, for one sample first.
+    bench.samples(|row| {
+        if row.sample == "Enza_1" {
+            row.factors.insert("group".into(), "Enzalutamide".into());
+        }
+    });
+    bench.samples(regrouped("Enza", "Enzalutamide"));
+    assert_eq!(
+        bench.normalise(None).reference.as_deref(),
+        Some("Enzalutamide")
+    );
+    bench.samples(regrouped("Enzalutamide", "Enza"));
+    assert_eq!(bench.normalise(None).reference.as_deref(), Some("Enza"));
+    // By the samples' own names, one membrane after the other.
+    bench.lanes(1, true, named(2, "MDV3100_1"));
+    bench.lanes(2, true, named(2, "MDV3100_2"));
+    bench.samples(|_| {});
+    let now = bench.normalise(None);
+    assert_eq!(now.reference.as_deref(), Some("MDV3100"));
+    assert!(!now.checks.iter().any(|c| c.text.contains("control group")));
+
+    // Its samples left out: no group of theirs is there.
+    bench.samples(|row| row.keep &= !row.sample.starts_with("MDV3100"));
+    let now = bench.normalise(None);
+    assert_eq!(now.reference.as_deref(), Some("Veh"));
+    let said = now.checks.iter().find(|c| c.text.contains("control group"));
+    assert_eq!(
+        said.unwrap().text,
+        "MDV3100, the control group before, is not a group any more: the folds are of Veh."
+    );
 }

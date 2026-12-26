@@ -398,7 +398,19 @@ fn texts(
     step: GuidedStepId,
     wait: &str,
 ) -> Vec<String> {
+    texts_of(blots, set, step, None, wait)
+}
+
+/// [`texts`], with Compare groups as `compared` is.
+fn texts_of(
+    blots: GuidedBlots,
+    set: fn(&mut BlotsGuide),
+    step: GuidedStepId,
+    compared: Option<GuidedStep>,
+    wait: &str,
+) -> Vec<String> {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    *COMPARED.lock().unwrap() = compared;
     *SHOW.lock().unwrap() = Some((blots, set, step));
     let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
     config.environment.os = nsh_core::platform::Os::MacOs;
@@ -754,6 +766,7 @@ fn normalised() -> GuidedBlots {
         show: BlotShow::FoldOfReference,
         offered: vec![BlotDivide::Total, BlotDivide::Protein("GAPDH".into())],
         reference: Some("Vehicle".into()),
+        samples: Vec::new(),
         proteins: vec!["PSA".into(), "AR".into()],
         rows,
         lanes: Vec::new(),
@@ -857,6 +870,104 @@ fn compare_groups_reads_as_drawn() {
     assert!(has("R1881 against Vehicle") && has("6.3 to 8.4") && has("< 0.0001"));
     assert!(has("What the figure never does"));
     assert!(has("1 protein compared across 3 groups."));
+}
+
+/// Compare groups as it ran against Enza, with a pair against it and one
+/// without it; then Enza's samples, and `also`, are in the group `now`.
+fn enza_then(now: &str, also: &str) -> (GuidedBlots, GuidedStep) {
+    let mut blots = normalised();
+    let then = blots.bench_samples();
+    blots.compared = then.clone();
+    let normalise = blots.normalise.as_mut().unwrap();
+    normalise.reference = Some("Enza".into());
+    normalise.samples = then;
+    let picked = ImageComparison {
+        reference: Some("Enza".into()),
+        pairs: vec![
+            ["Enza".into(), "R1881".into()],
+            ["R1881".into(), "Vehicle".into()],
+        ],
+        ..ImageComparison::default()
+    };
+    let mut step = GuidedStep::new(GuidedStepId::CompareGroups);
+    step.requests = answer::compare_requests(&analysis_of(&blots, None), picked);
+    step.status = GuidedStatus::OutOfDate;
+    for row in &mut blots.samples.rows {
+        let group = row.factors.get_mut("group").unwrap();
+        if group == "Enza" || group == also {
+            *group = now.into();
+        }
+    }
+    (blots, step)
+}
+
+fn analysis_of(blots: &GuidedBlots, compared: Option<&GuidedStep>) -> GuidedAnalysis {
+    let step = |id: &GuidedStepId| {
+        let kept = compared.filter(|step| step.id == *id).cloned();
+        kept.unwrap_or_else(|| GuidedStep::new(*id))
+    };
+    GuidedAnalysis {
+        version: 1,
+        kind: GuidedKind::WesternBlot,
+        language: GuidedLanguage::R,
+        name: "LNCaP R1881 blots".into(),
+        inputs: Vec::new(),
+        reads: None,
+        imaging: None,
+        qpcr: None,
+        blots: Some(Box::new(blots.clone())),
+        geo_symbol_package: None,
+        steps: GuidedKind::WesternBlot.steps().iter().map(step).collect(),
+        report_file: None,
+        report_sha256: None,
+        design: None,
+        figure_colours: None,
+    }
+}
+
+/// Normalise's control group and the pairs picked follow another name of
+/// their group, also before Normalise is worked out again; a control that is
+/// gone takes its pairs with it (Juanjose, 2026-12-26).
+#[test]
+fn a_blots_control_and_pairs_follow_another_name_of_their_group() {
+    let (blots, step) = enza_then("MDV3100", "");
+    let now = answer::comparison(&analysis_of(&blots, Some(&step)));
+    assert_eq!(now.reference.as_deref(), Some("MDV3100"));
+    assert_eq!(now.pairs, [["MDV3100", "R1881"], ["R1881", "Vehicle"]]);
+
+    // Joined with R1881, Enza is gone: Normalise takes Vehicle.
+    let (mut blots, step) = enza_then("R1881", "");
+    blots.normalise.as_mut().unwrap().reference = Some("Vehicle".into());
+    let now = answer::comparison(&analysis_of(&blots, Some(&step)));
+    assert_eq!(now.reference.as_deref(), Some("Vehicle"));
+    assert!(now.pairs.is_empty());
+}
+
+/// Compare groups, before it runs again, says what its last control is
+/// called now, and only another control as another.
+#[test]
+fn a_blots_page_says_its_controls_new_name() {
+    let told = |now: &str, reference: &str, wait: &str| {
+        let (mut blots, step) = enza_then(now, "");
+        blots.normalise.as_mut().unwrap().reference = Some(reference.into());
+        let page = GuidedStepId::CompareGroups;
+        let texts = texts_of(blots, |_| {}, page, Some(step), wait);
+        texts.join("\n")
+    };
+    let said = told(
+        "MDV3100",
+        "MDV3100",
+        "text:Enza, the control group, is called MDV3100 now.",
+    );
+    assert!(
+        said.contains("Each group is compared with MDV3100"),
+        "{said}"
+    );
+    assert!(!said.contains("The last comparison was with"), "{said}");
+    let other =
+        "The last comparison was with Enza. Compare the groups again to see them against Vehicle.";
+    let said = told("R1881", "Vehicle", &format!("text:{other}"));
+    assert!(!said.contains("is called"), "{said}");
 }
 
 #[test]

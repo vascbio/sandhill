@@ -4,6 +4,9 @@
 //! background program for the steps it carries, or a window.
 //! `step_result.rs` has single-cell's.
 
+use std::collections::BTreeSet;
+
+use sandhill_proto::bench_samples::{BenchSample, GroupNow, group_now};
 use sandhill_proto::{
     ATAC_NEARBY_FILE, BLOT_DISPLAY_WARNING, BLOTS_COMPARE, GuidedAnalysis, GuidedCheck,
     GuidedFigure, GuidedKind, GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId,
@@ -218,13 +221,15 @@ fn keep_compared(
     let mut results = results.into_iter().skip(1);
     let compared = results.next().unwrap_or_default();
     let figures = results.flat_map(|r| r.figures).collect();
-    let checks = compare_checks(analysis, facts_list(&compared.facts["checks"]));
+    let mut checks = compare_checks(analysis, facts_list(&compared.facts["checks"]));
+    checks.splice(0..0, other_control(analysis, &requests));
     let output = if analysis.kind == GuidedKind::Rtqpcr {
         // Its input, samples.tsv, is Reference genes'.
         QPCR_FOLD_CHANGES
     } else {
         BLOTS_COMPARE
     };
+    remember_compared(analysis, &requests);
     if let Some(step) = step_mut(analysis, GuidedStepId::CompareGroups) {
         step.status = status(&checks);
         step.requests = requests;
@@ -235,6 +240,75 @@ fn keep_compared(
         step.outputs = vec![output.into()];
         step.figures.clear();
         step.set_figures(figures);
+    }
+}
+
+/// Said with RT-qPCR's comparison when its control group isn't the samples
+/// that the one before was against: Reference genes' Continue runs it at
+/// once, so no page before it could say so. Western blot's Normalise does.
+fn other_control(analysis: &GuidedAnalysis, requests: &[QuickRequest]) -> Option<GuidedCheck> {
+    let qpcr = analysis.qpcr.as_deref()?;
+    let step = analysis.steps.iter();
+    let mut step = step.filter(|step| step.id == GuidedStepId::CompareGroups);
+    let was = compared(&step.next()?.requests)?.reference.as_deref()?;
+    let now = compared(requests)?.reference.as_deref()?;
+    let samples = qpcr.bench_samples();
+    if let GroupNow::Renamed(_) = group_now(&qpcr.compared, &samples, was) {
+        return None;
+    }
+    Some(GuidedCheck {
+        outcome: GuidedOutcome::Warning,
+        text: control_moved(&qpcr.compared, &samples, was, now)?,
+    })
+}
+
+/// What became of the group an earlier comparison was against, `was`, for
+/// the page: `now` is what the groups are compared with. None when it is the
+/// same.
+pub fn control_moved(
+    of: &[BenchSample],
+    samples: &[BenchSample],
+    was: &str,
+    now: &str,
+) -> Option<String> {
+    match group_now(of, samples, was) {
+        GroupNow::There => None,
+        GroupNow::Renamed(name) => Some(format!("{was}, the control group, is called {name} now.")),
+        GroupNow::Others(names) => Some(format!(
+            "The control group is still {was}, which has other samples now: those it had are in {}.",
+            names.join(", ")
+        )),
+        GroupNow::Gone => Some(format!(
+            "{was}, the control group before, is not a group any more: the groups are compared with {now}."
+        )),
+    }
+}
+
+/// The samples that a comparison was made of, kept with their wells or
+/// lanes: its control and its pairs stay those groups under other names
+/// (Juanjose, 2026-12-26). None when the groups are no longer the ones it
+/// asked for.
+fn remember_compared(analysis: &mut GuidedAnalysis, requests: &[QuickRequest]) {
+    let asked: BTreeSet<&str> = requests
+        .iter()
+        .find_map(|request| match request {
+            QuickRequest::QpcrCompare { settings, .. } => Some(&settings.group_levels),
+            _ => None,
+        })
+        .into_iter()
+        .flatten()
+        .map(String::as_str)
+        .collect();
+    let made_of = |samples: Vec<BenchSample>| {
+        let kept = samples.iter().filter(|s| s.keep);
+        let groups: BTreeSet<&str> = kept.map(|s| s.group.as_str()).collect();
+        if groups == asked { samples } else { Vec::new() }
+    };
+    if let Some(qpcr) = analysis.qpcr.as_deref_mut() {
+        qpcr.compared = made_of(qpcr.bench_samples());
+    }
+    if let Some(blots) = analysis.blots.as_deref_mut() {
+        blots.compared = made_of(blots.bench_samples());
     }
 }
 

@@ -8,6 +8,7 @@
 
 use nsh_core::prelude::*;
 use sandhill_daemon::quick::step_kept;
+use sandhill_proto::bench_samples::BenchSample;
 use sandhill_proto::{
     GuidedAnalysis, GuidedStatus, GuidedStep, GuidedStepId, ImageComparison, ImageGroupTest,
     QuickRequest, StepRun, StepRunEnd, StepRunHow,
@@ -64,16 +65,32 @@ pub fn guide_footer(s: &Shown, id: GuidedStepId) -> bool {
             || s.q.halted.is_some_and(|halted| halted.shows_on(id)))
 }
 
+/// The analysis's samples with the wells or lanes that hold them.
+fn samples_of(analysis: &GuidedAnalysis) -> Vec<BenchSample> {
+    let qpcr = analysis.qpcr.as_deref().map(|q| q.bench_samples());
+    let blots = analysis.blots.as_deref().map(|b| b.bench_samples());
+    qpcr.or(blots).unwrap_or_default()
+}
+
+/// A comparison chosen, and the samples its groups were made of then: they
+/// tell its groups when they have other names (Juanjose, 2026-12-26).
+#[derive(Clone)]
+pub struct Tried {
+    comparison: ImageComparison,
+    of: Vec<BenchSample>,
+}
+
 /// The comparison chosen in Change… whose run hasn't saved it yet, while the
 /// analysis still has blots to take out if it does that.
-fn tried(tried: &Option<ImageComparison>, analysis: &GuidedAnalysis) -> Option<ImageComparison> {
+fn tried(tried: &Option<Tried>, analysis: &GuidedAnalysis) -> Option<Tried> {
     let blocks = analysis
         .blots
         .as_deref()
         .is_none_or(blots::answer::can_block);
-    tried
-        .clone()
-        .filter(|c| blocks || !matches!(c.test, ImageGroupTest::Blocked | ImageGroupTest::Fixed))
+    tried.clone().filter(|tried| {
+        let test = tried.comparison.test;
+        blocks || !matches!(test, ImageGroupTest::Blocked | ImageGroupTest::Fixed)
+    })
 }
 
 /// A comparison made earlier with the control group as it is now (Juanjose,
@@ -178,8 +195,8 @@ pub fn change(s: &Shown, id: GuidedStepId) -> Option<View> {
 /// What is a Guide's own in Compare groups.
 struct Compare {
     comparison: fn(&GuidedAnalysis) -> ImageComparison,
-    /// One chosen earlier, with the control group as it is now.
-    settle: fn(&GuidedAnalysis, ImageComparison) -> ImageComparison,
+    /// One chosen earlier of these samples, with the groups as they are now.
+    settle: fn(&GuidedAnalysis, ImageComparison, &[BenchSample]) -> ImageComparison,
     requests: fn(&GuidedAnalysis, ImageComparison) -> Vec<QuickRequest>,
 }
 
@@ -218,7 +235,7 @@ pub(super) fn compare_asks(q: &Quick, chosen: Option<ImageComparison>) -> Result
 fn next_comparison(q: &Quick, analysis: &GuidedAnalysis) -> ImageComparison {
     let guide = compare_of(analysis);
     tried(&q.tried, analysis)
-        .map(|tried| (guide.settle)(analysis, tried))
+        .map(|tried| (guide.settle)(analysis, tried.comparison, &tried.of))
         .unwrap_or_else(|| (guide.comparison)(analysis))
 }
 
@@ -295,7 +312,11 @@ impl Workbench {
         self.update_quick(|q| {
             q.step_open = Some(GuidedStepId::CompareGroups);
             // Kept until a run saves it.
-            q.tried = chosen.clone().or(q.tried.take());
+            let of = q.analysis.as_ref().map(samples_of).unwrap_or_default();
+            let chosen = chosen.clone();
+            q.tried = chosen
+                .map(|comparison| Tried { comparison, of })
+                .or(q.tried.take());
         });
         self.bench_in_r(GuidedStepId::CompareGroups, move |wb| {
             if let Some(asks) = wb.guided_asks(|q| compare_asks(q, chosen)) {
@@ -323,7 +344,10 @@ impl Workbench {
             if ran {
                 q.tried = None;
             } else if q.tried.is_none() {
-                q.tried = other.cloned();
+                q.tried = other.cloned().map(|comparison| Tried {
+                    comparison,
+                    of: samples_of(&analysis),
+                });
             }
         });
         if is_blots(&analysis) {

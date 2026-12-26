@@ -3,6 +3,7 @@
 //! drawings show it (`docs/design/ui/western-qpcr/`).
 
 use nsh_core::prelude::*;
+use sandhill_daemon::quick::step_kept::control_moved;
 use sandhill_proto::*;
 
 use super::answer_pages;
@@ -841,42 +842,230 @@ fn compare_groups_starts_from_the_samples_table_with_the_reference_first() {
     assert_eq!(checks.last().unwrap().text, "3 samples in each group.");
 }
 
-/// The reference group picked in Change… stays while Your samples has it.
-/// Once that group has another name, Reference genes' guess is the one
-/// again, never the first group in the list (Juanjose, 2026-12-23).
-#[test]
-fn a_reference_group_that_is_gone_gives_way_to_the_guess() {
+/// The record with these samples, each in one well and in its group, which
+/// is what its name starts with unless it is written behind a colon. One in
+/// brackets is left out.
+fn in_groups(samples: [&str; 6]) -> GuidedQpcr {
     let mut qpcr = referenced();
     qpcr.samples.group_factor = Some("group".into());
-    let rows = |groups: [&str; 3]| {
-        let row = |group: &&str| ImageSample {
-            sample: format!("{group}_1"),
-            fields: 3,
-            usable_fields: 3,
-            keep: true,
+    qpcr.plates.truncate(1);
+    qpcr.plates[0].wells.clear();
+    qpcr.samples.rows.clear();
+    for (i, said) in samples.iter().enumerate() {
+        let said = said.trim_matches(['(', ')']);
+        let (name, group) = said.split_once(':').unwrap_or_else(|| {
+            let group = said.split_once('_').unwrap().0;
+            (said, group)
+        });
+        let at = format!("A{}", i + 1);
+        qpcr.plates[0]
+            .wells
+            .push(well(&at, name, "KLK3", Some(25.0)));
+        qpcr.samples.rows.push(ImageSample {
+            sample: name.into(),
+            fields: 1,
+            usable_fields: 1,
+            keep: !samples[i].starts_with('('),
             factors: [("group".to_string(), group.to_string())].into(),
-        };
-        groups.iter().map(row).collect::<Vec<_>>()
+        });
+    }
+    qpcr
+}
+
+const PICKED: [&str; 6] = [
+    "Vehicle_1",
+    "Vehicle_2",
+    "R1881_1",
+    "R1881_2",
+    "Enza_1",
+    "Enza_2",
+];
+
+/// Enza picked in Change…, with a pair against it and one without it, and
+/// compared; then the samples are called `now`.
+fn picked_then(now: [&str; 6]) -> GuidedAnalysis {
+    let before = in_groups(PICKED);
+    let picked = ImageComparison {
+        reference: Some("Enza".into()),
+        pairs: vec![
+            ["Enza".into(), "R1881".into()],
+            ["R1881".into(), "Vehicle".into()],
+        ],
+        ..ImageComparison::default()
     };
-    qpcr.samples.rows = rows(["R1881", "Vehicle", "Enza"]);
+    let ran = super::answer::compare_requests(&analysis(&before), picked);
+    let mut qpcr = in_groups(now);
+    qpcr.compared = before.bench_samples();
     let mut a = analysis(&qpcr);
-    let mut picked = super::answer::comparison(&a);
-    assert_eq!(picked.reference.as_deref(), Some("Vehicle"));
-    picked.reference = Some("Enza".into());
-    let ran = super::answer::compare_requests(&a, picked);
     let step = a.steps.iter_mut();
     let step = step.filter(|step| step.id == GuidedStepId::CompareGroups);
-    step.for_each(|step| step.requests = ran.clone());
-    let now = super::answer::comparison(&a).reference;
-    assert_eq!(now.as_deref(), Some("Enza"));
+    step.for_each(|step| {
+        step.requests = ran.clone();
+        step.status = GuidedStatus::OutOfDate;
+    });
+    a
+}
 
-    a.qpcr.as_mut().unwrap().samples.rows = rows(["R1881", "Vehicle", "Enzalutamide"]);
-    let next = super::answer::compare_requests(&a, super::answer::comparison(&a));
+/// What Compare groups asks next, and what its page says of its control.
+fn next_against(a: &GuidedAnalysis) -> (Vec<String>, Vec<[String; 2]>, Option<String>) {
+    let next = super::answer::compare_requests(a, super::answer::comparison(a));
     let QuickRequest::QpcrCompare { settings, .. } = &next[1] else {
         panic!("the tests second");
     };
-    assert_eq!(settings.comparison.reference.as_deref(), Some("Vehicle"));
-    assert_eq!(settings.group_levels, ["Vehicle", "R1881", "Enzalutamide"]);
+    let control = settings.comparison.reference.clone().unwrap();
+    assert_eq!(settings.group_levels.first(), Some(&control));
+    let qpcr = a.qpcr.as_deref().unwrap();
+    let samples = qpcr.bench_samples();
+    let said = control_moved(&qpcr.compared, &samples, "Enza", &control);
+    (
+        settings.group_levels.clone(),
+        settings.comparison.pairs.clone(),
+        said,
+    )
+}
+
+/// The reference group picked in Change… and the pairs picked follow
+/// another name of their group, whether the group was typed or the samples
+/// were (Juanjose, 2026-12-26).
+#[test]
+fn a_reference_group_picked_follows_its_new_name_with_its_pairs() {
+    let typed = [
+        "Vehicle_1",
+        "Vehicle_2",
+        "R1881_1",
+        "R1881_2",
+        "Enza_1:MDV3100",
+        "Enza_2:MDV3100",
+    ];
+    let named = [
+        "Vehicle_1",
+        "Vehicle_2",
+        "R1881_1",
+        "R1881_2",
+        "MDV3100_1",
+        "MDV3100_2",
+    ];
+    for now in [typed, named] {
+        let (levels, pairs, said) = next_against(&picked_then(now));
+        assert_eq!(levels, ["MDV3100", "Vehicle", "R1881"]);
+        assert_eq!(pairs, [["MDV3100", "R1881"], ["R1881", "Vehicle"]]);
+        let words = "Enza, the control group, is called MDV3100 now.";
+        assert_eq!(said.as_deref(), Some(words));
+    }
+    let (levels, pairs, said) = next_against(&picked_then(PICKED));
+    assert_eq!((levels[0].as_str(), pairs.len(), said), ("Enza", 2, None));
+}
+
+/// Only a reference group that is really gone gives way to Reference genes'
+/// guess, and the page says so. One whose name other samples have now stays
+/// by its name, and the page says that too (Juanjose, 2026-12-26).
+#[test]
+fn a_reference_group_that_is_gone_gives_way_to_the_guess_in_words() {
+    let left_out = [
+        "Vehicle_1",
+        "Vehicle_2",
+        "R1881_1",
+        "R1881_2",
+        "(Enza_1)",
+        "(Enza_2)",
+    ];
+    let split = [
+        "Vehicle_1",
+        "Vehicle_2",
+        "R1881_1",
+        "R1881_2",
+        "Enza_1:Low",
+        "Enza_2:High",
+    ];
+    let joined = [
+        "Vehicle_1",
+        "Vehicle_2",
+        "R1881_1",
+        "R1881_2",
+        "Enza_1:R1881",
+        "Enza_2:R1881",
+    ];
+    for now in [left_out, split, joined] {
+        let (levels, _, said) = next_against(&picked_then(now));
+        assert_eq!(levels[0], "Vehicle");
+        assert_eq!(
+            said.as_deref(),
+            Some(
+                "Enza, the control group before, is not a group any more: the groups are compared with Vehicle."
+            )
+        );
+    }
+    let swapped = [
+        "Vehicle_1",
+        "Vehicle_2",
+        "R1881_1:Enza",
+        "R1881_2:Enza",
+        "Enza_1:R1881",
+        "Enza_2:R1881",
+    ];
+    let (levels, _, said) = next_against(&picked_then(swapped));
+    assert_eq!(levels[0], "Enza");
+    let said = said.unwrap();
+    assert!(
+        said.contains("still Enza") && said.contains("in R1881"),
+        "{said}"
+    );
+
+    // An analysis made before knew no wells of its groups: the guess.
+    let named = [
+        "Vehicle_1",
+        "Vehicle_2",
+        "R1881_1",
+        "R1881_2",
+        "MDV3100_1",
+        "MDV3100_2",
+    ];
+    let mut older = picked_then(named);
+    older.qpcr.as_mut().unwrap().compared.clear();
+    let (levels, _, said) = next_against(&older);
+    assert_eq!(levels, ["Vehicle", "R1881", "MDV3100"]);
+    assert!(said.unwrap().contains("compared with Vehicle"));
+}
+
+/// Compare groups before it is run again: against which group it will be,
+/// not which one it was.
+#[test]
+fn compare_groups_says_its_controls_new_name_before_it_runs_again() {
+    let named = [
+        "Vehicle_1",
+        "Vehicle_2",
+        "R1881_1",
+        "R1881_2",
+        "MDV3100_1",
+        "MDV3100_2",
+    ];
+    let qpcr = *picked_then(named).qpcr.unwrap();
+    let texts = texts_with(
+        qpcr,
+        |_| {},
+        |a| {
+            let step = a.steps.iter_mut();
+            let mut step = step.filter(|s| s.id == GuidedStepId::CompareGroups);
+            let step = step.next().unwrap();
+            let named = [
+                "Vehicle_1",
+                "Vehicle_2",
+                "R1881_1",
+                "R1881_2",
+                "MDV3100_1",
+                "MDV3100_2",
+            ];
+            let kept = picked_then(named).steps;
+            let mut kept = kept.into_iter().filter(|s| s.id == step.id);
+            *step = kept.next().unwrap();
+            step.facts = serde_json::json!({"reference": "Enza", "rows": []});
+        },
+        GuidedStepId::CompareGroups,
+        "text:Enza, the control group, is called MDV3100 now.",
+    );
+    let has = |s: &str| texts.iter().any(|t| t.contains(s));
+    assert!(!has("against Enza") && !has("than Enza"), "{texts:?}");
+    assert!(has("MDV3100"));
 }
 
 #[test]

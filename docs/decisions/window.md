@@ -2256,6 +2256,17 @@ Q1060; R starts once Replicates and blanks is done).
   chosen and is drawn with it after the comparison, or as the project opens
   when it was closed meanwhile (built with
   `docs/design/done/guide-background-plan.md`, "Old results stay whole").
+- In RT-qPCR and Western blot the control group follows its new name, whether
+  the group was typed anew or its samples were, and so do the pairs picked
+  and a comparison being chosen in Change…. Only when the group is really
+  gone (no sample of it is compared any more, or they went to several groups
+  or into another one) is the control the group that Sandhill guesses again,
+  and the page says so (Juanjose, 2026-12-26, in place of 2026-12-23's rule
+  for a control renamed away). A name that is still a group's is never taken
+  for another: when two groups swap names, the control stays by its name and
+  the page says where the samples it had are. An analysis compared before
+  this has no record of who was in its groups: a control that is gone from
+  it is guessed again, and the page names the one it uses.
 - What a person says of a sample in RT-qPCR and Western blot belongs to its
   wells or its lanes, not to its name: a sample left out stays out, and a
   group typed stays, when its name is corrected, emptied for a moment or

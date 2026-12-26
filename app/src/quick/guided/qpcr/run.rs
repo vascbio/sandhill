@@ -4,6 +4,7 @@
 //! the record read again).
 
 use nsh_core::prelude::*;
+use sandhill_proto::bench_samples::comparison_now;
 use sandhill_proto::{
     Call, GuidedAnalysis, GuidedQpcr, GuidedStepId, ImageSample, ImageSampleUnit, ImageSamples,
     QpcrColumnRole, QpcrEfficiency, QpcrLeftOut, QpcrPlateAnswer, QpcrReplicates, QpcrRole,
@@ -75,6 +76,11 @@ impl Workbench {
                 .map(|p| p.wells.iter().map(|w| w.well.clone()).collect())
                 .unwrap_or_default();
             g.selected.retain(|w| wells.contains(w));
+            // A comparison being chosen goes on with its groups' names now.
+            if let (Some(before), Some(chosen)) = (&g.qpcr, g.changing.take()) {
+                let (then, now) = (before.bench_samples(), qpcr.bench_samples());
+                g.changing = Some(comparison_now(&then, &now, chosen));
+            }
             g.qpcr = Some(qpcr);
         });
     }

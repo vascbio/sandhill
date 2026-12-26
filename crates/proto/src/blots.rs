@@ -390,6 +390,10 @@ pub struct GuidedBlots {
     /// Confirm has filled the step in.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub saved_samples: Vec<crate::bench_samples::BenchSample>,
+    /// The samples Compare groups last compared: what its chosen pairs are
+    /// groups of.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub compared: Vec<crate::bench_samples::BenchSample>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub asks: Vec<BlotAsk>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -521,6 +525,10 @@ pub struct BlotNormalise {
     /// The group every other is measured against.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<String>,
+    /// The samples it was chosen among, with their lanes: it follows its
+    /// own through another name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub samples: Vec<crate::bench_samples::BenchSample>,
     /// The proteins compared, in the table's order.
     #[serde(default)]
     pub proteins: Vec<String>,

@@ -4,6 +4,7 @@
 //! the record read again), and the pictures shown read through the device.
 
 use nsh_core::prelude::*;
+use sandhill_proto::bench_samples::comparison_now;
 use sandhill_proto::{
     BlotAntibody, BlotAsk, BlotBackground, BlotFix, BlotLane, BlotLaneHolds, BlotPictureEdit,
     BlotProfile, BlotRole, Call, GuidedAnalysis, GuidedBlots, GuidedStepId, ImageSampleUnit,
@@ -92,6 +93,11 @@ impl Workbench {
                 .collect();
             if !g.picture.as_deref().is_some_and(|p| ids.contains(&p)) {
                 g.picture = first_picture(&blots, membrane);
+            }
+            // A comparison being chosen goes on with its groups' names now.
+            if let (Some(before), Some(chosen)) = (&g.blots, g.changing.take()) {
+                let (then, now) = (before.bench_samples(), blots.bench_samples());
+                g.changing = Some(comparison_now(&then, &now, chosen));
             }
             g.blots = Some(blots);
         });

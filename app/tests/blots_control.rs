@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use nsh_testing::Headless;
 use sandhill_proto::{
-    BLOTS_COMPARE, GUIDED_RECORD, GuidedAnalysis, GuidedStatus, GuidedStepId, ImageComparison,
-    ImageGroupTest, QuickRequest,
+    BLOTS_COMPARE, Call, GUIDED_RECORD, GuidedAnalysis, GuidedBlots, GuidedStatus, GuidedStepId,
+    ImageComparison, ImageGroupTest, ImageSample, QuickRequest,
 };
 use serde_json::{Value, json};
 
@@ -431,6 +431,98 @@ fn the_blot_for_a_figure_stays_until_the_new_one_is_whole() {
     close(app, w);
 }
 
+/// A lane named again and the control's group named again after the groups
+/// were compared: the lanes left out stay out of R's numbers, and the same
+/// numbers are against the same group under its new name (Juanjose,
+/// 2026-12-26).
+#[test]
+fn lanes_left_out_and_the_control_stay_theirs_under_other_names() {
+    let Some(w) = blots_measured_world("codex") else {
+        return;
+    };
+    let read = || *record(&w.project).blots.unwrap();
+    let samples = |answer: fn(&mut ImageSample)| {
+        let read = read();
+        let mut samples = read.samples;
+        samples.rows.iter_mut().for_each(answer);
+        let _: GuidedBlots = support::recovery::call(
+            &w.socket,
+            Call::SaveBlotSamples {
+                project: w.project.clone(),
+                revision: read.revision,
+                samples,
+            },
+        );
+        // Bands' Continue reads the pictures, which a made-up blot has none
+        // of: the bands stand as they were measured.
+        let mut now = record(&w.project);
+        let bands = now.steps.iter_mut().find(|s| s.id == GuidedStepId::Bands);
+        bands.unwrap().status = GuidedStatus::Done;
+        let file = Path::new(&w.project).join(GUIDED_RECORD);
+        std::fs::write(file, serde_json::to_vec_pretty(&now).unwrap()).unwrap();
+    };
+    // The third blot is left out.
+    samples(|row| row.keep = !row.sample.ends_with("_3"));
+    let daemon = w.dir.app_daemon(&w.exe).unwrap();
+    let mut app = open_with(&w, &daemon);
+    compare_first(&mut app, &w);
+    let first = numbers(&w)["facts"]["rows"].clone();
+    drop(app);
+
+    let on = read().membranes.into_iter().find(|m| m.membrane == 3);
+    let mut lanes = on.unwrap().lanes;
+    assert_eq!(lanes[1].sample, "R1881_3");
+    lanes[1].sample = "R1881_4".into();
+    let _: GuidedBlots = support::recovery::call(
+        &w.socket,
+        Call::SaveBlotLanes {
+            project: w.project.clone(),
+            revision: read().revision,
+            membrane: 3,
+            lanes,
+            marker_sizes: Vec::new(),
+            confirm: true,
+        },
+    );
+    let now = record(&w.project);
+    let waits = step(&now, GuidedStepId::Samples).status;
+    assert_eq!(waits, GuidedStatus::OutOfDate, "a word before it is done");
+    samples(|row| {
+        let group = row.factors.get_mut("group").unwrap();
+        if group == "Vehicle" {
+            *group = "DMSO".into();
+        }
+    });
+    let out: Vec<String> = read()
+        .samples
+        .rows
+        .into_iter()
+        .filter(|r| !r.keep)
+        .map(|r| r.sample)
+        .collect();
+    assert_eq!(out, ["Vehicle_3", "R1881_4", "Enza_3"]);
+
+    let mut app = open_with(&w, &daemon);
+    open_step(&mut app, &w.project, COMPARE, "id:blots-figure");
+    wait_for(
+        &mut app,
+        "text:Vehicle, the control group, is called DMSO now.",
+    );
+    press_once_on(&mut app, "id:guided-continue");
+    runs_with(&mut app, &w, "DMSO");
+    let again = numbers(&w)["facts"]["rows"].clone();
+    // By hand, of blots 1 and 2: 2.9 and 3.0, then 1.0 and 1.1.
+    for (row, doublings) in again.as_array().unwrap().iter().zip([2.95, 1.05]) {
+        assert!(
+            (row["doublings"].as_f64().unwrap() - doublings).abs() < 1e-6,
+            "{row}"
+        );
+    }
+    let named = first.to_string().replace("Vehicle", "DMSO");
+    assert_eq!(again.to_string(), named);
+    close(app, w);
+}
+
 /// An analysis saved with one control in Normalise and another in its
 /// comparison opens with the comparison out of date and says so; opening it
 /// changes nothing in the file.
@@ -463,7 +555,7 @@ fn an_older_analysis_with_two_controls_opens_out_of_date() {
 
     let read: GuidedAnalysis = support::recovery::call(
         &w.socket,
-        sandhill_proto::Call::GuidedRead {
+        Call::GuidedRead {
             project: w.project.clone(),
         },
     );

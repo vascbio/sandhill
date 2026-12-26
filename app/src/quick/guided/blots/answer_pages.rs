@@ -4,6 +4,8 @@
 //! window. Every number the device or R worked out comes from the record.
 
 use nsh_core::prelude::*;
+use sandhill_daemon::quick::step_kept::control_moved;
+use sandhill_proto::bench_samples::{GroupNow, group_now};
 use sandhill_proto::{
     BlotDivide, BlotFigureOptions, BlotLaneHolds, BlotNormalised, BlotShow, GuidedCheck,
     GuidedOutcome, GuidedStep, ImageComparison, ImageGroupTest, NPG_GROUPS,
@@ -837,8 +839,7 @@ pub fn compare_body(
     // figure was drawn, or an earlier step changed. The blot for a figure is
     // the device's and stays.
     let ran = !step.requests.is_empty() && finished(step.status);
-    let control = page.blots.normalise.as_ref();
-    let control = control.and_then(|n| n.reference.clone());
+    let control = super::answer::reference_now(page.blots);
     let explained = control.as_ref().map_or_else(
         || COMPARE_EXPLAINED.to_string(),
         |control| {
@@ -854,12 +855,21 @@ pub fn compare_body(
         results = results.child(line(error.clone(), p.err).max_w(px(760.0)));
     }
     let last = super::answer::last_reference(step).filter(|_| !ran);
-    if let (Some(last), Some(control)) = (last, &control)
-        && last != control
-    {
-        results = results.child(muted(format!(
-            "The last comparison was with {last}. Compare the groups again to see them against {control}."
-        )));
+    if let (Some(last), Some(control)) = (last, &control) {
+        // Its group can have another name since.
+        let (of, now) = (&page.blots.compared, page.blots.bench_samples());
+        let same = match group_now(of, &now, last) {
+            GroupNow::Renamed(name) => name == *control,
+            _ => last == control,
+        };
+        let said = if same {
+            control_moved(of, &now, last, control)
+        } else {
+            Some(format!(
+                "The last comparison was with {last}. Compare the groups again to see them against {control}."
+            ))
+        };
+        results = results.children(said.map(|said| muted(said).max_w(px(760.0))));
     }
     if let Some(sentence) = step.sentence.clone().filter(|_| ran) {
         results = results.child(t(sentence).max_w(px(960.0)));

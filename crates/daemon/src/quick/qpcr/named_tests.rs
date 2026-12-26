@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use sandhill_proto::*;
 
 use super::record::{read_analysis, save_plates, save_samples, save_targets};
+use crate::quick::step_kept;
 
 /// An analysis of two plates, KLK3 and GAPDH, each with the same samples in
 /// the same wells: A1 and B1 the first, A2 and B2 the second.
@@ -238,4 +239,69 @@ fn a_gene_not_used_stays_so_under_another_name() {
     assert_eq!(kinds["KLK2 old primers"], QpcrTargetKind::NotUsed);
     assert_eq!(kinds["KLK3"], QpcrTargetKind::Interest);
     assert_eq!(kinds["GAPDH"], QpcrTargetKind::Reference);
+}
+
+/// Reference genes' Continue compares the groups at once, so the result is
+/// where a person reads that its control is another than the last one's.
+#[test]
+fn a_comparison_says_when_its_control_is_not_the_one_before() {
+    let mut bench = Bench::new(&["Veh_1", "Veh_2", "R1881_1", "R1881_2", "Enza_1", "Enza_2"]);
+    let mut analysis = bench.analysis();
+    // R compares the groups as they are, against this one.
+    let mut run = |bench: &Bench, control: &str| {
+        analysis.qpcr = bench.analysis().qpcr.map(|now| {
+            let compared = analysis.qpcr.take().unwrap().compared;
+            Box::new(GuidedQpcr { compared, ..*now })
+        });
+        let samples = analysis.qpcr.as_ref().unwrap().samples.rows.iter();
+        let kept = samples.filter(|row| row.keep);
+        let settings = QpcrCompareSettings {
+            output: "qpcr_fold_changes".into(),
+            file: QPCR_FOLD_CHANGES.into(),
+            blots: false,
+            comparison: ImageComparison {
+                reference: Some(control.into()),
+                ..ImageComparison::default()
+            },
+            group_levels: kept.map(|row| row.factors["group"].clone()).collect(),
+        };
+        let load = QuickRequest::Load {
+            file: QPCR_SAMPLES.into(),
+            sheet: None,
+            name: "qpcr_samples".into(),
+        };
+        let compare = QuickRequest::QpcrCompare {
+            table: "qpcr_samples".into(),
+            settings: Box::new(settings),
+        };
+        let results = vec![QuickResult::default(), QuickResult::default()];
+        let id = GuidedStepId::CompareGroups;
+        assert!(step_kept::keep(
+            &mut analysis,
+            id,
+            vec![load, compare],
+            results
+        ));
+        let step = analysis.steps.iter().find(|s| s.id == id).unwrap();
+        let said = step
+            .checks
+            .iter()
+            .filter(|c| c.text.contains("control group"));
+        said.map(|c| c.text.clone()).collect::<Vec<_>>()
+    };
+    assert!(run(&bench, "Enza").is_empty());
+    // Its samples under another name: the same control.
+    bench.name(None, 5, "MDV3100_1");
+    bench.name(None, 6, "MDV3100_2");
+    assert!(run(&bench, "MDV3100").is_empty());
+    bench.plates(true);
+    bench.targets(|_| {});
+    bench.samples(|row| row.keep &= !row.sample.starts_with("MDV3100"));
+    assert_eq!(
+        run(&bench, "Veh"),
+        [
+            "MDV3100, the control group before, is not a group any more: the groups are compared with Veh."
+        ]
+    );
+    assert!(run(&bench, "Veh").is_empty(), "said once");
 }

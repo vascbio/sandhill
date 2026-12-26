@@ -299,7 +299,7 @@ pub struct Quick {
     pub rerun: Option<guided::stopped::Rerun>,
     /// The comparison last chosen in RT-qPCR's or a Western blot's Change…,
     /// until a run saves it (`guided::bench_runs`).
-    pub tried: Option<sandhill_proto::ImageComparison>,
+    pub tried: Option<guided::bench_runs::Tried>,
     /// What the Guide is working on now and since when (`guided::running`):
     /// the footer's time, the step list's running step and Stop.
     pub work: Option<guided::running::Work>,

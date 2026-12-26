@@ -5,6 +5,7 @@
 //! shown is rounded half up, the tables keep every digit (Q1056).
 
 use nsh_core::prelude::*;
+use sandhill_daemon::quick::step_kept::{compared, control_moved};
 use sandhill_proto::{
     GuidedCheck, GuidedOutcome, GuidedStatus, GuidedStepId, ImageComparison, ImageGroupTest,
     QpcrEfficiency, QpcrReferences, QpcrTargetKind, QuickPlot, qpcr_half_up,
@@ -462,8 +463,14 @@ pub fn fold_rows(facts: &Value) -> Vec<FoldRow> {
 pub fn compare_body(page: &Page, d: &Do, figures: Option<View>, history: Option<View>) -> View {
     let p = gp();
     let step = step_of(page, GuidedStepId::CompareGroups);
+    // Out of date, its older figures and numbers go: its last run ended
+    // before its figures were drawn, or an earlier step changed.
+    let ran = step.is_some_and(|s| !s.requests.is_empty() && finished(s.status));
+    let next = super::answer::comparison(page.analysis).reference;
     let reference = step
+        .filter(|_| ran)
         .and_then(|s| s.facts["reference"].as_str().map(str::to_string))
+        .or_else(|| next.clone())
         .or_else(|| {
             page.qpcr
                 .references
@@ -511,9 +518,12 @@ pub fn compare_body(page: &Page, d: &Do, figures: Option<View>, history: Option<
     if let Some(error) = &page.g.error {
         results = results.child(line(error.clone(), p.err).max_w(px(760.0)));
     }
-    // Out of date, its older figures and numbers go: its last run ended
-    // before its figures were drawn, or an earlier step changed.
-    let ran = step.is_some_and(|s| !s.requests.is_empty() && finished(s.status));
+    let asked = step.and_then(|s| compared(&s.requests)).filter(|_| !ran);
+    if let Some(was) = asked.and_then(|c| c.reference.as_deref()) {
+        let samples = page.qpcr.bench_samples();
+        let moved = control_moved(&page.qpcr.compared, &samples, was, &reference);
+        results = results.children(moved.map(|said| muted(said).max_w(px(760.0))));
+    }
     if let Some(sentence) = step.and_then(|s| s.sentence.clone()).filter(|_| ran) {
         results = results.child(t(sentence).max_w(px(960.0)));
     }

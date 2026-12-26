@@ -5,6 +5,7 @@
 //! expression the device wrote. R starts once Replicates and blanks is
 //! done: the first four steps need none.
 
+use sandhill_proto::bench_samples::{BenchSample, comparison_now};
 use sandhill_proto::{
     GuidedAnalysis, GuidedStepId, ImageComparison, QPCR_REFERENCE_CQ, QPCR_SAMPLES, QPCR_STABILITY,
     QpcrCompareSettings, QpcrPlotSettings, QpcrReferences, QuickPlot, QuickRequest, QuickSettings,
@@ -51,11 +52,19 @@ pub fn groups(
     (levels, pairs)
 }
 
-/// A comparison chosen earlier, as the groups are now: a reference group
-/// that Your samples no longer has gives way to the one Reference genes
-/// guessed, as before any was chosen (Juanjose, 2026-12-23).
-pub fn settle(analysis: &GuidedAnalysis, chosen: ImageComparison) -> ImageComparison {
+/// A comparison chosen earlier of these samples, as the groups are now: its
+/// reference group and its pairs follow another name of their group
+/// (Juanjose, 2026-12-26). A reference group that is gone gives way to the
+/// one Reference genes guessed, as before any was chosen.
+pub fn settle(
+    analysis: &GuidedAnalysis,
+    chosen: ImageComparison,
+    of: &[BenchSample],
+) -> ImageComparison {
     let (levels, _) = groups(analysis, None);
+    let qpcr = analysis.qpcr.as_deref();
+    let now = qpcr.map(|q| q.bench_samples()).unwrap_or_default();
+    let chosen = comparison_now(of, &now, chosen);
     let kept = chosen.reference.clone().filter(|r| levels.contains(r));
     let control = kept.or_else(|| guessed(analysis));
     against(chosen, control, &levels)
@@ -76,7 +85,9 @@ pub fn comparison(analysis: &GuidedAnalysis) -> ImageComparison {
             _ => None,
         })
     });
-    settle(analysis, earlier.unwrap_or_default())
+    let qpcr = analysis.qpcr.as_deref();
+    let of = qpcr.map_or(&[][..], |q| &q.compared);
+    settle(analysis, earlier.unwrap_or_default(), of)
 }
 
 fn plot_settings(

@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use anyhow::{Result, ensure};
+use sandhill_proto::bench_samples::{GroupNow, group_now};
 use sandhill_proto::{
     BLOT_LINEAR_R2, BLOT_LINEAR_SLOPE, BLOTS_LINEAR, BLOTS_LOADING, BLOTS_NORMALISED,
     BLOTS_SAMPLES, BlotDivide, BlotLaneHolds, BlotLaneLoading, BlotLinear, BlotNormalise,
@@ -430,8 +431,23 @@ fn compute(
         .unwrap_or_else(|| suggested.clone());
     let show = show.or_else(|| earlier.map(|n| n.show)).unwrap_or_default();
     let groups = group_order(blots);
+    let samples_now = blots.bench_samples();
+    // The control chosen before, under the name its group has now.
+    let mut moved = Vec::new();
+    let before = earlier.and_then(|n| {
+        let was = n.reference.as_ref()?;
+        Some(match group_now(&n.samples, &samples_now, was) {
+            GroupNow::Renamed(name) => name,
+            GroupNow::Others(names) => {
+                moved = names;
+                was.clone()
+            }
+            _ => was.clone(),
+        })
+    });
+    let gone = before.clone().filter(|was| !groups.contains(was));
     let reference = reference
-        .or_else(|| earlier.and_then(|n| n.reference.clone()))
+        .or(before)
         .filter(|r| groups.contains(r))
         .or_else(|| crate::quick::qpcr::control_guess(&groups));
     let loading_names: BTreeSet<String> = kept
@@ -447,6 +463,17 @@ fn compute(
     }
     let mut warnings: Vec<String> = Vec::new();
     let mut passes: Vec<String> = Vec::new();
+    if let (Some(was), Some(now)) = (gone, &reference) {
+        warnings.push(format!(
+            "{was}, the control group before, is not a group any more: the folds are of {now}."
+        ));
+    }
+    if let (false, Some(now)) = (moved.is_empty(), &reference) {
+        warnings.push(format!(
+            "The control group is still {now}, which has other samples now: those it had are in {}.",
+            and_list(&moved)
+        ));
+    }
 
     // Each lane and protein.
     let mut rows: Vec<BlotNormalised> = Vec::new();
@@ -904,6 +931,7 @@ fn compute(
         show,
         offered,
         reference,
+        samples: samples_now,
         proteins,
         rows,
         lanes,

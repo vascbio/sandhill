@@ -7,6 +7,7 @@
 //! starts with Normalise: the first four steps need none.
 
 use nsh_core::prelude::*;
+use sandhill_proto::bench_samples::{BenchSample, GroupNow, comparison_now, group_now};
 use sandhill_proto::{
     BLOTS_LOADING, BLOTS_SAMPLES, BlotDivide, BlotFigureOptions, BlotShow, Call, GuidedAnalysis,
     GuidedStepId, ImageComparison, ImageGroupTest, QpcrCompareSettings, QpcrPlotSettings,
@@ -88,6 +89,17 @@ pub fn reference(analysis: &GuidedAnalysis) -> Option<String> {
         .and_then(|n| n.reference.clone())
 }
 
+/// [`reference`] under the name its group has now, before Normalise is
+/// worked out again (Juanjose, 2026-12-26).
+pub fn reference_now(blots: &sandhill_proto::GuidedBlots) -> Option<String> {
+    let normalise = blots.normalise.as_ref()?;
+    let was = normalise.reference.clone()?;
+    match group_now(&normalise.samples, &blots.bench_samples(), &was) {
+        GroupNow::Renamed(name) => Some(name),
+        _ => Some(was),
+    }
+}
+
 /// Whether Normalise's figures were last drawn with another control group
 /// first. They went as this one was chosen, and are not drawn yet.
 fn figures_owed(analysis: &GuidedAnalysis) -> bool {
@@ -115,9 +127,18 @@ pub fn measure(analysis: &GuidedAnalysis) -> String {
     }
 }
 
-/// A comparison chosen earlier, with the control group as it is now.
-pub fn settle(analysis: &GuidedAnalysis, chosen: ImageComparison) -> ImageComparison {
-    against(chosen, reference(analysis), &groups(analysis, None).0)
+/// A comparison chosen earlier of these samples, with the control group as
+/// it is now and its pairs by their groups' names now.
+pub fn settle(
+    analysis: &GuidedAnalysis,
+    chosen: ImageComparison,
+    of: &[BenchSample],
+) -> ImageComparison {
+    let blots = analysis.blots.as_deref();
+    let now = blots.map(|b| b.bench_samples()).unwrap_or_default();
+    let chosen = comparison_now(of, &now, chosen);
+    let control = blots.and_then(reference_now);
+    against(chosen, control, &groups(analysis, None).0)
 }
 
 /// The control group of the comparison Compare groups last ran.
@@ -152,7 +173,8 @@ pub fn comparison(analysis: &GuidedAnalysis) -> ImageComparison {
             ..ImageComparison::default()
         }
     });
-    settle(analysis, chosen)
+    let of = analysis.blots.as_deref().map_or(&[][..], |b| &b.compared);
+    settle(analysis, chosen, of)
 }
 
 /// Whether there is anything to take out between the samples: an experiment
@@ -366,7 +388,7 @@ impl Workbench {
         let control = chosen
             .as_ref()
             .and_then(|c| c.reference.clone())
-            .filter(|r| reference(&analysis).as_ref() != Some(r));
+            .filter(|r| analysis.blots.as_deref().and_then(reference_now).as_ref() != Some(r));
         let settled = step(&analysis, GuidedStepId::Normalise).is_some_and(|s| finished(s.status));
         if control.is_none() && settled {
             return self.blots_compare_now(chosen);
