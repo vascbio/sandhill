@@ -270,13 +270,10 @@ async fn interrupt_stops_a_long_running_cell() {
                 break event;
             }
         };
-        // Ark says an interrupted run went well; the others that it failed.
-        if kernel != "ark" {
-            assert_eq!(
-                finished.content["status"], "error",
-                "{kernel}: {finished:?}"
-            );
-        }
+        assert_eq!(
+            finished.content["status"], "error",
+            "{kernel}: {finished:?}"
+        );
         client.shutdown(&session).await.unwrap();
         // Signalled as the daemon's own child, by the runtime check.
         assert!(checked(UNREAPED) > unreaped);

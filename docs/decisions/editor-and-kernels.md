@@ -520,6 +520,21 @@ by sentence); where an older plan differs, this wins.
     figure and drop the second (`startup.rs`).
   - Python gives a run no answer when the Stop comes as its code is over. The
     run said "running" for ever; now it ends as stopped after 2 seconds.
+- **Stop ends all of a run's code, not only the line that runs** (Juanjose,
+  2026-12-25). Ark runs code line by line: after Stop it went on with the next
+  lines and said that all went well. Now the rest is left out and the run ends
+  as stopped, as in IRkernel and Python. The same in the Console, a cell, a
+  chunk and a Guide's step.
+  - A line that never looks for an interrupt (`solve()`, `svd()`) still runs to
+    its end. The next one doesn't begin.
+  - Code that catches the interrupt itself goes on, as it asks to. A Guide's
+    Stop then interrupts it again after 2 seconds.
+  - Not settled, a limit of today: R drops an interrupt that comes while
+    `system()` runs another program, in both kernels, so the lines after it
+    run. Once that program has ended the Console's Stop can be pressed again;
+    a Guide's comes again every 2 seconds, which short lines can be over
+    before.
+  - Runs that wait behind the stopped one stay as each kernel has them (below).
 - **A run is never given to an R or Python that has just ended** (Juanjose,
   2026-12-25: "小毛病也一起修"). Sandhill looks whether the kernel lives only
   every 2 seconds, and a run within them was lost. It now also looks before

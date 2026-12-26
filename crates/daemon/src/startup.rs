@@ -3,9 +3,9 @@
 //! language the computer sets and a viewer for web pages (see `viewer`),
 //! keeping the plots IRkernel and Python show so they can be drawn again at
 //! another size (see `redraw`), IRkernel's dropping of what waits behind an
-//! error and its way with an interrupt, Python's debugger and orderly
-//! ipykernel shutdown, and moving R from the project folder to the session's
-//! working directory.
+//! error and its way with an interrupt, Ark's with one too, Python's debugger
+//! and orderly ipykernel shutdown, and moving R from the project folder to the
+//! session's working directory.
 
 use std::path::Path;
 
@@ -17,9 +17,13 @@ pub fn code(language: &str, chdir: Option<&Path>) -> Option<String> {
             let (view, viewer, keep) = (view::R, viewer::R, redraw::R_KEEP);
             let start =
                 format!("{R_CHARACTERS}\n{view}\n{viewer}\n{keep}\n{R_DROP}\n{R_INTERRUPT}");
+            // Last: nothing that comes after it is lost if it fails.
             Some(match chdir {
-                Some(dir) => format!("{start}\nsetwd({})", r_ascii(&dir.to_string_lossy())),
-                None => start,
+                Some(dir) => format!(
+                    "{start}\nsetwd({})\n{R_STOP}",
+                    r_ascii(&dir.to_string_lossy())
+                ),
+                None => format!("{start}\n{R_STOP}"),
             })
         }
         "python" => Some(format!(
@@ -103,6 +107,25 @@ const R_INTERRUPT: &str = r#"if (isNamespaceLoaded("IRkernel")) tryCatch(local({
   invisible()
 }), error = function(e) invisible())"#;
 
+/// Ark runs its code line by line, and an interrupt ended only the line that
+/// ran: it went on with the next ones and said "ok" of the run. After an error
+/// that it has noted it leaves the rest out, so an interrupt that nothing in
+/// the code takes is noted as one. A line that never looks for an interrupt
+/// (`solve()`) left it to the next lines, which ran, or lost it: R now looks
+/// after each line. R sets such a handler only where no other is on, so there
+/// is no `tryCatch` around it.
+const R_STOP: &str = r#"if (exists(".ps.errors.globalErrorHandler")) local({
+  .note <- get0(".ps.Call", environment(.ps.errors.globalErrorHandler), mode = "function")
+  if (is.null(.note) || !exists("globalCallingHandlers", baseenv())) return(invisible())
+  stopped <- function(e) .note("ps_record_error", "Stopped", character())
+  globalCallingHandlers(interrupt = stopped)
+  look <- function(...) suspendInterrupts({
+    tryCatch(allowInterrupts(Sys.sleep(0)), interrupt = stopped)
+    TRUE
+  })
+  invisible(addTaskCallback(look, name = "sandhill"))
+})"#;
+
 /// ipykernel 6+ hands `breakpoint()` to debugpy, which does nothing unless a
 /// visual debugger is attached, and Sandhill has none: Python's own hook
 /// stops in pdb, answered in the Console (and still follows
@@ -119,7 +142,7 @@ mod tests {
         let r = super::code("R", None).unwrap();
         assert!(r.contains("tools:sandhill") && r.contains("shiny.launch.browser"));
         assert!(r.contains(".sandhill_plots") && r.contains("abort_queued_messages"));
-        assert!(r.contains("handle_shell"));
+        assert!(r.contains("handle_shell") && r.contains("ps_record_error"));
         let python = super::code("python3", None).unwrap();
         assert!(python.contains("%view") && python.contains("_sandhill_figures"));
         assert!(super::code("julia", None).is_none());
@@ -129,10 +152,8 @@ mod tests {
     fn r_started_in_the_project_moves_to_the_session_folder() {
         let dir = std::path::Path::new("/data/my \"lab\"/analysis");
         let code = super::code("R", Some(dir)).unwrap();
-        assert!(
-            code.ends_with(r#"setwd("/data/my \"lab\"/analysis")"#),
-            "{code}"
-        );
+        let moves = format!("\nsetwd({})\n", r#""/data/my \"lab\"/analysis""#);
+        assert!(code.contains(&moves), "{code}");
     }
 
     proptest::proptest! {

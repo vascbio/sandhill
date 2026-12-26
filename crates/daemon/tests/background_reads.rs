@@ -260,13 +260,7 @@ async fn a_read_dropped_by_the_users_error_is_asked_again() {
                 client.interrupt(&session).await.unwrap();
             }
             let ended = ends(&mut client, &runs).await;
-            // Ark calls code that was interrupted "ok".
-            let failed = if stopped && kernel == "ark" {
-                "ok"
-            } else {
-                "error"
-            };
-            assert_eq!(ended[0].0, failed, "{kernel}: {ended:?}");
+            assert_eq!(ended[0].0, "error", "{kernel}: {ended:?}");
             let ok = |said: String| ("ok".to_owned(), said);
             assert_eq!(ended[1], ok(format!("read {turn}")), "{kernel}");
             assert_eq!(ended[3], ok(format!("other {turn}")), "{kernel}");

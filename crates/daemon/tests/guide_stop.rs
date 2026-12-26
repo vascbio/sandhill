@@ -20,6 +20,7 @@ use sandhill_daemon::session::{SessionHandle, Start};
 use sandhill_proto::{
     EVENT_RUN_FINISHED, EVENT_SESSION_ENDED, Event, RunFinished, SessionStatus, skips,
 };
+use serde_json::json;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{broadcast::Receiver, oneshot};
 
@@ -101,8 +102,7 @@ impl Drop for Kernel {
     }
 }
 
-/// How `run` ended, long before its code would have. Ark says "ok" of an
-/// interrupted run too, so the time tells, not the status.
+/// How `run` ended, long before its code would have.
 async fn ended(run: &str, events: &mut Receiver<Event>) -> String {
     let finished = async {
         loop {
@@ -151,6 +151,56 @@ async fn stops(name: &str, long: &str, stubborn: &str, short: &str) {
     let started = Instant::now();
     kernel.works(short).await;
     assert!(started.elapsed() > Duration::from_secs(2), "{name}");
+
+    leaves_the_next_lines(&kernel, name).await;
+}
+
+/// Stop leaves out the lines after the one that runs, and the run ends as
+/// stopped: in the Console, a cell or a chunk (`interrupt`) and in a Guide's
+/// step (`stop_run`). In R also when the line never looks for an interrupt.
+async fn leaves_the_next_lines(kernel: &Kernel, name: &str) {
+    let file = |name: &str| kernel._dir.path().join(name);
+    let (begun, go, next) = (file("begun"), file("go"), file("next"));
+    let (b, g, n) = (json!(begun), json!(go), json!(next));
+    let codes = if name.starts_with("python") {
+        let code =
+            format!("import time\nopen({b}, 'w').close()\ntime.sleep(60)\nopen({n}, 'w').close()");
+        vec![code]
+    } else {
+        // As `solve()` is; `Sys.sleep()` would take the interrupt.
+        let deaf = format!("while (!file.exists({g})) NULL");
+        vec![
+            format!("cat(file = {b})\nSys.sleep(60)\ncat(file = {n})"),
+            format!("cat(file = {b})\nsuspendInterrupts({deaf})\ncat(file = {n})"),
+        ]
+    };
+    for code in &codes {
+        for step in [false, true] {
+            let _ = [&begun, &go].map(std::fs::remove_file);
+            let (run, mut events) = kernel.execute(code).await;
+            let begins = async {
+                while !begun.exists() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            };
+            tokio::time::timeout(SOON, begins).await.unwrap();
+            // A Stop is held for the first half second of the code
+            // (`STOP_AFTER`); this one is to come during the second line.
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            if step {
+                kernel.session.stop_run(&run).await.unwrap();
+            } else {
+                kernel.session.interrupt().await.unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            std::fs::write(&go, "").unwrap();
+            let status = ended(&run, &mut events).await;
+            let how = format!("{name}, a step's Stop: {step}, {code}");
+            assert!(!next.exists(), "the line after Stop ran: {how}");
+            assert_eq!(status, "error", "it ended as stopped: {how}");
+            kernel.works("1 + 1").await;
+        }
+    }
 }
 
 /// The test's kernels of `language`: IRkernel and Ark both run R.
