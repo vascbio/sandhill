@@ -746,6 +746,12 @@ pub struct GuidedQpcr {
     pub saved_targets: Vec<QpcrTargetSaid>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub saved_samples: Vec<crate::bench_samples::BenchSample>,
+    /// The groups' colours as picked, and of which samples.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::bench_samples::BenchColours::is_empty"
+    )]
+    pub coloured: crate::bench_samples::BenchColours,
     /// The samples Compare groups last compared: what its control and
     /// chosen pairs are groups of.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

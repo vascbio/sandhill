@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use sandhill_proto::*;
 
 use super::record::{read_analysis, save_plates, save_samples, save_targets};
-use crate::quick::step_kept;
+use crate::quick::{guided, step_kept};
 
 /// An analysis of two plates, KLK3 and GAPDH, each with the same samples in
 /// the same wells: A1 and B1 the first, A2 and B2 the second.
@@ -216,6 +216,60 @@ fn a_group_typed_stays_and_one_read_from_the_name_follows_it() {
     // A new name that tells no group leaves the one that is known.
     bench.name(None, 3, "R1881_1b");
     assert_eq!(bench.rows()[2], "R1881_1b R1881");
+}
+
+#[test]
+fn a_colour_picked_for_a_group_follows_its_new_name() {
+    let mut bench = Bench::new(&["Veh_1", "Veh_2", "R1881_1", "R1881_2"]);
+    let mut analysis = bench.analysis();
+    let mut colours = QuickColours::sandhill();
+    colours.scheme = QuickColourScheme::Own;
+    // DHT's is left from a group of that name before.
+    colours.groups = [("Veh", "#111111"), ("DHT", "#333333"), ("R1881", "#222222")]
+        .map(|(group, colour)| (group.into(), colour.into()))
+        .into();
+    analysis.figure_colours = Some(colours);
+    let save = |bench: &Bench, analysis: &GuidedAnalysis| {
+        let _guard = guided::record_lock(&bench.project).unwrap();
+        guided::save_record(&bench.project, analysis).unwrap();
+    };
+    save(&bench, &analysis);
+    let regroup = |to: &'static str, only: &'static str| {
+        move |row: &mut ImageSample| {
+            if row.sample.starts_with(only) {
+                row.factors.insert("group".into(), to.into());
+            }
+        }
+    };
+    // One sample first: the group is still there.
+    bench.samples(regroup("DHT", "R1881_1"));
+    let picked = |bench: &Bench| {
+        let groups = bench.analysis().figure_colours.unwrap().groups;
+        let picked = groups.into_iter().map(|(g, c)| format!("{g} {c}"));
+        picked.collect::<Vec<_>>()
+    };
+    assert_eq!(
+        picked(&bench),
+        ["Veh #111111", "DHT #333333", "R1881 #222222"]
+    );
+    bench.samples(regroup("Androgen", "R1881"));
+    assert_eq!(
+        picked(&bench),
+        ["Veh #111111", "DHT #333333", "Androgen #222222"]
+    );
+    bench.samples(regroup("Vehicle", "Veh_1"));
+    bench.samples(regroup("DHT", "R1881"));
+    bench.samples(regroup("Vehicle", "Veh"));
+    assert_eq!(picked(&bench), ["Vehicle #111111", "DHT #222222"]);
+    // Another picked since is the group's that has the name now.
+    let mut analysis = bench.analysis();
+    analysis.figure_colours.as_mut().unwrap().groups[1].1 = "#444444".into();
+    save(&bench, &analysis);
+    bench.samples(regroup("Synthetic androgen", "R1881"));
+    assert_eq!(
+        picked(&bench),
+        ["Vehicle #111111", "Synthetic androgen #444444"]
+    );
 }
 
 #[test]

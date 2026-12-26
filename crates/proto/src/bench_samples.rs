@@ -13,7 +13,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{BlotLaneHolds, GuidedBlots, GuidedQpcr, ImageComparison, ImageSamples, QpcrRole};
+use crate::{
+    BlotLaneHolds, GuidedBlots, GuidedQpcr, ImageComparison, ImageSamples, QpcrRole, QuickColours,
+};
 
 /// A lane as it was on its membrane's pictures.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -177,21 +179,82 @@ pub fn comparison_now(
     now: &[BenchSample],
     mut chosen: ImageComparison,
 ) -> ImageComparison {
-    let there: BTreeSet<&str> = now
-        .iter()
-        .filter(|s| s.keep)
-        .map(|s| s.group.as_str())
-        .collect();
     let follow = |group: &mut String| {
-        if !there.contains(group.as_str())
-            && let GroupNow::Renamed(name) = group_now(then, now, group)
-        {
+        if let Some(name) = new_name(then, now, group) {
             *group = name;
         }
     };
     chosen.reference.iter_mut().for_each(follow);
     chosen.pairs.iter_mut().flatten().for_each(follow);
     chosen
+}
+
+/// The project's colours as the person last picked them, with the samples as
+/// they were then: read from these, like every answer, however many times
+/// the samples are saved while a group is named anew.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct BenchColours {
+    /// `(group, colour)`, as picked.
+    pub picked: Vec<(String, String)>,
+    pub of: Vec<BenchSample>,
+    /// The same by the groups' names now, as `figure_colours` has them:
+    /// other ones there were picked since.
+    pub named: Vec<(String, String)>,
+}
+
+impl BenchColours {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// `colours` by the groups' names `now`; the samples were `then` until
+    /// this save. A colour kept for a group that had the new name before
+    /// gives way, and two groups made one have the first's.
+    pub fn follow(
+        &mut self,
+        then: &[BenchSample],
+        now: &[BenchSample],
+        colours: &mut QuickColours,
+    ) {
+        if colours.groups.is_empty() {
+            *self = Self::default();
+            return;
+        }
+        if colours.groups != self.named {
+            self.picked.clone_from(&colours.groups);
+            self.of = then.to_vec();
+        }
+        let named: Vec<_> = self
+            .picked
+            .iter()
+            .map(|(group, _)| new_name(&self.of, now, group))
+            .collect();
+        let taken: BTreeSet<&String> = named.iter().flatten().collect();
+        let mut once = BTreeSet::new();
+        let groups =
+            self.picked
+                .iter()
+                .zip(&named)
+                .filter_map(|((group, colour), name)| match name {
+                    Some(name) => Some((name.clone(), colour.clone())),
+                    None => (!taken.contains(group)).then(|| (group.clone(), colour.clone())),
+                });
+        colours.groups = groups
+            .filter(|(group, _)| once.insert(group.clone()))
+            .collect();
+        self.named.clone_from(&colours.groups);
+    }
+}
+
+/// The name that `group` has now, when no group has its own any more.
+fn new_name(then: &[BenchSample], now: &[BenchSample], group: &str) -> Option<String> {
+    if now.iter().any(|s| s.keep && s.group == group) {
+        return None;
+    }
+    match group_now(then, now, group) {
+        GroupNow::Renamed(name) => Some(name),
+        _ => None,
+    }
 }
 
 /// Your samples' rows, each in the places it has now.

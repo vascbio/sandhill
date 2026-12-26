@@ -1654,7 +1654,7 @@ pub(crate) fn save_samples(
         "Save Targets first."
     );
     let at = index(&analysis, GuidedStepId::Samples)?;
-    let qpcr = qpcr_mut(&mut analysis);
+    let qpcr = analysis.qpcr.as_mut().expect("read RT-qPCR analysis");
     let wanted: HashSet<&String> = qpcr.samples.rows.iter().map(|r| &r.sample).collect();
     let supplied: HashSet<&String> = samples.rows.iter().map(|r| &r.sample).collect();
     ensure!(
@@ -1664,7 +1664,11 @@ pub(crate) fn save_samples(
     ensure!(samples.unit.is_some(), "Choose what one sample is.");
     samples.table = None;
     qpcr.samples = samples;
-    qpcr.saved_samples = remembered(&qpcr.saved_samples, qpcr.bench_samples());
+    let now = qpcr.bench_samples();
+    if let Some(colours) = analysis.figure_colours.as_mut() {
+        (qpcr.coloured).follow(&qpcr.saved_samples, &now, colours);
+    }
+    qpcr.saved_samples = remembered(&qpcr.saved_samples, now);
     update_samples(qpcr);
     write_sample_groups(project, qpcr)?;
     qpcr.checks = Some(checks::run(

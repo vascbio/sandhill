@@ -1851,7 +1851,7 @@ pub(crate) fn save_samples(
         "Confirm the lanes first."
     );
     let at = index(&analysis, GuidedStepId::Samples)?;
-    let blots = blots_mut(&mut analysis);
+    let blots = analysis.blots.as_mut().expect("read Western blot analysis");
     let wanted: BTreeSet<&String> = blots.samples.rows.iter().map(|r| &r.sample).collect();
     let supplied: BTreeSet<&String> = samples.rows.iter().map(|r| &r.sample).collect();
     ensure!(
@@ -1861,7 +1861,11 @@ pub(crate) fn save_samples(
     ensure!(samples.unit.is_some(), "Choose what one sample is.");
     samples.table = None;
     blots.samples = samples;
-    blots.saved_samples = remembered(&blots.saved_samples, blots.bench_samples());
+    let now = blots.bench_samples();
+    if let Some(colours) = analysis.figure_colours.as_mut() {
+        (blots.coloured).follow(&blots.saved_samples, &now, colours);
+    }
+    blots.saved_samples = remembered(&blots.saved_samples, now);
     settle_samples(project, &mut analysis, at)?;
     advance(project, analysis)
 }

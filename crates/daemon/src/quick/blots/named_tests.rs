@@ -9,6 +9,7 @@ use serde_json::json;
 
 use super::normalise::save_normalise;
 use super::record::{read_analysis, save_lanes, save_samples};
+use crate::quick::guided;
 
 const SAMPLES: [&str; 6] = ["Veh_1", "R1881_1", "Enza_1", "Veh_2", "R1881_2", "Enza_2"];
 
@@ -246,6 +247,14 @@ fn normalises_control_follows_its_group_and_says_when_it_is_gone() {
         bench.normalise(Some("Enza")).reference.as_deref(),
         Some("Enza")
     );
+    let mut analysis = bench.analysis();
+    let mut colours = QuickColours::sandhill();
+    colours.groups = vec![("Enza".into(), "#222222".into())];
+    analysis.figure_colours = Some(colours);
+    let guard = guided::record_lock(&bench.project).unwrap();
+    guided::save_record(&bench.project, &analysis).unwrap();
+    drop(guard);
+    let coloured = || bench.analysis().figure_colours.unwrap().groups[0].0.clone();
     // Typed anew in Your samples, for one sample first.
     bench.samples(|row| {
         if row.sample == "Enza_1" {
@@ -257,6 +266,7 @@ fn normalises_control_follows_its_group_and_says_when_it_is_gone() {
         bench.normalise(None).reference.as_deref(),
         Some("Enzalutamide")
     );
+    assert_eq!(coloured(), "Enzalutamide", "the colour picked for it");
     bench.samples(regrouped("Enzalutamide", "Enza"));
     assert_eq!(bench.normalise(None).reference.as_deref(), Some("Enza"));
     // By the samples' own names, one membrane after the other.
@@ -265,6 +275,7 @@ fn normalises_control_follows_its_group_and_says_when_it_is_gone() {
     bench.samples(|_| {});
     let now = bench.normalise(None);
     assert_eq!(now.reference.as_deref(), Some("MDV3100"));
+    assert_eq!(coloured(), "MDV3100");
     assert!(!now.checks.iter().any(|c| c.text.contains("control group")));
 
     // Its samples left out: no group of theirs is there.
