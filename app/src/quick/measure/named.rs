@@ -231,6 +231,14 @@ impl Groups {
         })
     }
 
+    /// Whether `gone` isn't in the table any more and its cells are all
+    /// `now`'s.
+    fn was(&self, gone: usize, now: usize) -> bool {
+        let (gone, now) = (&self.all[gone], &self.all[now]);
+        let its = |cell: &Cell| now.cells.contains(cell);
+        !gone.here && !gone.cells.is_empty() && gone.cells.iter().all(its)
+    }
+
     /// Repeats given a new name one by one were two groups for a while, and
     /// are one again once they have one name: the one that knows the names
     /// before.
@@ -493,7 +501,11 @@ impl Names {
                 }
                 chosen.retain(|id, _| groups.all[*id].called() != name);
                 if let Some(value) = said.get(name) {
-                    chosen.insert(groups.called(name), value.clone());
+                    let group = groups.called(name);
+                    // In place of what was chosen for one that is gone and
+                    // that these cells named before.
+                    chosen.retain(|id, _| !groups.was(*id, group));
+                    chosen.insert(group, value.clone());
                 }
             }
         }

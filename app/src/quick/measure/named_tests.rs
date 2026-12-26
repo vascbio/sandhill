@@ -208,6 +208,27 @@ fn sandhills_colours_are_those_that_each_figure_has_by_itself() {
 }
 
 #[test]
+fn the_colour_picked_last_for_the_same_columns_is_the_one_kept() {
+    let mut t = two();
+    let pick = |t: &mut Table, group: &str, colour: &str| {
+        t.say(|m| {
+            m.options.colours.insert(group.into(), colour.into());
+        });
+    };
+    let name = |t: &mut Table, cols: std::ops::RangeInclusive<usize>, name: &str| {
+        cols.for_each(|col| t.type_in(0, col, name));
+    };
+    pick(&mut t, "R1881", "#000001");
+    // Its columns become Vehicle's, and are the only ones of that name.
+    name(&mut t, 4..=6, "Vehicle");
+    name(&mut t, 1..=3, "DHT");
+    pick(&mut t, "Vehicle", "#000002");
+    name(&mut t, 4..=6, "R1881");
+    let colours = colours::shown(&t.facts, &t.grid);
+    assert_eq!(colours["R1881"], "#000002");
+}
+
+#[test]
 fn a_table_of_counts_keeps_the_colours_of_its_outcomes() {
     let mut t = counts();
     let names = colours::names(&t.facts, &t.grid);
