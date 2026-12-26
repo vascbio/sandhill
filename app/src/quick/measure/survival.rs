@@ -11,8 +11,8 @@
 //! what the request sends.
 
 use sandhill_proto::{
-    CompareAs, CompareFigure, CompareSpec, CompareWith, Known, LeftOut, MeasureFacts, OneRowIs,
-    QuickFrom, SurvivalFacts, SurvivalLayout, SurvivalSpec, SurvivalTest,
+    CompareAs, CompareFigure, CompareSpec, CompareWith, Known, MeasureFacts, OneRowIs, QuickFrom,
+    SurvivalFacts, SurvivalLayout, SurvivalSpec, SurvivalTest,
 };
 
 use super::grid::{Grid, Pos};
@@ -530,14 +530,24 @@ pub fn row_label(grid: &Grid, shape: &Shape, r: usize) -> String {
     format!("Row {}", k + 1)
 }
 
+/// Every row's name, as [`row_label`] gives each.
+pub(super) fn row_labels(grid: &Grid, shape: &Shape) -> Vec<String> {
+    if shape.time != 0 && unique_names(grid) {
+        return grid.names.iter().map(|n| n.trim().to_string()).collect();
+    }
+    let rows = data_rows(grid);
+    let mut lines = rows.iter().enumerate().peekable();
+    (0..grid.rows())
+        .map(|r| match lines.next_if(|(_, x)| **x == r) {
+            Some((k, _)) => format!("Row {}", k + 1),
+            None => format!("Row {}", r + 1),
+        })
+        .collect()
+}
+
 /// Whether the rows' names are a column of names the engine reads.
 fn names_column(grid: &Grid, shape: &Shape) -> bool {
     shape.layout == SurvivalLayout::Rows && shape.time != 0 && unique_names(grid)
-}
-
-/// The rows left out, by the engine's name for them.
-fn left_out_rows(facts: &MeasureFacts) -> Vec<String> {
-    facts.left_out.iter().map(|l| l.row.clone()).collect()
 }
 
 /// Times that are not numbers, in rows not left out.
@@ -548,10 +558,9 @@ pub fn open_marks(grid: &Grid, facts: &MeasureFacts) -> usize {
     let Some(shape) = shape(grid, s.picked) else {
         return 0;
     };
-    let out = left_out_rows(facts);
     data_rows(grid)
         .into_iter()
-        .filter(|&r| !out.contains(&row_label(grid, &shape, r)))
+        .filter(|&r| !grid.row_left_out(r))
         .filter(|&r| {
             let t = text(grid, shape.time, r);
             !t.is_empty() && number(&t).is_none_or(|v| v < 0.0)
@@ -564,40 +573,14 @@ pub fn open_marks(grid: &Grid, facts: &MeasureFacts) -> usize {
 pub fn open_time_cell(grid: &Grid, facts: &MeasureFacts) -> Option<Pos> {
     let s = facts.survival.as_ref()?;
     let shape = shape(grid, s.picked)?;
-    let out = left_out_rows(facts);
     data_rows(grid)
         .into_iter()
-        .filter(|&r| !out.contains(&row_label(grid, &shape, r)))
+        .filter(|&r| !grid.row_left_out(r))
         .find(|&r| {
             let t = text(grid, shape.time, r);
             !t.is_empty() && number(&t).is_none_or(|v| v < 0.0)
         })
         .map(|r| Pos::new(r + 1, shape.time))
-}
-
-/// Whether grid row `r` (from 0) is left out.
-pub fn row_left_out(grid: &Grid, facts: &MeasureFacts, r: usize) -> bool {
-    let Some(shape) = facts.survival.as_ref().and_then(|s| shape(grid, s.picked)) else {
-        return false;
-    };
-    left_out_rows(facts).contains(&row_label(grid, &shape, r))
-}
-
-/// Leave Out… on a cell: its whole row, by the engine's name for it.
-pub fn leave_out_at(
-    grid: &Grid,
-    facts: &MeasureFacts,
-    pos: Pos,
-    reason: String,
-) -> Option<LeftOut> {
-    let s = facts.survival.as_ref()?;
-    let shape = shape(grid, s.picked)?;
-    (pos.row >= 1 && pos.row <= grid.rows()).then(|| LeftOut {
-        row: row_label(grid, &shape, pos.row - 1),
-        group: String::new(),
-        reason,
-        measure: None,
-    })
 }
 
 /// The told value of the event, if said.
@@ -632,21 +615,20 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
         return Some(Waiting::EventValue(s.event_name.clone()));
     }
     // A row with a time but no event, or no group.
-    let out = left_out_rows(facts);
+    let label = |r: usize| row_label(grid, &shape, r);
     for r in data_rows(grid) {
-        let label = row_label(grid, &shape, r);
-        if out.contains(&label) || text(grid, shape.time, r).is_empty() {
+        if grid.row_left_out(r) || text(grid, shape.time, r).is_empty() {
             continue;
         }
         if let Some(e) = shape.event
             && text(grid, e, r).is_empty()
         {
-            return Some(Waiting::Missing(label, s.event_name.clone()));
+            return Some(Waiting::Missing(label(r), s.event_name.clone()));
         }
         if let Some(g) = shape.group
             && text(grid, g, r).is_empty()
         {
-            return Some(Waiting::Missing(label, heading(grid, g)));
+            return Some(Waiting::Missing(label(r), heading(grid, g)));
         }
     }
     None
@@ -760,7 +742,7 @@ pub fn compare_spec(
         correction: None,
         compare_as: CompareAs::Differences,
         test: None,
-        left_out: facts.left_out.clone(),
+        left_out: super::kept::asked(facts, grid),
         values_name: None,
         unit: None,
         options: facts.options.clone(),
@@ -826,6 +808,7 @@ pub fn picked() -> SurvivalFacts {
 
 #[cfg(test)]
 mod tests {
+    use super::super::kept;
     use super::*;
 
     fn grid(text: &str) -> Grid {
@@ -898,16 +881,21 @@ mod tests {
 
     #[test]
     fn leave_out_points_at_the_time_that_is_not_a_number() {
-        let g = grid(&REMISSION.replace("Patient 5\t22", "Patient 5\tn.d."));
+        let mut g = grid(&REMISSION.replace("Patient 5\t22", "Patient 5\tn.d."));
         let mut f = MeasureFacts::new(Vec::new(), true, true);
         follow(&mut f, &g);
         assert_eq!(open_marks(&g, &f), 1);
         assert_eq!(open_time_cell(&g, &f), Some(Pos::new(5, 1)));
-        let left = leave_out_at(&g, &f, Pos::new(5, 1), "Not recorded".into()).unwrap();
-        assert_eq!(left.row, "Patient 5");
-        f.left_out.push(left);
+        // Any cell of the row is the whole person.
+        assert!(kept::leave_out(
+            &mut f,
+            &mut g,
+            Pos::new(5, 3),
+            "Not recorded".into()
+        ));
+        assert_eq!(kept::asked(&f, &g)[0].row, "Patient 5");
         assert_eq!(open_marks(&g, &f), 0);
-        assert!(row_left_out(&g, &f, 4) && !row_left_out(&g, &f, 0));
+        assert!(g.row_left_out(4) && !g.row_left_out(0));
         assert_eq!(open_time_cell(&g, &f), None);
     }
 }

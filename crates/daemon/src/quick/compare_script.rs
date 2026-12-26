@@ -4,7 +4,9 @@
 //! read and change. It runs outside Sandhill with `scripts/sandhill-stats.R`
 //! (a copy of [`STATS_R`]) beside it, and writes into `results/redrawn/`.
 
-use sandhill_proto::{CompareAs, CompareSpec, CompareWith, GroupTest, Inside, OneRowIs, RepeatIs};
+use sandhill_proto::{
+    CompareAs, CompareSpec, CompareWith, GroupTest, Inside, LeftOut, OneRowIs, RepeatIs,
+};
 
 /// The statistics engine as Sandhill runs it, copied beside each script as
 /// `scripts/sandhill-stats.R` so the two cannot drift.
@@ -39,6 +41,19 @@ fn r_name(name: &str) -> String {
     } else {
         format!("`{}`", name.replace('`', "\\`"))
     }
+}
+
+/// Where a value left out is in the table's file, for its `list(…)`: the
+/// script leaves out that one, whatever else has its names.
+fn place(left: &LeftOut) -> String {
+    left.at.as_ref().map_or(String::new(), |at| {
+        format!(
+            ", at = list(line = {}, column = {}, text = {})",
+            at.line,
+            at.column,
+            r(&at.text)
+        )
+    })
 }
 
 fn vector(items: &[String]) -> String {
@@ -107,14 +122,15 @@ pub fn compare_script(spec: &CompareSpec, stem: &str, date: &str) -> String {
             spec.left_out
                 .iter()
                 .map(|l| format!(
-                    "list(row = {}, group = {}, reason = {}{})",
+                    "list(row = {}, group = {}, reason = {}{}{})",
                     r(&l.row),
                     r(&l.group),
                     r(&l.reason),
                     l.measure
                         .as_deref()
                         .map(|m| format!(", measure = {}", r(m)))
-                        .unwrap_or_default()
+                        .unwrap_or_default(),
+                    place(l)
                 ))
                 .collect::<Vec<_>>()
                 .join(",\n    ")
@@ -330,10 +346,11 @@ fn fit_script(spec: &CompareSpec, xy: &sandhill_proto::XySpec, stem: &str, date:
             spec.left_out
                 .iter()
                 .map(|l| format!(
-                    "list(row = {}, group = {}, reason = {})",
+                    "list(row = {}, group = {}, reason = {}{})",
                     r(&l.row),
                     r(&l.group),
-                    r(&l.reason)
+                    r(&l.reason),
+                    place(l)
                 ))
                 .collect::<Vec<_>>()
                 .join(", ")
@@ -455,7 +472,14 @@ fn survival_script(
             "list({})",
             spec.left_out
                 .iter()
-                .map(|l| format!("list(row = {}, reason = {})", r(&l.row), r(&l.reason)))
+                .map(|l| {
+                    format!(
+                        "list(row = {}, reason = {}{})",
+                        r(&l.row),
+                        r(&l.reason),
+                        place(l)
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join(", ")
         )
@@ -645,6 +669,7 @@ mod tests {
                 group: "Vehicle".into(),
                 reason: "below the kit's \"range\"".into(),
                 measure: None,
+                at: None,
             }],
             values_name: Some("PSA in the medium".into()),
             unit: Some("ng/mL".into()),

@@ -1,0 +1,196 @@
+//! What is left out, on the page of every kind of table: the values that
+//! are, each with Put Back, and what must be said until the person has
+//! answered it: a result made before that used other values, a value
+//! left out once that can't be found, a table whose X can't be told.
+
+use super::*;
+
+/// The values left out, each with Put Back.
+pub(super) fn left_notes(
+    facts: &MeasureFacts,
+    grid: &super::super::grid::Grid,
+    a: &Actions,
+) -> Vec<View> {
+    kept::left(facts, grid)
+        .into_iter()
+        .filter(|l| l.applies)
+        .map(|l| {
+            let name = match &facts.several {
+                Some(s) => several::cell_words(
+                    grid,
+                    s,
+                    l.pos.row - 1,
+                    l.said.measure.as_deref().unwrap_or(""),
+                ),
+                None => words::value_name(&l.said),
+            };
+            view()
+                .gap(px(look::GAP_2))
+                .child(check(
+                    format!("{name} is left out: {}.", l.said.reason),
+                    false,
+                ))
+                .child(
+                    row()
+                        .pl(px(look::GAP_12 + look::GAP_4))
+                        .child(put_back(l.pos, a)),
+                )
+        })
+        .collect()
+}
+
+fn put_back(pos: Pos, a: &Actions) -> View {
+    let back = a.put_back.clone();
+    small_button("Put Back", Kind::Plain, true, move || back(pos))
+}
+
+/// "2 values left out, said in the methods.", as they were when the result
+/// was made; none when no value was.
+pub(super) fn left_line(outcome: &Outcome, one: &str, many: &str) -> Option<String> {
+    let n = outcome.spec.left_out.len();
+    (n > 0).then(|| {
+        format!(
+            "{} left out, said in the methods.",
+            words::plural(n, one, many)
+        )
+    })
+}
+
+/// Over the page: what the result counts though it was left out, and what
+/// only the person can say.
+pub(super) fn first(d: &PageData, a: &Actions, ui: MeasureUi) -> Option<View> {
+    let facts = &d.facts;
+    ui.grid.with(|grid| {
+        let mut said: Vec<View> = Vec::new();
+        if let Some(why) = &facts.outdated {
+            said.push(stop(
+                "Out of date".into(),
+                format!("{why} Work it out again for the new one."),
+            ));
+        }
+        if let Some(or_else) = kept::which_x(facts, grid) {
+            said.push(which_x(&or_else, grid.used_rows().len(), a));
+        }
+        for (n, l) in kept::unsettled(facts) {
+            let fitting = kept::fitting(l, facts, grid);
+            let at = grid.active;
+            let picked = kept::name_at(facts, grid, at)
+                .filter(|_| !grid.text(at).is_empty() && grid.left_out(at).is_none());
+            let (out, count) = (a.settle.clone(), a.settle.clone());
+            let (label, can) = match picked {
+                Some(name) => (format!("Leave Out {name}"), true),
+                None => ("Leave Out the Picked Value".to_string(), false),
+            };
+            said.push(
+                stop(
+                    "Is this left out?".into(),
+                    format!(
+                        "{} Pick the value in the table and leave it out again, or count {}.",
+                        words::unsettled(l, fitting),
+                        if fitting > 1 { "them" } else { "it" }
+                    ),
+                )
+                .test_id("measure-unsettled")
+                .child(
+                    row()
+                        .gap(px(look::GAP_6))
+                        .pt(px(look::GAP_4))
+                        .child(
+                            small_button(&label, Kind::Primary, can, move || out(n, Some(at)))
+                                .test_id("measure-settle-out"),
+                        )
+                        .child(
+                            small_button(
+                                if fitting > 1 {
+                                    "Count Them"
+                                } else {
+                                    "Count It"
+                                },
+                                Kind::Plain,
+                                true,
+                                move || count(n, None),
+                            )
+                            .test_id("measure-settle-count"),
+                        ),
+                ),
+            );
+        }
+        for l in kept::not_applied(facts, grid) {
+            let why = if facts.counts.is_some() {
+                "a table of counts uses every box"
+            } else {
+                "the table is read another way now, with no value there"
+            };
+            said.push(
+                stop(
+                    "Counted all the same".into(),
+                    format!(
+                        "{} is left out ({}), but {why}: the result counts it.",
+                        words::value_name(&l.said),
+                        l.said.reason
+                    ),
+                )
+                .child(row().pt(px(look::GAP_4)).child(put_back(l.pos, a))),
+            );
+        }
+        (!said.is_empty()).then(|| {
+            column()
+                .gap(px(look::GAP_8))
+                .pb(px(look::GAP_8))
+                .children(said)
+        })
+    })
+}
+
+/// The table under what `first` asks, on a result page that has none: the
+/// value to leave out again is picked in it.
+pub(super) fn table_to_pick_in(
+    l: Layout,
+    d: &Rc<PageData>,
+    a: &Actions,
+    ui: MeasureUi,
+) -> Option<View> {
+    let none = d.facts.two_way.is_some() || d.facts.several.is_some();
+    (l == Layout::Result && none && !kept::unsettled(&d.facts).is_empty())
+        .then(|| view().pb(px(look::GAP_12)).child(grid_column(d, a, ui)))
+}
+
+/// Which column is X, in a table that an older Sandhill wrote and opened
+/// again: the first column, or the rows' names.
+fn which_x(or_else: &kept::OrElse, rows: usize, a: &Actions) -> View {
+    let p = gp();
+    let column_name = match or_else {
+        kept::OrElse::FirstColumn(heading) if !heading.is_empty() => heading.as_str(),
+        kept::OrElse::FirstColumn(_) => "The first column of numbers",
+        kept::OrElse::NoX => "None: the table has no X",
+    };
+    let (first, names) = (a.which_x.clone(), a.which_x.clone());
+    column()
+        .gap(px(look::GAP_6))
+        .p(px(look::GAP_8))
+        .rounded(px(look::RADIUS))
+        .border(px(look::HAIRLINE))
+        .border_color(p.line)
+        .bg(p.chrome)
+        .max_w(px(640.0))
+        .test_id("measure-which-x")
+        .child(bold("Which column is X?"))
+        .child(line(
+            "An older Sandhill gave rows without a name their numbers, and may have taken those as X.",
+            p.muted,
+        ))
+        .child(choice(
+            false,
+            column_name,
+            "The rows have no names: 1, 2, 3… are only their numbers.",
+            Some(Rc::new(move || first(false))),
+            "measure-x-column",
+        ))
+        .child(choice(
+            false,
+            "The rows’ names",
+            &format!("X goes from 1 to {rows}, as typed before the rows."),
+            Some(Rc::new(move || names(true))),
+            "measure-x-names",
+        ))
+}

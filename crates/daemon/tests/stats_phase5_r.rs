@@ -78,7 +78,7 @@ fn spec_for(table: &str, figure: &str) -> CompareSpec {
 
 /// Runs each request as the app sends it (resolved, through quick.R's
 /// `sandhill_quick`) in `folder`; gives back each reply.
-fn run_requests(
+pub(crate) fn run_requests(
     rscript: &Path,
     folder: &Path,
     requests: &[QuickRequest],
@@ -133,7 +133,7 @@ fn compare(rscript: &Path, folder: &Path, spec: &CompareSpec) -> GroupResult {
 
 /// Runs `spec`'s script (Script and Methods…) in `folder` and gives back
 /// `results/redrawn/<table>` for each of `tables`.
-fn script_tables(
+pub(crate) fn script_tables(
     rscript: &Path,
     folder: &Path,
     script: &str,

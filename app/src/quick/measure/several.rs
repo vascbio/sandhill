@@ -9,8 +9,8 @@
 //! sends, what waits, and keeps What we know in step.
 
 use sandhill_proto::{
-    CompareAs, CompareFigure, CompareSpec, CompareWith, GroupTest, Known, LeftOut, MeasureFacts,
-    OneRowIs, QuickFrom, SeveralMeasures,
+    CompareAs, CompareFigure, CompareSpec, CompareWith, GroupTest, Known, MeasureFacts, OneRowIs,
+    QuickFrom, SeveralMeasures,
 };
 
 use sandhill_daemon::quick::paste::{self, Kind};
@@ -224,48 +224,22 @@ pub fn row_words(grid: &Grid, s: &SeveralMeasures, row: usize) -> String {
     }
 }
 
-/// The value left out at the grid's row `row` (from 0) in `measure`: by
-/// its line in the file, as the request keys it.
-pub fn left_out<'a>(facts: &'a MeasureFacts, row: usize, measure: &str) -> Option<&'a LeftOut> {
-    let line = (row + 1).to_string();
-    facts
-        .left_out
-        .iter()
-        .find(|l| l.row == line && l.measure.as_deref() == Some(measure))
-}
-
-/// The left-out entry for a cell at `pos`, as Leave Out… keeps it.
-pub fn leave_out_at(grid: &Grid, s: &SeveralMeasures, pos: Pos, reason: String) -> Option<LeftOut> {
-    let measure = grid.groups.get(pos.col.checked_sub(1)?)?.clone();
-    if !s.measures.contains(&measure) || pos.row == 0 {
-        return None;
-    }
-    let row = pos.row - 1;
-    Some(LeftOut {
-        row: (row + 1).to_string(),
-        group: column(grid, &s.group_column)
-            .get(row)
-            .cloned()
-            .unwrap_or_default(),
-        reason,
-        measure: Some(measure),
-    })
+/// Each row's group, as the group column has it.
+pub(super) fn group_column(grid: &Grid, s: &SeveralMeasures) -> Vec<String> {
+    let mut groups = column(grid, &s.group_column);
+    groups.resize(grid.rows(), String::new());
+    groups
 }
 
 /// A measure's numbers, each with its row (from 0) and group, left-out
 /// ones not counted.
-pub fn values(
-    grid: &Grid,
-    s: &SeveralMeasures,
-    facts: &MeasureFacts,
-    measure: &str,
-) -> Vec<(usize, String, f64)> {
+pub fn values(grid: &Grid, s: &SeveralMeasures, measure: &str) -> Vec<(usize, String, f64)> {
     let Some(c) = grid_col(grid, measure).filter(|c| *c > 0) else {
         return Vec::new();
     };
     let groups = column(grid, &s.group_column);
     (0..grid.rows())
-        .filter(|&r| left_out(facts, r, measure).is_none())
+        .filter(|&r| grid.left_out(Pos::new(r + 1, c)).is_none())
         .filter_map(|r| {
             let g = groups.get(r)?.trim().to_string();
             (!g.is_empty())
@@ -277,13 +251,13 @@ pub fn values(
 
 /// Cells in the measures' columns that aren't numbers and aren't left
 /// out (Q1101).
-pub fn open_marks(grid: &Grid, s: &SeveralMeasures, facts: &MeasureFacts) -> usize {
+pub fn open_marks(grid: &Grid, s: &SeveralMeasures) -> usize {
     grid.marks()
         .iter()
         .filter(|(pos, _, _)| {
-            grid.groups.get(pos.col - 1).is_some_and(|m| {
-                s.measures.contains(m) && left_out(facts, pos.row - 1, m).is_none()
-            })
+            grid.groups
+                .get(pos.col - 1)
+                .is_some_and(|m| s.measures.contains(m) && grid.left_out(*pos).is_none())
         })
         .count()
 }
@@ -297,7 +271,7 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid, s: &SeveralMeasures) -> Option
     if groups.len() < 2 {
         return Some(Waiting::OneGroup);
     }
-    let marks = open_marks(grid, s, facts);
+    let marks = open_marks(grid, s);
     if marks > 0 {
         return Some(Waiting::Marks(marks));
     }
@@ -309,7 +283,7 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid, s: &SeveralMeasures) -> Option
         return Some(Waiting::Repeats(grid.rows()));
     }
     for m in &s.measures {
-        let v = values(grid, s, facts, m);
+        let v = values(grid, s, m);
         if facts.compare_as == CompareAs::Ratios
             && let Some((r, g, x)) = v.iter().find(|(_, _, x)| *x <= 0.0)
         {
@@ -350,12 +324,6 @@ pub fn compare_spec(
         one_row_is = OneRowIs::Sample;
         test = None;
     }
-    let left_out = facts
-        .left_out
-        .iter()
-        .filter(|l| l.measure.as_ref().is_some_and(|m| s.measures.contains(m)))
-        .cloned()
-        .collect();
     let stem = stem(file);
     // A panel for each measure: wider, at most twelve inches.
     let width = (2.6 * s.measures.len() as f64 + 0.6).clamp(5.0, 12.0);
@@ -374,7 +342,7 @@ pub fn compare_spec(
             .flatten(),
         compare_as: facts.compare_as,
         test,
-        left_out,
+        left_out: super::kept::asked(facts, grid),
         values_name: facts.values_name.as_ref().map(|v| v.value.clone()),
         unit: facts.unit.clone().filter(|u| !u.is_empty()),
         options: facts.options.clone(),
@@ -495,6 +463,7 @@ pub fn follow(facts: &mut MeasureFacts, grid: &Grid, s: &SeveralMeasures) -> boo
 
 #[cfg(test)]
 mod tests {
+    use super::super::kept;
     use super::*;
     use crate::quick::measure::session::grid_of_cells;
 
@@ -547,8 +516,7 @@ Exp 4\tLPS + Dex\t23.2\t259.9\t133.0
         // The words' columns are never cells waiting to be numbers.
         let s = cytokines();
         assert_eq!(label_cols(&read, &s), vec![1]);
-        let facts = MeasureFacts::new(Vec::new(), true, false);
-        assert_eq!(open_marks(&read, &s, &facts), 0);
+        assert_eq!(open_marks(&read, &s), 0);
     }
 
     #[test]
@@ -609,7 +577,7 @@ Exp 5\t4.4\t30.2\t10.1
     #[test]
     fn a_cell_that_isnt_a_number_waits_until_left_out_by_its_line_and_measure() {
         let text = CYTOKINES.replacen("\t25.2\t", "\tn.d.\t", 1);
-        let grid = grid_of_cells(&cells(&text));
+        let mut grid = grid_of_cells(&cells(&text));
         let s = shape(&grid).unwrap();
         let mut facts = MeasureFacts::new(Vec::new(), true, false);
         facts.several = Some(s.clone());
@@ -617,8 +585,9 @@ Exp 5\t4.4\t30.2\t10.1
         facts.one_row_is = Some(Known::told(OneRowIs::Experiment));
         assert_eq!(waiting(&facts, &grid, &s), Some(Waiting::Marks(1)));
         let at = grid_col(&grid, "IL-6").unwrap();
-        let left =
-            leave_out_at(&grid, &s, Pos::new(3, at), "below the kit's range".into()).unwrap();
+        let why = "below the kit's range".to_string();
+        assert!(kept::leave_out(&mut facts, &mut grid, Pos::new(3, at), why));
+        let left = kept::asked(&facts, &grid)[0].clone();
         assert_eq!(
             (
                 left.row.as_str(),
@@ -627,7 +596,7 @@ Exp 5\t4.4\t30.2\t10.1
             ),
             ("3", "LPS + Dex", Some("IL-6"))
         );
-        facts.left_out.push(left);
+        assert_eq!(left.at.unwrap().line, 3);
         assert_eq!(waiting(&facts, &grid, &s), None);
         let spec = compare_spec("cytokines.csv", &facts, &grid, &s, "0.1.0").unwrap();
         assert_eq!(spec.measures, s.measures);

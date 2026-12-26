@@ -88,7 +88,7 @@ fn choices(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         // test runs on each).
         if let Some(s) = &d.facts.several {
             let names = crate::quick::measure::several::groups(g, s);
-            let v = crate::quick::measure::several::values(g, s, &d.facts, &s.measures[0]);
+            let v = crate::quick::measure::several::values(g, s, &s.measures[0]);
             let n = |i: usize| {
                 names
                     .get(i)

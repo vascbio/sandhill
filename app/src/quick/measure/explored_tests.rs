@@ -207,12 +207,9 @@ fn a_name_and_the_number_after_it_are_undone_one_by_one() {
     grid.paste("\tVehicle\tR1881\r\nExp 1\t5.2\t39.0\r\nExp 2\t2.3\t17.8\r\nExp 3\t3.3\t30.3\r\n");
     let mut facts = MeasureFacts::new(Vec::new(), true, true);
     spec::follow(&mut facts, &before, &grid);
-    facts.left_out.push(sandhill_proto::LeftOut {
-        row: "Exp 2".into(),
-        group: "Vehicle".into(),
-        reason: "below what the kit measures".into(),
-        measure: None,
-    });
+    let why = "below what the kit measures".to_string();
+    super::kept::leave_out(&mut facts, &mut grid, Pos::new(2, 1), why);
+    spec::follow(&mut facts, &before, &grid);
     facts.one_row_is = Some(Known {
         value: OneRowIs::Experiment,
         from: QuickFrom::Told,
@@ -347,5 +344,73 @@ fn a_column_widens_as_it_is_typed_in_and_a_press_moves_nothing() {
         app.compose("id:measure-cell-box", "后").unwrap();
         press(app, pos);
         assert_eq!(now().0.text(name), "安慰剂对照组处理二十四小时后");
+    });
+}
+
+const TWO_FACTORS: &str = "Treatment\tVehicle\tVehicle\tVehicle\tR1881\tR1881\tR1881\nCell line\tA\tB\tC\tA\tB\tC\nLNCaP\t1.0\t1.2\tn.d.\t2.1\t2.4\t2.2\nPC-3\t1.1\t1.0\t1.3\t1.2\t1.1\t1.4\n";
+
+fn two_factors(table: &str) -> (Grid, MeasureFacts) {
+    let (mut grid, mut facts) = empty();
+    let before = grid.clone();
+    grid.paste(table);
+    spec::follow(&mut facts, &before, &grid);
+    facts.two_way.as_mut().unwrap().repeat_is = Some(Known::told(sandhill_proto::RepeatIs::Sample));
+    (grid, facts)
+}
+
+/// Leave Out… on a table of two things varied leaves out that repeat, and
+/// the test no longer waits for it.
+#[test]
+fn leave_out_leaves_out_the_repeat_that_is_picked() {
+    let (grid, facts) = two_factors(TWO_FACTORS);
+    explored(grid, facts, |app| {
+        assert_eq!(*ASKED.lock().unwrap(), None);
+        press(app, Pos::new(2, 3));
+        app.press("id:measure-leave-ask").unwrap();
+        app.wait_for_within("id:measure-leave-reason", Duration::from_secs(5))
+            .unwrap();
+        keys(app, "spill");
+        app.press("id:measure-leave-out").unwrap();
+        let asked = ASKED.lock().unwrap().clone().unwrap();
+        assert_eq!(asked.left_out.len(), 1);
+        let left = &asked.left_out[0];
+        assert_eq!(left.group, "Vehicle · C");
+        assert_eq!(left.reason, "spill");
+        assert_eq!(
+            left.at.as_ref().map(|at| (at.line, at.column)),
+            Some((2, 3))
+        );
+    });
+}
+
+/// What an older Sandhill left out by names that three values share: the
+/// page says that they are counted, and the person picks the one again.
+#[test]
+fn what_was_left_out_by_a_shared_name_is_asked_and_left_out_again() {
+    let (mut grid, mut facts) = two_factors(&TWO_FACTORS.replace("n.d.", "9.9"));
+    facts.unnamed = None;
+    facts.left_out = vec![sandhill_proto::LeftOut {
+        row: "LNCaP".into(),
+        group: "Vehicle".into(),
+        reason: "a spill".into(),
+        ..Default::default()
+    }];
+    super::kept::open(&mut facts, &mut grid);
+    explored(grid, facts, |app| {
+        let left_out = || ASKED.lock().unwrap().clone().unwrap().left_out;
+        assert!(left_out().is_empty());
+        let said = app.screen().texts().join("\n");
+        let counted = "3 values have that name: a result counts them all until you answer.";
+        assert!(said.contains(counted), "{said}");
+        press(app, Pos::new(2, 3));
+        app.press("id:measure-settle-out").unwrap();
+        let left = left_out();
+        assert_eq!(left.len(), 1);
+        assert_eq!(
+            (left[0].row.as_str(), left[0].reason.as_str()),
+            ("LNCaP", "a spill")
+        );
+        assert_eq!(left[0].at.as_ref().unwrap().text, "9.9");
+        assert!(!app.screen().texts().join("\n").contains(counted));
     });
 }

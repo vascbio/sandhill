@@ -13,8 +13,8 @@ use sandhill_proto::{CompareAs, QuickFrom, RepeatIs, TwoWay};
 
 use super::table::{Width::*, full_table};
 use super::{
-    Actions, PageData, beside_notes, check, choice, dimmed, figure_cell_wide, grid_column, notes,
-    prose, tag, title,
+    Actions, PageData, beside_notes, check, choice, dimmed, figure_cell_wide, grid_column, left,
+    notes, prose, tag, title,
 };
 use crate::guide::figures;
 use crate::look;
@@ -79,8 +79,8 @@ fn layout_cards(a: &Actions) -> View {
 
 /// Your numbers' first line: "18 numbers: 2 cell lines in the rows, 3
 /// treatments in the columns, each with 3 repeats side by side."
-fn numbers_prose(tw: &TwoWay, grid: &Grid, facts: &sandhill_proto::MeasureFacts) -> String {
-    let values = model::values(grid, facts).len();
+fn numbers_prose(tw: &TwoWay, grid: &Grid) -> String {
+    let values = model::values(grid).len();
     let rows = model::rows(grid).len();
     let groups = model::groups(grid).len();
     let reps = model::repeats(grid).len();
@@ -187,7 +187,7 @@ pub(super) fn numbers_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View
         .child(layout_cards(a))
         .child(dynamic(move || {
             let tw = two_way(&pd);
-            prose(ui.grid.with(|g| numbers_prose(&tw, g, &pd.facts)))
+            prose(ui.grid.with(|g| numbers_prose(&tw, g)))
         }));
     let mut results = column()
         .gap(px(look::GAP_8))
@@ -196,17 +196,17 @@ pub(super) fn numbers_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View
     if asks_each_repeat(d) && !ui.grid.with_untracked(Grid::no_values) {
         results = results.child(each_repeat_box(d, a, ui));
     }
-    let nd = d.clone();
-    let notes_view = view().child(dynamic(move || numbers_notes(&nd, ui)));
+    let (nd, na) = (d.clone(), a.clone());
+    let notes_view = view().child(dynamic(move || numbers_notes(&nd, &na, ui)));
     beside_notes(d.beside, head, results, notes_view)
 }
 
-fn numbers_notes(d: &Rc<PageData>, ui: MeasureUi) -> View {
+fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let tw = two_way(d);
     let (waiting, values, rows, groups, reps) = ui.grid.with(|g| {
         (
             spec::waiting(&d.facts, g),
-            model::values(g, &d.facts).len(),
+            model::values(g).len(),
             model::rows(g).len(),
             model::groups(g).len(),
             model::repeats(g).len(),
@@ -254,6 +254,7 @@ fn numbers_notes(d: &Rc<PageData>, ui: MeasureUi) -> View {
             false,
         ));
     }
+    oks.extend(ui.grid.with(|g| left::left_notes(&d.facts, g, a)));
     let look_at = format!(
         "the two names. Sandhill reads the rows’ names as one thing varied (the {}) and the names over the columns as the other (the {}). Either can be the one compared inside the other: Change… after the first result.",
         tw.row_name.to_lowercase(),
@@ -472,16 +473,8 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
             false,
         ));
     }
-    let left = d.facts.left_out.len();
     oks.push(check(
-        if left == 0 {
-            "No value left out.".to_string()
-        } else {
-            format!(
-                "{} left out, said in the methods.",
-                words::plural(left, "value", "values")
-            )
-        },
+        left::left_line(&outcome, "value", "values").unwrap_or_else(|| "No value left out.".into()),
         false,
     ));
     let look_at = format!(

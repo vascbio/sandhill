@@ -13,8 +13,8 @@ use sandhill_proto::{HazardMethod, QuickFrom, SurvivalFacts, SurvivalLayout, Sur
 
 use super::table::{Width::Least, table};
 use super::{
-    Actions, PageData, check, choice, dimmed, figure_cell_wide, grid_column, layout_cards, note,
-    notes, prose, tag, title, track,
+    Actions, PageData, check, choice, dimmed, figure_cell_wide, grid_column, layout_cards, left,
+    note, notes, prose, tag, title, track,
 };
 use crate::guide::figures;
 use crate::look;
@@ -281,26 +281,7 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         _ => {}
     }
     let mut oks = Vec::new();
-    // Rows left out, each with Put Back.
-    for l in &d.facts.left_out {
-        let back = a.put_back.clone();
-        let row = l.row.clone();
-        oks.push(
-            view()
-                .gap(px(look::GAP_2))
-                .child(check(
-                    format!("{} is left out: {}.", l.row, l.reason),
-                    false,
-                ))
-                .child(
-                    view()
-                        .pl(px(look::GAP_12 + look::GAP_4))
-                        .child(small_button("Put Back", Kind::Plain, true, move || {
-                            back(row.clone(), String::new(), None)
-                        })),
-                ),
-        );
-    }
+    oks.extend(ui.grid.with(|g| left::left_notes(&d.facts, g, a)));
     if !matches!(waiting, Some(Waiting::Missing(..) | Waiting::Marks(_))) {
         oks.push(check(
             format!(
@@ -685,12 +666,11 @@ pub(super) fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View 
     if !fits {
         results = results.child(grid_column(d, a, ui));
     }
-    let nd = d.clone();
-    let notes_view = view().child(dynamic(move || result_notes(&nd, ui)));
+    let notes_view = view().child(dynamic(move || result_notes(ui)));
     beside_notes(d.beside, head, results, notes_view)
 }
 
-fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
+fn result_notes(ui: MeasureUi) -> Option<View> {
     let outcome = ui.outcome.get()?;
     let checks = &outcome.result.checks;
     let warnings: Vec<View> = checks
@@ -703,16 +683,7 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         .filter(|c| c.level == "ok")
         .map(|c| check(words::typographic(&c.text), false))
         .collect();
-    let left = d.facts.left_out.len();
-    if left > 0 {
-        oks.push(check(
-            format!(
-                "{} left out, said in the methods.",
-                words::plural(left, "person", "people")
-            ),
-            false,
-        ));
-    }
+    oks.extend(left::left_line(&outcome, "person", "people").map(|l| check(l, false)));
     let unit = outcome
         .spec
         .survival

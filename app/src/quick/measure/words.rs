@@ -4,7 +4,8 @@
 
 use sandhill_daemon::quick::paste::{Bound, Reason};
 use sandhill_proto::{
-    CompareAs, CompareSpec, CompareWith, GroupComparison, GroupTest, MeasureFacts, OneRowIs,
+    CompareAs, CompareSpec, CompareWith, GroupComparison, GroupTest, LeftOut, MeasureFacts,
+    OneRowIs,
 };
 
 use super::Outcome;
@@ -154,6 +155,82 @@ pub fn cell_name(grid: &Grid, pos: Pos) -> String {
         .cloned()
         .unwrap_or_default();
     format!("{}, {group}", grid.row_name(pos.row - 1))
+}
+
+/// A value left out by its names: "Exp 2, Vehicle"; a person, "Patient 3".
+pub fn value_name(l: &LeftOut) -> String {
+    let numbered = l.row.bytes().all(|b| b.is_ascii_digit());
+    let row = if numbered && (l.measure.is_some() || l.group.is_empty()) {
+        format!("Row {}", l.row)
+    } else {
+        l.row.clone()
+    };
+    [row.as_str(), &l.group, l.measure.as_deref().unwrap_or("")]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Why a result made before is out of date: the values it counted that are
+/// left out, and those it left out that are not.
+pub fn outdated(counted: &[String], over: &[String]) -> Option<String> {
+    // Values that share a name are named once.
+    let list = |values: &[String]| {
+        let mut names: Vec<(&String, usize)> = Vec::new();
+        for value in values {
+            match names.iter_mut().find(|(name, _)| *name == value) {
+                Some((_, n)) => *n += 1,
+                None => names.push((value, 1)),
+            }
+        }
+        let more = if names.len() > 3 {
+            names.split_off(2).len()
+        } else {
+            0
+        };
+        let mut said: Vec<String> = names
+            .into_iter()
+            .map(|(name, n)| match n {
+                1 => name.clone(),
+                n => format!("{name} ({n} values)"),
+            })
+            .collect();
+        if more > 0 {
+            said.push(format!("and {more} more"));
+        }
+        said.join("; ")
+    };
+    let is = |names: &[String]| if names.len() == 1 { "is" } else { "are" };
+    let what = match (counted, over) {
+        ([], []) => return None,
+        (counted, []) => format!("counted {}, which {} left out", list(counted), is(counted)),
+        ([], over) => format!(
+            "left out {}, which {} not left out here",
+            list(over),
+            is(over)
+        ),
+        (counted, over) => format!(
+            "counted {}, which {} left out, and left out {}",
+            list(counted),
+            is(counted),
+            list(over)
+        ),
+    };
+    Some(format!("The result made before {what}."))
+}
+
+/// A value left out by names that fit `fitting` values now, not one.
+pub fn unsettled(l: &LeftOut, fitting: usize) -> String {
+    let (now, counts) = match fitting {
+        0 => ("no value has that name now".to_string(), "it"),
+        n => (format!("{n} values have that name"), "them all"),
+    };
+    format!(
+        "{} was left out ({}), and {now}: a result counts {counts} until you answer.",
+        value_name(l),
+        l.reason
+    )
 }
 
 const MONTHS: [&str; 12] = [
@@ -356,6 +433,7 @@ pub fn waiting_footer(w: &Waiting) -> String {
         Waiting::Unnamed(col) => format!("Name the group over column {col}."),
         Waiting::SameName(name) => format!("Two groups are named {name}: give each its own name."),
         Waiting::OneGroup => "Compare Groups needs numbers in two groups or more.".into(),
+        Waiting::WhichX(_) => "Waiting for one answer: which column is X.".into(),
         Waiting::Marks(1) => "1 cell is not a number yet. Compare Groups waits for it.".into(),
         Waiting::Marks(n) => {
             format!("{n} cells are not numbers yet. Compare Groups waits for them.")

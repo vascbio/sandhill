@@ -11,8 +11,8 @@
 //! sends, what waits, and keeps What we know in step.
 
 use sandhill_proto::{
-    CompareAs, CompareFigure, CompareSpec, CompareWith, Inside, Known, LeftOut, MeasureFacts,
-    OneRowIs, QuickFrom, RepeatIs, TwoWay,
+    CompareAs, CompareFigure, CompareSpec, CompareWith, Inside, Known, MeasureFacts, OneRowIs,
+    QuickFrom, RepeatIs, TwoWay,
 };
 
 use super::grid::{Grid, Pos};
@@ -99,33 +99,8 @@ pub fn place(group: &str, repeat: &str) -> String {
     format!("{group} · {repeat}")
 }
 
-/// The left-out entry for a cell, if any.
-pub fn left_out<'a>(facts: &'a MeasureFacts, grid: &Grid, pos: Pos) -> Option<&'a LeftOut> {
-    let (g, rep) = columns(grid).get(pos.col.checked_sub(1)?)?.clone();
-    let row = grid.names.get(pos.row.checked_sub(1)?)?.trim().to_string();
-    let key = place(&g, &rep);
-    facts
-        .left_out
-        .iter()
-        .find(|l| l.row == row && l.group == key)
-}
-
-/// The left-out entry Leave Out… makes for a cell of the numbers.
-pub fn leave_out_at(grid: &Grid, pos: Pos, reason: String) -> Option<LeftOut> {
-    if pos.row < 2 || pos.col == 0 {
-        return None;
-    }
-    let (g, rep) = columns(grid).get(pos.col - 1)?.clone();
-    Some(LeftOut {
-        row: grid.names.get(pos.row - 1)?.trim().to_string(),
-        group: place(&g, &rep),
-        reason,
-        measure: None,
-    })
-}
-
 /// Each value the test reads: (row's level, column's level, repeat, value).
-pub fn values(grid: &Grid, facts: &MeasureFacts) -> Vec<(String, String, String, f64)> {
+pub fn values(grid: &Grid) -> Vec<(String, String, String, f64)> {
     let cols = columns(grid);
     let mut out = Vec::new();
     for r in 1..grid.rows() {
@@ -134,7 +109,7 @@ pub fn values(grid: &Grid, facts: &MeasureFacts) -> Vec<(String, String, String,
             continue;
         }
         for (c, (g, rep)) in cols.iter().enumerate() {
-            if g.is_empty() || left_out(facts, grid, Pos::new(r + 1, c + 1)).is_some() {
+            if g.is_empty() || grid.left_out(Pos::new(r + 1, c + 1)).is_some() {
                 continue;
             }
             if let Some(v) = grid.cells[r][c].number() {
@@ -146,10 +121,10 @@ pub fn values(grid: &Grid, facts: &MeasureFacts) -> Vec<(String, String, String,
 }
 
 /// Cells among the numbers that aren't numbers and aren't left out.
-pub fn open_marks(grid: &Grid, facts: &MeasureFacts) -> usize {
+pub fn open_marks(grid: &Grid) -> usize {
     grid.marks()
         .iter()
-        .filter(|(pos, _, _)| pos.row >= 2 && left_out(facts, grid, *pos).is_none())
+        .filter(|(pos, _, _)| pos.row >= 2 && grid.left_out(*pos).is_none())
         .count()
 }
 
@@ -166,7 +141,7 @@ pub fn repeat_is(facts: &MeasureFacts) -> Option<RepeatIs> {
 
 /// Why Compare Groups can't run yet on a table of two things varied.
 pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
-    let v = values(grid, facts);
+    let v = values(grid);
     if v.is_empty() {
         return Some(Waiting::Empty);
     }
@@ -174,7 +149,7 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
     if gs.len() < 2 {
         return Some(Waiting::OneGroup);
     }
-    let marks = open_marks(grid, facts);
+    let marks = open_marks(grid);
     if marks > 0 {
         return Some(Waiting::Marks(marks));
     }
@@ -232,7 +207,7 @@ pub fn compare_spec(
             .flatten(),
         compare_as: facts.compare_as,
         test: None,
-        left_out: facts.left_out.clone(),
+        left_out: super::kept::asked(facts, grid),
         values_name: facts.values_name.as_ref().map(|v| v.value.clone()),
         unit: facts.unit.clone().filter(|u| !u.is_empty()),
         options: facts.options.clone(),
@@ -339,7 +314,7 @@ pub fn follow(facts: &mut MeasureFacts, grid: &Grid) -> bool {
 /// What each repeat is, said for What we know and the question.
 pub fn repeat_words(answer: RepeatIs, t: &TwoWay, grid: &Grid) -> (&'static str, String) {
     let reps = repeats(grid);
-    let values = values(grid, &MeasureFacts::new(Vec::new(), true, true)).len();
+    let values = values(grid).len();
     match answer {
         RepeatIs::Sample => (
             "A separate culture each time, nothing shared",
@@ -424,7 +399,7 @@ PC-3\t197.7\t265.6\t164.7\t182.9\t270.2\t144.7\t166.7\t248.6\t147.4";
         let spec = compare_spec("tables/viable-cells.tsv", &f, &g, "0.1.0").unwrap();
         assert_eq!(spec.repeat_is, Some(RepeatIs::Experiment));
         assert_eq!(spec.rows, ["LNCaP", "PC-3"]);
-        assert_eq!(values(&g, &f).len(), 18);
+        assert_eq!(values(&g).len(), 18);
     }
 
     #[test]

@@ -7,6 +7,8 @@
 //! again by itself half a second after a number changes (Q1071).
 //!
 //! - `grid`: the table as typed, its undo list and its marks;
+//! - `moved`: which row and column is which after a paste;
+//! - `kept`: what is left out, between the table and What we know;
 //! - `guess`: what one row is and the control, guessed and marked;
 //! - `spec`: the card kept in step with the grid, whether Compare Groups
 //!   waits, and its request;
@@ -19,8 +21,10 @@
 pub mod counts;
 pub mod grid;
 pub mod guess;
+pub mod kept;
 pub mod live;
 pub mod made_up;
+pub mod moved;
 pub mod page;
 mod session;
 pub mod several;
@@ -46,6 +50,8 @@ pub fn running_words(facts: &sandhill_proto::MeasureFacts) -> &'static str {
 
 #[cfg(test)]
 mod explored_tests;
+#[cfg(test)]
+mod kept_tests;
 #[cfg(test)]
 mod tests;
 

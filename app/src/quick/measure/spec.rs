@@ -5,12 +5,12 @@
 use std::borrow::Cow;
 
 use sandhill_proto::{
-    AsGroups, CompareAs, CompareFigure, CompareSpec, CompareWith, GroupTest, Known, LeftOut,
-    MeasureFacts, NumbersAre, OneRowIs, QuickFrom,
+    AsGroups, CompareAs, CompareFigure, CompareSpec, CompareWith, GroupTest, Known, MeasureFacts,
+    NumbersAre, OneRowIs, QuickFrom,
 };
 
-use super::grid::Grid;
-use super::guess;
+use super::grid::{Grid, Pos};
+use super::{guess, kept};
 
 /// A table's stem as file names take it: `psa-elisa` for
 /// `tables/psa-elisa.tsv`, letters, digits, `-` and `_` only.
@@ -108,20 +108,6 @@ pub fn figure_label(facts: &MeasureFacts) -> String {
     )
 }
 
-/// The value left out at the grid's row `row` (from 0) in `group`, if one is.
-pub fn left_out<'a>(
-    facts: &'a MeasureFacts,
-    grid: &Grid,
-    row: usize,
-    group: &str,
-) -> Option<&'a LeftOut> {
-    let name = grid.row_name(row);
-    facts
-        .left_out
-        .iter()
-        .find(|l| l.row == name && l.group == group)
-}
-
 /// A group's column (from 0), its name, and its values with their rows
 /// (from 0).
 pub type GroupValues = (usize, String, Vec<(usize, f64)>);
@@ -134,17 +120,21 @@ pub struct Used {
 }
 
 impl Used {
+    /// A table picked as groups another way is read as such (Q1212).
     pub fn of(facts: &MeasureFacts, grid: &Grid) -> Used {
-        // A table picked as groups another way is read as such (Q1212).
-        let logic = groups_grid(facts, grid);
-        let grid = &*logic;
+        Used::side_by_side(&groups_grid(facts, grid))
+    }
+
+    /// Of a grid that has a column for each group, as [`groups_grid`] makes
+    /// it: made so once, it could look like another layout again.
+    fn side_by_side(grid: &Grid) -> Used {
         let groups = grid
             .named_groups()
             .into_iter()
             .filter(|(c, _)| grid.cells.iter().any(|row| !row[*c].is_empty()))
             .map(|(c, g)| {
                 let values = (0..grid.rows())
-                    .filter(|&r| left_out(facts, grid, r, &g).is_none())
+                    .filter(|&r| grid.left_out(Pos::new(r + 1, c + 1)).is_none())
                     .filter_map(|r| grid.cells[r][c].number().map(|v| (r, v)))
                     .collect();
                 (c, g, values)
@@ -226,6 +216,9 @@ pub enum Waiting {
     OneRow,
     /// Two things varied: what each repeat is has not been answered.
     EachRepeat,
+    /// X and Y, in a table that an older Sandhill wrote: X is the column
+    /// named here, or the rows' names (`kept::which_x`).
+    WhichX(kept::OrElse),
     /// X and Y: what each repeat (or well) is has not been answered.
     XyRepeat,
     /// X and Y, a line: rows that are repeats of one person can't be
@@ -324,6 +317,13 @@ pub fn groups_grid<'a>(facts: &MeasureFacts, grid: &'a Grid) -> Cow<'a, Grid> {
                 .iter()
                 .map(|&c| rows.iter().map(|&r| grid.cells[r][c].clone()).collect())
                 .collect();
+            for (i, &c) in cols.iter().enumerate() {
+                for (j, &r) in rows.iter().enumerate() {
+                    if let Some(why) = grid.left_out(Pos::new(r + 1, c + 1)) {
+                        out.leave_out(Pos::new(i + 1, j + 1), why.to_string());
+                    }
+                }
+            }
             Cow::Owned(out)
         }
         Turn::Times => {
@@ -334,10 +334,9 @@ pub fn groups_grid<'a>(facts: &MeasureFacts, grid: &'a Grid) -> Cow<'a, Grid> {
                 return Cow::Borrowed(grid);
             };
             let groups = super::survival::groups(grid, &shape);
-            let out_rows: Vec<String> = facts.left_out.iter().map(|l| l.row.clone()).collect();
             let mut columns: Vec<Vec<super::grid::Cell>> = vec![Vec::new(); groups.len()];
             for r in super::survival::data_rows(grid) {
-                if out_rows.contains(&super::survival::row_label(grid, &shape, r)) {
+                if grid.row_left_out(r) {
                     continue;
                 }
                 let g = super::survival::text(grid, gcol, r);
@@ -384,6 +383,9 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
     if numbers_asked(facts, grid) {
         return Some(Waiting::Numbers);
     }
+    if let Some(or_else) = kept::which_x(facts, grid) {
+        return Some(Waiting::WhichX(or_else));
+    }
     let grid = &*groups_grid(facts, grid);
     if facts.survival.is_some() {
         return super::survival::waiting(facts, grid);
@@ -409,7 +411,7 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
     if let Some(name) = grid.same_group_name() {
         return Some(Waiting::SameName(name));
     }
-    let used = Used::of(facts, grid);
+    let used = Used::side_by_side(grid);
     if used.groups.len() < 2 {
         return Some(Waiting::OneGroup);
     }
@@ -469,19 +471,19 @@ pub fn open_marks(facts: &MeasureFacts, grid: &Grid) -> usize {
         return 0;
     }
     if facts.xy.is_some() {
-        return super::xy::open_marks(grid, facts);
+        return super::xy::open_marks(grid);
     }
     if let Some(s) = &facts.several {
-        return super::several::open_marks(grid, s, facts);
+        return super::several::open_marks(grid, s);
     }
     if facts.two_way.is_some() {
-        return super::two_way::open_marks(grid, facts);
+        return super::two_way::open_marks(grid);
     }
     grid.marks()
         .iter()
         .filter(|(pos, _, _)| {
             let group = &grid.groups[pos.col - 1];
-            !group.is_empty() && left_out(facts, grid, pos.row - 1, group).is_none()
+            !group.is_empty() && grid.left_out(*pos).is_none()
         })
         .count()
 }
@@ -540,7 +542,7 @@ pub fn compare_spec(
     // Read another way as groups (Q1212): the engine turns the table, or
     // reads the times by their group's column, as the app does here.
     let how = turn(facts, grid);
-    let groups = Used::of(facts, &groups_grid(facts, grid)).names();
+    let groups = Used::of(facts, grid).names();
     let as_groups = match how {
         Turn::Columns => None,
         Turn::Rows => Some(AsGroups::Rows),
@@ -564,11 +566,9 @@ pub fn compare_spec(
         one_row_is = OneRowIs::Sample;
         test = None;
     }
-    let left_out = facts
-        .left_out
-        .iter()
-        .filter(|l| groups.contains(&l.group) || (how == Turn::Times && l.group.is_empty()))
-        .cloned()
+    let left_out = kept::asked(facts, grid)
+        .into_iter()
+        .filter(|l| groups.contains(&l.group) || how == Turn::Times)
         .collect();
     let stem = stem(file);
     Some(CompareSpec {
@@ -624,6 +624,7 @@ pub fn compare_spec(
 pub fn follow(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) -> bool {
     let start = facts.clone();
     follow_layout(facts, before, grid);
+    kept::follow(facts, before, grid);
     *facts != start
 }
 
@@ -752,7 +753,7 @@ fn follow_groups(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) -> bool {
             .filter(|k| k.from == QuickFrom::Told);
     }
     follow_renamed(facts, before, grid);
-    let used = Used::of(facts, grid).names();
+    let used = Used::side_by_side(grid).names();
     if facts.groups.value != used {
         facts.groups = Known::found(used.clone());
     }
@@ -790,6 +791,7 @@ pub fn follow_names(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) {
         let (b, g) = (groups_grid(facts, before), groups_grid(facts, grid));
         follow_renamed(facts, &b, &g);
     }
+    kept::follow(facts, before, grid);
 }
 
 /// The names that changed between `before` and `grid`, in the facts.
@@ -801,16 +803,6 @@ fn follow_renamed(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) {
             }
         }
     }
-    if before.names.len() == grid.names.len() {
-        for r in 0..grid.rows() {
-            let (old, new) = (before.row_name(r), grid.row_name(r));
-            if old != new {
-                for l in facts.left_out.iter_mut().filter(|l| l.row == old) {
-                    l.row = new.clone();
-                }
-            }
-        }
-    }
 }
 
 /// A group renamed from `old` to `new` in the facts that name it.
@@ -819,9 +811,6 @@ fn rename_group(facts: &mut MeasureFacts, old: &str, new: &str) {
         && c.value == old
     {
         c.value = new.to_string();
-    }
-    for l in facts.left_out.iter_mut().filter(|l| l.group == old) {
-        l.group = new.to_string();
     }
     for pair in &mut facts.pairs {
         for g in pair.iter_mut().filter(|g| g.as_str() == old) {
@@ -909,12 +898,8 @@ Exp 5\t4.4\t30.2\t10.1\r\n";
         grid.go(Pos::new(3, 3));
         grid.enter("n.d.");
         assert_eq!(waiting(&facts, &grid), Some(Waiting::Marks(1)));
-        facts.left_out.push(LeftOut {
-            row: "Exp 3".into(),
-            group: "R1881 + Enza".into(),
-            reason: "below what the kit measures".into(),
-            measure: None,
-        });
+        let why = "below what the kit measures".to_string();
+        assert!(kept::leave_out(&mut facts, &mut grid, Pos::new(3, 3), why));
         assert_eq!(waiting(&facts, &grid), None);
         let spec = compare_spec("tables/psa-elisa.tsv", &facts, &grid, "0.1.0").unwrap();
         assert_eq!(spec.left_out.len(), 1);
@@ -976,14 +961,9 @@ Exp 5\t4.4\t30.2\t10.1\r\n";
 
     #[test]
     fn a_renamed_group_takes_its_control_left_out_values_and_colours_along() {
-        let (mut facts, grid) = table();
+        let (mut facts, mut grid) = table();
         facts.control = Some(Known::told("Vehicle".into()));
-        facts.left_out.push(LeftOut {
-            row: "Exp 2".into(),
-            group: "Vehicle".into(),
-            reason: "a spill".into(),
-            measure: None,
-        });
+        kept::leave_out(&mut facts, &mut grid, Pos::new(2, 1), "a spill".into());
         facts
             .options
             .colours

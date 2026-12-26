@@ -1,0 +1,362 @@
+//! What is left out, in every kind of table that Explore has: left out as
+//! the button does it, asked of the engine, and opened again. The numbers
+//! are R's to judge: `crates/daemon/tests/left_out_r.rs` runs the same
+//! requests (`tests/fixtures/left-out.json`) beside plain R.
+
+use sandhill_proto::{
+    CompareSpec, CurveModel, Known, LeftOut, MeasureFacts, OneRowIs, RepeatIs, XyRepeat,
+};
+
+use super::grid::{Grid, Pos};
+use super::{kept, spec, xy};
+
+/// A table as it is typed, what the person says of it, and the cell that
+/// is left out. Made-up numbers.
+#[derive(Clone, Copy)]
+struct Case {
+    name: &'static str,
+    table: &'static str,
+    said: fn(&mut MeasureFacts),
+    out: Pos,
+}
+
+const PSA: &str = "\tVehicle\tR1881\nExp 1\t5.2\t39.0\nExp 2\t9.9\t17.8\nExp 3\t3.3\t30.3\nExp 4\t3.1\t22.9\nExp 5\t4.4\t30.2\n";
+const NO_ROWS: &str = "Vehicle\tR1881\n5.2\t39.0\n9.9\t17.8\n3.3\t30.3\n3.1\t22.9\n4.4\t30.2\n";
+const STANDARDS_NAMED: &str = "\tpg/mL\tWell 1\tWell 2\tWell 3\nStandard 1\t10\t0.11\t0.12\t0.10\nStandard 2\t20\t0.21\t0.20\t0.22\nStandard 3\t40\t0.41\t0.39\t0.42\nStandard 4\t80\t0.80\t0.83\t0.79\nDonor 1\t\t0.30\t0.70\t0.31\nDonor 2\t\t0.51\t0.49\t0.50\n";
+const WELLS: &str = "\tVehicle\tR1881\nExp 1\t5.2\t39.0\nExp 1\t9.9\t38.1\nExp 1\t5.0\t40.2\nExp 2\t2.3\t17.8\nExp 2\t2.6\t18.4\nExp 2\t2.1\t17.1\nExp 3\t3.3\t30.3\nExp 3\t3.1\t29.0\nExp 3\t3.6\t31.2\n";
+const TWO: &str = "Treatment\tVehicle\tVehicle\tVehicle\tR1881\tR1881\tR1881\nCell line\tA\tB\tC\tA\tB\tC\nLNCaP\t1.0\t1.2\t9.9\t2.1\t2.4\t2.2\nPC-3\t1.1\t1.0\t1.3\t1.2\t1.1\t1.4\n";
+const LINE: &str = "\tAge\tHbA1c\nPerson 1\t41\t5.1\nPerson 2\t52\t5.9\nPerson 3\t47\t9.9\nPerson 4\t63\t6.4\nPerson 5\t58\t6.0\nPerson 6\t35\t5.0\n";
+const DOSE: &str = "Dose\tExp 1\tExp 2\tExp 3\n1\t99\t97\t98\n3\t88\t85\t90\n10\t64\t9\t66\n30\t38\t35\t41\n100\t17\t15\t20\n300\t8\t7\t10\n";
+const SEVERAL: &str = "Experiment\tGroup\tIL-6\tTNF\nExp 1\tVehicle\t10.1\t4.0\nExp 1\tLPS\t25.2\t8.1\nExp 2\tVehicle\t99\t3.6\nExp 2\tLPS\t29.4\t9.0\nExp 3\tVehicle\t12.2\t4.4\nExp 3\tLPS\t24.0\t7.7\nExp 4\tVehicle\t11.0\t4.1\nExp 4\tLPS\t27.7\t8.8\n";
+const PEOPLE: &str = "\tWeeks\tRelapsed\tTreatment\nPatient 1\t6\t1\t6-MP\nPatient 2\t60\t0\t6-MP\nPatient 3\t10\t1\t6-MP\nPatient 4\t22\t0\t6-MP\nPatient 5\t16\t1\t6-MP\nPatient 6\t1\t1\tPlacebo\nPatient 7\t5\t1\tPlacebo\nPatient 8\t8\t1\tPlacebo\nPatient 9\t12\t0\tPlacebo\nPatient 10\t4\t1\tPlacebo\n";
+const NO_NAMES: &str = "Weeks\tRelapsed\tTreatment\n6\t1\t6-MP\n60\t0\t6-MP\n10\t1\t6-MP\n22\t0\t6-MP\n16\t1\t6-MP\n1\t1\tPlacebo\n5\t1\tPlacebo\n8\t1\tPlacebo\n12\t0\tPlacebo\n4\t1\tPlacebo\n";
+
+fn relapsed(m: &mut MeasureFacts) {
+    m.survival.as_mut().unwrap().event_value = Some(Known::told("1".into()));
+}
+
+fn cases() -> Vec<Case> {
+    vec![
+        Case {
+            name: "groups side by side",
+            table: PSA,
+            said: |m| m.one_row_is = Some(Known::told(OneRowIs::Sample)),
+            out: Pos::new(2, 1),
+        },
+        Case {
+            name: "rows without names",
+            table: NO_ROWS,
+            said: |m| m.one_row_is = Some(Known::told(OneRowIs::Sample)),
+            out: Pos::new(2, 1),
+        },
+        Case {
+            name: "wells that share a name",
+            table: WELLS,
+            said: |m| m.one_row_is = Some(Known::told(OneRowIs::Well)),
+            out: Pos::new(2, 1),
+        },
+        Case {
+            name: "two things varied",
+            table: TWO,
+            said: |m| {
+                m.two_way.as_mut().unwrap().repeat_is = Some(Known::told(RepeatIs::Sample));
+            },
+            out: Pos::new(2, 3),
+        },
+        Case {
+            name: "two measures, a line",
+            table: LINE,
+            said: |m| m.one_row_is = Some(Known::told(OneRowIs::Sample)),
+            out: Pos::new(3, 2),
+        },
+        Case {
+            name: "a standard curve",
+            table: STANDARDS_NAMED,
+            said: |m| {
+                let x = m.xy.as_mut().unwrap();
+                x.repeat_is = Some(Known::told(XyRepeat::Wells));
+                x.curve = Some(Known::told(CurveModel::StandardLine));
+            },
+            out: Pos::new(5, 3),
+        },
+        Case {
+            name: "a curve, X in the first column",
+            table: DOSE,
+            said: |m| {
+                let x = m.xy.as_mut().unwrap();
+                x.repeat_is = Some(Known::told(XyRepeat::Experiment));
+                x.curve = Some(Known::told(CurveModel::LineLog));
+                x.combine = Some("one".into());
+            },
+            out: Pos::new(3, 3),
+        },
+        Case {
+            name: "rows of doses read as groups",
+            table: DOSE,
+            said: |m| {
+                m.groups_picked = true;
+                m.one_row_is = Some(Known::told(OneRowIs::Sample));
+                m.control = Some(Known::told("1".into()));
+            },
+            out: Pos::new(3, 3),
+        },
+        Case {
+            name: "several measures",
+            table: SEVERAL,
+            said: |m| m.one_row_is = Some(Known::told(OneRowIs::Sample)),
+            out: Pos::new(3, 2),
+        },
+        Case {
+            name: "time to an event",
+            table: PEOPLE,
+            said: relapsed,
+            out: Pos::new(2, 1),
+        },
+        Case {
+            name: "time to an event, people without names",
+            table: NO_NAMES,
+            said: relapsed,
+            out: Pos::new(2, 1),
+        },
+        Case {
+            name: "times read as groups",
+            table: PEOPLE,
+            said: |m| m.groups_picked = true,
+            out: Pos::new(2, 1),
+        },
+    ]
+}
+
+/// The case's table typed in Sandhill, with what the person said of it.
+fn typed(case: &Case) -> (MeasureFacts, Grid) {
+    let empty = Grid::new(3, 5);
+    let mut grid = empty.clone();
+    assert!(grid.paste(case.table), "{}", case.name);
+    let mut facts = MeasureFacts::new(Vec::new(), true, true);
+    if case.name.starts_with("two measures") {
+        facts.xy = Some(xy::picked());
+    }
+    spec::follow(&mut facts, &empty, &grid);
+    (case.said)(&mut facts);
+    let before = grid.clone();
+    spec::follow(&mut facts, &before, &grid);
+    (facts, grid)
+}
+
+/// The same, with the case's value left out by the button.
+fn left_out(case: &Case) -> (MeasureFacts, Grid) {
+    let (mut facts, mut grid) = typed(case);
+    let before = grid.clone();
+    let done = kept::leave_out(&mut facts, &mut grid, case.out, "a spill".into());
+    assert!(done, "{}: the button leaves nothing out", case.name);
+    spec::follow(&mut facts, &before, &grid);
+    (facts, grid)
+}
+
+fn request(name: &str, facts: &MeasureFacts, grid: &Grid) -> CompareSpec {
+    spec::compare_spec("tables/table-1.tsv", facts, grid, "0.1.0")
+        .unwrap_or_else(|| panic!("{name}: waits for {:?}", spec::waiting(facts, grid)))
+}
+
+/// The table as the session keeps it, closed and opened again.
+fn opened_again(facts: &MeasureFacts, grid: &Grid) -> (MeasureFacts, Grid) {
+    let card = serde_json::to_string(facts).unwrap();
+    let mut facts = serde_json::from_str(&card).unwrap();
+    let mut grid = Grid::from_tsv(&grid.tsv());
+    kept::open(&mut facts, &mut grid);
+    (facts, grid)
+}
+
+/// The requests that R is asked in the daemon's test are those that the
+/// table's page sends, for every kind of table; and opened again, the
+/// table sends the same.
+#[test]
+fn what_is_left_out_is_asked_by_its_place_and_kept_when_opened_again() {
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/fixtures/left-out.json"
+    );
+    let fixture: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(fixture).unwrap()).unwrap();
+    let mut wrong = Vec::new();
+    for case in cases() {
+        let (facts, grid) = left_out(&case);
+        let asked = request(case.name, &facts, &grid);
+        let said = serde_json::json!({
+            "name": case.name,
+            "table": grid.tsv(),
+            "spec": asked,
+        });
+        let kept = fixture.iter().find(|f| f["name"] == case.name);
+        let same = |k: &str| kept.is_some_and(|f| f[k] == said[k]);
+        if !same("table") || !same("spec") {
+            wrong.push(said);
+        }
+        let (facts, grid) = opened_again(&facts, &grid);
+        let again = request(case.name, &facts, &grid);
+        assert_eq!(again, asked, "{}: opened again", case.name);
+        assert!(kept::unsettled(&facts).is_empty() && facts.outdated.is_none());
+    }
+    assert!(
+        wrong.is_empty(),
+        "not what tests/fixtures/left-out.json has:\n{}",
+        serde_json::to_string(&wrong).unwrap()
+    );
+}
+
+/// What an older Sandhill kept of a table: names alone, as the button gave
+/// them whatever the table was, and nothing of the rows without a name.
+fn by_names(case: &Case) -> (MeasureFacts, String) {
+    let (mut facts, grid) = typed(case);
+    facts.unnamed = None;
+    let row = grid.row_name(case.out.row - 1);
+    facts.left_out = vec![LeftOut {
+        row: match () {
+            () if facts.several.is_some() => case.out.row.to_string(),
+            () if facts.survival.is_some() && grid.names[1].is_empty() => "Row 2".into(),
+            () => row,
+        },
+        group: match () {
+            () if facts.several.is_some() => "Vehicle".into(),
+            () if facts.survival.is_some() => String::new(),
+            () => grid.groups[case.out.col - 1].clone(),
+        },
+        reason: "a spill".into(),
+        measure: facts.several.is_some().then(|| "IL-6".into()),
+        at: None,
+    }];
+    (facts, grid.tsv())
+}
+
+/// The same with the result that the older Sandhill had made of it, as it
+/// was typed or once it was `opened` again: a row without a name had its
+/// number for a name then.
+fn drawn_by_names(case: &Case, opened: bool) -> (MeasureFacts, String) {
+    let (mut facts, file) = by_names(case);
+    let (mut now, mut grid) = typed(case);
+    if opened {
+        grid = Grid::from_tsv(&file);
+        spec::follow(&mut now, &Grid::new(0, 0), &grid);
+    }
+    if spec::waiting(&now, &grid).is_some() {
+        now = facts.clone();
+        now.left_out.clear();
+    }
+    let mut drawn = request(case.name, &now, &grid);
+    drawn.left_out = facts.left_out.clone();
+    facts.drawn = Some(Box::new(drawn));
+    (facts, file)
+}
+
+/// An older result that used other values than those left out says so, and
+/// one that used the same says nothing.
+#[test]
+fn an_older_result_that_used_other_values_is_out_of_date() {
+    let counted = |name: &str| {
+        Some(format!(
+            "The result made before counted {name}, which is left out."
+        ))
+    };
+    for (case, opened) in cases().into_iter().flat_map(|c| [(c, false), (c, true)]) {
+        let (mut facts, file) = drawn_by_names(&case, opened);
+        let mut grid = Grid::from_tsv(&file);
+        kept::open(&mut facts, &mut grid);
+        let expected = match (case.name, opened) {
+            ("wells that share a name", _) => Some(
+                "The result made before left out Exp 1, Vehicle (3 values), \
+                 which are not left out here."
+                    .to_string(),
+            ),
+            ("two measures, a line", _) => counted("Person 3, Y · HbA1c"),
+            ("a curve, X in the first column", false) => counted("10, Y · Exp 2"),
+            ("a curve, X in the first column", true) => {
+                Some("The result made before took the rows’ numbers as X.".to_string())
+            }
+            ("time to an event, people without names", true) => counted("Row 2"),
+            ("rows of doses read as groups", _) => counted("Exp 2, 10"),
+            ("times read as groups", _) => counted("Patient 2"),
+            ("a standard curve", _) => counted("Donor 1, Y · Well 2"),
+            _ => None,
+        };
+        assert_eq!(facts.outdated, expected, "{}, opened: {opened}", case.name);
+    }
+}
+
+/// An older table whose rows had no names, opened and changed again there:
+/// it may have taken the rows' numbers as X. Nobody can tell from the
+/// file, so the page asks.
+#[test]
+fn an_older_table_whose_x_became_the_rows_numbers_is_asked_about() {
+    let asked = [
+        ("rows without names", kept::OrElse::NoX),
+        (
+            "a curve, X in the first column",
+            kept::OrElse::FirstColumn("Dose".into()),
+        ),
+    ];
+    for (name, or_else) in asked {
+        let case = cases().into_iter().find(|c| c.name == name).unwrap();
+        let (mut facts, file) = by_names(&case);
+        facts.left_out.clear();
+        // As the older Sandhill opened it again: the numbers are the names.
+        let grid = Grid::from_tsv(&file);
+        facts.unnamed = Some(Vec::new());
+        spec::follow(&mut facts, &Grid::new(0, 0), &grid);
+        let x = facts.xy.as_mut().unwrap();
+        assert!(x.x_in_names, "{name}");
+        x.repeat_is = Some(Known::told(XyRepeat::Experiment));
+        x.curve = Some(Known::told(CurveModel::LineLog));
+        facts.drawn = Some(Box::new(request(name, &facts, &grid)));
+        facts.unnamed = None;
+        for names_are_x in [true, false] {
+            let (mut facts, mut grid) = (facts.clone(), grid.clone());
+            kept::open(&mut facts, &mut grid);
+            let waits = Some(spec::Waiting::WhichX(or_else.clone()));
+            assert_eq!(spec::waiting(&facts, &grid), waits);
+            let before = grid.clone();
+            kept::answer_x(&mut facts, &mut grid, names_are_x);
+            spec::follow(&mut facts, &before, &grid);
+            // Said once, and kept.
+            let (again, opened) = opened_again(&facts, &grid);
+            for (facts, grid) in [(&facts, &grid), (&again, &opened)] {
+                assert_eq!(kept::which_x(facts, grid), None);
+                let x = facts.xy.as_ref().map(|x| x.x_in_names);
+                let expected = match (names_are_x, &or_else) {
+                    (true, _) => Some(true),
+                    (false, kept::OrElse::FirstColumn(_)) => Some(false),
+                    (false, kept::OrElse::NoX) => None,
+                };
+                assert_eq!(x, expected, "{name}");
+                assert_eq!(facts.outdated.is_some(), !names_are_x);
+            }
+        }
+    }
+}
+
+#[test]
+fn an_older_table_leaves_out_what_its_names_fit_and_says_what_they_do_not() {
+    for case in cases() {
+        let (mut facts, file) = by_names(&case);
+        let mut grid = Grid::from_tsv(&file);
+        kept::open(&mut facts, &mut grid);
+        let waiting: Vec<LeftOut> = kept::unsettled(&facts)
+            .into_iter()
+            .map(|(_, l)| l.clone())
+            .collect();
+        // Three wells, or three repeats, have the names that it kept.
+        let several = [("wells that share a name", 3), ("two things varied", 3)];
+        match several.iter().find(|(name, _)| *name == case.name) {
+            Some((_, fitting)) => {
+                assert_eq!(waiting.len(), 1, "{}", case.name);
+                assert_eq!(kept::fitting(&waiting[0], &facts, &grid), *fitting);
+                assert!(kept::asked(&facts, &grid).is_empty(), "{}", case.name);
+            }
+            None => {
+                assert_eq!(waiting, [], "{}", case.name);
+                let (new, _) = left_out(&case);
+                assert_eq!(facts.left_out, new.left_out, "{}", case.name);
+                assert_eq!(kept::asked(&facts, &grid).len(), 1, "{}", case.name);
+            }
+        }
+    }
+}

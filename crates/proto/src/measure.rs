@@ -139,8 +139,9 @@ pub struct TwoWay {
 }
 
 /// A value left out of the test, with the person's reason (never by
-/// Sandhill itself).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Sandhill itself). It is the value at `at`; the names say which it is
+/// to a reader.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct LeftOut {
     /// The row's name as the table gives it (or its number). In a table
     /// of several measures, its line in the file, from 1.
@@ -150,6 +151,24 @@ pub struct LeftOut {
     /// In a table of several measures, the measure (the column).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub measure: Option<String>,
+    /// Where the value is in the table's file. None in what Sandhill
+    /// wrote before 26 December 2026: names only, which may fit
+    /// several values or none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<CellPlace>,
+}
+
+/// A value's place in its table's file, and what it holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct CellPlace {
+    /// Of the lines that hold anything, from 1 after the header.
+    pub line: usize,
+    /// From 0, the rows' names. The time's, for a person left out whole.
+    pub column: usize,
+    /// The value as the file has it: another there means that the file
+    /// was changed outside Sandhill.
+    #[serde(default)]
+    pub text: String,
 }
 
 /// A figure's options (Options…, section 4): what is drawn over the
@@ -342,8 +361,21 @@ pub struct MeasureFacts {
     /// A test chosen in Change…; none: the design's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub test: Option<GroupTest>,
+    /// What is left out. One without its place (`at`) was left out by
+    /// names that fit no value now, or several: the result counts it, and
+    /// the page says so until the person has answered.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<LeftOut>,
+    /// The lines of a typed table's file, from 1 after the header, whose
+    /// row has no name: the file has the row's number there. None in what
+    /// Sandhill wrote before 26 December 2026.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unnamed: Option<Vec<usize>>,
+    /// Why the result made before is out of date, in one line: it used
+    /// values that are left out, or left out others. It stays as it is
+    /// until the person has it worked out again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outdated: Option<String>,
     #[serde(default)]
     pub options: GroupFigureOptions,
     /// Typed in Sandhill (`tables/<name>.tsv` in the session): it can be
@@ -402,6 +434,8 @@ impl MeasureFacts {
             compare_as: CompareAs::Differences,
             test: None,
             left_out: Vec::new(),
+            unnamed: Some(Vec::new()),
+            outdated: None,
             options: GroupFigureOptions::default(),
             typed,
             groups_picked: false,

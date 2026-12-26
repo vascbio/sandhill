@@ -788,8 +788,57 @@ sandhill_compare <- local({
     t
   }
 
+  # Each row's line in the file: of the lines that hold anything, from 1
+  # after the header (none for one that doesn't).
+  lines_of <- function(t) {
+    filled <- Reduce(`|`, lapply(t, function(x) nzchar(trimws(x))), logical(nrow(t)))
+    ifelse(filled, cumsum(filled), NA_integer_)
+  }
+
+  # The rows' names, a row without one going by its number.
+  row_names_of <- function(names_col) {
+    names_col <- trimws(names_col)
+    ifelse(nzchar(names_col), names_col, as.character(seq_along(names_col)))
+  }
+
+  # Marks the values left out, then drops the empty cells (a person's
+  # `whole_row` goes by its line alone, and stays). `long` holds every cell
+  # read, with its place in the file (`.line`, `.column` from 0) and its
+  # text (`.text`). A value goes by its place when the request gives one
+  # (`at`), since names may repeat; an older request's goes by its names
+  # (`named`). One that is not where the request has it stops the test: it
+  # is never counted without a word.
+  leave_out <- function(long, s, named, whole_row = FALSE) {
+    long$used <- TRUE
+    long$reason <- ""
+    # The text beside a place is as Sandhill's page writes it: "4.2" for a
+    # file's "4,2" or "4.2%", which R reads as no number.
+    number <- function(x) suppressWarnings(as.numeric(x))
+    digits <- function(x) gsub("[^0-9]", "", x)
+    same <- function(a, b) a == b | (number(a) == number(b)) %in% TRUE |
+      (is.na(number(a)) & nzchar(digits(b)) & digits(a) == digits(b))
+    for (o in s$left_out) {
+      place <- o$at
+      hit <- if (is.null(place)) named(long, o) else long$.line == as.integer(place$line)
+      if (!is.null(place) && !whole_row) hit <- hit & long$.column == as.integer(place$column) & nzchar(long$.text)
+      hit <- hit %in% TRUE
+      text <- trimws(place$text %||% "")
+      gone <- !any(hit) || (nzchar(text) && !all(same(long$.text[hit], text)))
+      if (gone) stop(sprintf(paste("%s was left out, and the table has changed since: that value is not where it was.",
+                                   "Leave it out again in the table as it is now."),
+                             paste(Filter(nzchar, c(o$row %||% "", o$group %||% "", o$measure %||% "")), collapse = ", ")))
+      long$used[hit] <- FALSE
+      long$reason[hit] <- o$reason %||% ""
+    }
+    if (!whole_row) long <- long[nzchar(long$.text), , drop = FALSE]
+    rownames(long) <- NULL
+    long
+  }
+  read_cells_done <- function(long) long[, setdiff(names(long), c(".line", ".column", ".text")), drop = FALSE]
+
   read_table <- function(s) {
     t <- read_cells(s)
+    lines <- lines_of(t)
     as <- s$as_groups
     # Time to an event picked as groups (Q1212): one time a row, by its
     # group's column.
@@ -812,63 +861,61 @@ sandhill_compare <- local({
                               stringsAsFactors = FALSE, col.names = first[keep], check.names = FALSE)
       t <- cbind(data.frame(name = names(body), stringsAsFactors = FALSE), turned)
       s$row_names <- TRUE
+      # A group is a line of the file, a sample one of its columns.
+      group_lines <- lines[keep]
+      line_at <- function(j) group_lines[j - 1L]
+      column_at <- function(j) xi - 1L + seq_along(body)
+    } else {
+      line_at <- function(j) lines
+      column_at <- function(j) j - 1L
     }
-    names_col <- if (isTRUE(s$row_names)) t[[1L]] else as.character(seq_len(nrow(t)))
+    names_col <- if (isTRUE(s$row_names)) row_names_of(t[[1L]]) else as.character(seq_len(nrow(t)))
     groups <- unlist(s$groups) %||% (if (isTRUE(s$row_names)) names(t)[-1L] else names(t))
     missing <- setdiff(groups, names(t))
     if (length(missing)) stop(sprintf("The table has no column %s.", paste(missing, collapse = ", ")))
     # A cell left out with a reason may hold text ("n.d."): it is kept,
     # marked unused, and never read as a number (Q1101).
-    out_rows <- function(g) unlist(lapply(s$left_out, function(o) if (identical(o$group, g)) o$row))
     long <- do.call(rbind, lapply(groups, function(g) {
       cells <- trimws(t[[g]])
-      keep <- nzchar(cells)
-      value <- suppressWarnings(as.numeric(cells[keep]))
-      bad <- which(!is.finite(value) & !(names_col[keep] %in% out_rows(g)))
-      if (length(bad)) stop(sprintf("%s, %s: “%s” is not a number. Type a number, or leave it out with a reason.",
-                                    names_col[keep][bad[1L]], g, cells[keep][bad[1L]]))
-      data.frame(row = names_col[keep], group = rep(g, sum(keep)), value = value, stringsAsFactors = FALSE)
+      j <- match(g, names(t))
+      data.frame(row = names_col, group = rep(g, length(cells)), value = suppressWarnings(as.numeric(cells)),
+                 .line = line_at(j), .column = column_at(j), .text = cells, stringsAsFactors = FALSE)
     }))
-    long$used <- TRUE
-    long$reason <- ""
-    for (out in s$left_out) {
-      at <- long$row == out$row & long$group == out$group
-      long$used[at] <- FALSE
-      long$reason[at] <- out$reason %||% ""
-    }
-    long
+    s$left_out <- Filter(function(o) (o$group %||% "") %in% groups, s$left_out)
+    long <- leave_out(long, s, function(long, o) long$row == o$row & long$group == o$group)
+    bad <- which(long$used & !is.finite(long$value))
+    if (length(bad)) stop(sprintf("%s, %s: “%s” is not a number. Type a number, or leave it out with a reason.",
+                                  long$row[bad[1L]], long$group[bad[1L]], long$.text[bad[1L]]))
+    read_cells_done(long)
   }
 
   read_times <- function(t, s, tm) {
     missing <- setdiff(c(tm$value, tm$group), names(t))
     if (length(missing)) stop(sprintf("The table has no column %s.", paste(missing, collapse = ", ")))
-    names_col <- if (isTRUE(s$row_names)) trimws(t[[1L]]) else as.character(seq_len(nrow(t)))
-    group <- trimws(t[[tm$group]])
     cells <- trimws(t[[tm$value]])
-    keep <- nzchar(cells) & nzchar(group)
-    value <- suppressWarnings(as.numeric(cells))
-    out_rows <- unlist(lapply(s$left_out, function(o) o$row))
-    bad <- which(keep & !is.finite(value) & !(names_col %in% out_rows))
+    long <- data.frame(row = if (isTRUE(s$row_names)) row_names_of(t[[1L]]) else as.character(seq_len(nrow(t))),
+                       group = trimws(t[[tm$group]]), value = suppressWarnings(as.numeric(cells)),
+                       event = if (!is.null(tm$event) && tm$event %in% names(t)) trimws(t[[tm$event]]) else rep(NA_character_, nrow(t)),
+                       .line = lines_of(t), .column = match(tm$value, names(t)) - 1L, .text = cells, stringsAsFactors = FALSE)
+    # A person is left out whole: their row.
+    long <- leave_out(long, s, function(long, o) long$row == o$row, whole_row = TRUE)
+    long <- long[nzchar(long$.text) & nzchar(long$group), , drop = FALSE]
+    bad <- which(long$used & !is.finite(long$value))
     if (length(bad)) stop(sprintf("%s, %s: “%s” is not a number. Type a number, or leave it out with a reason.",
-                                  names_col[bad[1L]], tm$value, cells[bad[1L]]))
-    long <- data.frame(row = names_col[keep], group = group[keep], value = value[keep], stringsAsFactors = FALSE)
-    long$used <- is.finite(long$value)
-    long$reason <- ""
-    for (out in s$left_out) {
-      at <- long$row == out$row
-      long$used[at] <- FALSE
-      long$reason[at] <- out$reason %||% ""
-    }
+                                  long$row[bad[1L]], tm$value, long$.text[bad[1L]]))
     # Who was still followed when last seen: the event column's other values.
-    ev <- if (!is.null(tm$event) && tm$event %in% names(t)) trimws(t[[tm$event]])[keep] else NULL
-    attr(long, "followed") <- if (is.null(ev)) 0L else sum(long$used & ev != (tm$event_value %||% "1"))
+    followed <- sum(long$used & long$event != (tm$event_value %||% "1"), na.rm = TRUE)
+    long <- read_cells_done(long)
+    long$event <- NULL
+    attr(long, "followed") <- followed
     long
   }
 
   # A table of several measures (Q1129): a column naming the group, one
   # naming the experiment (or none) and a column for each measure, made
-  # one row per value. A value left out is keyed by its line in the file
-  # and its measure; a cell that isn't a number stops the test (Q1101).
+  # one row per value. A value left out goes by its place, or an older
+  # request's by its line in the file and its measure; a cell that isn't a
+  # number stops the test (Q1101).
   read_measures <- function(s) {
     t <- read_cells(s)
     gcol <- s$group_column
@@ -879,29 +926,23 @@ sandhill_compare <- local({
     group <- trimws(t[[gcol]])
     block <- if (!is.null(bcol)) trimws(t[[bcol]]) else NULL
     line <- seq_len(nrow(t))
-    out_key <- vapply(s$left_out, function(o) paste(o$row, o$measure %||% "", sep = "\r"), "")
+    lines <- lines_of(t)
     long <- do.call(rbind, lapply(measures, function(m) {
       cells <- trimws(t[[m]])
-      keep <- nzchar(cells) & nzchar(group)
-      value <- suppressWarnings(as.numeric(cells))
-      key <- paste(line, m, sep = "\r")
-      bad <- which(keep & !is.finite(value) & !(key %in% out_key))
-      if (length(bad)) {
-        i <- bad[1L]
-        stop(sprintf("%s, %s, %s: “%s” is not a number. Type a number, or leave it out with a reason.",
-                     if (!is.null(block)) block[i] else paste("Row", line[i]), group[i], m, cells[i]))
-      }
-      data.frame(line = line[keep], row = if (!is.null(block)) block[keep] else as.character(line[keep]),
-                 group = group[keep], value = value[keep], measure = rep(m, sum(keep)), stringsAsFactors = FALSE)
+      data.frame(line = line, row = if (!is.null(block)) block else as.character(line), group = group,
+                 value = suppressWarnings(as.numeric(cells)), measure = rep(m, nrow(t)),
+                 .line = lines, .column = match(m, names(t)) - 1L, .text = cells, stringsAsFactors = FALSE)
     }))
-    long$used <- is.finite(long$value)
-    long$reason <- ""
-    for (out in s$left_out) {
-      at <- long$line == as.integer(out$row) & long$measure == (out$measure %||% "")
-      long$used[at] <- FALSE
-      long$reason[at] <- out$reason %||% ""
+    long <- leave_out(long, s, function(long, o) long$line == suppressWarnings(as.integer(o$row)) & long$measure == (o$measure %||% ""))
+    long <- long[nzchar(long$group), , drop = FALSE]
+    bad <- which(long$used & !is.finite(long$value))
+    if (length(bad)) {
+      b <- long[bad[1L], ]
+      stop(sprintf("%s, %s, %s: “%s” is not a number. Type a number, or leave it out with a reason.",
+                   if (!is.null(block)) b$row else paste("Row", b$line), b$group, b$measure, b$.text))
     }
-    long
+    rownames(long) <- NULL
+    read_cells_done(long)
   }
 
   # Across several measures: Holm's, or Benjamini and Hochberg's from ten
@@ -1300,27 +1341,20 @@ sandhill_compare <- local({
     for (j in seq_along(groups)) if (!nzchar(groups[j]) && j > 1L) groups[j] <- groups[j - 1L]
     reps <- if (nrow(t)) trimws(as.character(unlist(t[1L, -1L]))) else character()
     body <- t[-1L, , drop = FALSE]
-    names_col <- trimws(body[[1L]])
-    out_key <- vapply(s$left_out, function(o) paste(o$row, o$group, sep = "\r"), "")
+    lines <- lines_of(t)[-1L]
     long <- do.call(rbind, lapply(seq_along(groups), function(j) {
       cells <- trimws(body[[j + 1L]])
-      keep <- nzchar(cells) & nzchar(names_col)
-      value <- suppressWarnings(as.numeric(cells))
-      place <- paste(groups[j], reps[j], sep = " · ")
-      bad <- which(keep & !is.finite(value) & !(paste(names_col, place, sep = "\r") %in% out_key))
-      if (length(bad)) stop(sprintf("%s, %s: “%s” is not a number. Type a number, or leave it out with a reason.",
-                                    names_col[bad[1L]], place, cells[bad[1L]]))
-      data.frame(row = names_col[keep], group = rep(groups[j], sum(keep)), rep = rep(reps[j], sum(keep)),
-                 value = value[keep], stringsAsFactors = FALSE)
+      data.frame(row = trimws(body[[1L]]), group = rep(groups[j], nrow(body)), rep = rep(reps[j], nrow(body)),
+                 value = suppressWarnings(as.numeric(cells)), .line = lines, .column = rep(j, nrow(body)), .text = cells,
+                 stringsAsFactors = FALSE)
     }))
-    long$used <- is.finite(long$value)
-    long$reason <- ""
-    for (o in s$left_out) {
-      at <- long$row == o$row & paste(long$group, long$rep, sep = " · ") == o$group
-      long$used[at] <- FALSE
-      long$reason[at] <- o$reason %||% ""
-    }
-    long
+    long <- leave_out(long, s, function(long, o) long$row == o$row & paste(long$group, long$rep, sep = " · ") == o$group)
+    long <- long[nzchar(long$row), , drop = FALSE]
+    bad <- which(long$used & !is.finite(long$value))
+    if (length(bad)) stop(sprintf("%s, %s · %s: “%s” is not a number. Type a number, or leave it out with a reason.",
+                                  long$row[bad[1L]], long$group[bad[1L]], long$rep[bad[1L]], long$.text[bad[1L]]))
+    rownames(long) <- NULL
+    read_cells_done(long)
   }
 
   two_way_words <- function(s) {
@@ -1554,7 +1588,8 @@ sandhill_compare <- local({
          methods = methods(s, res, long, k, ratios, versions), figures = figures, versions = as.list(versions))
   }
 
-  list(run = run, figure = figure, draw = draw, kept = kept, pval = pval, sentences = sentences, pword = pword, read_cells = read_cells)
+  list(run = run, figure = figure, draw = draw, kept = kept, pval = pval, sentences = sentences, pword = pword, read_cells = read_cells,
+       lines_of = lines_of, row_names_of = row_names_of, leave_out = leave_out, read_cells_done = read_cells_done)
 })
 
 # X and Y (phase 3 of docs/design/stats-graphs-plan.md, Q1173–Q1180): a
@@ -1734,34 +1769,29 @@ sandhill_xy <- local({
     xcol <- as.integer(xy$x_column %||% 0L) + 1L
     ncol <- if (is.null(xy$names_column)) NULL else as.integer(xy$names_column) + 1L
     xs_text <- trimws(body[[xcol]])
-    names_col <- if (is.null(ncol)) xs_text else trimws(body[[ncol]])
+    names_col <- if (is.null(ncol)) xs_text else sandhill_compare$row_names_of(body[[ncol]])
+    lines <- sandhill_compare$lines_of(t)
+    if (head2) lines <- lines[-1L]
     x <- suppressWarnings(as.numeric(xs_text))
     bad <- which(nzchar(xs_text) & !is.finite(x))
     if (length(bad)) stop(sprintf("Row %d: X “%s” is not a number.", bad[1L], xs_text[bad[1L]]))
-    out_key <- vapply(s$left_out, function(o) paste(o$row, o$group, sep = "\r"), "")
     long <- do.call(rbind, lapply(xy$series, function(se) {
       cols <- as.integer(unlist(se$columns)) + 1L
       reps <- unlist(se$reps) %||% names(t)[cols]
       do.call(rbind, lapply(seq_along(cols), function(j) {
         cells <- trimws(body[[cols[j]]])
-        keep <- nzchar(cells) & (nzchar(names_col) | nzchar(xs_text))
-        value <- suppressWarnings(as.numeric(cells))
-        place <- paste(se$name, reps[j], sep = " · ")
-        bad <- which(keep & !is.finite(value) & !(paste(names_col, place, sep = "\r") %in% out_key))
-        if (length(bad)) stop(sprintf("%s, %s: “%s” is not a number. Type a number, or leave it out with a reason.",
-                                      names_col[bad[1L]], place, cells[bad[1L]]))
-        data.frame(row = names_col[keep], x = x[keep], series = rep(se$name, sum(keep)), rep = rep(reps[j], sum(keep)),
-                   value = value[keep], stringsAsFactors = FALSE)
+        data.frame(row = names_col, x = x, series = rep(se$name, nrow(body)), rep = rep(reps[j], nrow(body)),
+                   value = suppressWarnings(as.numeric(cells)), .line = lines, .column = rep(cols[j] - 1L, nrow(body)), .text = cells,
+                   stringsAsFactors = FALSE)
       }))
     }))
-    long$used <- is.finite(long$value)
-    long$reason <- ""
-    for (o in s$left_out) {
-      at <- long$row == o$row & paste(long$series, long$rep, sep = " · ") == o$group
-      long$used[at] <- FALSE
-      long$reason[at] <- o$reason %||% ""
-    }
-    long
+    long <- sandhill_compare$leave_out(long, s, function(long, o) long$row == o$row & paste(long$series, long$rep, sep = " · ") == o$group)
+    long <- long[nzchar(long$row) | is.finite(long$x), , drop = FALSE]
+    bad <- which(long$used & !is.finite(long$value))
+    if (length(bad)) stop(sprintf("%s, %s · %s: “%s” is not a number. Type a number, or leave it out with a reason.",
+                                  long$row[bad[1L]], long$series[bad[1L]], long$rep[bad[1L]], long$.text[bad[1L]]))
+    rownames(long) <- NULL
+    sandhill_compare$read_cells_done(long)
   }
 
   # ---- Curves for each series ---------------------------------------------
@@ -2341,6 +2371,7 @@ sandhill_survival <- local({
     tcol <- col(sv$time_column %||% 0L)
     ncol <- col(sv$names_column)
     names_all <- if (is.null(ncol)) paste("Row", seq_len(nrow(t))) else trimws(t[[ncol]])
+    lines <- sandhill_compare$lines_of(t)
     if (identical(sv$layout, "prism")) {
       # The groups' columns: those named in the request, else every other.
       named <- unlist(sv[["groups"]])
@@ -2350,7 +2381,7 @@ sandhill_survival <- local({
         cells <- trimws(t[[j]])
         keep <- nzchar(cells)
         data.frame(row = names_all[keep], time_text = trimws(t[[tcol]])[keep], event_text = cells[keep],
-                   group = rep(names(t)[j], sum(keep)), stratum = rep("", sum(keep)), stringsAsFactors = FALSE)
+                   group = rep(names(t)[j], sum(keep)), stratum = rep("", sum(keep)), .line = lines[keep], stringsAsFactors = FALSE)
       }))
     } else {
       ecol <- col(sv$event_column %||% 1L)
@@ -2359,13 +2390,13 @@ sandhill_survival <- local({
       keep <- nzchar(trimws(t[[tcol]])) | nzchar(trimws(t[[ecol]]))
       long <- data.frame(row = names_all[keep], time_text = trimws(t[[tcol]])[keep], event_text = trimws(t[[ecol]])[keep],
                          group = if (is.null(gcol)) rep("All", sum(keep)) else trimws(t[[gcol]])[keep],
-                         stratum = if (is.null(scol)) rep("", sum(keep)) else trimws(t[[scol]])[keep], stringsAsFactors = FALSE)
+                         stratum = if (is.null(scol)) rep("", sum(keep)) else trimws(t[[scol]])[keep], .line = lines[keep], stringsAsFactors = FALSE)
     }
     long$time <- suppressWarnings(as.numeric(long$time_text))
-    out_rows <- unlist(lapply(s$left_out, function(o) o$row))
-    long$used <- !(long$row %in% out_rows)
-    long$reason <- ""
-    for (o in s$left_out) long$reason[long$row == o$row] <- o$reason %||% ""
+    # A person is left out whole: their row, by its line and their time.
+    long$.text <- long$time_text
+    long <- sandhill_compare$leave_out(long, s, function(long, o) long$row == o$row, whole_row = TRUE)
+    long <- sandhill_compare$read_cells_done(long)
     u <- long$used
     bad <- which(u & (!is.finite(long$time) | long$time < 0))
     if (length(bad)) stop(sprintf("%s: the time “%s” is not a number of 0 or more. Type one, or leave the row out with a reason.",

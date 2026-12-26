@@ -22,7 +22,7 @@ use sandhill_proto::{MeasureFacts, OneRowIs};
 
 use super::super::MeasureUi;
 use super::super::grid::{Cell, Grid, Pos};
-use super::super::spec::{Used, left_out};
+use super::super::spec::Used;
 use super::Actions;
 use crate::icons::icon;
 use crate::look;
@@ -538,68 +538,51 @@ fn cell_view(
     pos: Pos,
 ) -> View {
     let p = gp();
-    let (text, mark, active, gap, out, words_col) =
-        ui.grid.with(|g| {
-            let cell = g.cell(pos);
-            let group = g
-                .groups
-                .get(pos.col.wrapping_sub(1))
-                .cloned()
-                .unwrap_or_default();
-            // Several measures: a value is left out by its line and measure,
-            // and the columns of words are words, never marked.
-            let out = pos.row > 0
-                && pos.col > 0
-                && pos.row <= g.rows()
-                && match &facts.several {
-                    Some(_) => crate::quick::measure::several::left_out(facts, pos.row - 1, &group)
-                        .is_some(),
-                    None if facts.two_way.is_some() => {
-                        crate::quick::measure::two_way::left_out(facts, g, pos).is_some()
-                    }
-                    // Time to an event leaves out a whole row (phase 4).
-                    None if facts.survival.is_some() => {
-                        crate::quick::measure::survival::row_left_out(g, facts, pos.row - 1)
-                    }
-                    None => left_out(facts, g, pos.row - 1, &group).is_some(),
-                };
-            // Two things varied: the first row holds the repeats' names,
-            // words under the column levels (`p2-two-way-table`).
-            // Time to an event (phase 4): words are a group or an event,
-            // never marked, but in the times' column; counts of one row a
-            // person are words throughout.
-            let survival_words = cell.is_some_and(|c| c.number().is_none())
-                && facts.survival.as_ref().is_some_and(|s| {
-                    crate::quick::measure::survival::shape(g, s.picked)
-                        .is_some_and(|shape| shape.time != pos.col)
-                });
-            let people_words = facts.counts.as_ref().is_some_and(|c| {
-                crate::quick::measure::counts::shape(g, c.picked)
-                    .is_some_and(|shape| shape.layout == sandhill_proto::CountsLayout::People)
+    let (text, mark, active, gap, out, words_col) = ui.grid.with(|g| {
+        let cell = g.cell(pos);
+        let out = g.left_out(pos).is_some()
+            || (pos.row > 0
+                && g.row_left_out(pos.row - 1)
+                && crate::quick::measure::kept::whole_rows(facts, g));
+        // The columns of words are words, never marked.
+        // Two things varied: the first row holds the repeats' names,
+        // words under the column levels (`p2-two-way-table`).
+        // Time to an event (phase 4): words are a group or an event,
+        // never marked, but in the times' column; counts of one row a
+        // person are words throughout.
+        let survival_words = cell.is_some_and(|c| c.number().is_none())
+            && facts.survival.as_ref().is_some_and(|s| {
+                crate::quick::measure::survival::shape(g, s.picked)
+                    .is_some_and(|shape| shape.time != pos.col)
             });
-            let words_col = facts.several.as_ref().is_some_and(|s| {
+        let people_words = facts.counts.as_ref().is_some_and(|c| {
+            crate::quick::measure::counts::shape(g, c.picked)
+                .is_some_and(|shape| shape.layout == sandhill_proto::CountsLayout::People)
+        });
+        let words_col =
+            facts.several.as_ref().is_some_and(|s| {
                 crate::quick::measure::several::label_cols(g, s).contains(&pos.col)
             }) || (facts.two_way.is_some() && pos.row == 1)
                 || survival_words
                 || people_words;
-            let gap = facts.several.is_none()
-                && facts.two_way.is_none()
-                && matched
-                && pos.row > 0
-                && pos.col > 0
-                && pos.row <= g.rows()
-                && pos.col <= g.cols()
-                && cell.is_none_or(|c| c.is_empty())
-                && g.cells[pos.row - 1].iter().any(|c| c.number().is_some());
-            (
-                g.text(pos).to_string(),
-                cell.and_then(|c| c.mark.clone()).filter(|_| !words_col),
-                g.active == pos,
-                gap,
-                out,
-                words_col,
-            )
-        });
+        let gap = facts.several.is_none()
+            && facts.two_way.is_none()
+            && matched
+            && pos.row > 0
+            && pos.col > 0
+            && pos.row <= g.rows()
+            && pos.col <= g.cols()
+            && cell.is_none_or(|c| c.is_empty())
+            && g.cells[pos.row - 1].iter().any(|c| c.number().is_some());
+        (
+            g.text(pos).to_string(),
+            cell.and_then(|c| c.mark.clone()).filter(|_| !words_col),
+            g.active == pos,
+            gap,
+            out,
+            words_col,
+        )
+    });
     let value = pos.col > 0 && pos.row > 0;
     // Words in a column of words sit at the start, as words do.
     let end = value && mark.is_none() && !words_col;

@@ -16,6 +16,7 @@ pub mod grid;
 mod methods;
 pub use methods::{script, script_file};
 mod counts;
+mod left;
 mod new_table;
 pub(crate) mod options;
 pub mod page;
@@ -33,7 +34,7 @@ use sandhill_proto::{CompareAs, GroupFigureOptions, Known, MeasureFacts, OneRowI
 use self::table::{Width, full_table};
 use super::grid::Pos;
 use super::spec::{self, Used, Waiting};
-use super::{ChooseDraft, Layout, MeasureUi, OptionsDraft, Outcome, Panel, words};
+use super::{ChooseDraft, Layout, MeasureUi, OptionsDraft, Outcome, Panel, kept, words};
 use crate::guide::figures;
 use crate::icons::icon;
 use crate::look;
@@ -83,7 +84,12 @@ pub struct Actions {
     /// Leave Out…'s cell and reason.
     pub leave_out: Rc<dyn Fn(Pos, String)>,
     /// A value left out put back: its row and group.
-    pub put_back: Rc<dyn Fn(String, String, Option<String>)>,
+    pub put_back: Rc<dyn Fn(Pos)>,
+    /// A value once left out that is found nowhere, or in several places
+    /// (its number in What we know): the value left out instead, or none.
+    pub settle: Rc<dyn Fn(usize, Option<Pos>)>,
+    /// Whether the rows' names are X, in a table that can't tell.
+    pub which_x: Rc<dyn Fn(bool)>,
     /// Use This Test.
     pub use_test: Rc<dyn Fn(ChooseDraft)>,
     /// The spread warning's Compare Ratios.
@@ -134,7 +140,9 @@ impl Actions {
             make_shares: nothing.clone(),
             compare: nothing.clone(),
             leave_out: Rc::new(|_, _| {}),
-            put_back: Rc::new(|_, _, _| {}),
+            put_back: Rc::new(|_| {}),
+            settle: Rc::new(|_, _| {}),
+            which_x: Rc::new(|_| {}),
             use_test: Rc::new(|_| {}),
             compare_ratios: nothing.clone(),
             show_options: Rc::new(|_| {}),
@@ -619,6 +627,7 @@ pub fn page(d: PageData, a: Actions, ui: MeasureUi) -> View {
     let ld = d.clone();
     let now = computed(move || layout(&ld, ui));
     let (bd, ba) = (d.clone(), a.clone());
+    let (sd, sa) = (d.clone(), a.clone());
     // Explore makes the page again whenever the session changes; changed
     // twice in one turn, nsh makes its scroll view anew (#6188), at its
     // top. It comes back where it was scrolled to (Q1378: Options…' Keep
@@ -654,9 +663,14 @@ pub fn page(d: PageData, a: Actions, ui: MeasureUi) -> View {
                     view()
                         .px(px(look::PANE_PAD_X))
                         .py(px(look::PANE_PAD_Y))
+                        .child(dynamic(move || left::first(&sd, &sa, ui)))
                         .child(dynamic(move || {
                             let l = now.get();
-                            untracked(|| body(l, &bd, &ba, ui))
+                            untracked(|| {
+                                view()
+                                    .children(left::table_to_pick_in(l, &bd, &ba, ui))
+                                    .child(body(l, &bd, &ba, ui))
+                            })
                         })),
                 ),
         )
@@ -770,18 +784,9 @@ pub fn leave_out_target(facts: &MeasureFacts, ui: MeasureUi) -> Option<Pos> {
         let usable = |pos: Pos| {
             pos.row >= 1
                 && pos.col >= 1
-                && pos.row <= g.rows()
-                && pos.col <= g.cols()
                 && !g.text(pos).is_empty()
-                && match &facts.several {
-                    // Only a measure's cell, by its line and measure.
-                    Some(s) => {
-                        s.measures.contains(&g.groups[pos.col - 1])
-                            && super::several::left_out(facts, pos.row - 1, &g.groups[pos.col - 1])
-                                .is_none()
-                    }
-                    None => spec::left_out(facts, g, pos.row - 1, &g.groups[pos.col - 1]).is_none(),
-                }
+                && g.left_out(pos).is_none()
+                && kept::can_leave_out(facts, g, pos)
         };
         if usable(active) {
             return Some(active);
@@ -940,10 +945,7 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let marks = grid.marks();
     let open: Vec<_> = marks
         .iter()
-        .filter(|(pos, _, _)| {
-            let group = &grid.groups[pos.col - 1];
-            spec::left_out(facts, &grid, pos.row - 1, group).is_none()
-        })
+        .filter(|(pos, _, _)| grid.left_out(*pos).is_none())
         .collect();
     if waiting == Some(Waiting::Numbers) {
         warnings.push(check(NUMBERS_NOTE, true));
@@ -987,26 +989,7 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     {
         warnings.push(check(words::waiting_footer(w), true));
     }
-    // Values left out, each with Put Back.
-    for l in &facts.left_out {
-        let back = a.put_back.clone();
-        let (row, group, measure) = (l.row.clone(), l.group.clone(), l.measure.clone());
-        oks.push(
-            view()
-                .gap(px(look::GAP_2))
-                .child(check(
-                    format!("{}, {} is left out: {}.", l.row, l.group, l.reason),
-                    false,
-                ))
-                .child(
-                    view()
-                        .pl(px(look::GAP_12 + look::GAP_4))
-                        .child(small_button("Put Back", Kind::Plain, true, move || {
-                            back(row.clone(), group.clone(), measure.clone())
-                        })),
-                ),
-        );
-    }
+    oks.extend(left::left_notes(facts, &grid, a));
     let numbers = grid.numbers();
     if !open.is_empty() {
         let mark = match grid.decimals {
@@ -1476,11 +1459,12 @@ fn result_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
             w
         })
         .collect();
-    let left: Vec<String> = facts
+    // As it was when the result was made.
+    let left: Vec<String> = outcome
+        .spec
         .left_out
         .iter()
-        .filter(|l| outcome.spec.groups.contains(&l.group))
-        .map(|l| format!("{}, {} ({})", l.row, l.group, l.reason))
+        .map(|l| format!("{} ({})", words::value_name(l), l.reason))
         .collect();
     let oks = words::result_ok_lines(&outcome.spec, &outcome, &left)
         .into_iter()
@@ -1656,7 +1640,9 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             .collect()
     };
     let xy_warned = own_checks && outcome.result.checks.iter().any(|c| c.level == "warn");
-    let mark = if warnings.is_empty() && !xy_warned {
+    let counts_left_out =
+        !kept::unsettled(&d.facts).is_empty() || !kept::not_applied(&d.facts, &grid).is_empty();
+    let mark = if warnings.is_empty() && !xy_warned && !counts_left_out {
         ("step.done", p.ok)
     } else {
         ("warning", p.warn)

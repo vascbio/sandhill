@@ -55,6 +55,7 @@ mod irkernel;
 mod jobs;
 mod kernel_language;
 mod kernel_sidecar;
+mod left_out_r;
 mod lifecycle;
 mod linked_saves;
 mod lsp;

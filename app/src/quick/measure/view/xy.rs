@@ -15,8 +15,8 @@ use sandhill_proto::{
 
 use super::table::{Width::*, table};
 use super::{
-    Actions, PageData, beside_notes, check, choice, dimmed, figure_cell_wide, grid_column, note,
-    notes, prose, tag, title, track,
+    Actions, PageData, beside_notes, check, choice, dimmed, figure_cell_wide, grid_column, left,
+    note, notes, prose, tag, title, track,
 };
 use crate::guide::figures;
 use crate::look;
@@ -375,12 +375,12 @@ pub(super) fn numbers_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View
     if ui.grid.with_untracked(|g| !g.no_values() && asks(d, g)) {
         results = results.children(question_box(d, a, ui));
     }
-    let nd = d.clone();
-    let notes_view = view().child(dynamic(move || numbers_notes(&nd, ui)));
+    let (nd, na) = (d.clone(), a.clone());
+    let notes_view = view().child(dynamic(move || numbers_notes(&nd, &na, ui)));
     beside_notes(d.beside, head, results, notes_view)
 }
 
-fn numbers_notes(d: &Rc<PageData>, ui: MeasureUi) -> View {
+fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let x = xy(d);
     let (waiting, values, xs, kind) = ui.grid.with(|g| {
         let shape = model::shape(g, x.picked);
@@ -475,6 +475,7 @@ fn numbers_notes(d: &Rc<PageData>, ui: MeasureUi) -> View {
             false,
         ));
     }
+    oks.extend(ui.grid.with(|g| left::left_notes(&d.facts, g, a)));
     let look_at = match kind {
         XyKind::Curve => "the first column. Sandhill takes it as X because it has no series over it and its numbers only go up. A time in the first column (0, 15, 30 minutes) suggests a rise or decay instead.".to_string(),
         XyKind::Line => "the two columns. The first is X; the line says how much the second changes with it.".to_string(),
@@ -1125,16 +1126,7 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         .filter(|c| c.level == "ok" && c.kind != "why")
         .map(|c| check(words::typographic(&c.text), false))
         .collect();
-    let left = d.facts.left_out.len();
-    if left > 0 {
-        oks.push(check(
-            format!(
-                "{} left out, said in the methods.",
-                words::plural(left, "value", "values")
-            ),
-            false,
-        ));
-    }
+    oks.extend(left::left_line(&outcome, "value", "values").map(|l| check(l, false)));
     let r = outcome.result.xy.as_ref();
     let look_at = match outcome.spec.xy.as_ref().map(|s| s.kind) {
         Some(XyKind::Line) => "the slope, not only r. r says how close the dots lie to a line, not how much Y changes; and one far point can make a strong r out of a cloud (Anscombe’s fourth set), which is why each row is left out in turn.".to_string(),

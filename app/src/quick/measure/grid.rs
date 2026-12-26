@@ -15,8 +15,16 @@
 //! commas is kept as `4.2`, `12%` as `12`). Text where a number belongs is
 //! kept as it is, with the paste reader's reason (`<0.5`, `n.d.`, a date
 //! Excel made), and never turned into a number.
+//!
+//! A value left out is marked in its own cell: the mark goes by the row
+//! and the column themselves ([`Line`]), not by their names, which can be
+//! changed, emptied or used twice, nor by their places, which a paste
+//! moves (`moved` finds them again).
+
+use std::collections::BTreeMap;
 
 use sandhill_daemon::quick::paste::{self, Decimals, Kind, Reason};
+use sandhill_proto::CellPlace;
 
 /// The most changes kept to undo.
 const UNDO_LIMIT: usize = 200;
@@ -81,13 +89,20 @@ impl Pos {
     }
 }
 
+/// A row or a column itself, whatever its name and place are now. The
+/// column of the rows' names is [`NAMES`].
+pub type Line = u32;
+const NAMES: Line = 0;
+
 /// What the grid held before a change, to undo it.
 #[derive(Debug, Clone, PartialEq)]
-struct Snapshot {
-    names_head: String,
-    groups: Vec<String>,
-    names: Vec<String>,
-    cells: Vec<Vec<Cell>>,
+pub(super) struct Snapshot {
+    pub(super) names_head: String,
+    pub(super) groups: Vec<String>,
+    pub(super) names: Vec<String>,
+    pub(super) cells: Vec<Vec<Cell>>,
+    pub(super) row_ids: Vec<Line>,
+    pub(super) col_ids: Vec<Line>,
     active: Pos,
 }
 
@@ -111,6 +126,17 @@ pub struct Grid {
     pub pasted: bool,
     /// The decimal mark the last paste used.
     pub decimals: Decimals,
+    /// The table's file holds the rows' names before the values, as
+    /// Sandhill writes it; a file read as it is may have no such column.
+    pub names_in_file: bool,
+    pub(super) row_ids: Vec<Line>,
+    pub(super) col_ids: Vec<Line>,
+    /// The last [`Line`] given.
+    last_id: Line,
+    /// The values left out, by row and column, with the reason. Undo and
+    /// redo leave them as they are: one whose row is undone away is here
+    /// when the row comes back.
+    left: BTreeMap<(Line, Line), String>,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
 }
@@ -150,7 +176,7 @@ impl Grid {
     /// An empty table: `groups` columns named Group 1, Group 2…, and
     /// `rows` rows without names; the first number's cell picked.
     pub fn new(groups: usize, rows: usize) -> Self {
-        Grid {
+        let mut grid = Grid {
             names_head: String::new(),
             groups: (1..=groups).map(|n| format!("Group {n}")).collect(),
             names: vec![String::new(); rows],
@@ -158,9 +184,167 @@ impl Grid {
             active: Pos::new(1, 1),
             pasted: false,
             decimals: Decimals::Unsettled,
+            names_in_file: true,
+            row_ids: Vec::new(),
+            col_ids: Vec::new(),
+            last_id: NAMES,
+            left: BTreeMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+        };
+        grid.name_lines();
+        grid
+    }
+
+    pub(super) fn new_line(&mut self) -> Line {
+        self.last_id += 1;
+        self.last_id
+    }
+
+    /// Gives each row and column that has none its [`Line`].
+    fn name_lines(&mut self) {
+        self.row_ids.truncate(self.names.len());
+        self.col_ids.truncate(self.groups.len());
+        while self.row_ids.len() < self.names.len() {
+            let id = self.new_line();
+            self.row_ids.push(id);
         }
+        while self.col_ids.len() < self.groups.len() {
+            let id = self.new_line();
+            self.col_ids.push(id);
+        }
+    }
+
+    // ---- What is left out ----
+
+    /// The row and column themselves at `pos` (column 0: the rows' names).
+    fn lines_at(&self, pos: Pos) -> Option<(Line, Line)> {
+        let row = *self.row_ids.get(pos.row.checked_sub(1)?)?;
+        let col = match pos.col.checked_sub(1) {
+            Some(c) => *self.col_ids.get(c)?,
+            None => NAMES,
+        };
+        Some((row, col))
+    }
+
+    /// Leaves out the value at `pos` (or, with its time, a whole row: see
+    /// [`Self::row_left_out`]); false when no value can be there.
+    pub fn leave_out(&mut self, pos: Pos, reason: String) -> bool {
+        self.name_lines();
+        let Some(at) = self.lines_at(pos) else {
+            return false;
+        };
+        self.left.insert(at, reason);
+        true
+    }
+
+    /// The value at `pos` is used again.
+    pub fn put_back(&mut self, pos: Pos) {
+        if let Some(at) = self.lines_at(pos) {
+            self.left.remove(&at);
+        }
+    }
+
+    /// Why the value at `pos` is left out, if it is.
+    pub fn left_out(&self, pos: Pos) -> Option<&str> {
+        self.left.get(&self.lines_at(pos)?).map(String::as_str)
+    }
+
+    /// Whether anything in the row (from 0) is left out: where a row is one
+    /// person, the person.
+    pub fn row_left_out(&self, row: usize) -> bool {
+        self.row_ids
+            .get(row)
+            .is_some_and(|id| self.left.range((*id, NAMES)..=(*id, Line::MAX)).count() > 0)
+    }
+
+    /// The cells left out, row by row, with why.
+    pub fn left_cells(&self) -> Vec<(Pos, &str)> {
+        if self.left.is_empty() {
+            return Vec::new();
+        }
+        let cols = std::iter::once(NAMES).chain(self.col_ids.iter().copied());
+        let cols: Vec<Line> = cols.collect();
+        let mut out = Vec::new();
+        for (r, row) in self.row_ids.iter().enumerate() {
+            for (c, col) in cols.iter().enumerate() {
+                if let Some(why) = self.left.get(&(*row, *col)) {
+                    out.push((Pos::new(r + 1, c), why.as_str()));
+                }
+            }
+        }
+        out
+    }
+
+    /// The rows and columns of everything left out.
+    pub(super) fn left_lines(&self) -> impl Iterator<Item = (Line, Line)> + '_ {
+        self.left.keys().copied()
+    }
+
+    /// Leaves out in a new row (or column) what is left out in every one of
+    /// `was`, those that held the same.
+    pub(super) fn leave_out_alike(&mut self, new: Line, was: &[Line], row: bool) {
+        let of = |id: Line| -> BTreeMap<Line, String> {
+            self.left
+                .iter()
+                .filter(|((r, c), _)| if row { *r == id } else { *c == id })
+                .map(|((r, c), why)| (if row { *c } else { *r }, why.clone()))
+                .collect()
+        };
+        let Some((first, others)) = was.split_first() else {
+            return;
+        };
+        let mut alike = of(*first);
+        for id in others {
+            let these = of(*id);
+            alike.retain(|other, _| these.contains_key(other));
+        }
+        for (other, why) in alike {
+            let at = if row { (new, other) } else { (other, new) };
+            self.left.insert(at, why);
+        }
+    }
+
+    /// Whether the row and the column at `pos` of `other`, this table as it
+    /// was, are still in it.
+    pub(super) fn has_line_of(&self, other: &Grid, pos: Pos) -> bool {
+        other.lines_at(pos).is_some_and(|(row, col)| {
+            self.row_ids.contains(&row) && (col == NAMES || self.col_ids.contains(&col))
+        })
+    }
+
+    // ---- Places in the table's file ----
+
+    /// Column `col` as shown (0: the rows' names), in the table's file.
+    pub fn file_column(&self, col: usize) -> usize {
+        if self.names_in_file {
+            col
+        } else {
+            col.saturating_sub(1)
+        }
+    }
+
+    /// The file's line (from 1, after the names) of a row (from 0).
+    pub fn line(&self, row: usize) -> Option<usize> {
+        Some(self.used_rows().iter().position(|&r| r == row)? + 1)
+    }
+
+    /// Where `pos` is in the table's file, and what it holds there; none
+    /// in a row that the file doesn't have.
+    pub fn file_place(&self, pos: Pos) -> Option<CellPlace> {
+        let row = pos.row.checked_sub(1)?;
+        Some(CellPlace {
+            line: self.line(row)?,
+            column: self.file_column(pos.col),
+            text: clean(self.text(pos)),
+        })
+    }
+
+    /// The cell at a place in the table's file.
+    pub fn at_place(&self, place: &CellPlace) -> Option<Pos> {
+        let row = *self.used_rows().get(place.line.checked_sub(1)?)?;
+        let col = place.column + usize::from(!self.names_in_file);
+        (col <= self.cols()).then(|| Pos::new(row + 1, col))
     }
 
     /// Rows of values (the spare one not counted).
@@ -260,6 +444,8 @@ impl Grid {
             groups: self.groups.clone(),
             names: self.names.clone(),
             cells: self.cells.clone(),
+            row_ids: self.row_ids.clone(),
+            col_ids: self.col_ids.clone(),
             active: self.active,
         }
     }
@@ -269,6 +455,8 @@ impl Grid {
         self.groups = s.groups;
         self.names = s.names;
         self.cells = s.cells;
+        self.row_ids = s.row_ids;
+        self.col_ids = s.col_ids;
         self.active = s.active;
     }
 
@@ -330,6 +518,7 @@ impl Grid {
                 row.push(Cell::default());
             }
         }
+        self.name_lines();
     }
 
     /// The numbers already in the table, as text, for reading a new cell
@@ -453,6 +642,11 @@ impl Grid {
         if self.snapshot() == before {
             return false;
         }
+        let size = (
+            read.rows.len(),
+            read.rows.iter().map(Vec::len).max().unwrap_or(0),
+        );
+        super::moved::follow_paste(self, &before, origin, size);
         self.pasted = true;
         self.decimals = read.decimals;
         self.remember(before);
@@ -462,25 +656,43 @@ impl Grid {
     /// The table as Sandhill saves it (`tables/<name>.tsv`): the first
     /// header cell the rows' names' own (empty but in a table of several
     /// measures), then the groups' names; each row its name (its
-    /// number when it has none) and its cells. Columns without a name and
-    /// rows with nothing in them are left out; R reads the rest as typed.
+    /// number when it has none) and its cells. Rows with nothing in them
+    /// are left out, and so are the columns after the last with a name or
+    /// a value: one without a name before it keeps its place, as places
+    /// are how the values are found. R reads the rest as typed.
     pub fn tsv(&self) -> String {
-        let named = self.named_groups();
+        let cols = (0..self.cols())
+            .rfind(|&c| {
+                !self.groups[c].is_empty() || self.cells.iter().any(|row| !row[c].is_empty())
+            })
+            .map_or(0, |c| c + 1);
         let mut out = clean(&self.names_head);
-        for (_, g) in &named {
+        for g in &self.groups[..cols] {
             out.push('\t');
             out.push_str(&clean(g));
         }
         out.push('\n');
         for r in self.used_rows() {
             out.push_str(&clean(&self.row_name(r)));
-            for (c, _) in &named {
+            for cell in &self.cells[r][..cols] {
                 out.push('\t');
-                out.push_str(&clean(&self.cells[r][*c].text));
+                out.push_str(&clean(&cell.text));
             }
             out.push('\n');
         }
         out
+    }
+
+    /// The table as a table of its own, written by Sandhill: its values,
+    /// names and what is left out, without what came before.
+    pub fn copy(&self) -> Grid {
+        Grid {
+            names_in_file: true,
+            active: Pos::new(1, 1),
+            undo: Vec::new(),
+            redo: Vec::new(),
+            ..self.clone()
+        }
     }
 
     /// A table read back from its file (as [`Grid::tsv`] writes it): the
@@ -495,13 +707,8 @@ impl Grid {
         let mut grid = Grid {
             names_head: header.first().map(|c| clean(&c.text)).unwrap_or_default(),
             groups,
-            names: Vec::new(),
-            cells: Vec::new(),
-            active: Pos::new(1, 1),
-            pasted: false,
             decimals: read.decimals,
-            undo: Vec::new(),
-            redo: Vec::new(),
+            ..Grid::new(0, 0)
         };
         for row in rows {
             let mut cells: Vec<Cell> = row
@@ -517,6 +724,7 @@ impl Grid {
         if grid.cols() == 0 {
             return Grid::new(3, 5);
         }
+        grid.name_lines();
         grid
     }
 

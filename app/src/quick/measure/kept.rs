@@ -1,0 +1,587 @@
+//! What is left out, between the table, What we know and the request.
+//!
+//! The table (`grid`) holds what is left out in its own cells, by the row
+//! and the column themselves. What we know keeps a copy for the session's
+//! file: the value's names, for a reader, and its place in the table's
+//! file, by which R finds it. When the table is opened again each is put
+//! back into its cell ([`open`]).
+//!
+//! Before 26 December 2026 What we know held the names alone. One of those
+//! that fits a single value is that one; one that fits none (it had been
+//! renamed) or several (repeats that share a name) is never guessed: it is
+//! kept without a place, the page says that the result counts it, and the
+//! person answers.
+
+use sandhill_proto::{LeftOut, MeasureFacts, SeveralMeasures, XyKind};
+
+use super::grid::{Grid, Pos};
+use super::spec::{self, Turn};
+use super::{moved, several, survival, two_way, xy};
+
+/// Whether a person is left out whole, with their row.
+pub fn whole_rows(facts: &MeasureFacts, grid: &Grid) -> bool {
+    facts.survival.is_some() || spec::turn(facts, grid) == Turn::Times
+}
+
+/// The values of a table by the names that the engine and the page know
+/// them by, as its layout has them.
+struct Values<'a> {
+    grid: &'a Grid,
+    layout: Layout<'a>,
+}
+
+enum Layout<'a> {
+    /// Counts: every box is used.
+    None,
+    /// A column for each group, as typed.
+    Columns,
+    /// One person a row, left out whole: the time's column, and each row's
+    /// name.
+    People(usize, Vec<String>),
+    Xy(xy::Shape),
+    Several(&'a SeveralMeasures, Vec<String>),
+    /// Two things varied: each column's level and repeat.
+    TwoWay(Vec<(String, String)>),
+    /// An X and Y table read as groups, each row one.
+    Turned(xy::Shape),
+}
+
+impl<'a> Values<'a> {
+    fn of(facts: &'a MeasureFacts, grid: &'a Grid) -> Self {
+        let people = |picked: bool, names: &dyn Fn(&survival::Shape) -> Vec<String>| {
+            survival::shape(grid, picked).map_or(Layout::None, |shape| {
+                let names = names(&shape);
+                Layout::People(shape.time, names)
+            })
+        };
+        let layout = if facts.counts.is_some() {
+            Layout::None
+        } else if let Some(s) = &facts.survival {
+            people(s.picked, &|shape| survival::row_labels(grid, shape))
+        } else if let Some(x) = &facts.xy {
+            xy::shape(grid, x.picked).map_or(Layout::None, Layout::Xy)
+        } else if let Some(s) = &facts.several {
+            Layout::Several(s, several::group_column(grid, s))
+        } else if facts.two_way.is_some() {
+            Layout::TwoWay(two_way::columns(grid))
+        } else {
+            match spec::turn(facts, grid) {
+                Turn::Columns => Layout::Columns,
+                Turn::Times => people(false, &|_| {
+                    (0..grid.rows()).map(|r| grid.row_name(r)).collect()
+                }),
+                Turn::Rows => xy::shape(grid, false).map_or(Layout::None, Layout::Turned),
+            }
+        };
+        Values { grid, layout }
+    }
+
+    /// The cell that stands for the value at `pos`: a person's, their time.
+    fn cell(&self, pos: Pos) -> Pos {
+        match &self.layout {
+            Layout::People(time, _) => Pos::new(pos.row, *time),
+            _ => pos,
+        }
+    }
+
+    /// Every cell that holds something, once each.
+    fn cells(&self) -> Vec<Pos> {
+        let cols = match &self.layout {
+            Layout::People(time, _) => *time..=*time,
+            _ => 1..=self.grid.cols(),
+        };
+        (1..=self.grid.rows())
+            .flat_map(|row| cols.clone().map(move |col| Pos::new(row, col)))
+            .filter(|pos| !self.grid.text(*pos).is_empty())
+            .collect()
+    }
+
+    /// The names of the value at `pos`; none where the layout has none.
+    fn at(&self, pos: Pos) -> Option<LeftOut> {
+        let row = pos.row.checked_sub(1).filter(|r| *r < self.grid.rows())?;
+        let of = |row: String, group: String| {
+            Some(LeftOut {
+                row,
+                group,
+                ..LeftOut::default()
+            })
+        };
+        if let Layout::People(_, names) = &self.layout {
+            return of(names[row].clone(), String::new());
+        }
+        let col = pos.col.checked_sub(1).filter(|c| *c < self.grid.cols())?;
+        match &self.layout {
+            Layout::None | Layout::People(..) => None,
+            Layout::Columns => of(self.grid.row_name(row), self.grid.groups[col].clone()),
+            Layout::Xy(shape) => {
+                let (row, group) = xy::names_at(self.grid, shape, row, col)?;
+                of(row, group)
+            }
+            Layout::TwoWay(columns) => {
+                let (group, repeat) = &columns[col];
+                (row > 0).then_some(())?;
+                of(
+                    self.grid.names[row].trim().to_string(),
+                    two_way::place(group, repeat),
+                )
+            }
+            Layout::Several(s, groups) => {
+                let measure = &self.grid.groups[col];
+                s.measures.contains(measure).then(|| LeftOut {
+                    row: self.grid.line(row).unwrap_or(0).to_string(),
+                    group: groups[row].clone(),
+                    measure: Some(measure.clone()),
+                    ..LeftOut::default()
+                })
+            }
+            Layout::Turned(shape) => {
+                let group = xy::row_label(self.grid, shape, row);
+                let sample = shape.series.first()?.cols.contains(&col);
+                (sample && !group.is_empty()).then_some(())?;
+                of(self.grid.groups[col].trim().to_string(), group)
+            }
+        }
+    }
+
+    /// The names it had before places were kept: the row's, and what is
+    /// over the column, whatever the layout. A person's was their row's,
+    /// or "Row 2" once the rows' names had come back as numbers.
+    fn once(&self, pos: Pos) -> Vec<LeftOut> {
+        let row = pos.row - 1;
+        let names = |row: String, group: &str| LeftOut {
+            row,
+            group: group.to_string(),
+            ..LeftOut::default()
+        };
+        let mut out = vec![names(
+            self.grid.row_name(row),
+            self.grid.text(Pos::new(0, pos.col)),
+        )];
+        if let Layout::People(..) = &self.layout {
+            out.push(names(self.grid.row_name(row), ""));
+            if let Some(line) = self.grid.line(row) {
+                out.push(names(format!("Row {line}"), ""));
+            }
+        }
+        out
+    }
+}
+
+/// Whether the layout has a value at `pos` that can be left out.
+pub fn can_leave_out(facts: &MeasureFacts, grid: &Grid, pos: Pos) -> bool {
+    let values = Values::of(facts, grid);
+    values.at(values.cell(pos)).is_some()
+}
+
+/// What the page calls the value at `pos`, where the layout has one.
+pub fn name_at(facts: &MeasureFacts, grid: &Grid, pos: Pos) -> Option<String> {
+    let values = Values::of(facts, grid);
+    let pos = values.cell(pos);
+    let name = super::words::value_name(&values.at(pos)?);
+    Some(format!("{} ({name})", grid.text(pos)))
+}
+
+/// A value left out: its cell, its names, reason and place, and whether
+/// the layout has a value there (a table read another way since may have
+/// X, or a repeat's name).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Left {
+    pub pos: Pos,
+    pub said: LeftOut,
+    pub applies: bool,
+}
+
+/// Everything left out in the table, row by row.
+pub fn left(facts: &MeasureFacts, grid: &Grid) -> Vec<Left> {
+    let cells = grid.left_cells();
+    if cells.is_empty() {
+        return Vec::new();
+    }
+    let values = Values::of(facts, grid);
+    let mut out: Vec<Left> = Vec::new();
+    for (pos, reason) in cells {
+        let pos = values.cell(pos);
+        if out.iter().any(|l| l.pos == pos) {
+            continue;
+        }
+        let named = values.at(pos);
+        let applies = named.is_some();
+        let mut said = named.unwrap_or_else(|| LeftOut {
+            row: grid.row_name(pos.row - 1),
+            group: grid.text(Pos::new(0, pos.col)).to_string(),
+            ..LeftOut::default()
+        });
+        said.reason = reason.to_string();
+        said.at = grid.file_place(pos);
+        out.push(Left { pos, said, applies });
+    }
+    out
+}
+
+/// What the request leaves out: the values themselves, each by its place.
+pub fn asked(facts: &MeasureFacts, grid: &Grid) -> Vec<LeftOut> {
+    left(facts, grid)
+        .into_iter()
+        .filter(|l| l.applies && !grid.text(l.pos).is_empty())
+        .map(|l| l.said)
+        .collect()
+}
+
+/// What is left out in the table and counted all the same, as the layout
+/// reads something else there (counts use every box).
+pub fn not_applied(facts: &MeasureFacts, grid: &Grid) -> Vec<Left> {
+    left(facts, grid)
+        .into_iter()
+        .filter(|l| !l.applies && !grid.text(l.pos).is_empty())
+        .collect()
+}
+
+/// What was left out once and is in no cell now, so the result counts it:
+/// by its number in What we know, with what is known of it.
+pub fn unsettled(facts: &MeasureFacts) -> Vec<(usize, &LeftOut)> {
+    facts
+        .left_out
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.at.is_none())
+        .collect()
+}
+
+/// How many values have the names of `l` now.
+pub fn fitting(l: &LeftOut, facts: &MeasureFacts, grid: &Grid) -> usize {
+    let values = Values::of(facts, grid);
+    let fits = |pos: &Pos| {
+        values.at(*pos).is_some_and(|n| same_names(&n, l))
+            || values.once(*pos).iter().any(|n| same_names(n, l))
+    };
+    values.cells().iter().filter(|pos| fits(pos)).count()
+}
+
+fn same_names(a: &LeftOut, b: &LeftOut) -> bool {
+    a.row == b.row && a.group == b.group && a.measure == b.measure
+}
+
+/// Leave Out…: the value at `pos` stays in the table, struck through, with
+/// its reason. One that waited to be found under these names is answered.
+/// False when the layout has no value there.
+pub fn leave_out(facts: &mut MeasureFacts, grid: &mut Grid, pos: Pos, reason: String) -> bool {
+    let values = Values::of(facts, grid);
+    let pos = values.cell(pos);
+    let Some(names) = values.at(pos) else {
+        return false;
+    };
+    let once = values.once(pos);
+    if !grid.leave_out(pos, reason) {
+        return false;
+    }
+    facts.left_out.retain(|l| {
+        l.at.is_some() || !(same_names(l, &names) || once.iter().any(|n| same_names(l, n)))
+    });
+    true
+}
+
+/// Put Back: the value at `pos` is used again.
+pub fn put_back(facts: &MeasureFacts, grid: &mut Grid, pos: Pos) {
+    if whole_rows(facts, grid) {
+        for col in 0..=grid.cols() {
+            grid.put_back(Pos::new(pos.row, col));
+        }
+    } else {
+        grid.put_back(pos);
+    }
+}
+
+/// What we know follows what the table (`before` as it was) leaves out,
+/// and which of its lines have no name of their own.
+pub fn follow(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) {
+    if facts.unnamed.is_some() {
+        facts.unnamed = Some(unnamed_lines(grid));
+    }
+    // A paste that took one out of the table: said until it is answered.
+    let gone: Vec<LeftOut> = moved::gone(before, grid)
+        .into_iter()
+        .filter_map(|(pos, _)| {
+            let place = before.file_place(pos);
+            let was = facts.left_out.iter().find(|l| l.at == place)?;
+            Some(LeftOut {
+                at: None,
+                ..was.clone()
+            })
+        })
+        .collect();
+    let mut now: Vec<LeftOut> = left(facts, grid)
+        .into_iter()
+        .map(|l| l.said)
+        .filter(|l| l.at.is_some())
+        .collect();
+    let waiting = std::mem::take(&mut facts.left_out)
+        .into_iter()
+        .filter(|l| l.at.is_none())
+        .chain(gone);
+    for l in waiting {
+        if !now
+            .iter()
+            .any(|n| same_names(n, &l) && n.reason == l.reason)
+        {
+            now.push(l);
+        }
+    }
+    facts.left_out = now;
+}
+
+/// The file's lines whose row has no name: the file has its number there.
+fn unnamed_lines(grid: &Grid) -> Vec<usize> {
+    grid.used_rows()
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| grid.names[**r].is_empty())
+        .map(|(i, _)| i + 1)
+        .collect()
+}
+
+// ---- A table opened again --------------------------------------------------
+
+fn number(text: &str) -> Option<f64> {
+    text.trim().parse::<f64>().ok()
+}
+
+fn same_text(a: &str, b: &str) -> bool {
+    a.trim() == b.trim() || number(a).is_some_and(|a| number(b) == Some(a))
+}
+
+/// The one cell that `l` leaves out, if there is one. `read` is the table
+/// with the names that its file has, `values` with those that were typed.
+fn find(l: &LeftOut, read: &Values, values: &Values) -> Option<Pos> {
+    let grid = values.grid;
+    let fits = |pos: &Pos| {
+        [read, values].iter().any(|v| {
+            v.at(*pos).is_some_and(|n| same_names(&n, l))
+                || (l.at.is_none() && v.once(*pos).iter().any(|n| same_names(n, l)))
+        })
+    };
+    let found: Vec<Pos> = values.cells().into_iter().filter(fits).collect();
+    let only = |found: &[Pos]| (found.len() == 1).then(|| found[0]);
+    let Some(at) = &l.at else {
+        return only(&found);
+    };
+    let same = |pos: &Pos| same_text(grid.text(*pos), &at.text);
+    let place = grid.at_place(at).map(|pos| values.cell(pos)).filter(same);
+    if place.is_some_and(|pos| found.contains(&pos)) {
+        return place;
+    }
+    // The file was changed outside Sandhill: the value under the same
+    // names, moved with them or corrected; or in the same place with
+    // another name. A row known by its number only may be another one.
+    let moved: Vec<Pos> = found.iter().copied().filter(same).collect();
+    if !moved.is_empty() {
+        return only(&moved);
+    }
+    let by_number = |pos: &Pos| match &values.layout {
+        Layout::Several(..) => true,
+        Layout::Xy(_) | Layout::Turned(_) => false,
+        _ => grid.names[pos.row - 1].is_empty(),
+    };
+    match found.iter().any(|pos| !by_number(pos)) {
+        true => only(&found),
+        false => place,
+    }
+}
+
+/// A table opened from its file, with what What we know says of it: the
+/// rows that were typed without a name have none again, and what is left
+/// out is in its cells. A result made before by names alone, when those
+/// weren't the values left out now, is out of date (`facts.outdated`).
+pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
+    let older = facts.unnamed.is_none();
+    let read = grid.clone();
+    if facts.typed {
+        own_names(facts, grid);
+    } else if older {
+        facts.unnamed = Some(Vec::new());
+    }
+    let was = std::mem::take(&mut facts.left_out);
+    // A result from before Sandhill kept its request went by these names.
+    let used = match &facts.drawn {
+        Some(drawn) => Some(drawn.left_out.clone()),
+        None => facts.recorded.then(|| was.clone()),
+    };
+    let found: Vec<Option<Pos>> = {
+        let (read, values) = (Values::of(facts, &read), Values::of(facts, grid));
+        was.iter().map(|l| find(l, &read, &values)).collect()
+    };
+    let mut waiting = Vec::new();
+    for (l, pos) in was.into_iter().zip(found) {
+        match pos {
+            Some(pos) => {
+                grid.leave_out(pos, l.reason);
+            }
+            None => waiting.push(LeftOut { at: None, ..l }),
+        }
+    }
+    facts.left_out = waiting;
+    if older && facts.unnamed.is_some() && facts.outdated.is_none() {
+        facts.outdated = used.and_then(|used| used_others(facts, &used, &read, grid));
+    }
+    follow(facts, &Grid::new(0, 0), grid);
+}
+
+/// The rows' names as they were typed: a row without one has its number in
+/// the file. Before 26 December 2026 What we know didn't say which those
+/// are; then the layout it read tells whether numbers there are names.
+/// When it can't, `facts.unnamed` stays empty and the page asks
+/// ([`which_x`]).
+fn own_names(facts: &mut MeasureFacts, grid: &mut Grid) {
+    if let Some(lines) = facts.unnamed.clone() {
+        for line in lines {
+            if let Some(name) = line.checked_sub(1).and_then(|r| grid.names.get_mut(r))
+                && name.parse::<usize>().is_ok()
+            {
+                name.clear();
+            }
+        }
+        return;
+    }
+    if which_x(facts, grid).is_some() {
+        return;
+    }
+    let mut bare = grid.clone();
+    bare.names.iter_mut().for_each(String::clear);
+    let rows_only = facts.left_out.iter().any(|l| l.row.starts_with("Row "));
+    let typed = !numbered(grid)
+        || if reads_as_known(facts, grid) {
+            !(facts.survival.is_some() && rows_only)
+        } else {
+            !reads_as_known(facts, &bare)
+        };
+    if !typed {
+        *grid = bare;
+    }
+    facts.unnamed = Some(unnamed_lines(grid));
+}
+
+/// Whether the rows' names could be their numbers: 1, 2, 3…, one or two
+/// missing where a row was empty.
+fn numbered(grid: &Grid) -> bool {
+    let names: Vec<usize> = grid
+        .used_rows()
+        .iter()
+        .map_while(|&r| grid.names[r].parse::<usize>().ok())
+        .collect();
+    let rows = grid.used_rows().len();
+    rows > 0
+        && names.len() == rows
+        && names.iter().enumerate().all(|(i, n)| *n > i)
+        && names.windows(2).all(|w| w[0] < w[1])
+        && names.last().is_some_and(|last| *last <= rows + 2)
+}
+
+/// Whether `grid` is read as What we know says.
+fn reads_as_known(facts: &MeasureFacts, grid: &Grid) -> bool {
+    let layout = |f: &MeasureFacts| {
+        (
+            f.xy.as_ref().map(|x| (x.x_in_names, x.kind)),
+            f.survival
+                .as_ref()
+                .map(|s| (s.layout, s.time_column, s.event_column, s.group_column)),
+            f.several.clone(),
+            f.two_way.is_some(),
+            f.counts.is_some(),
+            f.groups.value.clone(),
+        )
+    };
+    let mut now = facts.clone();
+    spec::follow(&mut now, grid, grid);
+    layout(&now) == layout(facts)
+}
+
+/// What the rows' names, 1, 2, 3…, may hide in a table that an older
+/// Sandhill wrote and took them as X in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OrElse {
+    /// X in the first column, by its heading.
+    FirstColumn(String),
+    /// A table with no X: groups side by side, or another layout.
+    NoX,
+}
+
+/// Whether nobody can tell from the file if the rows' names are X: an
+/// older Sandhill gave rows without a name their numbers, and took those
+/// as X once the table was opened again and changed.
+pub fn which_x(facts: &MeasureFacts, grid: &Grid) -> Option<OrElse> {
+    if !facts.typed
+        || facts.unnamed.is_some()
+        || !facts.xy.as_ref().is_some_and(|x| x.x_in_names)
+        || !numbered(grid)
+    {
+        return None;
+    }
+    let mut bare = grid.clone();
+    bare.names.iter_mut().for_each(String::clear);
+    Some(match xy::shape(&bare, false) {
+        Some(shape) if shape.kind == XyKind::Curve => OrElse::FirstColumn(shape.x_heading),
+        _ => OrElse::NoX,
+    })
+}
+
+/// The answer to [`which_x`]: the rows' names are X, or only the rows'
+/// numbers.
+pub fn answer_x(facts: &mut MeasureFacts, grid: &mut Grid, names_are_x: bool) {
+    if !names_are_x {
+        grid.names.iter_mut().for_each(String::clear);
+        if let Some(x) = facts.xy.as_mut() {
+            x.x_is = None;
+            x.curve = None;
+        }
+        if facts.drawn.is_some() {
+            facts.outdated = Some(X_WAS_NUMBERS.to_string());
+        }
+    }
+    facts.unnamed = Some(unnamed_lines(grid));
+}
+
+const X_WAS_NUMBERS: &str = "The result made before took the rows’ numbers as X.";
+
+/// What an older result, which left out `used`, used other than the table
+/// leaves out now: one line, or none when it used the same values. It went
+/// by names alone, so it counted what it didn't find and left out every
+/// value of a name.
+fn used_others(facts: &MeasureFacts, used: &[LeftOut], read: &Grid, grid: &Grid) -> Option<String> {
+    let drawn = facts.drawn.as_deref();
+    let x_column = drawn.and_then(|d| Some(d.xy.as_ref()?.x_column));
+    if let (Some(0), Some(now)) = (x_column, &facts.xy)
+        && !xy::shape(grid, now.picked)?.x_in_names
+    {
+        return Some(X_WAS_NUMBERS.to_string());
+    }
+    // The names as the file had them when it was drawn.
+    let then = Values::of(facts, if x_column.is_some() { grid } else { read });
+    let by_number = drawn
+        .and_then(|d| d.survival.as_ref())
+        .is_some_and(|s| s.names_column.is_none());
+    let dropped = |pos: Pos| {
+        let Some(mut names) = then.at(pos) else {
+            return false;
+        };
+        if by_number {
+            names.row = format!("Row {}", then.grid.line(pos.row - 1).unwrap_or(0));
+        }
+        used.iter().any(|l| match &l.at {
+            Some(at) => grid.at_place(at) == Some(pos),
+            None => same_names(l, &names),
+        })
+    };
+    let now: Vec<Pos> = left(facts, grid).iter().map(|l| l.pos).collect();
+    let values = Values::of(facts, grid);
+    let (mut counted, mut over) = (Vec::new(), Vec::new());
+    for pos in values.cells() {
+        let Some(names) = values.at(pos) else {
+            continue;
+        };
+        match (now.contains(&pos), dropped(pos)) {
+            (true, false) => counted.push(super::words::value_name(&names)),
+            (false, true) => over.push(super::words::value_name(&names)),
+            _ => {}
+        }
+    }
+    super::words::outdated(&counted, &over)
+}

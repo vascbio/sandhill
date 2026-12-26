@@ -13,8 +13,8 @@
 //! the curve to suggest, what waits, and what the request sends.
 
 use sandhill_proto::{
-    CompareAs, CompareFigure, CompareSpec, CompareWith, CurveModel, Known, LeftOut, MeasureFacts,
-    OneRowIs, QuickFrom, XIs, XyFacts, XyKind, XyRepeat, XySeries, XySpec,
+    CompareAs, CompareFigure, CompareSpec, CompareWith, CurveModel, Known, MeasureFacts, OneRowIs,
+    QuickFrom, XIs, XyFacts, XyKind, XyRepeat, XySeries, XySpec,
 };
 
 use super::grid::{Grid, Pos};
@@ -515,51 +515,28 @@ fn series_name(s: &Series) -> String {
     }
 }
 
-/// The left-out entry for a grid cell, if any.
-pub fn left_out<'a>(facts: &'a MeasureFacts, grid: &Grid, pos: Pos) -> Option<&'a LeftOut> {
-    let shape = shape(grid, facts.xy.as_ref().is_some_and(|x| x.picked))?;
-    let (s, rep) = column_of(&shape, pos.col.checked_sub(1)?)?;
-    let r = pos.row.checked_sub(1)?;
-    if r >= grid.rows() {
-        return None;
-    }
-    let row = row_label(grid, &shape, r);
-    let key = place(&s, &rep);
-    facts
-        .left_out
-        .iter()
-        .find(|l| l.row == row && l.group == key)
-}
-
-/// The left-out entry Leave Out… makes for a cell of the numbers.
-pub fn leave_out_at(
-    facts: &MeasureFacts,
+/// The value in column `col` of row `row` (both from 0), by its row and
+/// its `series · repeat`, as the engine names it; none where there is X,
+/// a repeat's name or nothing.
+pub(super) fn names_at(
     grid: &Grid,
-    pos: Pos,
-    reason: String,
-) -> Option<LeftOut> {
-    let shape = shape(grid, facts.xy.as_ref().is_some_and(|x| x.picked))?;
-    if pos.col == 0 || (shape.two_lines && pos.row < 2) {
+    shape: &Shape,
+    row: usize,
+    col: usize,
+) -> Option<(String, String)> {
+    if shape.two_lines && row == 0 {
         return None;
     }
-    let (s, rep) = column_of(&shape, pos.col - 1)?;
-    if pos.row > grid.rows() {
-        return None;
-    }
-    Some(LeftOut {
-        row: row_label(grid, &shape, pos.row - 1),
-        group: place(&s, &rep),
-        reason,
-        measure: None,
-    })
+    let (series, rep) = column_of(shape, col)?;
+    Some((row_label(grid, shape, row), place(&series, &rep)))
 }
 
 /// Cells among the numbers that aren't numbers and aren't left out.
-pub fn open_marks(grid: &Grid, facts: &MeasureFacts) -> usize {
+pub fn open_marks(grid: &Grid) -> usize {
     let first = if two_lines(grid) { 2 } else { 1 };
     grid.marks()
         .iter()
-        .filter(|(pos, _, _)| pos.row >= first && left_out(facts, grid, *pos).is_none())
+        .filter(|(pos, _, _)| pos.row >= first && grid.left_out(*pos).is_none())
         .count()
 }
 
@@ -576,7 +553,7 @@ pub fn values(
         let x = x_at(grid, &shape, r);
         for s in &shape.series {
             for (i, &c) in s.cols.iter().enumerate() {
-                if left_out(facts, grid, Pos::new(r + 1, c + 1)).is_some() {
+                if grid.left_out(Pos::new(r + 1, c + 1)).is_some() {
                     continue;
                 }
                 if let Some(v) = grid.cells[r][c].number() {
@@ -604,7 +581,7 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
     if v.is_empty() {
         return Some(Waiting::Empty);
     }
-    let marks = open_marks(grid, facts);
+    let marks = open_marks(grid);
     if marks > 0 {
         return Some(Waiting::Marks(marks));
     }
@@ -819,7 +796,7 @@ pub fn compare_spec(
         correction: None,
         compare_as: CompareAs::Differences,
         test: None,
-        left_out: facts.left_out.clone(),
+        left_out: super::kept::asked(facts, grid),
         values_name: facts.values_name.as_ref().map(|v| v.value.clone()),
         unit: facts.unit.clone().filter(|u| !u.is_empty()),
         options: facts.options.clone(),
@@ -905,16 +882,14 @@ pub fn picked() -> XyFacts {
 
 #[cfg(test)]
 mod tests {
+    use super::super::kept;
     use super::*;
     use crate::quick::measure::made_up::{DOCETAXEL, ENZA_DOSE, HBA1C, IL6_ELISA, MYC_ACTD};
-    use crate::quick::measure::session::grid_of_cells;
 
     fn grid(text: &str) -> Grid {
-        let rows: Vec<Vec<String>> = text
-            .lines()
-            .map(|l| l.split('\t').map(str::to_string).collect())
-            .collect();
-        grid_of_cells(&rows)
+        let mut g = Grid::new(3, 5);
+        g.paste(text);
+        g
     }
 
     #[test]
@@ -959,7 +934,7 @@ mod tests {
 
     #[test]
     fn the_curve_waits_for_each_repeat_then_asks_the_engine() {
-        let g = grid(DOCETAXEL);
+        let mut g = grid(DOCETAXEL);
         let mut f = MeasureFacts::new(Vec::new(), true, true);
         assert!(follow(&mut f, &g));
         let x = f.xy.clone().unwrap();
@@ -975,7 +950,13 @@ mod tests {
         assert_eq!(xy.series[1].columns, [5, 6, 7]);
         assert_eq!(xy.model, Some(CurveModel::Dose4));
         // A value left out is keyed as the engine reads it.
-        let left = leave_out_at(&f, &g, Pos::new(2, 5), "bubble".into()).unwrap();
+        assert!(kept::leave_out(
+            &mut f,
+            &mut g,
+            Pos::new(2, 5),
+            "bubble".into()
+        ));
+        let left = kept::asked(&f, &g)[0].clone();
         assert_eq!(
             (left.row.as_str(), left.group.as_str()),
             ("0.1", "DU145 · Exp 1")

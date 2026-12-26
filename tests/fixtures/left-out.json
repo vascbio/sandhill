@@ -1,0 +1,762 @@
+[
+ {
+  "name": "groups side by side",
+  "spec": {
+   "compare": "control",
+   "compare_as": "differences",
+   "control": "Vehicle",
+   "figure": {
+    "dpi": 200,
+    "file": "results/figures/table-1-by-group.png",
+    "format": "png",
+    "height": 4.0,
+    "label": "Values by group",
+    "width": 5.0
+   },
+   "groups": [
+    "Vehicle",
+    "R1881"
+   ],
+   "left_out": [
+    {
+     "at": {
+      "column": 1,
+      "line": 2,
+      "text": "9.9"
+     },
+     "group": "Vehicle",
+     "reason": "a spill",
+     "row": "Exp 2"
+    }
+   ],
+   "one_row_is": "sample",
+   "options": {
+    "bar": "ci",
+    "caption": true,
+    "dot_size": "medium",
+    "join": true,
+    "kind": "dots",
+    "marks": "p",
+    "order": "table",
+    "text_size": 13.0
+   },
+   "row_names": true,
+   "sandhill": "0.1.0",
+   "table": "tables/table-1.tsv"
+  },
+  "table": "\tVehicle\tR1881\tGroup 3\nExp 1\t5.2\t39.0\t\nExp 2\t9.9\t17.8\t\nExp 3\t3.3\t30.3\t\nExp 4\t3.1\t22.9\t\nExp 5\t4.4\t30.2\t\n",
+  "expect": {
+   "/groups/0/n": "length(c(5.2, 3.3, 3.1, 4.4))",
+   "/groups/0/mean": "mean(c(5.2, 3.3, 3.1, 4.4))",
+   "/comparisons/0/p": "t.test(c(39.0, 17.8, 30.3, 22.9, 30.2), c(5.2, 3.3, 3.1, 4.4))$p.value"
+  }
+ },
+ {
+  "name": "rows without names",
+  "spec": {
+   "compare": "control",
+   "compare_as": "differences",
+   "control": "Vehicle",
+   "figure": {
+    "dpi": 200,
+    "file": "results/figures/table-1-by-group.png",
+    "format": "png",
+    "height": 4.0,
+    "label": "Values by group",
+    "width": 5.0
+   },
+   "groups": [
+    "Vehicle",
+    "R1881"
+   ],
+   "left_out": [
+    {
+     "at": {
+      "column": 1,
+      "line": 2,
+      "text": "9.9"
+     },
+     "group": "Vehicle",
+     "reason": "a spill",
+     "row": "2"
+    }
+   ],
+   "one_row_is": "sample",
+   "options": {
+    "bar": "ci",
+    "caption": true,
+    "dot_size": "medium",
+    "join": true,
+    "kind": "dots",
+    "marks": "p",
+    "order": "table",
+    "text_size": 13.0
+   },
+   "row_names": true,
+   "sandhill": "0.1.0",
+   "table": "tables/table-1.tsv"
+  },
+  "table": "\tVehicle\tR1881\tGroup 3\n1\t5.2\t39.0\t\n2\t9.9\t17.8\t\n3\t3.3\t30.3\t\n4\t3.1\t22.9\t\n5\t4.4\t30.2\t\n",
+  "expect": {
+   "/groups/0/n": "length(c(5.2, 3.3, 3.1, 4.4))",
+   "/groups/0/mean": "mean(c(5.2, 3.3, 3.1, 4.4))",
+   "/comparisons/0/p": "t.test(c(39.0, 17.8, 30.3, 22.9, 30.2), c(5.2, 3.3, 3.1, 4.4))$p.value"
+  }
+ },
+ {
+  "name": "wells that share a name",
+  "spec": {
+   "compare": "control",
+   "compare_as": "differences",
+   "control": "Vehicle",
+   "figure": {
+    "dpi": 200,
+    "file": "results/figures/table-1-by-group.png",
+    "format": "png",
+    "height": 4.0,
+    "label": "Values by group",
+    "width": 5.0
+   },
+   "groups": [
+    "Vehicle",
+    "R1881"
+   ],
+   "left_out": [
+    {
+     "at": {
+      "column": 1,
+      "line": 2,
+      "text": "9.9"
+     },
+     "group": "Vehicle",
+     "reason": "a spill",
+     "row": "Exp 1"
+    }
+   ],
+   "one_row_is": "well",
+   "options": {
+    "bar": "ci",
+    "caption": true,
+    "dot_size": "medium",
+    "join": true,
+    "kind": "dots",
+    "marks": "p",
+    "order": "table",
+    "text_size": 13.0
+   },
+   "row_names": true,
+   "sandhill": "0.1.0",
+   "table": "tables/table-1.tsv"
+  },
+  "table": "\tVehicle\tR1881\tGroup 3\nExp 1\t5.2\t39.0\t\nExp 1\t9.9\t38.1\t\nExp 1\t5.0\t40.2\t\nExp 2\t2.3\t17.8\t\nExp 2\t2.6\t18.4\t\nExp 2\t2.1\t17.1\t\nExp 3\t3.3\t30.3\t\nExp 3\t3.1\t29.0\t\nExp 3\t3.6\t31.2\t\n",
+  "expect": {
+   "/groups/0/n": "3",
+   "/groups/0/mean": "mean(c(mean(c(5.2, 5.0)), mean(c(2.3, 2.6, 2.1)), mean(c(3.3, 3.1, 3.6))))",
+   "/comparisons/0/p": "t.test(c(mean(c(39.0, 38.1, 40.2)), mean(c(17.8, 18.4, 17.1)), mean(c(30.3, 29.0, 31.2))), c(mean(c(5.2, 5.0)), mean(c(2.3, 2.6, 2.1)), mean(c(3.3, 3.1, 3.6))), paired = TRUE)$p.value"
+  }
+ },
+ {
+  "name": "two things varied",
+  "spec": {
+   "column_name": "Treatment",
+   "compare": "control",
+   "compare_as": "differences",
+   "control": "Vehicle",
+   "figure": {
+    "dpi": 200,
+    "file": "results/figures/table-1-by-group.png",
+    "format": "png",
+    "height": 3.6,
+    "label": "Values by cell line and treatment",
+    "width": 6.4
+   },
+   "groups": [
+    "Vehicle",
+    "R1881"
+   ],
+   "inside": "rows",
+   "left_out": [
+    {
+     "at": {
+      "column": 3,
+      "line": 2,
+      "text": "9.9"
+     },
+     "group": "Vehicle · C",
+     "reason": "a spill",
+     "row": "LNCaP"
+    }
+   ],
+   "one_row_is": "sample",
+   "options": {
+    "bar": "ci",
+    "caption": true,
+    "dot_size": "medium",
+    "join": true,
+    "kind": "dots",
+    "marks": "p",
+    "order": "table",
+    "text_size": 13.0
+   },
+   "repeat_is": "sample",
+   "row_name": "Cell line",
+   "row_names": true,
+   "rows": [
+    "LNCaP",
+    "PC-3"
+   ],
+   "sandhill": "0.1.0",
+   "table": "tables/table-1.tsv"
+  },
+  "table": "Treatment\tVehicle\tVehicle\tVehicle\tR1881\tR1881\tR1881\nCell line\tA\tB\tC\tA\tB\tC\nLNCaP\t1.0\t1.2\t9.9\t2.1\t2.4\t2.2\nPC-3\t1.1\t1.0\t1.3\t1.2\t1.1\t1.4\n",
+  "expect": {
+   "/groups/0/n": "length(c(1.0, 1.2))",
+   "/groups/0/mean": "mean(c(1.0, 1.2))",
+   "/anova/0/p": "local({ d <- data.frame(v = c(1.0, 1.2, 2.1, 2.4, 2.2, 1.1, 1.0, 1.3, 1.2, 1.1, 1.4), r = rep(c(\"L\", \"P\"), c(5, 6)), c = c(\"V\", \"V\", \"R\", \"R\", \"R\", \"V\", \"V\", \"V\", \"R\", \"R\", \"R\")); anova(lm(v ~ r + c, d), lm(v ~ r * c, d))[[\"Pr(>F)\"]][2L] })"
+  }
+ },
+ {
+  "name": "two measures, a line",
+  "spec": {
+   "compare": "control",
+   "compare_as": "differences",
+   "figure": {
+    "dpi": 200,
+    "file": "results/figures/table-1-by-group.png",
+    "format": "png",
+    "height": 4.5,
+    "label": "Y by age",
+    "width": 6.0
+   },
+   "groups": [
+    "Y"
+   ],
+   "left_out": [
+    {
+     "at": {
+      "column": 2,
+      "line": 3,
+      "text": "9.9"
+     },
+     "group": "Y · HbA1c",
+     "reason": "a spill",
+     "row": "Person 3"
+    }
+   ],
+   "one_row_is": "sample",
+   "options": {
+    "bar": "ci",
+    "caption": true,
+    "dot_size": "medium",
+    "join": true,
+    "kind": "dots",
+    "marks": "p",
+    "order": "table",
+    "text_size": 13.0
+   },
+   "row_names": true,
+   "sandhill": "0.1.0",
+   "table": "tables/table-1.tsv",
+   "xy": {
+    "header_lines": 1,
+    "kind": "line",
+    "model": "line",
+    "names_column": 0,
+    "repeat_is": "experiment",
+    "row_word": "person",
+    "rows_word": "people",
+    "series": [
+     {
+      "columns": [
+       2
+      ],
+      "name": "Y",
+      "reps": [
+       "HbA1c"
+      ]
+     }
+    ],
+    "x_column": 1,
+    "x_name": "Age"
+   }
+  },
+  "table": "\tAge\tHbA1c\tGroup 3\nPerson 1\t41\t5.1\t\nPerson 2\t52\t5.9\t\nPerson 3\t47\t9.9\t\nPerson 4\t63\t6.4\t\nPerson 5\t58\t6.0\t\nPerson 6\t35\t5.0\t\n",
+  "expect": {
+   "/xy/line/n": "length(c(5.1, 5.9, 6.4, 6.0, 5.0))",
+   "/xy/line/slope": "summary(lm(c(5.1, 5.9, 6.4, 6.0, 5.0) ~ c(41, 52, 63, 58, 35)))$coefficients[2L, 1]",
+   "/xy/line/p": "summary(lm(c(5.1, 5.9, 6.4, 6.0, 5.0) ~ c(41, 52, 63, 58, 35)))$coefficients[2L, 4]"
+  }
+ },
+ {
+  "name": "a curve, X in the first column",
+  "spec": {
+   "compare": "control",
+   "compare_as": "differences",
+   "figure": {
+    "dpi": 200,
+    "file": "results/figures/table-1-by-group.png",
+    "format": "png",
+    "height": 4.5,
+    "label": "Y by dose",
+    "width": 6.0
+   },
+   "groups": [
+    "Y"
+   ],
+   "left_out": [
+    {
+     "at": {
+      "column": 3,
+      "line": 3,
+      "text": "9"
+     },
+     "group": "Y · Exp 2",
+     "reason": "a spill",
+     "row": "10"
+    }
+   ],
+   "one_row_is": "sample",
+   "options": {
+    "bar": "ci",
+    "caption": true,
+    "dot_size": "medium",
+    "join": true,
+    "kind": "dots",
+    "marks": "p",
+    "order": "table",
+    "text_size": 13.0
+   },
+   "row_names": true,
+   "sandhill": "0.1.0",
+   "table": "tables/table-1.tsv",
+   "xy": {
+    "combine": "one",
+    "header_lines": 1,
+    "kind": "curve",
+    "model": "line_log",
+    "repeat_is": "experiment",
+    "series": [
+     {
+      "columns": [
+       2,
+       3,
+       4
+      ],
+      "name": "Y",
+      "reps": [
+       "Exp 1",
+       "Exp 2",
+       "Exp 3"
+      ]
+     }
+    ],
+    "x_column": 1,
+    "x_name": "Dose"
+   }
+  },
+  "table": "\tDose\tExp 1\tExp 2\tExp 3\n1\t1\t99\t97\t98\n2\t3\t88\t85\t90\n3\t10\t64\t9\t66\n4\t30\t38\t35\t41\n5\t100\t17\t15\t20\n6\t300\t8\t7\t10\n",
+  "expect": {
+   "/xy/params/0/estimate": "coef(lm(v ~ log10(d), data.frame(d = rep(c(1, 3, 10, 30, 100, 300), 3), v = c(99, 88, 64, 38, 17, 8, 97, 85, NA, 35, 15, 7, 98, 90, 66, 41, 20, 10))))[[2]]",
+   "/xy/params/1/estimate": "coef(lm(v ~ log10(d), data.frame(d = rep(c(1, 3, 10, 30, 100, 300), 3), v = c(99, 88, 64, 38, 17, 8, 97, 85, NA, 35, 15, 7, 98, 90, 66, 41, 20, 10))))[[1]]"
+  }
+ },
+ {
+  "name": "rows of doses read as groups",
+  "spec": {
+   "as_groups": "rows",
+   "compare": "control",
+   "compare_as": "differences",
+   "control": "1",
+   "figure": {
+    "dpi": 200,
+    "file": "results/figures/table-1-by-group.png",
+    "format": "png",
+    "height": 4.0,
+    "label": "Values by group",
+    "width": 5.0
+   },
+   "groups": [
+    "1",
+    "3",
+    "10",
+    "30",
+    "100",
+    "300"
+   ],
+   "left_out": [
+    {
+     "at": {
+      "column": 3,
+      "line": 3,
+      "text": "9"
+     },
+     "group": "10",
+     "reason": "a spill",
+     "row": "Exp 2"
+    }
+   ],
+   "one_row_is": "sample",
+   "options": {
+    "bar": "ci",
+    "caption": true,
+    "dot_size": "medium",
+    "join": true,
+    "kind": "dots",
+    "marks": "p",
+    "order": "table",
+    "text_size": 13.0
+   },
+   "row_names": true,
+   "sandhill": "0.1.0",
+   "table": "tables/table-1.tsv"
+  },
+  "table": "\tDose\tExp 1\tExp 2\tExp 3\n1\t1\t99\t97\t98\n2\t3\t88\t85\t90\n3\t10\t64\t9\t66\n4\t30\t38\t35\t41\n5\t100\t17\t15\t20\n6\t300\t8\t7\t10\n",
+  "expect": {
+   "/groups/2/n": "length(c(64, 66))",
+   "/groups/2/mean": "mean(c(64, 66))",
+   "/comparisons/1/p": "local({ d <- data.frame(d = factor(rep(c(1, 3, 10, 30, 100, 300), 3)), v = c(99, 88, 64, 38, 17, 8, 97, 85, NA, 35, 15, 7, 98, 90, 66, 41, 20, 10)); summary(lm(v ~ d, d))$coefficients[\"d10\", 4L] })"
+  }
+ },
+ {
+  "name": "several measures",
+  "spec": {
+   "block_column": "Experiment",
+   "compare": "control",
+   "compare_as": "differences",
+   "control": "Vehicle",
+   "figure": {
+    "dpi": 200,
+    "file": "results/figures/table-1-by-group.png",
+    "format": "png",
+    "height": 4.0,
+    "label": "IL-6, TNF by group",
+    "width": 5.8
+   },
+   "group_column": "Group",
+   "groups": [
+    "Vehicle",
+    "LPS"
+   ],
+   "left_out": [
+    {
+     "at": {
+      "column": 2,
+      "line": 3,
+      "text": "99"
+     },
+     "group": "Vehicle",
+     "measure": "IL-6",
+     "reason": "a spill",
+     "row": "3"
+    }
+   ],
+   "measures": [
+    "IL-6",
+    "TNF"
+   ],
+   "one_row_is": "sample",
+   "options": {
+    "bar": "ci",
+    "caption": true,
+    "dot_size": "medium",
+    "join": true,
+    "kind": "dots",
+    "marks": "p",
+    "order": "table",
+    "text_size": 13.0
+   },
+   "row_names": false,
+   "sandhill": "0.1.0",
+   "table": "tables/table-1.tsv"
+  },
+  "table": "Experiment\tGroup\tIL-6\tTNF\nExp 1\tVehicle\t10.1\t4.0\nExp 1\tLPS\t25.2\t8.1\nExp 2\tVehicle\t99\t3.6\nExp 2\tLPS\t29.4\t9.0\nExp 3\tVehicle\t12.2\t4.4\nExp 3\tLPS\t24.0\t7.7\nExp 4\tVehicle\t11.0\t4.1\nExp 4\tLPS\t27.7\t8.8\n",
+  "expect": {
+   "/groups/0/n": "length(c(10.1, 12.2, 11.0))",
+   "/groups/0/mean": "mean(c(10.1, 12.2, 11.0))",
+   "/comparisons/0/p": "t.test(c(25.2, 29.4, 24.0, 27.7), c(10.1, 12.2, 11.0))$p.value"
+  }
+ },
+ {
+  "name": "time to an event",
+  "spec": {
+   "compare": "control",
+   "compare_as": "differences",
+   "figure": {
+    "dpi": 200,
+    "file": "results/figures/table-1-survival.png",
+    "format": "png",
+    "height": 4.4,
+    "label": "Still in remission by treatment",
+    "width": 5.0
+   },
+   "groups": [
+    "6-MP",
+    "Placebo"
+   ],
+   "left_out": [
+    {
+     "at": {
+      "column": 1,
+      "line": 2,
+      "text": "60"
+     },
+     "group": "",
+     "reason": "a spill",
+     "row": "Patient 2"
+    }
+   ],
+   "one_row_is": "sample",
+   "options": {
+    "bar": "ci",
+    "caption": true,
+    "dot_size": "medium",
+    "join": true,
+    "kind": "dots",
+    "marks": "p",
+    "order": "table",
+    "text_size": 13.0
+   },
+   "row_names": true,
+   "sandhill": "0.1.0",
+   "survival": {
+    "event_column": 2,
+    "event_name": "Relapsed",
+    "event_value": "1",
+    "event_word": "relapsed",
+    "events_word": "relapses",
+    "group_column": 3,
+    "group_name": "Treatment",
+    "groups": [
+     "6-MP",
+     "Placebo"
+    ],
+    "hazard": "cox",
+    "layout": "rows",
+    "names_column": 0,
+    "on_words": true,
+    "people_word": "people",
+    "person_word": "person",
+    "test": "logrank",
+    "time_column": 1,
+    "time_name": "Weeks",
+    "time_unit": "weeks",
+    "without_word": "were still in remission",
+    "y_name": "Still in remission"
+   },
+   "table": "tables/table-1.tsv"
+  },
+  "table": "\tWeeks\tRelapsed\tTreatment\nPatient 1\t6\t1\t6-MP\nPatient 2\t60\t0\t6-MP\nPatient 3\t10\t1\t6-MP\nPatient 4\t22\t0\t6-MP\nPatient 5\t16\t1\t6-MP\nPatient 6\t1\t1\tPlacebo\nPatient 7\t5\t1\tPlacebo\nPatient 8\t8\t1\tPlacebo\nPatient 9\t12\t0\tPlacebo\nPatient 10\t4\t1\tPlacebo\n",
+  "expect": {
+   "/survival/groups/0/n": "length(c(6, 10, 22, 16))",
+   "/survival/p": "local({ d <- data.frame(t = c(6, 10, 22, 16, 1, 5, 8, 12, 4), e = c(1, 1, 0, 1, 1, 1, 1, 0, 1), g = rep(c(\"6-MP\", \"Placebo\"), c(4, 5))); pchisq(survival::survdiff(survival::Surv(t, e) ~ g, d)$chisq, 1, lower.tail = FALSE) })"
+  }
+ },
+ {
+  "name": "time to an event, people without names",
+  "spec": {
+   "compare": "control",
+   "compare_as": "differences",
+   "figure": {
+    "dpi": 200,
+    "file": "results/figures/table-1-survival.png",
+    "format": "png",
+    "height": 4.4,
+    "label": "Still in remission by treatment",
+    "width": 5.0
+   },
+   "groups": [
+    "6-MP",
+    "Placebo"
+   ],
+   "left_out": [
+    {
+     "at": {
+      "column": 1,
+      "line": 2,
+      "text": "60"
+     },
+     "group": "",
+     "reason": "a spill",
+     "row": "Row 2"
+    }
+   ],
+   "one_row_is": "sample",
+   "options": {
+    "bar": "ci",
+    "caption": true,
+    "dot_size": "medium",
+    "join": true,
+    "kind": "dots",
+    "marks": "p",
+    "order": "table",
+    "text_size": 13.0
+   },
+   "row_names": true,
+   "sandhill": "0.1.0",
+   "survival": {
+    "event_column": 2,
+    "event_name": "Relapsed",
+    "event_value": "1",
+    "event_word": "relapsed",
+    "events_word": "relapses",
+    "group_column": 3,
+    "group_name": "Treatment",
+    "groups": [
+     "6-MP",
+     "Placebo"
+    ],
+    "hazard": "cox",
+    "layout": "rows",
+    "on_words": true,
+    "people_word": "people",
+    "person_word": "person",
+    "test": "logrank",
+    "time_column": 1,
+    "time_name": "Weeks",
+    "time_unit": "weeks",
+    "without_word": "were still in remission",
+    "y_name": "Still in remission"
+   },
+   "table": "tables/table-1.tsv"
+  },
+  "table": "\tWeeks\tRelapsed\tTreatment\n1\t6\t1\t6-MP\n2\t60\t0\t6-MP\n3\t10\t1\t6-MP\n4\t22\t0\t6-MP\n5\t16\t1\t6-MP\n6\t1\t1\tPlacebo\n7\t5\t1\tPlacebo\n8\t8\t1\tPlacebo\n9\t12\t0\tPlacebo\n10\t4\t1\tPlacebo\n",
+  "expect": {
+   "/survival/groups/0/n": "length(c(6, 10, 22, 16))",
+   "/survival/p": "local({ d <- data.frame(t = c(6, 10, 22, 16, 1, 5, 8, 12, 4), e = c(1, 1, 0, 1, 1, 1, 1, 0, 1), g = rep(c(\"6-MP\", \"Placebo\"), c(4, 5))); pchisq(survival::survdiff(survival::Surv(t, e) ~ g, d)$chisq, 1, lower.tail = FALSE) })"
+  }
+ },
+ {
+  "name": "times read as groups",
+  "spec": {
+   "as_groups": {
+    "times": {
+     "event": "Relapsed",
+     "event_value": "1",
+     "group": "Treatment",
+     "value": "Weeks"
+    }
+   },
+   "compare": "control",
+   "compare_as": "differences",
+   "control": "6-MP",
+   "figure": {
+    "dpi": 200,
+    "file": "results/figures/table-1-by-group.png",
+    "format": "png",
+    "height": 4.0,
+    "label": "Values by group",
+    "width": 5.0
+   },
+   "groups": [
+    "6-MP",
+    "Placebo"
+   ],
+   "left_out": [
+    {
+     "at": {
+      "column": 1,
+      "line": 2,
+      "text": "60"
+     },
+     "group": "",
+     "reason": "a spill",
+     "row": "Patient 2"
+    }
+   ],
+   "one_row_is": "sample",
+   "options": {
+    "bar": "ci",
+    "caption": true,
+    "dot_size": "medium",
+    "join": true,
+    "kind": "dots",
+    "marks": "p",
+    "order": "table",
+    "text_size": 13.0
+   },
+   "row_names": true,
+   "sandhill": "0.1.0",
+   "table": "tables/table-1.tsv"
+  },
+  "table": "\tWeeks\tRelapsed\tTreatment\nPatient 1\t6\t1\t6-MP\nPatient 2\t60\t0\t6-MP\nPatient 3\t10\t1\t6-MP\nPatient 4\t22\t0\t6-MP\nPatient 5\t16\t1\t6-MP\nPatient 6\t1\t1\tPlacebo\nPatient 7\t5\t1\tPlacebo\nPatient 8\t8\t1\tPlacebo\nPatient 9\t12\t0\tPlacebo\nPatient 10\t4\t1\tPlacebo\n",
+  "expect": {
+   "/groups/0/n": "length(c(6, 10, 22, 16))",
+   "/groups/0/mean": "mean(c(6, 10, 22, 16))",
+   "/comparisons/0/p": "t.test(c(1, 5, 8, 12, 4), c(6, 10, 22, 16))$p.value"
+  }
+ },
+ {
+  "name": "a standard curve",
+  "spec": {
+   "compare": "control",
+   "compare_as": "differences",
+   "figure": {
+    "dpi": 200,
+    "file": "results/figures/table-1-by-group.png",
+    "format": "png",
+    "height": 4.5,
+    "label": "Standard curve",
+    "width": 6.0
+   },
+   "groups": [
+    "Y"
+   ],
+   "left_out": [
+    {
+     "at": {
+      "column": 3,
+      "line": 5,
+      "text": "0.70"
+     },
+     "group": "Y · Well 2",
+     "reason": "a spill",
+     "row": "Donor 1"
+    }
+   ],
+   "one_row_is": "sample",
+   "options": {
+    "bar": "ci",
+    "caption": true,
+    "dot_size": "medium",
+    "join": true,
+    "kind": "dots",
+    "marks": "p",
+    "order": "table",
+    "text_size": 13.0
+   },
+   "row_names": true,
+   "sandhill": "0.1.0",
+   "table": "tables/table-1.tsv",
+   "xy": {
+    "dilution": 1.0,
+    "header_lines": 1,
+    "kind": "standard",
+    "model": "standard_line",
+    "names_column": 0,
+    "repeat_is": "wells",
+    "series": [
+     {
+      "columns": [
+       2,
+       3,
+       4
+      ],
+      "name": "Y",
+      "reps": [
+       "Well 1",
+       "Well 2",
+       "Well 3"
+      ]
+     }
+    ],
+    "x_column": 1,
+    "x_name": "pg/mL"
+   }
+  },
+  "table": "\tpg/mL\tWell 1\tWell 2\tWell 3\nStandard 1\t10\t0.11\t0.12\t0.10\nStandard 2\t20\t0.21\t0.20\t0.22\nStandard 3\t40\t0.41\t0.39\t0.42\nStandard 4\t80\t0.80\t0.83\t0.79\nDonor 1\t\t0.30\t0.70\t0.31\nDonor 2\t\t0.51\t0.49\t0.50\n",
+  "expect": {
+   "/xy/unknowns/0/mean": "mean(c(0.30, 0.31))",
+   "/xy/unknowns/1/mean": "mean(c(0.51, 0.49, 0.50))"
+  }
+ }
+]

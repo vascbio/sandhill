@@ -11,14 +11,16 @@ use std::time::Duration;
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    Call, CompareAs, FileText, GroupFigureOptions, Known, LeftOut, MeasureFacts, OneRowIs,
-    QuickCardTable, QuickRequest, QuickResult, QuickTableKind,
+    Call, CompareAs, FileText, GroupFigureOptions, Known, MeasureFacts, OneRowIs, QuickCardTable,
+    QuickRequest, QuickResult, QuickTableKind,
 };
 use serde_json::Value;
 
 use super::grid::{Grid, Pos};
 use super::view::{self, Actions, PageData};
-use super::{ChooseDraft, LIVE_DELAY_MS, MeasureUi, NEW_GROUPS, NEW_ROWS, Outcome, TABLES, spec};
+use super::{
+    ChooseDraft, LIVE_DELAY_MS, MeasureUi, NEW_GROUPS, NEW_ROWS, Outcome, TABLES, kept, spec,
+};
 use crate::quick::Quick;
 use crate::workbench::Workbench;
 
@@ -203,32 +205,23 @@ impl Workbench {
             if wb.project_path().as_deref() != Some(&project) {
                 return;
             }
-            let grid = match read {
+            let mut grid = match read {
                 Ok(grid) => grid,
                 Err(err) => {
                     wb.quick_fail(&format!("{} can't be read: {err:#}", table.file));
                     return;
                 }
             };
-            if !typed {
-                // What we know follows the file's cells.
-                let named = grid.names.iter().any(|n| !n.is_empty());
-                let mut changed = false;
-                wb.update_quick(|q| {
-                    if let Some(m) = q
-                        .card
-                        .tables
-                        .iter_mut()
-                        .find(|t| t.name == name)
-                        .and_then(|t| t.measure.as_mut())
-                    {
-                        let before = m.clone();
-                        m.row_names = named;
-                        spec::follow(m, &Grid::new(0, 0), &grid);
-                        changed = *m != before;
-                    }
-                });
-                if changed {
+            if let Some(mut facts) = wb.measure_facts(&name) {
+                let before = facts.clone();
+                kept::open(&mut facts, &mut grid);
+                if !typed {
+                    // What we know follows the file's cells.
+                    facts.row_names = grid.names.iter().any(|n| !n.is_empty());
+                    spec::follow(&mut facts, &Grid::new(0, 0), &grid);
+                }
+                if facts != before {
+                    wb.measure_set_facts(&name, facts);
                     wb.quick_save_card();
                 }
             }
@@ -365,9 +358,15 @@ impl Workbench {
             },
             compare: w(|wb| wb.measure_run(false, None)),
             leave_out: Rc::new(move |pos, reason| leave.measure_leave_out(pos, reason)),
-            put_back: Rc::new(move |row, group, measure| {
-                back.measure_put_back(&row, &group, measure)
-            }),
+            put_back: Rc::new(move |pos| back.measure_put_back(pos)),
+            settle: {
+                let wb = wb.clone();
+                Rc::new(move |n, instead| wb.measure_settle_left_out(n, instead))
+            },
+            which_x: {
+                let wb = wb.clone();
+                Rc::new(move |names| wb.measure_which_x(names))
+            },
             use_test: Rc::new(move |draft| test.measure_use_test(draft)),
             compare_ratios: w(|wb| {
                 wb.measure_edit(|m| m.compare_as = CompareAs::Ratios);
@@ -408,6 +407,26 @@ impl Workbench {
                 Rc::new(move |name| wb.measure_rename(name))
             },
         }
+    }
+
+    /// What we know of the table `name`.
+    fn measure_facts(&self, name: &str) -> Option<MeasureFacts> {
+        self.with_quick_untracked(|q| {
+            q.card
+                .tables
+                .iter()
+                .find(|t| t.name == name)
+                .and_then(|t| t.measure.clone())
+        })
+        .flatten()
+    }
+
+    fn measure_set_facts(&self, name: &str, facts: MeasureFacts) {
+        self.update_quick(|q| {
+            if let Some(t) = q.card.tables.iter_mut().find(|t| t.name == name) {
+                t.measure = Some(facts);
+            }
+        });
     }
 
     /// Changes the shown table's facts and keeps the card.
@@ -558,11 +577,12 @@ impl Workbench {
             file = format!("{TABLES}/{stem}-{n}.tsv");
             n += 1;
         }
-        let grid = ui.effective();
-        // The copy's rows are named (by number when the file named none).
+        // The copy leaves out what the table does, each in its new place.
+        let grid = ui.effective().copy();
         facts.typed = true;
         facts.row_names = true;
         facts.recorded = false;
+        kept::follow(&mut facts, &Grid::new(0, 0), &grid);
         let written = daemon.call::<Value>(Call::WriteFile {
             path: format!("{project}/{file}"),
             text: grid.tsv(),
@@ -580,7 +600,7 @@ impl Workbench {
                 return;
             }
             let copy = crate::quick::variable_name(&file, None, &names);
-            let ui = wb.in_window(|| MeasureUi::new(Grid::from_tsv(&grid.tsv())));
+            let ui = wb.in_window(|| MeasureUi::new(grid.clone()));
             ui.wants_focus.set(true);
             wb.update_quick(|q| {
                 q.card.tables.push(typed_table(copy.clone(), file, facts));
@@ -1127,7 +1147,12 @@ impl Workbench {
         if let Some(options) = options {
             facts.options = options;
         }
-        let session = self.with_quick_untracked(|q| q.loaded_in.clone()).flatten();
+        // A result that is out of date for what it left out stays until the
+        // person has it worked out again: never exchanged by itself.
+        let session = self
+            .with_quick_untracked(|q| q.loaded_in.clone())
+            .flatten()
+            .filter(|_| !live || facts.outdated.is_none());
         // A table's first result goes to steps.R even when worked out live.
         let record = live && !facts.recorded;
         let kept = self
@@ -1213,7 +1238,10 @@ impl Workbench {
                                                 .iter()
                                                 .find(|t| t.name == table)
                                                 .and_then(|t| t.measure.as_ref())
-                                                .is_some_and(|m| m.drawn.as_deref() != Some(&drawn))
+                                                .is_some_and(|m| {
+                                                    m.drawn.as_deref() != Some(&drawn)
+                                                        || m.outdated.is_some()
+                                                })
                                         })
                                         .unwrap_or(false);
                                 if changed {
@@ -1226,6 +1254,7 @@ impl Workbench {
                                             .and_then(|t| t.measure.as_mut())
                                         {
                                             m.drawn = Some(Box::new(drawn));
+                                            m.outdated = None;
                                         }
                                     });
                                 }
@@ -1416,78 +1445,56 @@ impl Workbench {
     }
 
     /// Leave Out…: the value stays in the table, struck through, with its
-    /// reason for the methods.
+    /// reason for the methods. It goes by its own row and column, whatever
+    /// their names are or become (`kept`).
     pub fn measure_leave_out(&self, pos: Pos, reason: String) {
-        let Some((_, ui)) = self.measure_ui() else {
-            return;
-        };
-        // Several measures: by the cell's line and measure (Q1129).
-        let several = self
-            .with_quick_untracked(|q| {
-                crate::quick::view::shown_table(q).and_then(|t| t.measure.as_ref()?.several.clone())
-            })
-            .flatten();
-        if let Some(s) = several {
-            let Some(left) = ui
-                .grid
-                .with_untracked(|g| super::several::leave_out_at(g, &s, pos, reason))
-            else {
-                return;
-            };
-            self.measure_edit(|m| {
-                m.left_out
-                    .retain(|l| !(l.row == left.row && l.measure == left.measure));
-                m.left_out.push(left);
-            });
-            self.measure_schedule();
-            return;
-        }
-        // Time to an event: the whole row, by the engine's name for it.
-        let survival = self
-            .with_quick_untracked(|q| {
-                crate::quick::view::shown_table(q).and_then(|t| t.measure.clone())
-            })
-            .flatten()
-            .filter(|m| m.survival.is_some());
-        if let Some(m) = survival {
-            let Some(left) = ui
-                .grid
-                .with_untracked(|g| super::survival::leave_out_at(g, &m, pos, reason))
-            else {
-                return;
-            };
-            self.measure_edit(|m| {
-                m.left_out.retain(|l| l.row != left.row);
-                m.left_out.push(left);
-            });
-            self.measure_schedule();
-            return;
-        }
-        let Some((row, group)) = ui.grid.with_untracked(|g| {
-            (pos.row >= 1 && pos.col >= 1 && pos.col <= g.cols())
-                .then(|| (g.row_name(pos.row - 1), g.groups[pos.col - 1].clone()))
-        }) else {
-            return;
-        };
-        self.measure_edit(|m| {
-            m.left_out.retain(|l| !(l.row == row && l.group == group));
-            m.left_out.push(LeftOut {
-                row,
-                group,
-                reason,
-                measure: None,
-            });
+        self.measure_change_left_out(|m, g| {
+            kept::leave_out(m, g, pos, reason);
         });
-        self.measure_schedule();
     }
 
     /// Put Back: a value left out is used again.
-    pub fn measure_put_back(&self, row: &str, group: &str, measure: Option<String>) {
-        self.measure_edit(|m| {
-            m.left_out
-                .retain(|l| !(l.row == row && l.group == group && l.measure == measure))
+    pub fn measure_put_back(&self, pos: Pos) {
+        self.measure_change_left_out(|m, g| kept::put_back(m, g, pos));
+    }
+
+    /// The value number `n` of What we know's left out, found nowhere now
+    /// or in several places: `instead` is left out for the same reason, or
+    /// nothing is and it is counted.
+    pub fn measure_settle_left_out(&self, n: usize, instead: Option<Pos>) {
+        self.measure_change_left_out(|m, g| {
+            if n >= m.left_out.len() || m.left_out[n].at.is_some() {
+                return;
+            }
+            let was = m.left_out[n].clone();
+            if instead.is_none_or(|pos| kept::leave_out(m, g, pos, was.reason.clone())) {
+                m.left_out.retain(|l| *l != was);
+            }
         });
-        self.measure_schedule();
+    }
+
+    /// Whether the rows' names are X, in a table that an older Sandhill
+    /// wrote (`kept::which_x`).
+    pub fn measure_which_x(&self, names_are_x: bool) {
+        self.measure_change_left_out(|m, g| kept::answer_x(m, g, names_are_x));
+    }
+
+    /// Changes what the shown table leaves out: in its cells and in What
+    /// we know, then the result follows.
+    fn measure_change_left_out(&self, change: impl FnOnce(&mut MeasureFacts, &mut Grid)) {
+        let Some((name, ui)) = self.measure_ui() else {
+            return;
+        };
+        let Some(mut facts) = self.measure_facts(&name) else {
+            return;
+        };
+        let before = facts.clone();
+        ui.grid.update(|g| change(&mut facts, g));
+        if facts != before {
+            self.measure_set_facts(&name, facts);
+            self.quick_save_card();
+        }
+        self.measure_changed();
     }
 
     /// Save to Project: the script and the engine beside it.

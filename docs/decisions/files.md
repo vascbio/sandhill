@@ -211,6 +211,22 @@ wins.
   Sandhill never writes a Prism file; the Guides' table laid out for
   Prism is a plain CSV.
 
+- What is left out of a table (2026-12-26, after Q1844). A value that
+  Leave Out… leaves out belongs to its own cell, not to its names: What we
+  know keeps its line and its column in the table's file, and its text,
+  beside the names, and R finds it by these. So a new name, two names
+  alike or none, a paste and an undo leave it left out; when a paste takes
+  the value itself away, the page says so. Which rows have no name of
+  their own is kept too: their numbers are never read as names, or as X,
+  when the table is opened again. R stops rather than count a value that
+  isn't where the request has it. Tables kept before this held names
+  alone: a record that fits one value is that one; one that fits none or
+  several is never guessed, the page says that a result counts it, and the
+  person leaves it out again or counts it. The same for rows' numbers that
+  an older Sandhill may have taken as X. An older result that used other
+  values says Out of date, with one line why, and is worked out again only
+  when asked for.
+
 - An Explore session saved as one file to send (Juanjose, 2026-12-10,
   Q1217 and Q1220-Q1225, `docs/design/stats-graphs-plan.md`). The session
   stays a folder; Save as One File… packs it into `NAME.sandhill-session`,

@@ -14,7 +14,7 @@ use sandhill_proto::{CompareAs, CompareWith, OneRowIs, QuickFrom, SeveralMeasure
 use super::table::{Width::*, full_table};
 use super::{
     Actions, PageData, asks_one_row, beside_notes, check, choice, dimmed, figure_cell_wide,
-    grid_column, notes, prose, tag, title,
+    grid_column, left, notes, prose, tag, title,
 };
 use crate::guide::figures;
 use crate::look;
@@ -243,14 +243,8 @@ pub(super) fn numbers_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View
 }
 
 /// The cell's place in words: "Exp 1, LPS + Dex, IL-6".
-fn cell_words(grid: &Grid, s: &SeveralMeasures, row: usize, measure: &str) -> String {
+pub(super) fn cell_words(grid: &Grid, s: &SeveralMeasures, row: usize, measure: &str) -> String {
     format!("{}, {measure}", row_words(grid, s, row))
-}
-
-/// A value left out, by the line its key names.
-fn left_words(grid: &Grid, s: &SeveralMeasures, l: &sandhill_proto::LeftOut) -> String {
-    let row = l.row.parse::<usize>().unwrap_or(1).saturating_sub(1);
-    cell_words(grid, s, row, l.measure.as_deref().unwrap_or(""))
 }
 
 fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
@@ -270,9 +264,9 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         .marks()
         .into_iter()
         .filter(|(pos, _, _)| {
-            grid.groups.get(pos.col - 1).is_some_and(|m| {
-                s.measures.contains(m) && model::left_out(facts, pos.row - 1, m).is_none()
-            })
+            grid.groups
+                .get(pos.col - 1)
+                .is_some_and(|m| s.measures.contains(m) && grid.left_out(*pos).is_none())
         })
         .collect();
     for (pos, text, mark) in &open {
@@ -282,25 +276,7 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     if let Some(w @ (Waiting::NotPositive(..) | Waiting::Few(_) | Waiting::OneGroup)) = &waiting {
         warnings.push(check(words::waiting_footer(w), true));
     }
-    for l in &facts.left_out {
-        let back = a.put_back.clone();
-        let (row, group, measure) = (l.row.clone(), l.group.clone(), l.measure.clone());
-        oks.push(
-            view()
-                .gap(px(look::GAP_2))
-                .child(check(
-                    format!("{} is left out: {}.", left_words(&grid, s, l), l.reason),
-                    false,
-                ))
-                .child(
-                    view()
-                        .pl(px(look::GAP_12 + look::GAP_4))
-                        .child(small_button("Put Back", Kind::Plain, true, move || {
-                            back(row.clone(), group.clone(), measure.clone())
-                        })),
-                ),
-        );
-    }
+    oks.extend(left::left_notes(facts, &grid, a));
     let (numbers, _) = counts(&grid, s);
     let m = s.measures.len();
     oks.push(check(
@@ -324,7 +300,7 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let per: Vec<usize> = gs
         .iter()
         .map(|g| {
-            model::values(&grid, s, facts, &s.measures[0])
+            model::values(&grid, s, &s.measures[0])
                 .iter()
                 .filter(|(_, vg, _)| vg == g)
                 .count()
@@ -595,16 +571,8 @@ fn result_notes(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> Option<View> {
             false,
         ));
     }
-    let left = d.facts.left_out.len();
     oks.push(check(
-        if left == 0 {
-            "No value left out.".to_string()
-        } else {
-            format!(
-                "{} left out, said in the methods.",
-                words::plural(left, "value", "values")
-            )
-        },
+        left::left_line(&outcome, "value", "values").unwrap_or_else(|| "No value left out.".into()),
         false,
     ));
     let control = outcome
