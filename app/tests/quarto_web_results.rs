@@ -25,8 +25,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::time::{Duration, Instant};
 
-use nsh_core::NodeId;
 use nsh_core::geometry::px;
+use nsh_core::{EventKind, EventPayload, NodeId, PayloadValue};
 use nsh_testing::{LayoutNode, TouchAction, TouchPointer};
 
 use crate::{common, support};
@@ -107,6 +107,14 @@ impl Pages {
     fn view(&mut self, gene: &str) -> NodeId {
         self.s.wait_for(&page_of(gene));
         self.s.app.screen().id(&page_of(gene)).unwrap()
+    }
+
+    /// The page `id` says what WebKit does when it goes to `address`.
+    fn goes(&mut self, id: NodeId, event: EventKind, address: &str) {
+        let said = vec![("url", PayloadValue::Str(address.into()))];
+        let control = self.s.app.engine().control();
+        control.dispatch_event(id, event, EventPayload::Map(said));
+        self.s.app.wait(Duration::from_millis(300)).unwrap();
     }
 
     /// The pages on screen have loaded, and stay there until they are kept.
@@ -333,6 +341,27 @@ fn a_page_stays_as_the_reader_left_it() {
         .press("id:result-EGFR-0 >> id:result-open-viewer")
         .unwrap();
     p.until("the Viewer's column", |s| width(s) < beside + 1.0);
+
+    // Once a link in it was followed, there is a way back, which makes the
+    // result anew and runs nothing. A place in the same page needs none.
+    p.show("EGFR");
+    let linked = p.view("EGFR");
+    let back = "id:result-EGFR-0 >> id:result-back";
+    for (event, address) in [
+        (EventKind::LoadStart, "about:blank"),
+        (EventKind::Load, "about:blank"),
+        (EventKind::Load, "about:blank#exons"),
+    ] {
+        p.goes(linked, event, address);
+        assert!(!p.s.shows(back), "a way back from {address}");
+    }
+    p.goes(linked, EventKind::LoadStart, "https://example.org/EGFR");
+    p.s.wait_for(back);
+    p.s.app.press(back).unwrap();
+    p.until("the result again", |s| {
+        let page = s.app.screen().id(&page_of("EGFR"));
+        page.is_ok_and(|page| page != linked) && !s.shows(back)
+    });
 
     // Run again, each kind of page is a new one.
     p.show("TP53");

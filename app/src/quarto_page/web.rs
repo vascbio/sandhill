@@ -5,10 +5,12 @@
 //!
 //! A page starts once its block has been in view for a moment, then keeps
 //! what the reader did in it as long as it is alive (`live`); until then
-//! its box says that it loads. In a folder that isn't trusted there is the
-//! line alone, and nothing runs unasked.
+//! its box says that it loads. A link that is followed opens in the same
+//! box, and the line then has the way back: the page is made again from what
+//! the chunk left, and nothing runs. In a folder that isn't trusted there is
+//! the line alone, and nothing runs unasked.
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
 use nsh_core::element::cleanup;
@@ -40,6 +42,21 @@ impl Found {
     }
 }
 
+/// Where the reader is in a result's box.
+#[derive(Clone, Copy)]
+struct Place {
+    /// A link was followed: the box shows another page.
+    away: Signal<bool>,
+    /// How often they went back to the result.
+    backs: Signal<u32>,
+}
+
+/// Whether the page at `now` is another than `result`, not a place in it.
+fn is_another(result: &str, now: &str) -> bool {
+    let page = |address: &str| address.split('#').next().map(str::to_owned);
+    page(result) != page(now)
+}
+
 /// How tall a web result is before it is drawn.
 pub(super) fn height(trusted: bool) -> f32 {
     let line = look::control_row();
@@ -60,17 +77,21 @@ pub(super) fn result(
 ) -> AnyElement {
     let restricted = wb.restricted_signal();
     let (page_wb, live, page) = (wb.clone(), live.clone(), found.page.clone());
+    let place = Place {
+        away: signal(false),
+        backs: signal(0),
+    };
     view()
         .gap(px(look::GAP_4))
         .child(dynamic(move || {
-            (!restricted.get()).then(|| shown(&page_wb, &live, block.clone(), page.clone()))
+            (!restricted.get()).then(|| shown(&page_wb, &live, block.clone(), page.clone(), place))
         }))
-        .child(line(wb, key, found))
+        .child(line(wb, key, found, place))
         .into_element()
 }
 
 /// The page itself, or what stands in its box in its place.
-fn shown(wb: &Workbench, live: &Live, block: SharedString, page: Page) -> AnyElement {
+fn shown(wb: &Workbench, live: &Live, block: SharedString, page: Page, place: Place) -> AnyElement {
     // The page's name while it is alive, and why there is none.
     let started = signal(None::<u64>);
     let failed = signal(None::<String>);
@@ -126,6 +147,12 @@ fn shown(wb: &Workbench, live: &Live, block: SharedString, page: Page) -> AnyEle
             });
         });
     }
+    // One that starts again starts with the result.
+    effect(move || {
+        if alive.get().is_none() {
+            place.away.set(false);
+        }
+    });
     let pressed = live.clone();
     let (wb, live) = (wb.clone(), live.clone());
     let body = dynamic(move || {
@@ -147,7 +174,7 @@ fn shown(wb: &Workbench, live: &Live, block: SharedString, page: Page) -> AnyEle
                 live.ended(uid);
             });
         };
-        running(&wb, page.clone(), loaded, ended)
+        running(&wb, page.clone(), place, loaded, ended)
     });
     // In a box that hands on the wheel at its edge, as a cell's outputs are:
     // over a page that has no more to scroll, the document scrolls.
@@ -170,6 +197,7 @@ fn shown(wb: &Workbench, live: &Live, block: SharedString, page: Page) -> AnyEle
 fn running(
     wb: &Workbench,
     page: Page,
+    place: Place,
     loaded: impl Fn() + Clone + 'static,
     ended: impl Fn(String) + Clone + 'static,
 ) -> AnyElement {
@@ -187,10 +215,33 @@ fn running(
             return said("Loading the page…".into(), None);
         };
         let (loaded, ended) = (loaded.clone(), ended.clone());
-        crate::cells::web_page(by_address, loaded, move || source.clone())
-            // The Mac needed its memory, or it crashed.
-            .on_process_terminated(move |_: &str| ended("The page stopped.".into()))
-            .into_element()
+        // Another web view for each way back: one that stays loads nothing
+        // again, as its source is the same.
+        let backs = move || vec![place.backs.get()];
+        each(
+            backs,
+            |n| *n,
+            move |_, _| {
+                let (source, loaded, ended) = (source.clone(), loaded.clone(), ended.clone());
+                // The result's own address, once it has loaded.
+                let result = Rc::new(OnceCell::<String>::new());
+                let of = result.clone();
+                let loaded = move |now: &WebNavigation| {
+                    let result = of.get_or_init(|| now.url.clone());
+                    place.away.set(is_another(result, &now.url));
+                    loaded();
+                };
+                crate::cells::web_page(by_address, loaded, move || source.clone())
+                    // Another page shows before all of it has come, and may never.
+                    .on_load_start(move |now: &WebNavigation| {
+                        if result.get().is_some_and(|r| is_another(r, &now.url)) {
+                            place.away.set(true);
+                        }
+                    })
+                    // The Mac needed its memory, or it crashed.
+                    .on_process_terminated(move |_: &str| ended("The page stopped.".into()))
+            },
+        )
     })
     .into_element()
 }
@@ -231,8 +282,9 @@ async fn read(wb: &Workbench, page: Page) -> anyhow::Result<String> {
     }
 }
 
-/// The result's name, and Open in the Viewer.
-fn line(wb: &Workbench, key: u64, found: &Found) -> View {
+/// The result's name, Open in the Viewer, and the way back to it after a
+/// link was followed: last, so that nothing moves as it comes.
+fn line(wb: &Workbench, key: u64, found: &Found, place: Place) -> View {
     let p = palette();
     let (wb, page, title) = (wb.clone(), found.page.clone(), found.title.clone());
     view()
@@ -259,4 +311,49 @@ fn line(wb: &Workbench, key: u64, found: &Found) -> View {
                     wb.layout.open(crate::layout::RightTab::Viewer);
                 }),
         )
+        .child(dynamic(move || {
+            place.away.get().then(|| {
+                crate::viewers::bar_button(Some("previous"), "Back to Result")
+                    .test_id("result-back")
+                    .on_press(move || {
+                        batch(|| {
+                            place.away.set(false);
+                            place.backs.update(|n| *n += 1);
+                        });
+                    })
+            })
+        }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_another;
+
+    #[test]
+    fn a_followed_link_leaves_the_result() {
+        // As the HTML itself, and as a file the daemon serves.
+        let served = "http://127.0.0.1:8790/pages/a1/umap.html";
+        for (result, now, another) in [
+            (
+                "about:blank",
+                "https://www.ncbi.nlm.nih.gov/gene/7157",
+                true,
+            ),
+            ("about:blank", "about:blank", false),
+            ("about:blank", "about:blank#markers", false),
+            (
+                served,
+                "http://127.0.0.1:8790/pages/a1/umap.html#cd3e",
+                false,
+            ),
+            (served, "http://127.0.0.1:8790/pages/a1/genes.html", true),
+            (
+                served,
+                "http://127.0.0.1:8790/pages/a1/umap.html?cluster=2",
+                true,
+            ),
+        ] {
+            assert_eq!(is_another(result, now), another, "{result} -> {now}");
+        }
+    }
 }

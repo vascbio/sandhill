@@ -689,7 +689,8 @@ reads what the daemon keeps, by its run.
 - **What a page may do** is what one under a notebook's cell may: both are
   made by `cells::web_page`. It runs its own code and loads what it names
   from the internet (a plotly figure from Python loads plotly itself from
-  there). A link opens in the page's own box. It can't read the Mac's files,
+  there). A link opens in the page's own box. [2026-12-25: after one to
+  another page, Back to Result shows the result again.] It can't read the Mac's files,
   open a window, download, or use the camera or microphone. A link to a
   place further down in the same page does nothing. In Restricted Mode no
   page starts; its name and Open in the Viewer stand there, as before

@@ -942,7 +942,7 @@ pub(crate) fn render_output(
                 None => String::new(),
             };
             web_frame()
-                .child(web_page(by_address, || (), source))
+                .child(web_page(by_address, |_| (), source))
                 .into_element()
         }
     }
@@ -963,10 +963,10 @@ pub(crate) fn web_frame() -> View {
 /// so it reads no file of the Mac's and nothing of other sites. A link
 /// opens in the page's own box; one that asks for a new window opens
 /// nothing. nsh refuses the camera, the microphone and `file:` addresses.
-/// `loaded` hears each time it has loaded.
+/// `loaded` hears each time it has loaded, and what.
 pub(crate) fn web_page(
     by_address: bool,
-    loaded: impl Fn() + 'static,
+    loaded: impl Fn(&WebNavigation) + 'static,
     source: impl Fn() -> String + 'static,
 ) -> WebView {
     let page = if by_address {
@@ -977,9 +977,9 @@ pub(crate) fn web_page(
     page.size_full()
         .bg(look::web_page_backing())
         .test_id("page")
-        .on_load(move |_: &WebNavigation| {
+        .on_load(move |page: &WebNavigation| {
             tracing::info!("page under a cell loaded");
-            loaded();
+            loaded(page);
         })
         .on_error(|e: &str| tracing::warn!("page under a cell: {e}"))
 }
