@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>整份文档的图大小，和笔记本里的链接</title>
+<style>
+  .item { margin-top: 28px; }
+  .item h3 { margin-bottom: 6px; }
+  .pair { --gx-grid-min: 320px; margin: 14px 0; }
+  .pair figure { margin: 0; min-width: 0; }
+  .pair img { border-radius: 6px; display: block; width: 100%; height: auto; box-sizing: border-box; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Quarto 页面和笔记本 · 2026-12-25</span>
+    <h1>上次列出的四处，也修好了</h1>
+    <p class="gx-lede">图的大小可以给整份文档写一次。笔记本和 .md 文件里的链接能用了。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">图里是人的数据：PBMC 3k</span>
+      <span class="gx-chip">还没推送</span>
+    </div>
+  </header>
+
+  <section class="item">
+    <h3>1. 图的大小，在文档最上面写一次就行</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="size-light.jpg" alt="浅色，文档最上面写着 fig-width 6 和 fig-height 2.4，下面代码块没有写大小，画出的柱状图又宽又矮"><figcaption>浅色。最上面写了 6 × 2.4 英寸，代码块自己没写，图就是这么大。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="size-dark.jpg" alt="深色，同一处"><figcaption>深色，同一处。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>可以直接写在最上面，也可以写在 format: html: 下面。两处都写了，听 html 下面的。</li>
+      <li>R 里也可以写 knitr::opts_chunk$set(fig.width = 6, fig.height = 2.4)。那个代码块运行过以后，才管后面的图。重新启动 R 以后，要再运行一次。</li>
+      <li><strong>几处都写了，先听代码块自己的，再听 opts_chunk$set，最后听文档最上面的。</strong>Quarto 导出时也是这个顺序。</li>
+      <li>Python 代码里如果自己给 Matplotlib 定了大小，就听代码的，不听文档最上面的。</li>
+      <li>改了大小，要再运行一次代码块，图才会变。</li>
+    </ul>
+  </section>
+
+  <section class="item">
+    <h3>2. .md 文件和笔记本里的链接，点一下就过去</h3>
+    <ul>
+      <li>说的是指向同一份文档里某个标题的链接，比如 [结果](#marker-genes)。以前点了没有反应。</li>
+      <li>这里<strong>不用按 ⌘</strong>，因为显示出来的文字不能直接改。Quarto 页面里还是 ⌘ 加点击。</li>
+      <li>笔记本里，标题在另一个格子也能过去。</li>
+    </ul>
+  </section>
+
+  <section class="item">
+    <h3>3. 笔记本里的网页结果，点了链接可以回来</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="back-light.jpg" alt="浅色，笔记本的网页结果里点了 LYZ，网页下面出现 Back to Result"><figcaption>浅色。点了结果里的 LYZ，网页下面出现 Back to Result。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="back-dark.jpg" alt="深色，同一处"><figcaption>深色，同一处。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>和 Quarto 页面上的一样：点它就回到原来的结果，代码不会再运行。</li>
+    </ul>
+  </section>
+
+  <section class="item">
+    <h3>4. Linux 服务器上装好的 R 包，不再说没有装</h3>
+    <ul>
+      <li>Debian 和 Ubuntu 把 R 包放在好几个地方。打开还没信任的文件夹时，Sandhill 以前漏看了其中一些，现在都会看。</li>
+    </ul>
+  </section>
+
+  <h2>还没试到的</h2>
+  <ul>
+    <li>第 1 点里的 opts_chunk$set，用真的 R 自动测试过，但测试里的 knitr 是替身。</li>
+    <li>真的 Matplotlib 图没有画。测试用的 Python 里没有装它，查的是它收到的大小。</li>
+    <li>第 4 点没有连服务器，用的是照 Debian 和 Ubuntu 的样子做的文件夹。</li>
+  </ul>
+
+  <h2>还做不到的</h2>
+  <ul>
+    <li>标题的名字按 Quarto 的办法算。照 GitHub 或 Jupyter 的办法写的链接，有些对不上，比如 #3-qc-results 或 #QC-Results。</li>
+    <li>.md 文件和笔记本文字里指向网站的链接，点了还是没有反应。</li>
+    <li>R Markdown 自己的写法（output: html_document: 下面的 fig_width），还有写在 _quarto.yml 里的大小，还不照着做。</li>
+    <li>Python 里的 matplotlib-inline 如果很旧（0.1.4 以前），可能不听文档最上面写的大小。代码块自己写的不受影响。</li>
+  </ul>
+</gx-page>
+</body>
+</html>
