@@ -12,7 +12,7 @@ use nsh_testing::Headless;
 use sandhill_proto::{CompareSpec, Known, MeasureFacts, OneRowIs, QuickFrom};
 
 use super::grid::{Grid, Pos};
-use super::{MeasureUi, spec};
+use super::{MeasureUi, Outcome, made_up, spec};
 use crate::layout::Panel;
 use crate::quick::Quick;
 use crate::workbench::Workbench;
@@ -22,6 +22,10 @@ type Now = (Grid, String, MeasureFacts);
 
 static START: Mutex<Option<(Grid, MeasureFacts)>> = Mutex::new(None);
 static NOW: Mutex<Option<Now>> = Mutex::new(None);
+/// The result there is when the page opens, and whether one is shown that
+/// is older than what What we know says.
+static RESULT: Mutex<Option<Outcome>> = Mutex::new(None);
+static BEHIND: Mutex<bool> = Mutex::new(false);
 /// The request a live result is worked out from now, with what is typed.
 static ASKED: Mutex<Option<CompareSpec>> = Mutex::new(None);
 /// The views that hear a press and a drag, the newest last: the table's
@@ -38,6 +42,7 @@ fn ExploreScreen() -> impl IntoElement {
     wb.layout.filled.set(Some(Panel::Editor));
     let (grid, facts) = START.lock().unwrap().clone().unwrap();
     let ui = MeasureUi::new(grid);
+    ui.outcome.set(RESULT.lock().unwrap().take());
     let name = "table_1".to_string();
     let mut q = Quick {
         card_read: true,
@@ -54,6 +59,7 @@ fn ExploreScreen() -> impl IntoElement {
         let facts = seen.with_quick(|q| q.card.tables[0].measure.clone());
         let mut facts = facts.flatten().unwrap();
         *NOW.lock().unwrap() = Some((ui.grid.get(), ui.typed.get(), facts.clone()));
+        *BEHIND.lock().unwrap() = ui.live.with(|l| l.behind());
         let grid = ui.effective_with(&mut facts);
         *ASKED.lock().unwrap() = spec::compare_spec("table-1.tsv", &facts, &grid, "0");
     });
@@ -70,7 +76,18 @@ fn ExploreScreen() -> impl IntoElement {
 }
 
 fn explored(grid: Grid, facts: MeasureFacts, look: impl FnOnce(&mut Headless)) {
+    explored_with(grid, facts, None, look);
+}
+
+/// [`explored`] with a result shown from the start.
+fn explored_with(
+    grid: Grid,
+    facts: MeasureFacts,
+    result: Option<Outcome>,
+    look: impl FnOnce(&mut Headless),
+) {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    *RESULT.lock().unwrap() = result;
     *START.lock().unwrap() = Some((grid, facts));
     LAYERS.lock().unwrap().clear();
     let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<ExploreScreen>());
@@ -412,5 +429,22 @@ fn what_was_left_out_by_a_shared_name_is_asked_and_left_out_again() {
         );
         assert_eq!(left[0].at.as_ref().unwrap().text, "9.9");
         assert!(!app.screen().texts().join("\n").contains(counted));
+    });
+}
+
+/// Another control picked in What we know of a table of counts is the row
+/// that R compares with, and the result shown is worked out again.
+#[test]
+fn another_control_of_counts_is_compared_with() {
+    let (grid, facts) = made_up::answered(made_up::CETUXIMAB, "cetuximab");
+    let spec = *facts.drawn.clone().unwrap();
+    let made = Outcome::from_reply(spec, 0, &made_up::cetuximab_reply()).unwrap();
+    explored_with(grid, facts, Some(made), |app| {
+        assert!(!*BEHIND.lock().unwrap());
+        app.press("text:Compare with").unwrap();
+        app.press("text:KRAS mutant >> nth=0").unwrap();
+        let counts = ASKED.lock().unwrap().clone().unwrap().counts.unwrap();
+        assert_eq!(counts.control.as_deref(), Some("KRAS mutant"));
+        assert!(*BEHIND.lock().unwrap());
     });
 }

@@ -1062,8 +1062,13 @@ impl Workbench {
         let Some((_, ui)) = self.measure_ui() else {
             return;
         };
-        let first = ui.outcome.with_untracked(Option::is_none);
-        self.measure_run(live && !first, None);
+        let live = live && ui.outcome.with_untracked(Option::is_some);
+        if live {
+            ui.live.update(|l| {
+                l.change();
+            });
+        }
+        self.measure_run(live, None);
     }
 
     /// Works the shown table's result out again quietly: when it opens,
@@ -1555,7 +1560,13 @@ impl Workbench {
 
     /// The card's Compare with.
     pub fn measure_set_control(&self, group: String) {
-        self.measure_edit(|m| m.control = Some(Known::told(group)));
+        self.measure_edit(|m| {
+            let control = match &mut m.counts {
+                Some(c) => &mut c.control,
+                None => &mut m.control,
+            };
+            *control = Some(Known::told(group));
+        });
         self.update_quick(|q| q.open = None);
         self.measure_settled(true);
     }
