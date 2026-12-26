@@ -1,9 +1,11 @@
 # Running the nf-core pipelines on a cluster with Slurm
 
 Written on 2026-12-22 for Juanjose, who chose "write the plan first, no
-code". Status: **waiting for a cluster account (Q1642)**. Juanjose answered
-Q1641–Q1649 the same day (section 14) and has no account now, so nothing is
-built until there is one. Section 15 says what happens then.
+code". Status: **put off until Juanjose asks for it (2026-12-26)**. Juanjose
+answered Q1641–Q1649 the same day (section 14) and has no cluster account
+(Q1642), so nothing is built. A small Slurm cluster rented on Google Cloud to
+try it on was considered and turned down for now (2026-12-26). Section 15
+says what happens once there is an account.
 
 Drawings, light and dark, in [`ui/slurm/`](ui/slurm/): `a-review`,
 `a-ended`, `b-review`, `b-queue`, `b-run`, `c-files`, `device`, two `first-…`

@@ -250,7 +250,7 @@ The plans are history: where they differ from this file or
 - `docs/design/ai-branches-plan.md`: conversation branches: an edited message or an answer asked again kept as a version (‹ 1/2 ›).
 - `docs/design/ai-pane-start-plan.md`: the AI pane's new conversation page, and the Guided | Full capsule. Finished screens: `docs/design/ui/ai-pane-start/built/`.
 - `docs/design/brightfield-plan.md`: the Brightfield Guide for DAB and H&E. Paused at phase 1 until automatic nucleus finding improves.
-- `docs/design/slurm-plan.md`: the nf-core pipelines on a cluster with Slurm: Nextflow in a small job of its own, each step a job. Open: all of it, which waits on a cluster account (Q1642).
+- `docs/design/slurm-plan.md`: the nf-core pipelines on a cluster with Slurm: Nextflow in a small job of its own, each step a job. Put off until Juanjose asks for it (2026-12-26); none of it is built.
 - `docs/design/done/guide-background-plan.md`: a Guide's step runs to its end in the background: the daemon carries the run and writes its result, Recent and a notification tell how it ended, and an agent's card waits for Run with the project closed.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand, and each plan's drawings.
 - `docs/design/done/`: plans that have been built, kept as history.
