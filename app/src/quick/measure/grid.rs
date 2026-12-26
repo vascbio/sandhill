@@ -92,7 +92,7 @@ impl Pos {
 /// A row or a column itself, whatever its name and place are now. The
 /// column of the rows' names is [`NAMES`].
 pub type Line = u32;
-const NAMES: Line = 0;
+pub(super) const NAMES: Line = 0;
 
 /// What the grid held before a change, to undo it.
 #[derive(Debug, Clone, PartialEq)]
@@ -103,6 +103,7 @@ pub(super) struct Snapshot {
     pub(super) cells: Vec<Vec<Cell>>,
     pub(super) row_ids: Vec<Line>,
     pub(super) col_ids: Vec<Line>,
+    pub(super) numbers: Line,
     active: Pos,
 }
 
@@ -134,6 +135,9 @@ pub struct Grid {
     pub headings_in_file: bool,
     pub(super) row_ids: Vec<Line>,
     pub(super) col_ids: Vec<Line>,
+    /// Another one after a paste that holds none of the numbers there were:
+    /// the names are those of another table, not new names of this one's.
+    pub(super) numbers: Line,
     /// The last [`Line`] given.
     last_id: Line,
     /// The values left out, by row and column, with the reason. Undo and
@@ -191,6 +195,7 @@ impl Grid {
             headings_in_file: true,
             row_ids: Vec::new(),
             col_ids: Vec::new(),
+            numbers: NAMES,
             last_id: NAMES,
             left: BTreeMap::new(),
             undo: Vec::new(),
@@ -450,6 +455,7 @@ impl Grid {
             cells: self.cells.clone(),
             row_ids: self.row_ids.clone(),
             col_ids: self.col_ids.clone(),
+            numbers: self.numbers,
             active: self.active,
         }
     }
@@ -461,6 +467,7 @@ impl Grid {
         self.cells = s.cells;
         self.row_ids = s.row_ids;
         self.col_ids = s.col_ids;
+        self.numbers = s.numbers;
         self.active = s.active;
     }
 

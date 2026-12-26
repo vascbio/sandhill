@@ -356,12 +356,6 @@ pub fn follow(facts: &mut MeasureFacts, grid: &Grid) -> bool {
             from: QuickFrom::Suggested,
         });
     }
-    if c.control
-        .as_ref()
-        .is_none_or(|k| k.from != QuickFrom::Told || !rows.contains(&k.value))
-    {
-        c.control = guess_control(&rows).map(Known::found);
-    }
     c.rows_name = rows_name(grid, &rows);
     if !c.ordered || c.test.is_none() {
         c.ordered = ordered(&rows, &c.rows_name);
@@ -575,11 +569,7 @@ pub fn compare_spec(
             column_column: (shape.layout == CountsLayout::People)
                 .then(|| grid.file_column(shape.cols[1] + 1)),
             each_is: Some(CountIs::Person),
-            control: c
-                .control
-                .as_ref()
-                .map(|k| k.value.clone())
-                .filter(|k| rows.contains(k)),
+            control: super::spec::control(facts, &rows),
             test: c.test,
             three: c.three.clone(),
             ordered: c.ordered,
@@ -705,7 +695,7 @@ mod tests {
         let s = shape(&g, false).expect("counts");
         assert_eq!(s.cols.len(), 2);
         let mut f = MeasureFacts::new(Vec::new(), true, true);
-        assert!(follow(&mut f, &g));
+        assert!(super::super::spec::follow(&mut f, &Grid::new(0, 0), &g));
         let c = f.counts.as_ref().unwrap();
         assert_eq!(c.rows_name, "KRAS");
         assert_eq!(c.control.as_ref().unwrap().value, "KRAS wild-type");

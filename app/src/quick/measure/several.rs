@@ -18,6 +18,7 @@ use sandhill_daemon::quick::paste::{self, Kind};
 use super::grid::{Grid, Pos};
 use super::guess;
 use super::spec::{Waiting, figure_file, stem};
+use super::words::{ControlFrom, control_is};
 
 /// Names a column naming the experiment goes by (`p1b-measures-table`'s
 /// words: Experiment, Donor or Mouse), compared without case.
@@ -303,7 +304,7 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid, s: &SeveralMeasures) -> Option
             return Some(Waiting::Few(format!("{g} ({m})")));
         }
     }
-    None
+    super::spec::no_pairs(facts, &groups)
 }
 
 /// The request for a table of several measures, once nothing waits.
@@ -332,11 +333,11 @@ pub fn compare_spec(
         control: (facts.compare == CompareWith::Control)
             .then(|| super::spec::control(facts, &groups))
             .flatten(),
+        pairs: super::spec::pairs(facts, &groups),
         groups,
         row_names: false,
         one_row_is,
         compare: facts.compare,
-        pairs: facts.pairs.clone(),
         correction: (facts.compare == CompareWith::Pairs)
             .then(|| facts.correction.clone())
             .flatten(),
@@ -375,12 +376,14 @@ pub fn compare_spec(
 /// Where the control came from, for What we know: "you said", "found in
 /// the table: its name", or first in the group column.
 pub fn control_from(facts: &MeasureFacts, groups: &[String], s: &SeveralMeasures) -> String {
-    match &facts.control {
-        Some(c) if c.from == QuickFrom::Told => "you said".into(),
-        _ => match guess::control(groups) {
-            Some((g, _)) if guess::says_control(&g) => "found in the table: its name".into(),
-            _ => format!("found in the table: first in the column {}", s.group_column),
-        },
+    match control_is(facts, groups) {
+        Some((g, ControlFrom::First)) if guess::says_control(&g) => {
+            "found in the table: its name".into()
+        }
+        Some((_, ControlFrom::First)) => {
+            format!("found in the table: first in the column {}", s.group_column)
+        }
+        _ => super::words::control_from(facts, groups).into(),
     }
 }
 
@@ -390,15 +393,17 @@ pub fn control_note(
     groups: &[String],
     s: &SeveralMeasures,
 ) -> Option<String> {
-    let control = super::spec::control(facts, groups)?;
-    let why = match control_from(facts, groups, s).as_str() {
-        "you said" => {
+    let (control, from) = control_is(facts, groups)?;
+    let why = match from {
+        ControlFrom::Told => {
             return Some(format!(
                 "{control} is the group the others are compared with: you said so."
             ));
         }
-        "found in the table: its name" => "it is named so".to_string(),
-        _ => format!("it comes first in the column {}", s.group_column),
+        ControlFrom::First if guess::says_control(&control) => "it is named so".to_string(),
+        ControlFrom::Named => "it is named so".to_string(),
+        ControlFrom::First => format!("it comes first in the column {}", s.group_column),
+        ControlFrom::Before => "the result before compared with it".into(),
     };
     Some(format!(
         "{control} is taken as the group the others are compared with: {why}. Change it in What we know."
@@ -450,13 +455,6 @@ pub fn follow(facts: &mut MeasureFacts, grid: &Grid, s: &SeveralMeasures) -> boo
             },
             from: QuickFrom::Suggested,
         });
-    }
-    let told = facts
-        .control
-        .as_ref()
-        .is_some_and(|c| c.from == QuickFrom::Told && groups.contains(&c.value));
-    if !told {
-        facts.control = guess::control(&groups).map(|(g, _)| Known::found(g));
     }
     *facts != was
 }
@@ -548,9 +546,9 @@ Exp 5\t4.4\t30.2\t10.1
     #[test]
     fn what_we_know_follows_the_columns_and_guesses_one_row() {
         let grid = grid_of_cells(&cells(CYTOKINES));
-        let s = cytokines();
         let mut facts = MeasureFacts::new(Vec::new(), true, false);
-        assert!(follow(&mut facts, &grid, &s));
+        let empty = Grid::new(0, 0);
+        assert!(super::super::spec::follow(&mut facts, &empty, &grid));
         assert_eq!(facts.groups.value, ["Vehicle", "LPS", "LPS + Dex"]);
         assert_eq!(
             facts.control.as_ref().map(|c| c.value.as_str()),

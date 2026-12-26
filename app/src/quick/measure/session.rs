@@ -17,6 +17,7 @@ use sandhill_proto::{
 use serde_json::Value;
 
 use super::grid::{Grid, Pos};
+use super::named::Followed;
 use super::view::{self, Actions, PageData};
 use super::{
     ChooseDraft, LIVE_DELAY_MS, MeasureUi, NEW_GROUPS, NEW_ROWS, Outcome, TABLES, kept, spec,
@@ -1011,11 +1012,15 @@ impl Workbench {
         let Some((table, ui)) = self.measure_shown() else {
             return;
         };
-        let (before, grid) = (ui.synced.get_untracked(), ui.grid.get_untracked());
-        ui.synced.set(grid.clone());
+        let (mut followed, grid) = (ui.synced.get_untracked(), ui.grid.get_untracked());
         let made = self.with_quick_untracked(|q| q.made).unwrap_or(true);
-        if let Some(mut facts) = table.measure.clone()
-            && (spec::follow(&mut facts, &before, &grid) || !made)
+        let facts = table.measure.clone().map(|mut facts| {
+            let changed = followed.follow(&mut facts, &grid);
+            (facts, changed)
+        });
+        ui.synced.set(followed);
+        if let Some((facts, changed)) = facts
+            && (changed || !made)
         {
             let name = table.name.clone();
             self.update_quick(|q| {
@@ -1410,11 +1415,15 @@ impl Workbench {
 
     /// Use This Test: Change…'s choices kept, and run.
     pub fn measure_use_test(&self, draft: ChooseDraft) {
+        if let Some((_, ui)) = self.measure_ui() {
+            ui.synced.update(Followed::picks_pairs);
+        }
         self.measure_edit(|m| {
             m.compare = draft.compare;
             m.compare_as = draft.compare_as;
             m.test = draft.test;
-            m.pairs = draft.pairs.clone();
+            let there = |p: &&[String; 2]| spec::has_pair(&m.groups.value, p);
+            m.pairs = draft.pairs.iter().filter(there).cloned().collect();
             m.correction = draft.correction.clone();
             if let (Some(inside), Some(t)) = (draft.inside, m.two_way.as_mut()) {
                 t.inside = inside;
@@ -1567,6 +1576,9 @@ impl Workbench {
             };
             *control = Some(Known::told(group));
         });
+        if let Some((_, ui)) = self.measure_ui() {
+            ui.synced.update(Followed::picks_control);
+        }
         self.update_quick(|q| q.open = None);
         self.measure_settled(true);
     }

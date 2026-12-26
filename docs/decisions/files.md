@@ -226,6 +226,17 @@ wins.
   an older Sandhill may have taken as X. An older result that used other
   values says Out of date, with one line why, and is worked out again only
   when asked for.
+- What is chosen for a group of a table stays that group's (2026-12-26,
+  after Q1844): the control, the pairs compared, the colours and the labels
+  follow a new name, a name emptied and typed again, two groups named alike
+  for a moment, names swapped, a paste that moves or renames columns, and
+  undo. A group is known by the cells that name it and by its numbers: a
+  column pasted elsewhere is found by all it holds first, then by its name.
+  A control or a pair whose group is gone from the table is never exchanged
+  silently: the page says which is gone and what the others are compared
+  with now, and with no pair left to compare it waits for another choice. A
+  control that Sandhill found itself stays the same group too, unless a
+  name says better which one it is.
 - A file read as it is may have no names before its rows, or none over its
   columns (2026-12-26). R is told which of its own columns hold what; with
   none over its columns the table waits and says to Edit a Copy and name

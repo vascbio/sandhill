@@ -432,6 +432,36 @@ fn what_was_left_out_by_a_shared_name_is_asked_and_left_out_again() {
     });
 }
 
+/// A control that the table has no more: the page says which group takes its
+/// place. Once a group has its name it is the control, and stays it while
+/// another name is typed over that.
+#[test]
+fn a_control_that_is_gone_is_said_and_one_named_anew_is_followed() {
+    let (mut grid, mut facts) = empty();
+    let before = grid.clone();
+    grid.paste("\tVehicle\tR1881\tEnza\nExp 1\t5.2\t39.0\t12.4\nExp 2\t9.9\t17.8\t5.9\n");
+    spec::follow(&mut facts, &before, &grid);
+    facts.one_row_is = Some(Known::told(sandhill_proto::OneRowIs::Sample));
+    facts.control = Some(Known::told("dht".into()));
+    explored(grid, facts, |app| {
+        let gone = "dht is not in the table any more: the others are compared with Vehicle until you choose another in What we know.";
+        let control = || ASKED.lock().unwrap().clone().unwrap().control.unwrap();
+        let said = app.screen().texts().join("\n");
+        assert!(said.contains(gone), "{said}");
+        assert_eq!(control(), "Vehicle");
+        press(app, Pos::new(0, 2));
+        keys(app, "dht");
+        app.press_key("enter").unwrap();
+        assert_eq!(control(), "dht");
+        assert!(!app.screen().texts().join("\n").contains(gone));
+        press(app, Pos::new(0, 2));
+        keys(app, "dhea");
+        assert_eq!(control(), "dhea");
+        app.press_key("enter").unwrap();
+        assert_eq!(now().2.control, Some(Known::told("dhea".into())));
+    });
+}
+
 /// Another control picked in What we know of a table of counts is the row
 /// that R compares with, and the result shown is worked out again.
 #[test]

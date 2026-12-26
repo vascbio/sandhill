@@ -10,7 +10,7 @@ use sandhill_proto::{
 
 use super::Outcome;
 use super::grid::{Grid, Mark, Pos};
-use super::guess::{self, ControlWhy};
+use super::guess;
 use super::spec::{Used, Waiting};
 
 /// A number in words up to ten ("three groups"), else in digits.
@@ -302,21 +302,49 @@ fn num_as_written(v: f64) -> String {
     format!("{v}")
 }
 
+/// Why a group is the control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ControlFrom {
+    Told,
+    /// Its name says so, though it isn't the first.
+    Named,
+    First,
+    /// Not the one Sandhill would take now: a result compared with it when
+    /// it was, and it stays the one.
+    Before,
+}
+
+pub fn control_is(facts: &MeasureFacts, groups: &[String]) -> Option<(String, ControlFrom)> {
+    let control = super::spec::control(facts, groups)?;
+    let (said, guess) = match &facts.counts {
+        Some(c) => (&c.control, super::counts::guess_control(groups)),
+        None => (&facts.control, guess::control(groups).map(|(g, _)| g)),
+    };
+    let told = |c: &sandhill_proto::Known<String>| {
+        c.from == sandhill_proto::QuickFrom::Told && c.value == control
+    };
+    let from = if said.as_ref().is_some_and(told) {
+        ControlFrom::Told
+    } else if guess.as_ref() != Some(&control) {
+        ControlFrom::Before
+    } else if groups.first() == Some(&control) {
+        ControlFrom::First
+    } else {
+        ControlFrom::Named
+    };
+    Some((control, from))
+}
+
 /// Who the control is and why, for the notes.
 pub fn control_note(facts: &MeasureFacts, groups: &[String], with_change: bool) -> Option<String> {
-    let control = super::spec::control(facts, groups)?;
-    let told = facts
-        .control
-        .as_ref()
-        .is_some_and(|c| c.from == sandhill_proto::QuickFrom::Told && c.value == control);
-    let why = if told {
-        "you said so".to_string()
-    } else {
-        match guess::control(groups) {
-            Some((_, ControlWhy::Named)) => "its name says so".into(),
-            _ => "it is the first column".into(),
-        }
+    let (control, from) = control_is(facts, groups)?;
+    let why = match from {
+        ControlFrom::Told => "you said so",
+        ControlFrom::Named => "its name says so",
+        ControlFrom::First => "it is the first column",
+        ControlFrom::Before => "the result before compared with it",
     };
+    let told = from == ControlFrom::Told;
     let verb = if told { "is" } else { "is taken as" };
     Some(format!(
         "{control} {verb} the group the others are compared with: {why}.{}",
@@ -331,13 +359,29 @@ pub fn control_note(facts: &MeasureFacts, groups: &[String], with_change: bool) 
 /// What the card says the control's origin is: "found in the table: the
 /// first column", "found in the table: its name", "you said".
 pub fn control_from(facts: &MeasureFacts, groups: &[String]) -> &'static str {
-    match &facts.control {
-        Some(c) if c.from == sandhill_proto::QuickFrom::Told => "you said",
-        _ => match guess::control(groups) {
-            Some((_, ControlWhy::Named)) => "found in the table: its name",
-            _ => "found in the table: the first column",
-        },
+    match control_is(facts, groups) {
+        Some((_, ControlFrom::Told)) => "you said",
+        Some((_, ControlFrom::Named)) => "found in the table: its name",
+        Some((_, ControlFrom::Before)) => "the result before compared with it",
+        _ => "found in the table: the first column",
     }
+}
+
+/// The control that the person said is in the table no more.
+pub fn control_gone(gone: &str, now: &str) -> String {
+    format!(
+        "{gone} is not in the table any more: the others are compared with {now} until you choose another in What we know."
+    )
+}
+
+/// The same of pairs chosen: "R1881 with Vehicle can’t be compared any
+/// more…".
+pub fn pairs_gone(pairs: &[[String; 2]]) -> String {
+    let said: Vec<String> = pairs.iter().map(|[a, b]| format!("{b} with {a}")).collect();
+    format!(
+        "{} can’t be compared any more: the table has only one of the two groups, or neither. Choose the pairs again in Change….",
+        list(&said)
+    )
 }
 
 /// The first line of Your numbers.
@@ -465,6 +509,9 @@ pub fn waiting_footer(w: &Waiting) -> String {
         ),
         Waiting::Missing(row, what) => {
             format!("{row} has a time but no {}: type it, or leave the row out.", what.to_lowercase())
+        }
+        Waiting::NoPairs => {
+            "The pairs chosen are not in the table any more: choose others in Change….".into()
         }
         Waiting::EachCount => "Waiting for one answer: what each count is.".into(),
         Waiting::Cells => "Counts of cells from a few samples are tested as the samples’ shares, in a table of their own.".into(),

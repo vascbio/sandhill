@@ -22,6 +22,7 @@ use crate::quick::guided::view::{bold, column, t};
 use crate::quick::measure::grid::Grid;
 use crate::quick::measure::spec::{self, Waiting};
 use crate::quick::measure::two_way as model;
+use crate::quick::measure::words::ControlFrom;
 use crate::quick::measure::{MeasureUi, Outcome, words};
 use crate::quick::view::{gp, line, small_button};
 use crate::welcome::widgets::Kind;
@@ -239,16 +240,18 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         ),
         false,
     ));
-    if let Some(control) = d.facts.control.as_ref() {
+    if let Some((control, from)) = words::control_is(&d.facts, &d.facts.groups.value) {
+        let named = crate::quick::measure::guess::says_control(&control);
         oks.push(check(
             format!(
-                "{} is taken as the {} the others are compared with: {}.",
-                control.value,
+                "{control} is taken as the {} the others are compared with: {}.",
                 tw.column_name.to_lowercase(),
-                if control.from == QuickFrom::Told {
-                    "you said so"
-                } else {
-                    "it is named so"
+                match from {
+                    ControlFrom::Told => "you said so",
+                    ControlFrom::Named => "it is named so",
+                    ControlFrom::First if named => "it is named so",
+                    ControlFrom::First => "it comes first",
+                    ControlFrom::Before => "the result before compared with it",
                 }
             ),
             false,

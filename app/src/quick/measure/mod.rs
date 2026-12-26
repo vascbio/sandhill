@@ -25,6 +25,7 @@ pub mod kept;
 pub mod live;
 pub mod made_up;
 pub mod moved;
+pub mod named;
 pub mod page;
 mod session;
 pub mod several;
@@ -53,6 +54,8 @@ mod explored_tests;
 #[cfg(test)]
 mod kept_tests;
 #[cfg(test)]
+mod named_tests;
+#[cfg(test)]
 mod tests;
 
 use nsh_core::prelude::*;
@@ -64,6 +67,7 @@ use serde::Deserialize;
 
 use grid::{Grid, Pos};
 use live::Live;
+use named::Followed;
 
 /// How many groups and empty rows New Table… starts with.
 pub const NEW_GROUPS: usize = 3;
@@ -299,8 +303,8 @@ pub struct MeasureUi {
     /// The cell pressed while it does: picked once the text composed has
     /// ended in the one before.
     pub pressed: Signal<Option<Pos>>,
-    /// The grid as What we know last followed it.
-    pub synced: Signal<Grid>,
+    /// The grid as What we know last followed it, and which group is which.
+    pub synced: Signal<Followed>,
     /// Options…'s draft while its dialog is open: apart from `panel`, so a
     /// change made in it never draws the page again (Q1378).
     pub options: Signal<Option<OptionsDraft>>,
@@ -348,7 +352,7 @@ impl MeasureUi {
             settle: signal(0),
             composing: signal(false),
             pressed: signal(None),
-            synced: signal(grid_copy),
+            synced: signal(Followed::new(grid_copy)),
             options: signal(None),
         }
     }
@@ -375,7 +379,7 @@ impl MeasureUi {
     /// the group compared with.
     pub fn effective_with(&self, facts: &mut sandhill_proto::MeasureFacts) -> Grid {
         let grid = self.effective();
-        spec::follow_names(facts, &self.synced.get_untracked(), &grid);
+        self.synced.get_untracked().follow_names(facts, &grid);
         grid
     }
 

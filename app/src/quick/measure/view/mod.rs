@@ -1516,7 +1516,7 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         ]
     };
     match l {
-        Layout::Choose => return choose::footer(a, ui),
+        Layout::Choose => return choose::footer(d, a, ui),
         Layout::Methods => return methods::footer(ui),
         Layout::New => {
             return footer_bar(
@@ -1557,6 +1557,32 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                 })
                 .test_id("measure-leave-ask"),
             );
+        }
+        if matches!(w, Waiting::NoPairs) && outcome.is_some() {
+            buttons.push(
+                small_button("Change…", Kind::Primary, true, move || open_choose(ui))
+                    .test_id("measure-change"),
+            );
+        } else if matches!(w, Waiting::NoPairs) {
+            // No result yet to open Change… on.
+            let every = a.use_test.clone();
+            let draft = ChooseDraft {
+                compare: sandhill_proto::CompareWith::EveryPair,
+                compare_as: d.facts.compare_as,
+                test: None,
+                pairs: Vec::new(),
+                correction: None,
+                inside: None,
+                xy: None,
+                survival: None,
+                counts: None,
+            };
+            buttons.push(small_button(
+                "Compare Every Pair",
+                Kind::Primary,
+                true,
+                move || every(draft.clone()),
+            ));
         }
         buttons.push(compare_button(false, false));
         let mark = match w {

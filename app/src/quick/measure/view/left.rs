@@ -115,6 +115,29 @@ pub(super) fn first(d: &PageData, a: &Actions, ui: MeasureUi) -> Option<View> {
                 ),
             );
         }
+        // Not while a name is typed, nor while the table waits for one.
+        let waits = spec::waiting(facts, grid);
+        if !ui.typing() && matches!(waits, None | Some(Waiting::NoPairs)) {
+            let groups = &facts.groups.value;
+            if let Some((gone, now)) = spec::control_gone(facts, groups) {
+                let said_ = stop(
+                    "The control is gone".into(),
+                    words::control_gone(&gone, &now),
+                );
+                said.push(said_.test_id("measure-control-gone"));
+            }
+            let pairs = spec::pairs_gone(facts, groups);
+            if !pairs.is_empty() {
+                let title = if pairs.len() == 1 {
+                    "A chosen pair is gone"
+                } else {
+                    "Chosen pairs are gone"
+                };
+                said.push(
+                    stop(title.into(), words::pairs_gone(&pairs)).test_id("measure-pairs-gone"),
+                );
+            }
+        }
         for l in kept::not_applied(facts, grid) {
             let why = if facts.counts.is_some() {
                 "a table of counts uses every box"

@@ -10,6 +10,7 @@ use sandhill_proto::{
 };
 
 use super::grid::{Grid, Pos};
+use super::named::Followed;
 use super::{guess, kept};
 
 /// A table's stem as file names take it: `psa-elisa` for
@@ -237,6 +238,8 @@ pub enum Waiting {
     NotPositive(String, String, f64),
     /// A group has fewer than two values to test.
     Few(String),
+    /// None of the pairs chosen has both its groups in the table.
+    NoPairs,
     /// Time to an event: which value of the event column (named) means it
     /// happened has not been said (Q1194).
     EventValue(String),
@@ -465,6 +468,13 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
             .map(|(_, g, _)| g.clone())
     };
     few.map(Waiting::Few)
+        .or_else(|| no_pairs(facts, &used.names()))
+}
+
+/// Chosen pairs, and none that can be compared.
+pub fn no_pairs(facts: &MeasureFacts, groups: &[String]) -> Option<Waiting> {
+    (facts.compare == CompareWith::Pairs && pairs(facts, groups).is_empty())
+        .then_some(Waiting::NoPairs)
 }
 
 /// Cells holding text that are not left out: each must become a number
@@ -509,12 +519,52 @@ pub fn group_names(facts: &MeasureFacts, grid: &Grid) -> Vec<String> {
 
 /// The control the card names, else Sandhill's guess.
 pub fn control(facts: &MeasureFacts, groups: &[String]) -> Option<String> {
-    facts
-        .control
-        .as_ref()
-        .map(|c| c.value.clone())
-        .filter(|c| groups.contains(c))
-        .or_else(|| guess::control(groups).map(|(g, _)| g))
+    let (said, guess) = match &facts.counts {
+        Some(c) => (&c.control, super::counts::guess_control(groups)),
+        None => (&facts.control, guess::control(groups).map(|(g, _)| g)),
+    };
+    let said = said.as_ref().map(|c| c.value.clone());
+    said.filter(|c| groups.contains(c)).or(guess)
+}
+
+/// The control that the person said, when the result needs one and the table
+/// has it no more, and the one that takes its place.
+pub fn control_gone(facts: &MeasureFacts, groups: &[String]) -> Option<(String, String)> {
+    let needs = facts.counts.is_some() || facts.compare == CompareWith::Control;
+    if !needs || facts.xy.is_some() || facts.survival.is_some() {
+        return None;
+    }
+    let said = match &facts.counts {
+        Some(c) => c.control.as_ref(),
+        None => facts.control.as_ref(),
+    };
+    let said = said.filter(|c| c.from == QuickFrom::Told && !groups.contains(&c.value))?;
+    Some((said.value.clone(), control(facts, groups)?))
+}
+
+/// Whether both groups of a pair are in the table, and are two.
+pub fn has_pair(groups: &[String], [a, b]: &[String; 2]) -> bool {
+    a != b && groups.contains(a) && groups.contains(b)
+}
+
+/// The pairs chosen that the table has a group of no more.
+pub fn pairs_gone(facts: &MeasureFacts, groups: &[String]) -> Vec<[String; 2]> {
+    if facts.compare != CompareWith::Pairs {
+        return Vec::new();
+    }
+    let gone = |pair: &&[String; 2]| !has_pair(groups, pair);
+    facts.pairs.iter().filter(gone).cloned().collect()
+}
+
+/// The pairs chosen, each with both its groups in the table.
+pub fn pairs(facts: &MeasureFacts, groups: &[String]) -> Vec<[String; 2]> {
+    let mut out: Vec<[String; 2]> = Vec::new();
+    for pair in &facts.pairs {
+        if has_pair(groups, pair) && !out.contains(pair) {
+            out.push(pair.clone());
+        }
+    }
+    out
 }
 
 /// The request Compare Groups sends for `file` (relative to the session),
@@ -582,11 +632,11 @@ pub fn compare_spec(
         control: (facts.compare == CompareWith::Control)
             .then(|| control(facts, &groups))
             .flatten(),
+        pairs: pairs(facts, &groups),
         groups,
         row_names: grid.names_in_file,
         one_row_is,
         compare: facts.compare,
-        pairs: facts.pairs.clone(),
         correction: (facts.compare == CompareWith::Pairs)
             .then(|| facts.correction.clone())
             .flatten(),
@@ -623,18 +673,14 @@ pub fn compare_spec(
 }
 
 /// Keeps What we know in step with the grid after a change (`before` is
-/// the grid as it was): a group or row renamed carries its control,
-/// values left out, pairs and colours with it; the groups are the grid's;
-/// what one row is is guessed again while it is only a guess; the control
-/// is guessed while the card only found it. True when the facts changed.
+/// the grid as it was), once: [`Followed`] keeps it from change to change.
 pub fn follow(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) -> bool {
-    let start = facts.clone();
-    follow_layout(facts, before, grid);
-    kept::follow(facts, before, grid);
-    *facts != start
+    Followed::new(before.clone()).follow(facts, grid)
 }
 
-fn follow_layout(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) -> bool {
+/// The layout that the table is read as, its groups and what is guessed
+/// from it. True when the facts changed.
+pub(super) fn follow_layout(facts: &mut MeasureFacts, grid: &Grid) -> bool {
     // Groups side by side picked (Q1212): no other layout is read; a table
     // shaped for X and Y is read turned, one for time to an event by its
     // group's column, each row one person.
@@ -645,11 +691,8 @@ fn follow_layout(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) -> bool {
         facts.several = None;
         facts.two_way = None;
         let times = turn(facts, grid) == Turn::Times;
-        let (b, g) = (
-            groups_grid(facts, before).into_owned(),
-            groups_grid(facts, grid).into_owned(),
-        );
-        follow_groups(facts, &b, &g);
+        let turned = groups_grid(facts, grid).into_owned();
+        follow_groups(facts, &turned);
         if times {
             facts.one_row_is = Some(Known::found(OneRowIs::Sample));
         }
@@ -744,12 +787,11 @@ fn follow_layout(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) -> bool {
         super::two_way::follow(facts, grid);
         return *facts != was;
     }
-    follow_groups(facts, before, grid)
+    follow_groups(facts, grid)
 }
 
-/// Groups side by side: the groups, what one row is and the control
-/// follow the grid.
-fn follow_groups(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) -> bool {
+/// Groups side by side: the groups and what one row is follow the grid.
+fn follow_groups(facts: &mut MeasureFacts, grid: &Grid) -> bool {
     let was = facts.clone();
     if facts.several.take().is_some() {
         // No longer that shape: groups side by side again, guessed afresh.
@@ -758,7 +800,6 @@ fn follow_groups(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) -> bool {
             .take()
             .filter(|k| k.from == QuickFrom::Told);
     }
-    follow_renamed(facts, before, grid);
     let used = Used::side_by_side(grid).names();
     if facts.groups.value != used {
         facts.groups = Known::found(used.clone());
@@ -773,59 +814,7 @@ fn follow_groups(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) -> bool {
             from: QuickFrom::Suggested,
         });
     }
-    let told = facts
-        .control
-        .as_ref()
-        .is_some_and(|c| c.from == QuickFrom::Told && used.contains(&c.value));
-    if !told {
-        facts.control = guess::control(&used).map(|(g, _)| Known::found(g));
-    }
     *facts != was
-}
-
-/// A name half typed over groups side by side: what is left out, compared
-/// with and coloured goes by it already. Nothing is guessed from the text
-/// as far as it goes: the first digits of a number could make the table one
-/// of another kind.
-pub fn follow_names(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) {
-    let other = facts.survival.is_some()
-        || facts.counts.is_some()
-        || facts.xy.is_some()
-        || facts.several.is_some()
-        || facts.two_way.is_some();
-    if !other {
-        let (b, g) = (groups_grid(facts, before), groups_grid(facts, grid));
-        follow_renamed(facts, &b, &g);
-    }
-    kept::follow(facts, before, grid);
-}
-
-/// The names that changed between `before` and `grid`, in the facts.
-fn follow_renamed(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) {
-    if before.groups.len() == grid.groups.len() {
-        for (old, new) in before.groups.iter().zip(&grid.groups) {
-            if old != new && !old.is_empty() && !new.is_empty() {
-                rename_group(facts, old, new);
-            }
-        }
-    }
-}
-
-/// A group renamed from `old` to `new` in the facts that name it.
-fn rename_group(facts: &mut MeasureFacts, old: &str, new: &str) {
-    if let Some(c) = &mut facts.control
-        && c.value == old
-    {
-        c.value = new.to_string();
-    }
-    for pair in &mut facts.pairs {
-        for g in pair.iter_mut().filter(|g| g.as_str() == old) {
-            *g = new.to_string();
-        }
-    }
-    if let Some(colour) = facts.options.colours.remove(old) {
-        facts.options.colours.insert(new.to_string(), colour);
-    }
 }
 
 #[cfg(test)]

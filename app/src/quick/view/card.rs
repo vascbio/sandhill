@@ -1236,6 +1236,7 @@ fn counts_facts(
     card: View,
 ) -> View {
     use crate::quick::measure::counts as model;
+    use crate::quick::measure::words::{self, ControlFrom};
     use sandhill_proto::CountIs;
     let grid = q.measure.as_ref().map(|(_, ui)| ui.grid.get_untracked());
     let names = grid
@@ -1320,22 +1321,23 @@ fn counts_facts(
         .each_is
         .as_ref()
         .is_some_and(|k| k.value == CountIs::Cells && k.from == QuickFrom::Told);
-    if let Some(control) = c.control.as_ref().filter(|_| !cells) {
-        let first = rows.first() == Some(&control.value);
+    if let Some((control, from)) = words::control_is(m, &rows).filter(|_| !cells) {
+        let named = model::says_control(&control);
         card = card.child(fact_said(
             wb,
             q,
             Item::Control,
             "Compare with",
             Some((
-                control.value.clone(),
-                match (first, model::says_control(&control.value)) {
-                    (true, true) => {
-                        "found in the table: the first row, named as the one to compare with".into()
+                control,
+                match from {
+                    ControlFrom::First if named => {
+                        "found in the table: the first row, named as the one to compare with"
                     }
-                    (true, false) => "found in the table: the first row".into(),
-                    (false, _) => "found in the table: its name".into(),
-                },
+                    ControlFrom::First => "found in the table: the first row",
+                    _ => words::control_from(m, &rows),
+                }
+                .into(),
             )),
         ));
     }

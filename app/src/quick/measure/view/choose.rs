@@ -111,11 +111,12 @@ fn choices(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         )
     });
     let control = spec::control(&d.facts, &names).unwrap_or_default();
+    let pairs_there = draft.pairs.iter().filter(|p| spec::has_pair(&names, p));
     let mut c = words::choices(
         names.len(),
         one_row,
         draft.compare,
-        draft.pairs.len(),
+        pairs_there.count(),
         draft.compare_as,
         &control,
         values,
@@ -282,14 +283,17 @@ fn choices(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
     Some(col)
 }
 
-pub(super) fn footer(a: &Actions, ui: MeasureUi) -> View {
+pub(super) fn footer(d: &PageData, a: &Actions, ui: MeasureUi) -> View {
+    let groups = d.facts.groups.value.clone();
     let use_test = a.use_test.clone();
     let escape = ui;
     on_key("escape", move |_| escape.panel.set(Panel::None));
     // Chosen pairs wait for at least one pair.
     view().child(dynamic(move || {
-        let ready =
-            draft(ui).is_some_and(|d| d.compare != CompareWith::Pairs || !d.pairs.is_empty());
+        let ready = draft(ui).is_some_and(|d| {
+            let there = d.pairs.iter().any(|p| spec::has_pair(&groups, p));
+            d.compare != CompareWith::Pairs || there
+        });
         let use_test = use_test.clone();
         Some(footer_bar(
             None,

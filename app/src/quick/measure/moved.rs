@@ -1,10 +1,11 @@
 //! Which row and which column is which after a paste over the table: one
 //! may come before others, be gone, have moved or have another name. What
 //! is left out goes by the row and the column themselves (`grid`), so each
-//! of them is found again here: by its name, else by what it holds, else
-//! by its place while what was left out there is still the same. A row or
-//! column that is found nowhere is a new one, and nothing in it is left
-//! out.
+//! of them is found again here: by all it holds, else by its name, else by
+//! what it holds in the rows or columns found by then, else by its place
+//! while it holds something it held and what was left out there is still the
+//! same. A row or column that is found nowhere is a new one,
+//! and nothing in it is left out or was chosen.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -157,6 +158,25 @@ pub(super) fn follow_paste(
         rows.stay();
     }
 
+    // One that holds the very same values, whatever its name and in whatever
+    // order: its numbers are those that were left out, not its name.
+    let all = |cells: &mut dyn Iterator<Item = &Cell>| {
+        let mut held = held(cells)?;
+        held.retain(|t| !t.is_empty());
+        held.sort();
+        Some(held)
+    };
+    cols.by(
+        Match::One,
+        |c| all(&mut before.cells.iter().map(|row| &row[c])),
+        |c| all(&mut grid.cells.iter().map(|row| &row[c])),
+    );
+    rows.by(
+        Match::One,
+        |r| all(&mut before.cells[r].iter()),
+        |r| all(&mut grid.cells[r].iter()),
+    );
+
     // The columns: by their names, or their names and first cells (two
     // things varied, X and Y: the repeats' names).
     let (was, now) = (heads(&before.groups), heads(&grid.groups));
@@ -227,13 +247,19 @@ pub(super) fn follow_paste(
             continue;
         }
         let same_name = said(&before.groups[c]).is_some() && before.groups[c] == grid.groups[c];
+        let was = |r: usize| text(&before.cells, r, c);
+        let same = |r: usize, j: usize| !was(r).is_empty() && was(r) == text(&grid.cells, j, c);
+        let holds = (0..before.names.len()).any(|r| {
+            let place = |j: usize| rows.now[j].map_or(j == r, |found| found == before.row_ids[r]);
+            (0..grid.rows()).filter(|&j| place(j)).any(|j| same(r, j))
+        }) || (0..before.names.len()).all(|r| was(r).is_empty());
         let kept = before.row_ids.iter().enumerate().all(|(r, row)| {
             !left.contains(&(*row, id))
                 || (0..grid.rows())
                     .filter(|&j| rows.now[j].map_or(j == r, |found| found == *row))
                     .any(|j| text(&before.cells, r, c) == text(&grid.cells, j, c))
         });
-        if same_name || kept {
+        if same_name || (kept && holds) {
             cols.now[c] = Some(id);
         }
     }
@@ -250,9 +276,25 @@ pub(super) fn follow_paste(
                     .get(col)
                     .is_some_and(|&j| text(&before.cells, r, c) == text(&grid.cells, r, j))
         });
-        if same_name || kept {
+        let was = |c: usize| text(&before.cells, r, c);
+        let holds = before.col_ids.iter().enumerate().any(|(c, col)| {
+            let now = at.get(col).map(|&j| text(&grid.cells, r, j));
+            !was(c).is_empty() && now == Some(was(c))
+        }) || (0..before.groups.len()).all(|c| was(c).is_empty());
+        if same_name || (kept && holds) {
             rows.now[r] = Some(id);
         }
+    }
+
+    // None of the numbers there were: another table's.
+    let (cols_at, rows_at) = (cols.places(), rows.places());
+    let same = before.row_ids.iter().enumerate().any(|(r, row)| {
+        let now = |c: &Line| Some(&grid.cells[*rows_at.get(row)?][*cols_at.get(c)?]);
+        let mut cells = before.cells[r].iter().zip(&before.col_ids);
+        cells.any(|(was, col)| was.number().is_some() && now(col) == Some(was))
+    });
+    if !same {
+        grid.numbers = grid.new_line();
     }
 
     for (r, id) in rows.now.iter().enumerate() {

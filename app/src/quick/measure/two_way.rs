@@ -197,11 +197,11 @@ pub fn compare_spec(
         control: (facts.compare == CompareWith::Control)
             .then(|| super::spec::control(facts, &groups))
             .flatten(),
+        pairs: super::spec::pairs(facts, &groups),
         groups,
         row_names: true,
         one_row_is: OneRowIs::Sample,
         compare: facts.compare,
-        pairs: facts.pairs.clone(),
         correction: (facts.compare == CompareWith::Pairs)
             .then(|| facts.correction.clone())
             .flatten(),
@@ -301,13 +301,6 @@ pub fn follow(facts: &mut MeasureFacts, grid: &Grid) -> bool {
     }
     facts.two_way = Some(t);
     facts.row_names = true;
-    let told = facts
-        .control
-        .as_ref()
-        .is_some_and(|c| c.from == QuickFrom::Told && gs.contains(&c.value));
-    if !told {
-        facts.control = guess::control(&gs).map(|(g, _)| Known::found(g));
-    }
     *facts != was
 }
 
@@ -386,7 +379,7 @@ PC-3\t197.7\t265.6\t164.7\t182.9\t270.2\t144.7\t166.7\t248.6\t147.4";
         assert_eq!(repeats(&g), ["Exp 1", "Exp 2", "Exp 3"]);
         assert_eq!(guess_repeat(&g), RepeatIs::Experiment);
         let mut f = MeasureFacts::new(Vec::new(), true, true);
-        follow(&mut f, &g);
+        super::super::spec::follow(&mut f, &Grid::new(0, 0), &g);
         let t = f.two_way.clone().unwrap();
         assert_eq!(
             (t.row_name.as_str(), t.column_name.as_str()),
