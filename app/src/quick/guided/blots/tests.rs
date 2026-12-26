@@ -539,6 +539,31 @@ fn removing_a_lane_is_asked_in_its_row() {
     assert!(cancel < remove, "Cancel comes before the red verb");
 }
 
+/// "Remove lane 3?" asked, then another membrane shown.
+#[component]
+fn AnotherMembrane() -> impl IntoElement {
+    let wb = crate::workbench::Workbench::new("local".into());
+    wb.guide.blots.set(BlotsGuide {
+        blots: Some(record()),
+        membrane: 1,
+        removing: Some(2),
+        ..BlotsGuide::default()
+    });
+    wb.blots_show_membrane(2);
+    let asked = wb.guide.blots.with_untracked(|g| (g.membrane, g.removing));
+    text(format!("{asked:?}"))
+}
+
+/// The question is about the membrane it was asked on: its yes took the
+/// same lane of the next one shown.
+#[test]
+fn another_membrane_shown_takes_the_lanes_question_away() {
+    let config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<AnotherMembrane>());
+    let mut app = nsh_testing::Headless::start(config).unwrap();
+    app.settle();
+    assert_eq!(app.screen().texts(), ["(2, None)"]);
+}
+
 #[test]
 fn bands_shows_the_numbers_in_thousands_and_the_profile() {
     let texts = texts(

@@ -517,6 +517,8 @@ impl Workbench {
             g.lanes = lanes;
             g.picture = picture;
             g.lane = None;
+            // "Remove lane 3?" was about the other membrane's.
+            g.removing = None;
             g.profile = None;
         });
     }
