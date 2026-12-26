@@ -9,6 +9,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use nsh_core::PasteEvent;
 use nsh_testing::Headless;
 use sandhill_proto::{
     BLOTS_COMPARE, Call, GUIDED_RECORD, GuidedAnalysis, GuidedBlots, GuidedStatus, GuidedStepId,
@@ -467,23 +468,28 @@ fn lanes_left_out_and_the_control_stay_theirs_under_other_names() {
     let mut app = open_with(&w, &daemon);
     compare_first(&mut app, &w);
     let first = numbers(&w)["facts"]["rows"].clone();
+
+    // The third blot's lanes named again, from a loading order pasted there.
+    let lane = "id:blots-sample-2";
+    open_step(&mut app, &w.project, GuidedStepId::Lanes, lane);
+    app.press("text:Membrane 3").unwrap();
+    wait_for(&mut app, "text:/found on blot3_StainFree/");
+    press_once_on(&mut app, "id:blots-paste");
+    wait_for(&mut app, "id:blots-paste-field");
+    let order = PasteEvent::new("Vehicle_3\nR1881_4\nEnza_3");
+    app.paste("id:blots-paste-field", &order).unwrap();
+    wait_for(&mut app, "text:3 names.");
+    press_once_on(&mut app, "id:blots-paste-apply");
+    wait_record(&mut app, &w, "membrane 3 named again", |now| {
+        let third = &now.blots.as_ref().unwrap().membranes[2];
+        !third.confirmed && third.lanes[1].sample == "R1881_4"
+    });
+    press_once_on(&mut app, "id:blots-confirm-lanes");
+    wait_record(&mut app, &w, "membrane 3 confirmed", |now| {
+        now.blots.as_ref().unwrap().membranes[2].confirmed
+    });
     drop(app);
 
-    let on = read().membranes.into_iter().find(|m| m.membrane == 3);
-    let mut lanes = on.unwrap().lanes;
-    assert_eq!(lanes[1].sample, "R1881_3");
-    lanes[1].sample = "R1881_4".into();
-    let _: GuidedBlots = support::recovery::call(
-        &w.socket,
-        Call::SaveBlotLanes {
-            project: w.project.clone(),
-            revision: read().revision,
-            membrane: 3,
-            lanes,
-            marker_sizes: Vec::new(),
-            confirm: true,
-        },
-    );
     let now = record(&w.project);
     let waits = step(&now, GuidedStepId::Samples).status;
     assert_eq!(waits, GuidedStatus::OutOfDate, "a word before it is done");

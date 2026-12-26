@@ -509,15 +509,17 @@ impl Workbench {
     // ---- Lanes ----------------------------------------------------------------
 
     pub fn blots_show_membrane(&self, membrane: u32) {
-        let rows = self.guide.blots.with_untracked(|g| {
-            g.blots
-                .as_ref()
-                .map(|b| (lane_rows(b, membrane), first_picture(b, membrane)))
+        // The name fields are the window's, not the pressed pill's, which
+        // goes as the page is drawn with them.
+        let rows = self.in_window(|| {
+            self.guide.blots.with_untracked(|g| {
+                let blots = g.blots.as_ref()?;
+                Some((lane_rows(blots, membrane), first_picture(blots, membrane)))
+            })
         });
         let Some((lanes, picture)) = rows else {
             return;
         };
-        let lanes = self.in_window(|| lanes);
         self.blots_update(|g| {
             g.membrane = membrane;
             g.lanes = lanes;
