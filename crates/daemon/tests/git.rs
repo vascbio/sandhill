@@ -60,7 +60,7 @@ async fn throwing_away_reaches_the_files_named_alone(client: &Client, project: &
         std::fs::write(file, text).unwrap();
     };
     let read = |file: &str| std::fs::read_to_string(project.join(file)).ok();
-    for file in ["qc[1].R", "qc1.R", "de.R"] {
+    for file in ["qc[1].R", "qc1.R", "de.R", "raw/ctrl.R", "raw/enza.R"] {
         write(file, "x <- 1\n");
     }
     git(project, &["init", "-q"]);
@@ -130,6 +130,23 @@ async fn throwing_away_reaches_the_files_named_alone(client: &Client, project: &
     assert!(!project.join("data/raw").exists());
     assert_eq!(read("de.R").as_deref(), Some("x <- 1\n"));
     assert_eq!(read("qc1.R").as_deref(), Some("x <- 1\n"));
+
+    // The other way round: a link stands where a folder was. Putting one of
+    // its files back deletes the link, which the question says.
+    let elsewhere = project.with_extension("moved");
+    std::fs::rename(project.join("raw"), &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, project.join("raw")).unwrap();
+    let plan = client.git_discard_plan(path, &["raw/ctrl.R"]).await;
+    let plan = plan.unwrap();
+    assert_eq!(plan.changed, ["raw/ctrl.R"]);
+    assert_eq!((plan.new_files, plan.new_file.as_deref()), (1, Some("raw")));
+    throw_away(client, path, &["raw", "raw/ctrl.R", "raw/enza.R"]).await;
+    assert!(project.join("raw").symlink_metadata().unwrap().is_dir());
+    assert_eq!(read("raw/enza.R").as_deref(), Some("x <- 1\n"));
+    assert!(
+        elsewhere.join("enza.R").exists(),
+        "what the link names stays"
+    );
 }
 
 #[tokio::test]

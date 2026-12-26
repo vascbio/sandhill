@@ -35,10 +35,11 @@ fn known_now(path: &Path) -> Known {
 struct Found {
     /// Files that Git knows, put back as they are staged or committed.
     changed: BTreeMap<String, Known>,
-    /// Those of `changed` that a folder has taken the place of.
-    folders: Vec<String>,
-    /// New files, which are deleted: those in a new folder, and those in a
-    /// folder of `folders`.
+    /// Those of `changed` whose place is taken: by a folder, or by a file or
+    /// a link where their folder was.
+    taken: Vec<String>,
+    /// New files, which are deleted: those in a new folder, and what takes
+    /// the place of those in `taken`.
     new: BTreeMap<String, Known>,
     /// Differs once any of them has changed.
     seen: String,
@@ -55,7 +56,7 @@ async fn find(dir: &Path, files: &[String]) -> Result<Found> {
     let status = git(dir, &args).await?;
     let mut found = Found {
         changed: BTreeMap::new(),
-        folders: Vec::new(),
+        taken: Vec::new(),
         new: BTreeMap::new(),
         seen: String::new(),
     };
@@ -96,13 +97,18 @@ async fn find(dir: &Path, files: &[String]) -> Result<Found> {
             _ => format!("{} {} {}", &change[1..], fields[3], fields[6]),
         };
         staged.insert(path.to_string(), back);
+        if let Some(instead) = instead_of_folder(dir, path) {
+            found.new.insert(instead, None);
+            found.taken.push(path.to_string());
+            continue;
+        }
         let now = std::fs::symlink_metadata(dir.join(path));
         if !submodule.starts_with('S') && now.is_ok_and(|now| now.is_dir()) {
             // The file put back takes the folder's place, with all in it.
             let inside = git(dir, &[LITERAL, "ls-files", "-o", "-z", "--", path]).await?;
             let inside = inside.split('\0').filter(|f| !f.is_empty());
             found.new.extend(inside.map(|f| (f.to_string(), None)));
-            found.folders.push(path.to_string());
+            found.taken.push(path.to_string());
         }
     }
     let dir = dir.to_path_buf();
@@ -123,6 +129,20 @@ async fn find(dir: &Path, files: &[String]) -> Result<Found> {
         found
     };
     Ok(tokio::task::spawn_blocking(look).await?)
+}
+
+/// What stands where a folder that `path` is in was: a file, or a link.
+/// Git deletes it to put the file back.
+fn instead_of_folder(dir: &Path, path: &str) -> Option<String> {
+    let folders = path.match_indices('/').map(|(end, _)| &path[..end]);
+    for folder in folders {
+        match dir.join(folder).symlink_metadata() {
+            Ok(now) if now.is_dir() => {}
+            Ok(_) => return Some(folder.to_string()),
+            Err(_) => return None,
+        }
+    }
+    None
 }
 
 /// Adds what tells a file from itself changed: its size and times, and what
@@ -167,19 +187,19 @@ pub(super) async fn discard(dir: &Path, files: &[String], seen: &str) -> Result<
             ..GitDone::default()
         });
     }
-    let is_folder = |path: &&String| found.folders.contains(path);
-    let (folders, changed): (Vec<_>, Vec<_>) = found.changed.keys().partition(is_folder);
+    let is_taken = |path: &&String| found.taken.contains(path);
+    let (taken, changed): (Vec<_>, Vec<_>) = found.changed.keys().partition(is_taken);
     let mut output = put_back(dir, &changed).await?;
-    let mut emptied: Vec<String> = found.folders.clone();
+    let mut emptied: Vec<String> = found.taken.clone();
     emptied.extend(files.iter().filter(|f| f.ends_with('/')).cloned());
     let (root, new) = (dir.to_path_buf(), found.new);
     tokio::task::spawn_blocking(move || delete(&root, &new, &emptied)).await??;
-    for folder in &folders {
+    for folder in &taken {
         if dir.join(folder).is_dir() {
             bail!("{folder} is a folder now, and something is left in it, so it was kept");
         }
     }
-    output.push_str(&put_back(dir, &folders).await?);
+    output.push_str(&put_back(dir, &taken).await?);
     Ok(GitDone {
         output,
         ..GitDone::default()
@@ -208,10 +228,13 @@ fn delete(dir: &Path, new: &BTreeMap<String, Known>, folders: &[String]) -> Resu
             kept.get_or_insert(anyhow!("could not delete {file}: {err}"));
         }
     }
+    if let Some(kept) = kept {
+        return Err(kept);
+    }
     for folder in folders {
         remove_empty(&dir.join(folder));
     }
-    kept.map_or(Ok(()), Err)
+    Ok(())
 }
 
 /// Removes a folder, and those in it, that have nothing in them. A
