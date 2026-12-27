@@ -72,6 +72,18 @@ fn send(app: &mut Headless, text: &str, wait: Duration) {
     press_round(app, "Send", wait);
 }
 
+/// Waits until `asked` shows as sent and `button` takes a press. Codex can
+/// answer so soon that its reply shows a moment before the message and the
+/// turn's end, and the buttons that change versions rest until the end.
+fn ready(app: &mut Headless, asked: &str, button: &str, wait: Duration) {
+    app.wait_for_within(&format!("id:agent-sent >> text:{asked}"), wait)
+        .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    app.wait_until(&format!("{button} to take a press"), wait, |s| {
+        s.press_target(button).is_ok_and(|target| target.is_some())
+    })
+    .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+}
+
 /// The arrows' counts down the conversation shown, as "1/2".
 fn pagers(app: &mut Headless) -> Vec<String> {
     let screen = app.screen();
@@ -156,6 +168,7 @@ fn versions_of_a_conversation_are_made_shown_found_and_removed() {
         s.count("text:Local agent reply.").unwrap_or(0) == 2
     })
     .unwrap();
+    ready(&mut app, ASK, "id:agent-reply-again", wait);
     // One version: no arrows; Ask Again only under the latest reply.
     assert!(!app.screen().matches("id:agent-versions").unwrap());
     assert_eq!(app.screen().count("id:agent-reply-again").unwrap(), 1);
@@ -165,6 +178,7 @@ fn versions_of_a_conversation_are_made_shown_found_and_removed() {
     app.press("id:agent-reply-again").unwrap();
     app.wait_for_within("id:agent-versions >> text:2/2", wait)
         .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    ready(&mut app, ASK, "id:agent-versions-previous", wait);
     let forks = lines(&bin, "forks.jsonl");
     assert_eq!(forks.len(), 1, "{forks:?}");
     assert_eq!(forks[0]["lastTurnId"], "test-turn-1");
