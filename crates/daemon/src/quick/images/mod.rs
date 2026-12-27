@@ -188,8 +188,12 @@ fn run_worker<T: for<'a> Deserialize<'a>>(
     fallback: bool,
 ) -> Result<T> {
     let scratch = tempfile::tempdir()?;
+    // As a file: Linux starts no program with an argument of 128 KB or more.
+    let program = scratch.path().join("images.py");
+    std::fs::write(&program, PYTHON)?;
     command
-        .args(["-IB", "-c", PYTHON])
+        .arg("-IB")
+        .arg(&program)
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("OMP_NUM_THREADS", "1")

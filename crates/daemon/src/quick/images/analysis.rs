@@ -528,6 +528,28 @@ fn put_aside(
     });
 }
 
+/// Why a file couldn't be read, with what lay behind it: "Couldn't start the
+/// microscope image reader: Argument list too long (os error 7)".
+fn why_unread(error: &anyhow::Error) -> String {
+    let mut said = error.to_string();
+    for cause in error.chain().skip(1) {
+        said = format!("{}: {cause}", said.trim_end_matches('.'));
+    }
+    said
+}
+
+/// What a read that found no image ends with: it names the first file that
+/// couldn't be read and its reason, so that the job's log tells it too.
+fn nothing_read(aside: &[ImageAside]) -> String {
+    let first = aside.iter().find(|a| a.export.is_some()).or(aside.first());
+    let first = first.map_or_else(String::new, |a| {
+        format!(" {}: {}.", a.file, a.reason.trim_end_matches('.'))
+    });
+    format!(
+        "No image fields could be read.{first} See Your images for every file's reason and export instructions."
+    )
+}
+
 pub(super) fn read_inputs(record: &Path, project: &Path) -> Result<()> {
     let _worker = worker_lock(project)?;
     let mut analysis = read(project)?;
@@ -601,12 +623,12 @@ pub(super) fn read_inputs(record: &Path, project: &Path) -> Result<()> {
                             false,
                         ),
                         Err(error) => {
-                            put_aside(&mut aside, input, Some(id), error.to_string(), true)
+                            put_aside(&mut aside, input, Some(id), why_unread(&error), true)
                         }
                     }
                 }
             }
-            Err(error) => put_aside(&mut aside, input, None, error.to_string(), true),
+            Err(error) => put_aside(&mut aside, input, None, why_unread(&error), true),
         }
     }
     let input_for = |file: &str| {
@@ -759,17 +781,14 @@ pub(super) fn read_inputs(record: &Path, project: &Path) -> Result<()> {
             })
             .collect::<BTreeMap<_, _>>()
     );
-    let readable = !imaging(&analysis).fields.is_empty();
+    let state = imaging(&analysis);
+    let unread = state.fields.is_empty().then(|| nothing_read(&state.aside));
     let mut compressed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     serde_json::to_writer(&mut compressed, &highlights)?;
     crate::files::write_atomic(&project.join(HIGHLIGHTS), &compressed.finish()?)?;
     write_fields(project, &mut analysis)?;
     advance(project, analysis)?;
-    ensure!(
-        readable,
-        "No image fields could be read. See Your images for reasons and export instructions."
-    );
-    Ok(())
+    unread.map_or(Ok(()), |why| bail!(why))
 }
 
 pub(super) fn overlaps(field: &ImageField, other: &ImageField) -> bool {
@@ -1676,6 +1695,32 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+
+    #[test]
+    fn a_read_that_found_nothing_says_why() {
+        let file = |file: &str| -> GuidedInput {
+            serde_json::from_value(json!({
+                "role": "microscope-image", "file": format!("data/{file}"), "sha256": "",
+                "source": format!("/microscope/{file}"),
+            }))
+            .unwrap()
+        };
+        let mut aside = Vec::new();
+        assert_eq!(
+            nothing_read(&aside),
+            "No image fields could be read. See Your images for every file's reason and export instructions."
+        );
+        let preview = "Thumbnail or preview.".into();
+        put_aside(&mut aside, &file("a_thumb.tif"), None, preview, false);
+        let started = Err::<(), _>(std::io::Error::from_raw_os_error(7))
+            .context("Couldn't start the microscope image reader.");
+        let why = why_unread(&started.unwrap_err());
+        put_aside(&mut aside, &file("b.nd2"), None, why, true);
+        assert_eq!(
+            nothing_read(&aside),
+            "No image fields could be read. data/b.nd2: Couldn't start the microscope image reader: Argument list too long (os error 7). See Your images for every file's reason and export instructions."
+        );
+    }
 
     /// Compare groups done by an older Sandhill, which kept no control, with
     /// comparisons of these names; the first sample is left out.

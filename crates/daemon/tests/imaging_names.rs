@@ -31,8 +31,16 @@ const SAMPLES: [&str; 8] = [
     "P04_Tumour",
 ];
 
-/// Two channels and one slice, or a file that can't be read.
+/// Two channels and one slice, or a file that can't be read. It takes no
+/// argument of 128 KB or more, as Linux starts no program with one: the
+/// readers' own program was handed over so, and read nothing there.
 const READER: &str = r#"#!/bin/sh
+for given; do
+  if [ ${#given} -ge 131072 ]; then
+    echo "Argument list too long" >&2
+    exit 126
+  fi
+done
 path=$(sed 's/.*"path":"\([^"]*\)".*/\1/')
 if grep -q broken "$path"; then
   echo '[{"series":0,"error":"The end of the file is missing."}]'
