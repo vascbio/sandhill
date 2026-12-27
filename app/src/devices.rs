@@ -86,6 +86,12 @@ pub struct Devices {
     pub auto_connect: Signal<BTreeMap<String, bool>>,
     pub pinned: Signal<prefs::ProjectPins>,
     pub machines: Signal<HashMap<String, Machine>>,
+    /// Each device's link alone, for a page that shows no more of it. One
+    /// that follows `machines` is drawn again each time a device's projects
+    /// or jobs are read, which makes the parts that change by themselves
+    /// (a `dynamic` in the page) anew, with their buttons: a press that had
+    /// begun on Look Up did nothing (2026-12-27).
+    pub links: Memo<HashMap<String, Link>>,
     /// The projects open in the main window (host, folder), as they report
     /// it.
     pub open: Signal<Vec<(String, String)>>,
@@ -163,11 +169,14 @@ impl Devices {
         auto_connect: BTreeMap<String, bool>,
         pinned: prefs::ProjectPins,
     ) -> Self {
+        let machines = signal(HashMap::<String, Machine>::new());
+        let link = |(host, machine): (&String, &Machine)| (host.clone(), machine.link.clone());
         Devices {
             servers: signal(servers),
             auto_connect: signal(auto_connect),
             pinned: signal(pinned),
-            machines: signal(HashMap::new()),
+            machines,
+            links: computed(move || machines.with(|all| all.iter().map(link).collect())),
             open: signal(open_projects()),
             tick: signal(0),
             pipeline_words: signal(HashMap::new()),
@@ -292,6 +301,10 @@ impl Devices {
 
     pub fn machine(&self, host: &str) -> Option<Machine> {
         self.machines.with(|m| m.get(host).cloned())
+    }
+
+    pub fn link(&self, host: &str) -> Option<Link> {
+        self.links.with(|links| links.get(host).cloned())
     }
 
     pub(crate) fn machine_attempt(&self, host: &str) -> Option<u64> {

@@ -200,7 +200,7 @@ pub fn device_tabs(w: &Welcome, held: bool) -> View {
 }
 
 pub fn connection_button(w: &Welcome, host: &str, connect_label: &str) -> View {
-    let link = w.machine(host).map(|m| m.link);
+    let link = w.link(host);
     let connected = link == Some(Link::Ready);
     let connecting = link == Some(Link::Connecting);
     let project_open = connected && {

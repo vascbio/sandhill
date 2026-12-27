@@ -177,7 +177,7 @@ pub(super) fn section(w: &Welcome) -> AnyElement {
     let geo = w.geo;
     let stage = geo.stage();
     // Drawn again as devices connect or go, which the stages show.
-    w.machines.with(|_| ());
+    w.links.with(|_| ());
     let body = match stage {
         Stage::Off => return view().into_element(),
         Stage::Lookup => lookup_page(w),

@@ -1129,7 +1129,7 @@ impl Welcome {
 pub fn page(w: &Welcome) -> AnyElement {
     let w = w.clone();
     dynamic(move || {
-        let _ = w.machines.get();
+        w.links.with(|_| ());
         let q = &w.ready;
         let host = q.host.get();
         untracked(|| w.quick_sync());
@@ -1172,7 +1172,7 @@ pub fn page(w: &Welcome) -> AnyElement {
 
 /// A server chosen above that isn't connected now.
 fn not_connected(w: &Welcome, host: &str) -> AnyElement {
-    let detail_text = match w.machine(host).map(|m| m.link) {
+    let detail_text = match w.link(host) {
         Some(Link::Failed(error)) => error,
         Some(Link::Connecting) => "Connecting…".into(),
         _ => "Connect to see and manage its R and Python.".into(),
@@ -1718,7 +1718,15 @@ fn python_plan(w: &Welcome) -> (bool, Option<NewRuntime>) {
     let (Some(form), Some(found)) = (q.python_form.get(), q.found()) else {
         return (name_ok, None);
     };
-    let home = untracked(|| w.quick_home());
+    // It comes a moment after the device has connected.
+    let home = {
+        let w = w.clone();
+        computed(move || {
+            w.machines.with(|_| ());
+            w.quick_home()
+        })
+        .get()
+    };
     let parent = form.parent.clone().or_else(|| match form.tool {
         InstallTool::Conda => found
             .python
@@ -2420,8 +2428,103 @@ pub fn command(w: &Welcome, cmd: &str, arg: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{r_line, ready_for_plots, record_title};
-    use sandhill_proto::QuickReadiness;
+    use super::*;
+    use crate::devices::Machine;
+
+    /// R and Python where only uv is found, and This Mac's projects read
+    /// again by `read-again`.
+    #[component]
+    fn NewEnvironment() -> impl IntoElement {
+        let w = Welcome::new(crate::devices::devices());
+        let machines = w.machines;
+        machines.update(|m| {
+            m.insert(LOCAL.into(), Machine::new(Link::Ready, 1));
+        });
+        let found = serde_json::json!({
+            "packages": [],
+            "tools": [{"tool": "uv", "path": "/bin/uv", "version": "0.9"}],
+        });
+        let found: QuickReadiness = serde_json::from_value(found).unwrap();
+        w.ready.readiness.set(Some(Ok(found)));
+        w.ready.cards.list.set(Some(Ok(Vec::new())));
+        let read_again = move || {
+            machines.update(|m| m.get_mut(LOCAL).unwrap().recent = Some(Ok(Vec::new())));
+        };
+        view()
+            .child(text("read-again").on_press(read_again))
+            .child(page(&w))
+    }
+
+    /// Start an Analysis at Find the study, with R and Python's check
+    /// answered by `checked`: no R.
+    #[component]
+    fn FindTheStudy() -> impl IntoElement {
+        use crate::welcome::start_analysis;
+        let w = Welcome::new(crate::devices::devices());
+        start_analysis::check(&w, "analysis-geo", "").unwrap();
+        let ready = w.ready.clone();
+        let checked = move || {
+            let found = serde_json::json!({"packages": []});
+            let found: QuickReadiness = serde_json::from_value(found).unwrap();
+            ready.readiness.set(Some(Ok(found)));
+        };
+        view()
+            .child(text("checked").on_press(checked))
+            .child(dynamic(move || start_analysis::page(&w)))
+    }
+
+    /// The check begins as the page opens and answers seconds later, when
+    /// the study's number may have been typed: the buttons beside it stay
+    /// (2026-12-27).
+    #[test]
+    fn look_ups_buttons_stay_as_r_and_python_are_checked() {
+        let mut config =
+            nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<FindTheStudy>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(900.0), px(900.0));
+        let mut app = nsh_testing::Headless::start(config).unwrap();
+        let limit = std::time::Duration::from_secs(5);
+        app.wait_for_within("id:geo-look-up", limit).unwrap();
+        // Back is drawn with Look Up, which is off without a device.
+        let back = |app: &nsh_testing::Headless| app.screen().press_target("id:geo-back").unwrap();
+        let before = back(&app);
+        assert!(before.is_some(), "{:?}", app.screen().texts());
+        app.press("text:checked").unwrap();
+        app.wait_for_within("id:analysis-get-ready", limit).unwrap();
+        app.wait(std::time::Duration::from_millis(100)).unwrap();
+        assert_eq!(back(&app), before, "the buttons were made anew");
+    }
+
+    /// The form's buttons stay as a device's projects and sessions are read
+    /// again: made anew, a press that had begun on one did nothing
+    /// (2026-12-27).
+    #[test]
+    fn the_new_environments_buttons_stay_while_the_device_is_read_again() {
+        let mut config =
+            nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<NewEnvironment>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(900.0), px(1600.0));
+        let mut app = nsh_testing::Headless::start(config).unwrap();
+        let limit = std::time::Duration::from_secs(5);
+        for step in ["id:env-new-top", "id:python-create"] {
+            app.wait_for_within(step, limit).unwrap();
+            app.press(step).unwrap();
+        }
+        app.wait_for_within("id:python-create-go", limit).unwrap();
+        let buttons = |app: &nsh_testing::Headless| {
+            ["id:python-choose-folder", "id:python-create-go"]
+                .map(|button| app.screen().press_target(button).unwrap())
+        };
+        let before = buttons(&app);
+        assert!(
+            before.iter().all(Option::is_some),
+            "{:?}",
+            app.screen().texts()
+        );
+        app.press("text:read-again").unwrap();
+        app.wait(std::time::Duration::from_millis(200)).unwrap();
+        assert_eq!(buttons(&app), before, "the buttons were made anew");
+    }
 
     #[test]
     fn closed_record_title_shows_the_count() {

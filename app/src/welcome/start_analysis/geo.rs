@@ -1387,6 +1387,49 @@ mod tests {
         d
     }
 
+    /// Find the study as Welcome draws it, with This Mac's projects read
+    /// again by `read-again`.
+    #[component]
+    fn ReadAgain() -> impl IntoElement {
+        use crate::devices::{Link, Machine};
+        let w = crate::welcome::Welcome::new(crate::devices::devices());
+        let machines = w.machines;
+        machines.update(|m| {
+            m.insert(sandhill_link::LOCAL.into(), Machine::new(Link::Ready, 1));
+        });
+        w.geo.write(|d| d.stage = Stage::Lookup);
+        let read_again = move || {
+            machines.update(|m| {
+                m.get_mut(sandhill_link::LOCAL).unwrap().recent = Some(Ok(Vec::new()));
+            });
+        };
+        view()
+            .child(text("read-again").on_press(read_again))
+            .child(dynamic(move || view::section(&w)))
+    }
+
+    /// The buttons stay as a device's projects and jobs are read again,
+    /// which Sandhill does just after it connects: Look Up and those beside
+    /// it were made anew, and a press that had begun on one did nothing
+    /// (2026-12-27).
+    #[test]
+    fn the_buttons_stay_while_a_device_is_read_again() {
+        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<ReadAgain>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(900.0), px(900.0));
+        let mut app = nsh_testing::Headless::start(config).unwrap();
+        let limit = std::time::Duration::from_secs(5);
+        app.wait_for_within("id:geo-look-up", limit).unwrap();
+        // Back is drawn with Look Up, which a small test has off: nothing
+        // is connected.
+        let back = |app: &nsh_testing::Headless| app.screen().press_target("id:geo-back").unwrap();
+        let before = back(&app);
+        assert!(before.is_some(), "{:?}", app.screen().texts());
+        app.press("text:read-again").unwrap();
+        app.wait(std::time::Duration::from_millis(200)).unwrap();
+        assert_eq!(back(&app), before, "the buttons were made anew");
+    }
+
     static PAGE_WIDTH: Mutex<f32> = Mutex::new(0.0);
 
     /// Choose samples, on a page as wide as the test asks.

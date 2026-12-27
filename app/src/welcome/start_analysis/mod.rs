@@ -957,36 +957,10 @@ pub fn page(w: &Welcome) -> AnyElement {
     // R and Python's check, for "This Mac needs a few things", hidden for
     // a study read on a server.
     untracked(|| super::ready::check(w));
-    // A plan needs no R or Python until its reads are counted.
-    if (geo_shows && !geo::on_server()
-        || !geo_shows && !s.atac() && !s.imaging() && !s.planning.get())
-        && super::ready::not_ready(w)
-    {
-        page = page.child(
-            view()
-                .flex_row()
-                .items_center()
-                .px(px(look::PANE_PAD_X))
-                .gap(px(look::GAP_8))
-                .child(
-                    widgets::line("This Mac needs a few things before an analysis can run.")
-                        .text_color(p.warn)
-                        .flex_1()
-                        .min_w(px(0.0)),
-                )
-                .child(button(
-                    "Open R and Python",
-                    "analysis-get-ready",
-                    Kind::Plain,
-                    true,
-                    {
-                        // This Mac's: the line above is about it.
-                        let w = w.clone();
-                        move || w.show_page_on(Page::Ready, LOCAL)
-                    },
-                )),
-        );
-    }
+    // Drawn apart, as the check answers seconds later: with the page, it
+    // would make GEO's buttons anew under a press (2026-12-27).
+    let lacks_w = w.clone();
+    page = page.child(dynamic(move || lacks_line(&lacks_w)));
     page = if geo_shows {
         page.child(geo::section(w))
     } else {
@@ -1023,6 +997,43 @@ pub fn page(w: &Welcome) -> AnyElement {
             .map(|problem| text(problem).text_color(p.err)),
     )
     .into_element()
+}
+
+/// "This Mac needs a few things", with the way to R and Python, once their
+/// check has found something missing.
+fn lacks_line(w: &Welcome) -> Option<View> {
+    let s = setup();
+    let geo_shows = geo::active();
+    // A plan needs no R or Python until its reads are counted.
+    let needs = if geo_shows {
+        !geo::on_server()
+    } else {
+        !s.atac() && !s.imaging() && !s.planning.get()
+    };
+    if !needs || !super::ready::not_ready(w) {
+        return None;
+    }
+    let w = w.clone();
+    let line = widgets::line("This Mac needs a few things before an analysis can run.")
+        .text_color(wp().warn)
+        .flex_1()
+        .min_w(px(0.0));
+    Some(
+        view()
+            .flex_row()
+            .items_center()
+            .px(px(look::PANE_PAD_X))
+            .gap(px(look::GAP_8))
+            .child(line)
+            .child(button(
+                "Open R and Python",
+                "analysis-get-ready",
+                Kind::Plain,
+                true,
+                // This Mac's: the line above is about it.
+                move || w.show_page_on(Page::Ready, LOCAL),
+            )),
+    )
 }
 
 /// The two pills over the kinds (Q1016; drawing `start-groups`).

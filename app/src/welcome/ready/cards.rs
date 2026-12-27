@@ -29,6 +29,7 @@ use super::{
     package_panel, python_rows, r_line, r_offers, reviews, row, row_d, section_title,
     terminal_here,
 };
+use crate::devices::Machine;
 use crate::icons::icon;
 use crate::look;
 
@@ -1984,12 +1985,14 @@ fn omicverse_privacy_view(state: OmicversePrivacy, kernel: &str) -> Option<View>
 
 /// An R session runs on the device shown (it may have PubOmixR loaded).
 fn r_running(w: &Welcome) -> bool {
-    let host = w.ready.host.get();
-    w.machine(&host).is_some_and(|m| {
+    let (w, host) = (w.clone(), w.ready.host.get());
+    let running = move |m: Machine| {
         m.sessions.iter().any(|s| {
             s.status != sandhill_proto::SessionStatus::Ended && s.language.eq_ignore_ascii_case("r")
         })
-    })
+    };
+    // The answer alone, so that the page isn't drawn again for the rest.
+    computed(move || w.machine(&host).is_some_and(running)).get()
 }
 
 fn card_details(w: &Welcome, card: &EnvCard, open: &OpenCard, busy: bool) -> View {
