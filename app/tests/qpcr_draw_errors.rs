@@ -6,15 +6,19 @@
 //!
 //! Needs what `qpcr_figures.rs` needs, and skips with a message as it does.
 
+use std::path::Path;
+use std::time::{Duration, Instant};
+
 use sandhill_proto::{GuidedStatus, GuidedStepId, QPCR_FOLD_CHANGES};
 
 use crate::support;
 
 use support::bench_errors::{
-    Bench, End, FIGURES, NO_R, SAID, close, compare_groups_ends, compare_groups_ends_while_closed,
-    drawn, on_page, open,
+    Bench, COMPARE, End, FIGURES, NO_R, SAID, close, compare_groups_ends,
+    compare_groups_ends_while_closed, drawn, on_page, open, press_once_on, signal_r,
 };
 use support::guide_bench::qpcr_world;
+use support::guide_held::{LONG, sessions};
 use support::guide_peaks::{open_step, step, texts, wait_for};
 use support::guide_world::record;
 
@@ -73,6 +77,55 @@ fn r_stopped_while_the_project_is_closed_is_told() {
 #[test]
 fn stopped_with_the_project_compare_groups_is_put_away() {
     compare_groups_ends_while_closed(&QPCR, End::Halted);
+}
+
+/// A project opened again has a new R, without the tables that the figures
+/// on the page were drawn from: Options… of a figure draws all the same
+/// (Juanjose, 2026-12-26).
+#[test]
+fn a_figures_options_draw_in_a_project_opened_again() {
+    let Some(w) = qpcr_world("codex") else {
+        return;
+    };
+    let mut app = open(&w);
+    open_step(&mut app, &w.project, COMPARE, "id:guided-continue");
+    app.press("id:guided-continue").unwrap();
+    drawn(&mut app, &w, COMPARE);
+    wait_for(&mut app, QPCR.settled);
+    drop(app);
+    signal_r(&w, "-KILL");
+    let start = Instant::now();
+    while !sessions(&w).is_empty() {
+        assert!(start.elapsed() < LONG, "the R never went");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let mut app = open(&w);
+    open_step(&mut app, &w.project, COMPARE, QPCR.settled);
+    let ready = |screen: &nsh_testing::Screen| {
+        screen.enabled("id:figure-options-keep").unwrap_or(false)
+            && !screen.shows("Drawing…")
+            && !screen.shows("Waiting for R…")
+    };
+    for figure in &step(&record(&w.project), COMPARE).figures {
+        let options = format!("id:figure-options-open-{}", figure.file);
+        press_once_on(&mut app, &options);
+        wait_for(&mut app, "id:figure-options-picture");
+        app.wait_until("the options drawn", LONG, ready)
+            .unwrap_or_else(|err| panic!("{}: {err}\n{}", figure.file, texts(&app)));
+        // The tables read back from the project draw the same picture.
+        let folder = Path::new(&w.project);
+        let name = Path::new(&figure.file).file_name().unwrap();
+        let preview = folder.join(".sandhill/figure-preview").join(name);
+        assert!(
+            std::fs::read(preview).unwrap() == std::fs::read(folder.join(&figure.file)).unwrap(),
+            "{} is drawn differently",
+            figure.file
+        );
+        press_once_on(&mut app, "id:figure-options-cancel");
+        app.wait_for_gone("id:figure-options-picture", LONG)
+            .unwrap();
+    }
+    close(app, w);
 }
 
 /// Reference genes draws again after Replicates and blanks and ends as

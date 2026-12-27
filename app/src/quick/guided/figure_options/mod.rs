@@ -18,9 +18,9 @@ pub use sandhill_daemon::quick::figure_choices::{
     apply_plot_factors, has_samples, same_request, use_current_label_rule, use_heatmap_options,
 };
 use sandhill_proto::{
-    Call, FigureOption, GuidedAnalysis, GuidedFigure, GuidedStepId, QuickColours, QuickCutoffs,
-    QuickFactor, QuickFactorPalette, QuickFigure, QuickPlot, QuickRequest, QuickResult,
-    QuickSettings, StepRunWork, figure_options, parse_names,
+    BLOTS_COMPARE, Call, FigureOption, GuidedAnalysis, GuidedFigure, GuidedStatus, GuidedStepId,
+    QPCR_FOLD_CHANGES, QuickColours, QuickCutoffs, QuickFactor, QuickFactorPalette, QuickFigure,
+    QuickPlot, QuickRequest, QuickResult, QuickSettings, StepRunWork, figure_options, parse_names,
 };
 
 use super::carried::Handed;
@@ -289,6 +289,46 @@ pub fn figure_request<'a>(
         .iter()
         .find(|r| sandhill_proto::draws_figure(r, figure))?;
     Some((figure, request))
+}
+
+/// What reads the tables that the steps' figures were drawn from: those a
+/// step read, and the one Compare groups made and saved. A step out of
+/// date is left out: its files may be newer than its figures.
+pub fn drawn_from(analysis: &GuidedAnalysis) -> Vec<QuickRequest> {
+    let mut reads: Vec<QuickRequest> = Vec::new();
+    for step in &analysis.steps {
+        if !matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning) {
+            continue;
+        }
+        let drawn: Vec<&str> = step
+            .requests
+            .iter()
+            .filter_map(|request| match request {
+                QuickRequest::Plot { table, .. } => Some(table.as_str()),
+                _ => None,
+            })
+            .collect();
+        for request in &step.requests {
+            let read = match request {
+                QuickRequest::Load { .. } => request.clone(),
+                QuickRequest::QpcrCompare { settings, .. } => QuickRequest::Load {
+                    file: match settings.blots {
+                        true => BLOTS_COMPARE.into(),
+                        false => QPCR_FOLD_CHANGES.into(),
+                    },
+                    sheet: None,
+                    name: settings.output.clone(),
+                },
+                _ => continue,
+            };
+            let shown =
+                matches!(&read, QuickRequest::Load { name, .. } if drawn.contains(&name.as_str()));
+            if shown && !reads.contains(&read) {
+                reads.push(read);
+            }
+        }
+    }
+    reads
 }
 
 /// Whether the figure the panel opened on is still recorded as it was:

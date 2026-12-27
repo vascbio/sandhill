@@ -1,7 +1,7 @@
 use sandhill_proto::{
     GuidedAnalysis, GuidedFigure, GuidedKind, GuidedLanguage, GuidedStatus, GuidedStep,
-    GuidedStepId, QuickColourScheme, QuickColours, QuickComparison, QuickFigure, QuickPlot,
-    QuickRequest, QuickSettings,
+    GuidedStepId, ImageComparison, QpcrCompareSettings, QuickColourScheme, QuickColours,
+    QuickComparison, QuickFigure, QuickPlot, QuickRequest, QuickSettings,
 };
 
 use sandhill_daemon::quick::figure_choices::{apply_factors, apply_factors_all, carry_options};
@@ -997,4 +997,64 @@ fn named_gene_switch_defaults_on_and_carries_the_kept_off_state() {
             Some(false)
         );
     }
+}
+
+/// A new R reads what the figures on the pages were drawn from, once
+/// each: not the tables of a step out of date, whose file may be newer
+/// than its figure, nor one that no figure shows.
+#[test]
+fn a_new_r_reads_the_tables_behind_the_figures() {
+    let read = |name: &str| QuickRequest::Load {
+        file: format!("results/qpcr/{name}.tsv"),
+        sheet: None,
+        name: name.into(),
+    };
+    let drawn = |name: &str| QuickRequest::Plot {
+        plot: QuickPlot::QpcrByGroup,
+        table: name.into(),
+        settings: Box::default(),
+        output: None,
+    };
+    let step = |id, status, requests: &[QuickRequest]| GuidedStep {
+        status,
+        requests: requests.to_vec(),
+        ..GuidedStep::new(id)
+    };
+    let compare = QuickRequest::QpcrCompare {
+        table: "samples".into(),
+        settings: Box::new(QpcrCompareSettings {
+            output: "fold-changes".into(),
+            file: String::new(),
+            comparison: ImageComparison::default(),
+            group_levels: Vec::new(),
+            blots: false,
+        }),
+    };
+    let of = |compared| GuidedAnalysis {
+        steps: vec![
+            step(
+                GuidedStepId::ReferenceGenes,
+                GuidedStatus::Warning,
+                &[read("cq"), drawn("cq"), drawn("cq"), read("wells")],
+            ),
+            step(
+                GuidedStepId::CompareGroups,
+                compared,
+                &[
+                    read("samples"),
+                    compare.clone(),
+                    drawn("samples"),
+                    drawn("fold-changes"),
+                    read("cq"),
+                    drawn("cq"),
+                ],
+            ),
+        ],
+        ..analysis()
+    };
+    assert_eq!(
+        drawn_from(&of(GuidedStatus::Done)),
+        [read("cq"), read("samples"), read("fold-changes")]
+    );
+    assert_eq!(drawn_from(&of(GuidedStatus::OutOfDate)), [read("cq")]);
 }

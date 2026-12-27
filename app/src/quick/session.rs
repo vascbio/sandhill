@@ -5,11 +5,14 @@
 //! await, and no closure given to `update_quick` reaches the workbench
 //! again (nsh's signals take the value out while it changes).
 
+use std::rc::Rc;
+
 use sandhill_proto::{Call, QuickCardTable, QuickRequest, QuickResult};
 use serde_json::Value;
 
 use super::guided::running::begin;
 use super::{Edit, GuideRecord, Inputs, Item, Quick, apply, merge};
+use crate::daemon::Daemon;
 use crate::workbench::Workbench;
 
 impl Quick {
@@ -553,9 +556,9 @@ impl Workbench {
         if matches!(mode, TableLoad::All) && self.guided_load_later() {
             return;
         }
-        // RT-qPCR and Western blot read no table into R when it starts:
-        // the machine's exports and the imager's pictures aren't tables,
-        // and each step reads what it uses.
+        // RT-qPCR and Western blot read none of the user's tables into R
+        // when it starts: the machine's exports and the imager's pictures
+        // aren't tables, and each step reads what it uses.
         if matches!(mode, TableLoad::All)
             && self
                 .with_quick_untracked(|q| {
@@ -569,12 +572,7 @@ impl Workbench {
                 })
                 .unwrap_or(false)
         {
-            self.update_quick(|q| {
-                q.busy = still_busy(q);
-                q.error = why_failed(q);
-            });
-            self.guided_resume();
-            return;
+            return self.bench_load(session, daemon, project);
         }
         let Some(quick) = self.with_quick_untracked(Quick::clone) else {
             return;
@@ -897,6 +895,50 @@ impl Workbench {
             wb.quick_loaded(session, loaded, problems, mode);
             if sentence.is_some() {
                 wb.update_quick(|quick| quick.sentence = sentence);
+            }
+        });
+    }
+
+    /// RT-qPCR's or Western blot's R has started: it reads the tables that
+    /// the figures on the pages were drawn from, which only the R that drew
+    /// them has, so that their Options… draws (Juanjose, 2026-12-26).
+    fn bench_load(&self, session: String, daemon: Rc<Daemon>, project: String) {
+        let tables = self
+            .guided_analysis()
+            .map(|analysis| super::guided::figure_options::drawn_from(&analysis))
+            .unwrap_or_default();
+        let wb = self.clone();
+        let ready = move || {
+            wb.update_quick(|q| {
+                q.busy = still_busy(q);
+                q.error = why_failed(q);
+            });
+            wb.guided_resume();
+        };
+        if tables.is_empty() {
+            return ready();
+        }
+        self.update_quick(|q| {
+            q.busy = Some("Reading your tables…".into());
+            q.error = why_failed(q);
+        });
+        let wb = self.clone();
+        self.task(async move {
+            for request in tables {
+                let read = daemon.call::<QuickResult>(Call::QuickRun {
+                    session: session.clone(),
+                    project: project.clone(),
+                    request,
+                    guided_step: None,
+                });
+                // A figure's Options… says it when its table is needed.
+                if let Err(err) = read.await {
+                    tracing::warn!("cannot read a figure's table: {err:#}");
+                }
+            }
+            let here = wb.with_quick_untracked(|q| q.loaded_in.as_deref() == Some(&session));
+            if here == Some(true) && wb.project_path().as_deref() == Some(&project) {
+                ready();
             }
         });
     }
