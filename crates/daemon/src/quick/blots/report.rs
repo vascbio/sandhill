@@ -14,6 +14,7 @@ use sandhill_proto::{
     ImageSampleUnit, blot_band_names,
 };
 
+use super::super::bench_samples;
 use super::record::{and_list, measured, number_word};
 
 /// What each step does, under its heading.
@@ -200,6 +201,10 @@ pub(crate) fn methods(analysis: &GuidedAnalysis) -> Option<String> {
         .collect();
     if !antibodies.is_empty() {
         text.push_str(&format!(" Antibodies: {}.", antibodies.join("; ")));
+    }
+    // A lane has no reason of its own: what is left out is a sample.
+    for said in bench_samples::left_out_methods(&blots.samples, "lane", |_| Vec::new()) {
+        text.push_str(&format!(" {said}"));
     }
     text.push_str(&format!(
         " One sample was {}; the statistics use one value for each sample.",

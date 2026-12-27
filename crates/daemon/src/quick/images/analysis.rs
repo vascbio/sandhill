@@ -125,6 +125,50 @@ pub(super) fn read(project: &Path) -> Result<GuidedAnalysis> {
     Ok(analysis)
 }
 
+/// The most images named one by one in the methods.
+const NAMED: usize = 6;
+
+/// What the methods say was left out: samples and images, with the reasons
+/// given for them; nothing when all were compared.
+pub(crate) fn left_out_methods(analysis: &GuidedAnalysis) -> Option<String> {
+    let state = analysis.imaging.as_deref()?;
+    let reasons = |sample: &str| {
+        let fields = state.fields.iter();
+        let of = fields.filter(|f| f.role == ImageRole::Sample && f.sample == sample);
+        of.map(|f| f.exclusion.as_deref().map(reread::left_out_words))
+            .collect()
+    };
+    let mut said = bench_samples::left_out_methods(&state.samples, "image", reasons);
+    let fields = state.fields.iter();
+    let left: Vec<(&str, String)> = fields
+        .filter_map(|f| {
+            let reason = reread::left_out_words(f.exclusion.as_deref()?);
+            Some((f.name.as_str(), bench_samples::as_words(&reason)))
+        })
+        .collect();
+    let mut by_reason: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (name, reason) in &left {
+        by_reason.entry(reason).or_default().push(name);
+    }
+    let each = by_reason.iter().map(|(reason, names)| {
+        if left.len() <= NAMED {
+            format!("{} ({reason})", names.join(", "))
+        } else {
+            format!("{} ({reason})", names.len())
+        }
+    });
+    let each = each.collect::<Vec<_>>().join("; ");
+    match left.len() {
+        0 => {}
+        1 => said.push(format!("One image was left out: {each}.")),
+        n if n <= NAMED => said.push(format!("{n} images were left out: {each}.")),
+        n => said.push(format!(
+            "{n} images were left out: {each}. Each is named with its reason in {IMAGE_FIELDS}."
+        )),
+    }
+    (!said.is_empty()).then(|| said.join(" "))
+}
+
 /// The samples left out when an older Sandhill last saved Your samples that
 /// have lost their name since, and their tick with it: their images can't be
 /// told any more, so the page says their names while the step waits to be

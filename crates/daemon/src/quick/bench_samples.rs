@@ -205,9 +205,67 @@ pub(super) fn left_out(samples: &ImageSamples) -> Vec<GuidedLeftOut> {
     let left_out = samples.rows.iter().filter(|row| !row.keep);
     let each = left_out.map(|row| GuidedLeftOut {
         sample: row.sample.clone(),
-        reason: "Left out in Your samples.".into(),
+        reason: LEFT_OUT_HERE.into(),
     });
     each.collect()
+}
+
+/// Where a sample was left out, for one with no reason of its own.
+pub(super) const LEFT_OUT_HERE: &str = "Left out in Your samples.";
+
+/// What the methods say of samples left out: those unticked in Your samples,
+/// and those whose every well or image was left out, with the reasons typed
+/// for them. `places`: a sample's wells or images, "well" or "image", each
+/// with its reason when it was left out.
+pub(super) fn left_out_methods(
+    samples: &ImageSamples,
+    place: &str,
+    places: impl Fn(&str) -> Vec<Option<String>>,
+) -> Vec<String> {
+    let named = |row: &ImageSample| {
+        let group = samples.group_factor.as_ref();
+        match group.and_then(|factor| row.factors.get(factor)) {
+            Some(group) if !group.trim().is_empty() => format!("{} ({group})", row.sample),
+            _ => row.sample.clone(),
+        }
+    };
+    let (kept, unticked): (Vec<_>, Vec<_>) = samples.rows.iter().partition(|row| row.keep);
+    let mut said = Vec::new();
+    let names: Vec<String> = unticked.into_iter().map(named).collect();
+    if !names.is_empty() {
+        let were = if names.len() == 1 { "was" } else { "were" };
+        said.push(format!(
+            "{} {were} left out of the comparison.",
+            and_list(&names)
+        ));
+    }
+    for row in kept {
+        let reasons: Option<Vec<String>> = places(&row.sample).into_iter().collect();
+        let Some(reasons) = reasons.filter(|reasons| !reasons.is_empty()) else {
+            continue;
+        };
+        let mut why: Vec<String> = Vec::new();
+        for reason in reasons.iter().map(|reason| as_words(reason)) {
+            if !reason.is_empty() && !why.contains(&reason) {
+                why.push(reason);
+            }
+        }
+        let why = match why.as_slice() {
+            [] => String::new(),
+            _ => format!(" ({})", why.join("; ")),
+        };
+        said.push(format!(
+            "Every {place} of {} was left out{why}, so it was not compared.",
+            named(row)
+        ));
+    }
+    said
+}
+
+/// A typed reason inside a sentence.
+pub(super) fn as_words(reason: &str) -> String {
+    let words: Vec<&str> = reason.split_whitespace().collect();
+    words.join(" ").trim_end_matches('.').to_owned()
 }
 
 fn and_list(items: &[String]) -> String {

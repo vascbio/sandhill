@@ -11,6 +11,7 @@ use sandhill_proto::{
     qpcr_half_up, qpcr_lasting_warnings, with_article,
 };
 
+use super::super::bench_samples;
 use super::checks::plate_name;
 use super::record::and_list;
 use super::reference::efficiency_words;
@@ -194,6 +195,22 @@ pub(crate) fn methods(analysis: &GuidedAnalysis) -> Option<String> {
         ));
     }
     text.push_str(&format!(" {}", left_out_words(qpcr)));
+    let wells = |sample: &str| {
+        let each = qpcr.plates.iter().flat_map(|plate| {
+            let wells = plate.wells.iter();
+            let of = wells.filter(|w| w.role == QpcrRole::Sample && w.sample == sample);
+            of.filter(|w| !w.omitted).map(|well| {
+                let left = qpcr.left_out.iter();
+                left.clone()
+                    .find(|left| left.plate == plate.id && left.well == well.well)
+                    .map(|left| left.reason.clone())
+            })
+        });
+        each.collect()
+    };
+    for said in bench_samples::left_out_methods(&qpcr.samples, "well", wells) {
+        text.push_str(&format!(" {said}"));
+    }
     text.push_str(&calibration_words(qpcr));
     text.push_str(&format!(
         " Amplification efficiency: {}.",

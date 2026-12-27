@@ -172,6 +172,9 @@ fn a_lane_left_out_stays_out_and_its_new_name_waits_for_the_person() {
     let bench = Bench::new();
     bench.samples(|row| row.keep &= row.sample != "Enza_2");
     let before = bench.rows();
+    let methods = super::report::methods(&bench.analysis()).unwrap();
+    let want = " Enza_2 (Enza) was left out of the comparison. One sample was ";
+    assert!(methods.contains(want), "{methods}");
     // Confirmed again as it is, Your samples stands.
     bench.lanes(2, true, |_| {});
     assert_eq!(bench.status(GuidedStepId::Samples), GuidedStatus::Done);

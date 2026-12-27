@@ -13,6 +13,16 @@ use super::analysis::overlaps;
 
 const OVERLAP: &str = "This tile overlaps another field from the same image. Stitch the tiles in the microscope software before measuring them together.";
 
+/// Why an image was left out, short enough for a sentence.
+pub(super) fn left_out_words(reason: &str) -> String {
+    let reason = if reason == OVERLAP {
+        "overlaps another field of the same image"
+    } else {
+        reason
+    };
+    reason.to_owned()
+}
+
 /// `fields` as read now, taken in with what was said of the same images.
 /// Why the results aren't theirs any more; none when nothing changed, or
 /// nothing was read before.
@@ -288,6 +298,40 @@ mod tests {
         state.fields[1].exclusion = None;
         assert!(taken_in(&mut state, tiles("b")).is_some());
         assert_eq!(out(&state), [mine, None]);
+    }
+
+    #[test]
+    fn the_methods_name_the_samples_and_images_left_out_with_their_reasons() {
+        let mut analysis: GuidedAnalysis = serde_json::from_value(json!({
+            "version": 1, "kind": "immunofluorescence", "language": "r", "name": "PSMA", "inputs": [], "steps": []
+        }))
+        .unwrap();
+        let said = |analysis: &GuidedAnalysis| super::super::left_out_methods(analysis);
+        let mut state = saved(&[(true, false); 6]);
+        analysis.imaging = Some(Box::new(state.clone()));
+        assert_eq!(said(&analysis), None);
+        state.samples.rows[1].keep = false;
+        state.fields[2].exclusion = Some("Out of focus.".into());
+        state.fields[3].exclusion = Some(OVERLAP.into());
+        analysis.imaging = Some(Box::new(state.clone()));
+        assert_eq!(
+            said(&analysis).unwrap(),
+            "P02 (Normal) was left out of the comparison. Every image of P03 (Normal) was left out (Out of focus), so it was not compared. Every image of P04 (Normal) was left out (overlaps another field of the same image), so it was not compared. 2 images were left out: P03.nd2 (Out of focus); P04.nd2 (overlaps another field of the same image)."
+        );
+        // More than a sentence holds: how many for each reason.
+        let extra = (7..=12).map(|i| {
+            let mut field = field(i, "P01.nd2", i as u32, "a", None);
+            field.exclusion = Some("Out of focus".into());
+            field
+        });
+        state.fields.extend(extra);
+        analysis.imaging = Some(Box::new(state));
+        let end = " 8 images were left out: 7 (Out of focus); 1 (overlaps another field of the same image). Each is named with its reason in results/images/fields.tsv.";
+        assert!(
+            said(&analysis).unwrap().ends_with(end),
+            "{:?}",
+            said(&analysis)
+        );
     }
 
     /// Channels in files of their own that are put together now: the name

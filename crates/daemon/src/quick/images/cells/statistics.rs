@@ -1236,10 +1236,14 @@ pub(in super::super) fn report(
     ));
     let mut text = String::from("# Methods\n\n");
     for step in &analysis.steps {
+        let method = match step.id {
+            GuidedStepId::Samples => super::super::left_out_methods(&analysis),
+            _ => step.methods.clone(),
+        };
         if matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)
-            && let Some(method) = &step.methods
+            && let Some(method) = method
         {
-            text.push_str(method);
+            text.push_str(&method);
             text.push_str("\n\n");
         }
     }

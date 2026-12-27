@@ -1620,7 +1620,10 @@ pub(crate) fn report_text_in(
                 "Samples left out at this step:\n\n"
             });
             for left in &step.left_out {
-                if left.reason.trim().is_empty() {
+                // The heading says where already.
+                if left.reason.trim().is_empty()
+                    || left.reason == super::bench_samples::LEFT_OUT_HERE
+                {
                     out.push_str(&format!("- {}\n", left.sample));
                 } else {
                     out.push_str(&format!("- {}: {}\n", left.sample, left.reason));
@@ -2325,7 +2328,13 @@ fn report_methods(analysis: &GuidedAnalysis, done: &[&GuidedStep]) -> Vec<String
                     !(analysis.kind.peaks() && step.id == GuidedStepId::FindPeaks)
                         && step.id != GuidedStepId::Design
                 })
-                .filter_map(|step| step_method(analysis.kind, step)),
+                .filter_map(|step| {
+                    let kind = analysis.kind;
+                    if kind == GuidedKind::Immunofluorescence && step.id == GuidedStepId::Samples {
+                        return super::images::left_out_methods(analysis);
+                    }
+                    step_method(kind, step)
+                }),
         );
         if let Some(labels) = gene_label_methods(done) {
             methods.push(labels);

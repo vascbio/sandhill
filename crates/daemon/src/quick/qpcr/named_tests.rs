@@ -371,3 +371,41 @@ fn a_comparison_says_when_its_control_is_not_the_one_before() {
     );
     assert!(run(&bench, "Veh").is_empty(), "said once");
 }
+
+#[test]
+fn the_methods_name_the_samples_left_out_and_the_reasons_given() {
+    let mut bench = Bench::new(&["Veh_1", "Veh_2", "R1881_1", "R1881_2"]);
+    let methods = |bench: &Bench| super::report::methods(&bench.analysis()).unwrap();
+    assert!(!methods(&bench).contains("left out of the comparison"));
+    bench.samples(leave_out("Veh_2"));
+    let qpcr = bench.qpcr();
+    let wells = qpcr.plates.iter().flat_map(|plate| {
+        let of = plate.wells.iter().filter(|w| w.sample == "R1881_1");
+        of.map(|w| (plate.id.clone(), w.well.clone()))
+    });
+    let reasons = ["Bubble in the well.", "No RNA left"];
+    let left = wells.enumerate().map(|(n, (plate, well))| QpcrLeftOut {
+        plate,
+        well,
+        reason: reasons[n % 2].into(),
+    });
+    let mut analysis = bench.analysis();
+    analysis.qpcr.as_mut().unwrap().left_out = left.collect();
+    let said = super::report::methods(&analysis).unwrap();
+    for want in [
+        " 4 wells were left out; each reason is listed with the wells left out. Veh_2 (Veh) was left out of the comparison.",
+        " Every well of R1881_1 (R1881) was left out (Bubble in the well; No RNA left), so it was not compared.",
+    ] {
+        assert!(said.contains(want), "{want}\n{said}");
+    }
+    // One well fewer: the sample still counts.
+    analysis.qpcr.as_mut().unwrap().left_out.pop();
+    let said = super::report::methods(&analysis).unwrap();
+    assert!(!said.contains("Every well of"), "{said}");
+    // The step's own list doesn't say twice where they were left out.
+    let report = guided::report_text(&analysis, "2026-12-26");
+    assert!(
+        report.contains("Left out in Your samples:\n\n- Veh_2\n"),
+        "{report}"
+    );
+}
