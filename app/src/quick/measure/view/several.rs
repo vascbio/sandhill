@@ -457,13 +457,18 @@ pub(super) fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View 
             }
             Some(
                 col.child(
+                    // Tests that differ between the measures take a second line.
                     view()
                         .flex_row()
-                        .flex_wrap()
                         .items_center()
                         .gap(px(look::GAP_8))
-                        .child(t("Test").text_color(p.muted))
-                        .child(bold(words::typographic(&outcome.result.test)))
+                        .child(t("Test").text_color(p.muted).flex_none())
+                        .child(
+                            bold(words::typographic(&outcome.result.test))
+                                .flex_shrink(1.0)
+                                .min_w(px(0.0))
+                                .test_id("measure-test"),
+                        )
                         .child({
                             let pairs = pairs.clone();
                             small_button("Change…", Kind::Plain, true, move || {
@@ -533,10 +538,25 @@ fn result_notes(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> Option<View> {
         ),
         _ => "as separate samples".into(),
     };
+    // A gap in one measure is covered by the mixed model there alone: its
+    // own line says so.
+    let mixed: Vec<View> = outcome
+        .result
+        .checks
+        .iter()
+        .filter(|c| c.kind == "gap_mixed")
+        .map(|c| check(words::typographic(&c.text), false))
+        .collect();
+    let same = if mixed.is_empty() || mixed.len() == n {
+        ", the same way"
+    } else {
+        ""
+    };
     oks.push(check(
-        format!("{n} measures, each compared on its own, the same way: {how}, {inside}."),
+        format!("{n} measures, each compared on its own{same}: {how}, {inside}."),
         false,
     ));
+    oks.extend(mixed);
     let within = outcome
         .result
         .comparisons

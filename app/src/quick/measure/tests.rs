@@ -1456,6 +1456,36 @@ fn several_measures_results_show_a_panel_each_and_one_table() {
             .any(|t| t.starts_with("IL-6: LPS is 113 times Vehicle")),
         "{texts:?}"
     );
+    // A gap in one measure alone: the mixed model there is said, and the
+    // measures weren't all compared the same way.
+    let gap = "TNF: Exp 3 has no value for LPS. The mixed model uses every value there is, so Exp 3’s other values still count: 11 values from 4 experiments.";
+    let mut one = outcome.clone();
+    one.result.checks.push(sandhill_proto::GroupCheck {
+        kind: "gap_mixed".into(),
+        level: "ok".into(),
+        text: gap.replace('’', "'"),
+    });
+    one.result.test = "IL-6 and IL-1β: ANOVA with the experiment as a block, then Dunnett's test; TNF: a mixed model with each experiment's own level, then Dunnett's test; Holm's across the measures".into();
+    let mut s = Drawn::new(read_in(f.clone()), grid.clone());
+    s.outcome = Some(one);
+    let shown = look_at(s, |app| {
+        // The tests' long line goes on below, with Change… in reach.
+        let (test, change) = (
+            frame(app, "id:measure-test"),
+            frame(app, "id:measure-change-test"),
+        );
+        let notes = frame(app, "text:What to look at");
+        assert!(test.right() <= change.left(), "{test:?}, {change:?}");
+        assert!(change.right() <= notes.left(), "{change:?}, {notes:?}");
+        assert!(test.size.height.0 > 1.5 * notes.size.height.0, "{test:?}");
+        let texts = app.screen().texts();
+        texts.into_iter().map(str::to_string).collect::<Vec<_>>()
+    });
+    has(&shown, gap);
+    has(
+        &shown,
+        "3 measures, each compared on its own: as ratios, inside each of the 4 experiments.",
+    );
     // Options…: each panel keeps its own axis, so no ends to type.
     let mut s = Drawn::new(read_in(f.clone()), grid.clone());
     let options = outcome.spec.options.clone();
@@ -1480,7 +1510,7 @@ fn several_measures_results_show_a_panel_each_and_one_table() {
     s.outcome = Some(outcome);
     has(
         &super::tests::texts(s),
-        "Three measures, each tested alike; every p is then adjusted across all their comparisons with Holm’s (Benjamini and Hochberg’s from ten measures).",
+        "Three measures, each tested on its own; every p is then adjusted across all their comparisons with Holm’s (Benjamini and Hochberg’s from ten measures).",
     );
     // Script and Methods… cites Holm's paper too.
     let mut s = Drawn::new(read_in(f_methods.clone()), grid_methods.clone());

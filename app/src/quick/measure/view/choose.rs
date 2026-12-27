@@ -127,7 +127,7 @@ fn choices(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
     if let Some(s) = &d.facts.several {
         let n = s.measures.len();
         c.reasons.push(format!(
-            "{} measures, each tested alike; every p is then adjusted across all their comparisons with {} (Benjamini and Hochberg’s from ten measures).",
+            "{} measures, each tested on its own; every p is then adjusted across all their comparisons with {} (Benjamini and Hochberg’s from ten measures).",
             words::number_word_cap(n),
             if n >= 10 { "Benjamini and Hochberg’s" } else { "Holm’s" }
         ));

@@ -1021,31 +1021,59 @@ sandhill_compare <- local({
     }, character(1))
   }
 
-  methods <- function(s, res, long, k, ratios, versions, counts = long, what = NULL) {
-    rows <- if (identical(s$one_row_is, "well")) sprintf("in %d independent experiments, %d wells in all, each experiment's wells averaged",
-                                                         length(unique(counts$row[counts$used])), sum(counts$used))
-      else if (identical(s$one_row_is, "experiment")) sprintf("in %d independent experiments%s",
-                                                              length(unique(counts$row[counts$used])),
-                                                              if (isTRUE(res$gap_mixed) || nrow(res$left_out_blocks)) "" else ", each with every group")
+  # The methods in a paper's words. `per`: the results by measure, or the one
+  # result of a table without: how many were measured and the test are said
+  # for each measure, together where they are the same.
+  methods <- function(s, per, long, k, ratios, versions) {
+    together <- function(words, one) {
+      said <- split(names(per), factor(words, levels = unique(words)))
+      paste(vapply(names(said), function(w) paste0(one(said[[w]]), w), ""), collapse = "; ")
+    }
+    rows <- vapply(seq_along(per), function(i) {
+      used <- long[long$used, , drop = FALSE]
+      if (length(per) > 1L) used <- used[used$measure == names(per)[i], , drop = FALSE]
+      gap <- isTRUE(per[[i]]$gap_mixed) || nrow(per[[i]]$left_out_blocks) > 0L
+      if (identical(s$one_row_is, "well")) sprintf("in %d independent experiments, %d wells in all, each experiment's wells averaged",
+                                                   length(unique(used$row)), nrow(used))
+      else if (identical(s$one_row_is, "experiment")) {
+        # An experiment twice in a group: each of its values counts.
+        by <- table(used$row, factor(used$group, levels = unique(long$group)))
+        sprintf("in %d independent experiments%s%s", nrow(by), if (gap) "" else ", each with every group",
+                if (any(by > 1L)) sprintf(", %s values in each group, each counted on its own", paste(unique(range(colSums(by))), collapse = " to ")) else "")
+      }
       else if (identical(s$one_row_is, "repeat")) "as repeats of one sample in each group" else
-      sprintf("in %s separate samples", paste(table(factor(counts$group[counts$used], levels = unique(counts$group))), collapse = ", "))
-    what <- what %||% (if (is.null(s$values_name)) "The values were" else paste(s$values_name, "was"))
-    gaps <- if (nrow(res$left_out_blocks)) paste0(" ", paste(sprintf("%s was left out of the test because it lacks %s; it shows in the figure.",
-                                                                 res$left_out_blocks$block, res$left_out_blocks$lacks), collapse = " ")) else ""
-    mixed <- res$mixed %||% ""
-    exact <- if (grepl("Dunnett's test$", the_test(s, k, mixed))) {
-      if (isFALSE(res$exact)) " (two-sided; its p-values and intervals from the multivariate t, mvtnorm, with a fixed seed)" else
-        " (two-sided; its p-values and intervals worked out exactly, by numerical integration)"
-    } else " (two-sided)"
-    model <- if (nzchar(mixed)) " The mixed model was fitted by REML with nlme, its degrees of freedom nlme's own." else ""
-    if (isTRUE(res$gap_mixed)) model <- paste0(model, " ", paste(sub("\\. The mixed model uses every value there is.*$", "",
-      res$checks$text[res$checks$kind == "gap_mixed"]), collapse = ". "), "; the mixed model used every other value.")
+      sprintf("in %s separate samples", paste(table(factor(used$group, levels = unique(long$group))), collapse = ", "))
+    }, "")
+    tests <- vapply(per, function(res) {
+      test <- the_test(s, k, res$mixed %||% "")
+      paste0(test, if (!grepl("Dunnett's test$", test)) " (two-sided)" else if (isFALSE(res$exact))
+        " (two-sided; its p-values and intervals from the multivariate t, mvtnorm, with a fixed seed)" else
+        " (two-sided; its p-values and intervals worked out exactly, by numerical integration)")
+    }, "")
+    what <- if (length(per) == 1L) paste(if (is.null(s$values_name)) "The values were" else paste(s$values_name, "was"), "measured", rows) else {
+      values <- if (nzchar(s$values_name %||% "")) sprintf(" (%s)", s$values_name) else ""
+      together(rows, function(m) paste0(join_and(m), values, if (length(m) > 1L) " were" else " was", " measured "))
+    }
+    by <- if (length(unique(tests)) == 1L) paste0(" by ", tests[[1L]]) else paste0(": ", together(tests, function(m) paste(join_and(m), "by ")))
+    gaps <- unlist(lapply(names(per) %||% 1L, function(m) {
+      b <- per[[m]]$left_out_blocks
+      if (nrow(b)) sprintf(" %s%s was left out of the test because it lacks %s; it shows in the figure.", b$block,
+                           if (length(per) > 1L) sprintf(" (%s)", m) else "", b$lacks)
+    }))
+    model <- if (any(vapply(per, function(res) nzchar(res$mixed %||% ""), NA)))
+      " The mixed model was fitted by REML with nlme, its degrees of freedom nlme's own." else ""
+    # Whose value was missing: the check's own words before its first stop.
+    missing <- unlist(lapply(names(per) %||% 1L, function(m) {
+      said <- per[[m]]$checks$text[per[[m]]$checks$kind == "gap_mixed"]
+      if (length(said)) paste0(if (length(per) > 1L) paste0(m, ": "), sub("\\. The mixed model uses every value there is.*$", "", said))
+    }))
+    if (length(missing)) model <- paste0(model, " ", paste(missing, collapse = ". "), "; the mixed model used every other value.")
     control <- if ((s[["compare"]] %||% "control") == "control") paste(" with", s$control %||% unlist(s$groups)[1L] %||%
-      as.character(res$groups$group[1L])) else ""
-    paste0(what, " measured ", rows, ". Values were compared ", if (ratios) "as ratios (log2)" else "as measured",
-           ". Groups were compared", control, " by ", the_test(s, k, mixed), exact, ".", model, " Figures show every value, ",
+      as.character(per[[1L]]$groups$group[1L])) else ""
+    paste0(what, ". Values were compared ", if (ratios) "as ratios (log2)" else "as measured",
+           ". Groups were compared", control, by, ".", model, " Figures show every value, ",
            if (middle(s)$line == "median") "the median and the quartiles" else paste("the mean and its",
-             switch(middle(s)$bar, sd = "SD", sem = "SEM", "95% confidence interval")), ". ", left_out_words(long), gaps, " ",
+             switch(middle(s)$bar, sd = "SD", sem = "SEM", "95% confidence interval")), ". ", left_out_words(long), paste(gaps, collapse = ""), " ",
            paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
   }
 
@@ -1351,6 +1379,8 @@ sandhill_compare <- local({
     versions <- c(R = as.character(getRversion()))
     if (requireNamespace("ggplot2", quietly = TRUE)) versions <- c(versions, ggplot2 = as.character(utils::packageVersion("ggplot2")))
     if (!is.null(s$sandhill)) versions <- c(versions, Sandhill = s$sandhill)
+    # nlme and mvtnorm, when a measure's test used them.
+    for (r in per) versions <- c(versions, r$versions[setdiff(names(r$versions), names(versions))])
     # The sentences carry the p across the measures, as the figure does.
     if (nrow(cmp)) {
       said <- cmp
@@ -1394,21 +1424,15 @@ sandhill_compare <- local({
       ck$text <- paste0(m, ": ", ck$text)
       ck
     })) %||% data.frame()
-    # The samples with a value of any measure, and every measure's gaps.
-    each <- long[!duplicated(long$line), , drop = FALSE]
-    each$used <- each$line %in% long$line[long$used]
-    first <- per[[1L]]
-    gaps <- gather("left_out_blocks")
-    first$left_out_blocks <- if (nrow(gaps)) data.frame(block = sprintf("%s (%s)", gaps$block, gaps$measure), lacks = gaps$lacks) else gaps
-    first$gap_mixed <- any(vapply(per, function(p) isTRUE(p$gap_mixed), logical(1)))
-    first$checks <- checks
-    what <- paste(join_and(measures), if (nzchar(s$values_name %||% "")) paste0("(", s$values_name, ")") else "", "were")
-    what <- gsub("  +", " ", what)
-    methods_text <- paste0(methods(s, first, long, k, ratios, versions, counts = each, what = what),
-                           sprintf(" Each of the %d measures was compared alike, and the p-values of all %d comparisons were adjusted across the measures with %s method.",
-                                   length(measures), nrow(cmp), across_words(length(measures))))
+    tests <- vapply(per, function(r) the_test(s, k, r$mixed %||% ""), "")
+    alike <- length(unique(tests)) == 1L
+    methods_text <- paste0(methods(s, per, long, k, ratios, versions),
+                           sprintf(" Each of the %d measures was compared %s, and the p-values of all %d comparisons were adjusted across the measures with %s method.",
+                                   length(measures), if (alike) "alike" else "on its own", nrow(cmp), across_words(length(measures))))
     list(can_test = all(can), why = why,
-         test = paste0("For each measure, ", the_test(s, k), "; ", across_words(length(measures)), " across the measures"),
+         test = paste0(if (alike) paste0("For each measure, ", tests[[1L]]) else
+                         paste(vapply(unique(tests), function(t) paste0(join_and(measures[tests == t]), ": ", t), ""), collapse = "; "),
+                       "; ", across_words(length(measures)), " across the measures"),
          sentence = sentence, overall = overall, comparisons = cmp, groups = gather("groups"), checks = checks,
          spread = NULL, left_out_blocks = gather("left_out_blocks"), left_out = long[!long$used, c("measure", "line", "row", "group", "reason")],
          methods = methods_text, figures = figures, versions = as.list(versions), measures = measures, across = across)
@@ -1679,7 +1703,7 @@ sandhill_compare <- local({
     list(can_test = res$can_test, why = res$why, test = the_test(s, k, res$mixed %||% ""), sentence = sentence, overall = overall,
          comparisons = cmp, groups = res$groups, checks = res$checks, spread = res$spread,
          left_out_blocks = res$left_out_blocks, left_out = long[!long$used, c("row", "group", "reason")],
-         methods = methods(s, res, long, k, ratios, versions), figures = figures, versions = as.list(versions))
+         methods = methods(s, list(res), long, k, ratios, versions), figures = figures, versions = as.list(versions))
   }
 
   list(run = run, figure = figure, draw = draw, kept = kept, pval = pval, sentences = sentences, pword = pword, read_cells = read_cells,

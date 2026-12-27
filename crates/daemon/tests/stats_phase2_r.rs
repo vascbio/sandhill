@@ -114,7 +114,8 @@ for (case in fx$cases) {{
 /// A matched table with a gap (Q1152): with nlme in R the mixed model
 /// keeps every value and its numbers are nlme's own; wells are averaged
 /// into their experiment, and the mixed model asked for groups each
-/// experiment's culture inside its experiment.
+/// experiment's culture inside its experiment. Of several measures the
+/// Methods say it for the ones it was used on, whichever they are.
 #[test]
 fn a_gap_takes_the_mixed_model_and_wells_are_averaged_first() {
     let Some(rscript) = rscript() else { return };
@@ -161,6 +162,61 @@ fit <- nlme::lme(log2(v) ~ factor(group, levels = c("Vehicle", "R1881", "R1881 +
                  data = w, method = "REML")
 stopifnot(identical(n$mixed, "nested"), n$overall$df2 == nlme::anova.lme(fit)[2, "denDF"],
           max(abs(log2(n$comparisons$estimate) - nlme::fixef(fit)[2:3])) < 1e-6)
+
+# Several measures: what is said of each, against what was done with it when
+# it is compared alone.
+groups <- c("Vehicle", "R1881", "R1881 + Enza")
+measures <- c("KLK3", "TMPRSS2", "FKBP5")
+full <- expand.grid(Group = groups, Experiment = paste("Exp", 1:4), stringsAsFactors = FALSE)
+for (m in measures) full[[m]] <- round(c(8, 96, 21)[match(full$Group, groups)] * exp(rnorm(12, 0, 0.3)), 1)
+wrong <- character()
+and <- function(x) if (length(x) < 2L) x else paste(paste(x[-length(x)], collapse = ", "), "and", x[length(x)])
+case <- function(what, gaps, test = NULL, repeated = FALSE) {
+  d <- full
+  for (m in gaps) d[d$Experiment == "Exp 3" & d$Group == "R1881", m] <- NA
+  if (repeated) d$Experiment <- sub("Exp 4", "Exp 3", d$Experiment)
+  utils::write.table(d, "measures.tsv", sep = "\t", na = "", row.names = FALSE, quote = FALSE)
+  r <- sandhill_compare$run(list(table = "measures.tsv", one_row_is = "experiment", block_column = "Experiment", group_column = "Group",
+                                 measures = as.list(measures), groups = as.list(groups), control = "Vehicle", compare = "control",
+                                 compare_as = "ratios", test = test))
+  add <- function(...) wrong <<- c(wrong, paste0(what, ": ", ..., "\n  ", r$test, "\n  ", r$methods))
+  says <- function(words, there = TRUE) if (grepl(words, r$methods, fixed = TRUE) != there) add(if (there) "lacks " else "has ", words)
+  alone <- lapply(measures, function(m) sandhill_stats$compare_groups(list(value = d[[m]], group = d$Group, block = d$Experiment),
+    list(groups = groups, one_row_is = "experiment", compare = "control", compare_as = "ratios", test = test)))
+  names(alone) <- measures
+  for (m in measures) if (!isTRUE(all.equal(r$comparisons$p_adjusted[r$comparisons$measure == m], alone[[m]]$comparisons$p_adjusted))) add(m, "'s p")
+  mixed <- measures[vapply(alone, function(a) nzchar(a$mixed), NA)]
+  block <- setdiff(measures, mixed)
+  how <- if (is.null(test)) c("a mixed model with each experiment's own level, then Dunnett's test", "ANOVA with the experiment as a block, then Dunnett's test") else
+    rep("Friedman's test, then the rank sums within each experiment with Holm's adjustment", 2L)
+  both <- length(mixed) && length(block)
+  if (length(mixed)) says(paste0(if (both) and(mixed) else "with Vehicle", " by ", how[1L]))
+  if (length(block)) says(paste0(if (both) and(block) else "with Vehicle", " by ", how[2L]))
+  test_line <- if (both) sprintf(c("%s: %s"), c(and(mixed), and(block)), how) else paste("For each measure,", how[if (length(mixed)) 1L else 2L])
+  for (t in test_line) if (!grepl(t, r$test, fixed = TRUE)) add("the test's line lacks ", t)
+  says("fitted by REML with nlme", length(mixed) > 0L)
+  says(paste("nlme", utils::packageDescription("nlme")$Version), length(mixed) > 0L)
+  says("was compared alike", !both)
+  for (m in gaps) says(if (length(mixed)) paste0(m, ": Exp 3 has no value for R1881") else sprintf("Exp 3 (%s) was left out of the test", m))
+  n <- if (repeated) 3L else 4L
+  whole <- setdiff(measures, gaps)
+  again <- if (repeated) ", 4 values in each group, each counted on its own" else ""
+  if (length(whole)) says(sprintf("%s %s measured in %d independent experiments, each with every group%s", and(whole),
+                                  if (length(whole) > 1L) "were" else "was", n, again))
+  if (length(gaps)) {
+    counted <- sprintf("%s %s measured in %d independent experiments", and(gaps), if (length(gaps) > 1L) "were" else "was", n)
+    says(counted)
+    says(paste0(counted, ", each with every group"), FALSE)
+  }
+}
+case("no gap", character())
+case("a gap in the first", "KLK3")
+case("a gap in another", "TMPRSS2")
+case("a gap in two", c("KLK3", "FKBP5"))
+case("a gap in all", measures)
+case("a rank test and a gap", "TMPRSS2", "friedman")
+case("one experiment's name twice", character(), repeated = TRUE)
+if (length(wrong)) stop(paste(wrong, collapse = "\n"))
 "#,
     );
 }

@@ -175,7 +175,13 @@ fn what_is_left_out_is_not_in_the_numbers_of_any_kind_of_table() {
         let said = methods(n);
         let gap = format!("{lacks} was left out of the test because it lacks Vehicle");
         assert!(said.contains(&gap), "{said}");
-        assert!(!said.contains("each with every group"), "{said}");
+        // Of two measures, the other one's experiments have every group.
+        let whole = said.replace(
+            "; TNF was measured in 4 independent experiments, each with every group.",
+            "",
+        );
+        assert_eq!(whole != said, n == pairs + 1, "{said}");
+        assert!(!whole.contains("each with every group"), "{said}");
     }
     // Script and Methods…: the saved script leaves out the same value, in
     // each of the script's forms.
