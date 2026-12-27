@@ -566,12 +566,8 @@ fn result_notes(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> Option<View> {
     ));
     let most = outcome.groups.iter().map(|g| g.n).max().unwrap_or(0);
     if most > 0 && most < 8 {
-        oks.push(check(
-            format!(
-                "{most} values in a group are too few for a test of their shape to tell anything; the dots show no value far from the rest."
-            ),
-            false,
-        ));
+        // They are looked for in a table of one measure only.
+        oks.push(check(words::few_values(most, words::Looked::Not), false));
     }
     oks.push(check(
         left::left_line(&outcome, "value", "values").unwrap_or_else(|| "No value left out.".into()),

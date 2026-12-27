@@ -1024,9 +1024,9 @@ pub fn result_ok_lines(spec: &CompareSpec, outcome: &Outcome, left_out: &[String
         _ => {}
     }
     if n_most < 8 {
-        lines.push(format!(
-            "{n_most} values in a group are too few for a test of their shape to tell anything; the dots show no value far from the rest."
-        ));
+        let (facts, grid) = &*outcome.read;
+        let (_, looked) = far_values(&Used::of(facts, grid), grid);
+        lines.push(few_values(n_most, looked));
     } else {
         lines.push(format!(
             "{n_most} values in a group: look at the dots for their shape. Sandhill does not pick the test by a test of shape."
@@ -1094,10 +1094,36 @@ pub fn result_look(spec: &CompareSpec, outcome: &Outcome, warned: bool) -> Strin
     format!("the dots. Each is one value; the line is the mean and the bar {bar}.")
 }
 
+/// Whether the groups were looked through for values far from the rest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Looked {
+    /// All of them, and none has one.
+    None,
+    /// One was found, which its own line names.
+    Found,
+    /// Not in every group: some have too few values, or half of them alike.
+    NotAll,
+    Not,
+}
+
+/// Small groups: what their number of values can't tell.
+pub fn few_values(n: usize, looked: Looked) -> String {
+    let far = match looked {
+        Looked::None => "; the dots show no value far from the rest.",
+        Looked::Found => ".",
+        Looked::NotAll => {
+            ". Values far from the rest were not looked for in every group: look at the dots."
+        }
+        Looked::Not => ". Values far from the rest were not looked for: look at the dots.",
+    };
+    format!("{n} values in a group are too few for a test of their shape to tell anything{far}")
+}
+
 /// A value far from the rest of its group, for the notes: more than 3.5
 /// times the group's median distance (scaled as an SD) from its median.
-/// Pointed at, never left out by Sandhill.
-pub fn far_values(used: &Used, grid: &Grid) -> Vec<String> {
+/// Pointed at, never left out by Sandhill. And whether every group was
+/// looked through: one of 3 values or fewer has no rest to be far from.
+pub fn far_values(used: &Used, grid: &Grid) -> (Vec<String>, Looked) {
     let median = |mut v: Vec<f64>| {
         v.sort_by(f64::total_cmp);
         let n = v.len();
@@ -1108,13 +1134,16 @@ pub fn far_values(used: &Used, grid: &Grid) -> Vec<String> {
         }
     };
     let mut out = Vec::new();
+    let mut passed = 0;
     for (_, g, values) in &used.groups {
         if values.len() < 4 {
+            passed += 1;
             continue;
         }
         let m = median(values.iter().map(|(_, v)| *v).collect());
         let mad = 1.4826 * median(values.iter().map(|(_, v)| (v - m).abs()).collect());
         if mad <= 0.0 {
+            passed += usize::from(values.iter().any(|(_, v)| *v != m));
             continue;
         }
         for (r, v) in values {
@@ -1127,7 +1156,13 @@ pub fn far_values(used: &Used, grid: &Grid) -> Vec<String> {
             }
         }
     }
-    out
+    let looked = match passed {
+        _ if !out.is_empty() => Looked::Found,
+        0 => Looked::None,
+        n if n == used.groups.len() => Looked::Not,
+        _ => Looked::NotAll,
+    };
+    (out, looked)
 }
 
 // ---- Change… -----------------------------------------------------------------

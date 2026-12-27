@@ -1367,6 +1367,52 @@ S09\tBlock-3\tC\t22\t27.8333333333333";
     );
 }
 
+/// "No value far from the rest" is said only of groups that were looked
+/// through (Juanjose, 2026-12-26).
+#[test]
+fn a_far_value_is_said_to_be_missing_only_when_looked_for() {
+    use super::spec::Used;
+    use super::words::{Looked, far_values, few_values};
+    let group = |g: &str, values: &[f64]| {
+        let values = values.iter().copied().enumerate().collect();
+        (0, g.to_string(), values)
+    };
+    let (three, five) = ([1.0, 1.1, 9.0], [1.0, 1.1, 0.9, 1.2, 0.8]);
+    for (groups, looked, says) in [
+        (
+            vec![group("A", &five), group("B", &[2.0; 4])],
+            Looked::None,
+            "; the dots show no value far from the rest.",
+        ),
+        (
+            vec![group("A", &five), group("B", &[1.0, 1.1, 0.9, 1.2, 9.0])],
+            Looked::Found,
+            "anything.",
+        ),
+        (
+            vec![group("A", &five), group("B", &three)],
+            Looked::NotAll,
+            "in every group: look at the dots.",
+        ),
+        (
+            vec![group("A", &five), group("B", &[2.0, 2.0, 2.0, 9.0])],
+            Looked::NotAll,
+            "in every group: look at the dots.",
+        ),
+        (
+            vec![group("A", &three)],
+            Looked::Not,
+            "were not looked for: look at the dots.",
+        ),
+    ] {
+        let case = format!("{groups:?}");
+        let (far, found) = far_values(&Used { groups }, &Grid::new(5, 2));
+        assert_eq!(found, looked, "{case}");
+        assert_eq!(!far.is_empty(), looked == Looked::Found, "{case}");
+        assert!(few_values(5, looked).ends_with(says), "{case}");
+    }
+}
+
 #[test]
 fn several_measures_results_show_a_panel_each_and_one_table() {
     let (grid, f) = cytokines(true);
@@ -1398,6 +1444,7 @@ fn several_measures_results_show_a_panel_each_and_one_table() {
         "0.34",
         "6 comparisons with Vehicle across 3 measures.",
         "3 measures, each compared on its own, the same way: as ratios, inside each of the 4 experiments.",
+        "4 values in a group are too few for a test of their shape to tell anything. Values far from the rest were not looked for: look at the dots.",
         "No warnings",
         "Cytokines by group",
     ] {

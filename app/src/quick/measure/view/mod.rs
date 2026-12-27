@@ -1429,7 +1429,7 @@ pub fn result_warnings(outcome: &Outcome) -> Vec<(String, String, String)> {
     if facts.several.is_some() || facts.two_way.is_some() {
         return out;
     }
-    for far in words::far_values(&Used::of(facts, grid), grid) {
+    for far in words::far_values(&Used::of(facts, grid), grid).0 {
         out.push(("far".into(), far, words::warning_short("far", outcome)));
     }
     out
