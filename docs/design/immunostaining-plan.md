@@ -1768,8 +1768,15 @@ after:
   rise does next to nothing: the tissue found is the same or more (99% in
   the median core), but the edge is 8 µm out in the median and 26 µm in the
   worst tenth, more than before (4.5 and 22 µm). Glass counts as before: 5%
-  in the median and 29% in the worst tenth, before 8% and 32%. The CD31
-  channel of most of these fields is nearly empty.
+  in the median and 29% in the worst tenth, before 8% and 32%. It goes with
+  a nearly empty channel: in the 25 fields where CD31, smoothed by 10 µm,
+  rises by under 2 of 255 levels, the edge is 15 µm out in the median
+  (before 12), and in the other 26 it is 1.4 µm out (before 0.7).
+- With αSMA as a third channel, in the 25 fields that its picture holds:
+  the vessels it covers go from 23.0% to 22.1% in the 13 cores and from
+  23.8% to 23.6% in the 12 fields with glass, by 3.4 points at most in one
+  field (a vessel counts as covered from 20% of its ring). Its ring too is
+  measured only where there is tissue.
 
 **What it doesn't do.** Cracks narrower than 50 µm count as tissue. In a
 field that is tissue all over, the background is read from its dimmest
