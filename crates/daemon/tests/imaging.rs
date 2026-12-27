@@ -3296,7 +3296,7 @@ jsonlite::write_json(result, "answer.json", auto_unbox = TRUE, na = "null", digi
             ));
         }
     }
-    fs::write(root.join("fields.csv"), field_rows).unwrap();
+    fs::write(root.join("fields.csv"), &field_rows).unwrap();
     fs::write(root.join("cells.csv"), "field,sample,role,excluded\n").unwrap();
     fs::create_dir(root.join("plots")).unwrap();
     fs::create_dir(root.join("tables")).unwrap();
@@ -3383,6 +3383,34 @@ jsonlite::write_json(result, "answer.json", auto_unbox = TRUE, na = "null", digi
     let pdf = fs::read(root.join("plots/trial-positive_1.pdf")).unwrap();
     let pdf = String::from_utf8_lossy(&pdf);
     assert!(!pdf.contains("-Bold"), "the PDF uses a bold font");
+    // These samples differ in exactly the same way in every block: no p made
+    // of rounding, but why there is none, with what R prints of that fit
+    // (Juanjose, 2026-12-27).
+    let exact = run("blocked", serde_json::json!([]));
+    let tests = exact["tests"].as_array().unwrap();
+    assert_eq!(tests.len(), 2, "each marker's means alone: {tests:#?}");
+    for row in tests {
+        assert_eq!(
+            (&row["test"], &row["p_value"]),
+            (&"No test".into(), &Value::Null)
+        );
+    }
+    for marker in ["Marker 1", "Marker 2"] {
+        let said = format!(
+            "{marker}: The ANOVA can't be worked out for these values. Every experiment changes in exactly the same way, so there is no scatter to hold a difference against. No p-value or interval was calculated, and no other test was used instead."
+        );
+        let warnings = exact["warnings"].as_array().unwrap();
+        let whole = warnings
+            .iter()
+            .filter_map(Value::as_str)
+            .find(|w| w.starts_with(&said))
+            .unwrap_or_else(|| panic!("{warnings:#?}"));
+        let r_words = exact["r_words"][whole].as_str().unwrap();
+        assert!(r_words.contains("Residual standard error: "), "{r_words}");
+    }
+    let (as_made, moved) = (",50,90,0.5555555555555556,", ",56,90,0.6222222222222222,");
+    assert_eq!(field_rows.matches(as_made).count(), 2);
+    fs::write(root.join("fields.csv"), field_rows.replace(as_made, moved)).unwrap();
     let blocked = run("blocked", serde_json::json!([]));
     let tests = blocked["tests"].as_array().unwrap();
     assert!(tests.iter().any(|r| r["test"] == "Blocked ANOVA"));
