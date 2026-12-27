@@ -718,7 +718,7 @@ impl Daemon {
                 let resolved = project.canonicalize()?;
                 let running = self.terminals.list().iter().any(|job| {
                     job.running
-                        && job.title == "Measure areas and vessels"
+                        && job.title == sandhill_proto::MEASURE_AREAS_JOB
                         && same_image_project(job, &project, &resolved)
                 });
                 blocking(move || images::areas::progress(&project, running)).await

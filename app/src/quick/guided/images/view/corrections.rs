@@ -238,6 +238,7 @@ fn colour(page: &Page, channel: u32) -> AdaptiveColor {
 /// what was done (the drawings' `unevenDone` and `bleedDone`).
 pub fn shown(page: &Page, check: &ImageCheck) -> ImageCheck {
     let mut c = check.clone();
+    c.text = check.said(area_facts::measured(page.analysis).cells);
     if let Some(offer) = bleed_offer(page, check) {
         c.status = ImageCheckStatus::Note;
         c.text = offer;

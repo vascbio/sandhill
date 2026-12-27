@@ -58,7 +58,7 @@ impl Tools {
         let found = match job {
             Some(job) => jobs
                 .iter()
-                .find(|j| j.id.starts_with(job) || j.name.as_deref() == Some(job) || j.title == job)
+                .find(|j| j.id.starts_with(job) || j.shown_name() == job || j.title == job)
                 .with_context(|| {
                     format!("this project has no job {job:?}; list_jobs lists them")
                 })?,
@@ -113,7 +113,7 @@ impl Tools {
 
 /// "job 3f2a9c1e "align.sh" (bash align.sh lane1) · running for 12 min 3 s"
 fn describe_job(job: &TerminalInfo, now: i64) -> String {
-    let name = job.name.as_deref().unwrap_or(&job.title);
+    let name = job.shown_name();
     let what = job
         .job
         .as_ref()

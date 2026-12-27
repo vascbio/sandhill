@@ -88,6 +88,12 @@ pub const TERMINAL_SHELL: &str = "shell";
 pub const TERMINAL_PREVIEW: &str = "preview";
 /// The kind of terminal a job runs in (see [`Call::StartJob`]).
 pub const TERMINAL_JOB: &str = "job";
+
+/// The title of the job that measures the Immunofluorescence Guide's areas,
+/// and their vessels where some are measured. The app and the daemon find
+/// the running job by it, each perhaps of another version, so it never
+/// changes; [`TerminalInfo::shown_name`] is what people read.
+pub const MEASURE_AREAS_JOB: &str = "Measure areas and vessels";
 /// The kind of terminal an agent's own sign-in runs in (see
 /// [`Call::SignInAgentAccount`]).
 pub const TERMINAL_LOGIN: &str = "login";
@@ -321,6 +327,18 @@ pub struct TerminalInfo {
     /// A version of a conversation: where it came from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<VersionOf>,
+}
+
+impl TerminalInfo {
+    /// What it is called where people read it: the name it was given, else
+    /// its title, without the vessels that may not be measured.
+    pub fn shown_name(&self) -> &str {
+        match (&self.name, self.title.as_str()) {
+            (Some(name), _) => name,
+            (None, MEASURE_AREAS_JOB) => "Measure positive areas",
+            (None, title) => title,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

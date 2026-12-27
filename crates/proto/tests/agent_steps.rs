@@ -4,8 +4,8 @@
 
 use proptest::prelude::*;
 use sandhill_proto::{
-    ChipMethod, ChipTarget, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedStatus, GuidedStep,
-    GuidedStepId,
+    ChipMethod, ChipTarget, GuidedAnalysis, GuidedImaging, GuidedKind, GuidedLanguage,
+    GuidedStatus, GuidedStep, GuidedStepId, ImageCheck, ImageCheckStatus, ImageQuality,
 };
 
 const KINDS: [GuidedKind; 7] = [
@@ -180,14 +180,61 @@ fn a_request_never_drops_corrections_or_finds_cells_nobody_counts() {
             .contains("corrections")
     );
     assert_eq!(fixed.waits_for(FindCells), None, "the analyst still can");
-    let vessels = images(&[FindCells, CheckCells, PositiveCells], 0, 1, 0);
-    assert!(vessels.counts_no_cells());
-    assert!(
-        vessels
-            .agent_problem(FindCells)
-            .unwrap()
-            .contains("skipped")
-    );
+    let mut skipped = images(&[FindCells, CheckCells, PositiveCells], 0, 1, 0);
+    assert!(skipped.counts_no_cells());
+    for (vessels, only) in [
+        (false, "only areas are"),
+        (true, "only areas and vessels are"),
+    ] {
+        measure_vessels(&mut skipped, vessels);
+        let said = skipped.agent_problem(FindCells).unwrap();
+        assert!(said.contains("skipped") && said.contains(only), "{said}");
+    }
+}
+
+/// The first area marker's vessels measured or not.
+fn measure_vessels(analysis: &mut GuidedAnalysis, vessels: bool) {
+    let mut steps = analysis.steps.iter_mut();
+    let channels = steps.find(|s| s.id == GuidedStepId::Channels).unwrap();
+    channels.facts["area_markers"][0]["vessels"] = vessels.into();
+}
+
+/// An agent reads Image quality's checks as the page shows them: what is
+/// about cells only where cells are counted, in a record of any age.
+#[test]
+fn image_quality_tells_an_agent_of_cells_only_where_they_are_counted() {
+    let bright = "At least 1% of a sample's bright objects shine in every marker channel. Review the examples.";
+    let cells = " Leaving them out takes effect once cells are found.";
+    for saved in [bright.to_string(), format!("{bright}{cells}")] {
+        for (counted, want) in [(1, format!("{bright}{cells}")), (0, bright.to_string())] {
+            let mut analysis = images(&[], counted, 1, 0);
+            let check = ImageCheck {
+                id: "autofluorescence".into(),
+                status: ImageCheckStatus::Note,
+                text: saved.clone(),
+                fields: Vec::new(),
+                findings: Vec::new(),
+            };
+            analysis.imaging = Some(Box::new(GuidedImaging {
+                quality: Some(ImageQuality {
+                    fields_checked: 1,
+                    checks: vec![check],
+                    settings_by_group: Vec::new(),
+                    needs_settings_confirmation: false,
+                    suggest_exclude_autofluorescence: true,
+                }),
+                ..GuidedImaging::default()
+            }));
+            let quality = analysis
+                .steps
+                .iter()
+                .find(|s| s.id == GuidedStepId::ImageQuality)
+                .unwrap();
+            let checks = analysis.checks_of(quality);
+            assert_eq!(checks.len(), 1);
+            assert_eq!(checks[0].text, want);
+        }
+    }
 }
 
 /// What Compare groups waits for depends on what Channels counts and
@@ -200,6 +247,15 @@ fn compare_groups_waits_for_the_lines_that_are_used() {
             .waits_for(CompareGroups)
             .map(|(first, _)| first)
     };
+    let mut lines = images(&[PositiveAreas], 1, 1, 0);
+    for (vessels, come) in [
+        (false, "the areas come"),
+        (true, "the areas and vessels come"),
+    ] {
+        measure_vessels(&mut lines, vessels);
+        let (first, said) = lines.waits_for(CompareGroups).unwrap();
+        assert!(first == PositiveAreas && said.contains(come), "{said}");
+    }
     assert_eq!(waits(&[], 1, 1), None);
     assert_eq!(waits(&[PositiveCells], 1, 0), Some(PositiveCells));
     assert_eq!(waits(&[PositiveAreas], 1, 0), None, "no area is measured");

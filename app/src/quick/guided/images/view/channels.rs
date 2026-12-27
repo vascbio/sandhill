@@ -43,6 +43,29 @@ pub fn changed(page: &Page) -> bool {
         })
 }
 
+/// Cells are found for these choices: not where only areas are measured.
+fn finds_cells(page: &Page, rows: &[ChannelRow]) -> bool {
+    let areas = area_choices(page, rows);
+    let mut markers = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.use_as == ImageChannelUse::Marker);
+    let counted =
+        |(ix, r): (usize, &ChannelRow)| measure_of(page, ix).resolved(&r.marker.get()).0.is_some();
+    markers.clone().any(counted) || !markers.any(|(ix, _)| areas[ix].0.any())
+}
+
+/// A row's cells as Measure has them now.
+fn measure_of(page: &Page, ix: usize) -> Measure {
+    page.g
+        .cells
+        .measure
+        .as_ref()
+        .and_then(|m| m.get(ix))
+        .copied()
+        .unwrap_or(Measure::Guess)
+}
+
 fn nuclei_marker(rows: &[ChannelRow]) -> Option<String> {
     rows.iter()
         .find(|r| r.use_as == ImageChannelUse::Nuclei)
@@ -79,7 +102,7 @@ pub fn channels_body(page: &Page, a: &Actions) -> View {
             true,
         ),
     });
-    let (ok, nuclei) = words::nuclei_line(nuclei_marker(rows).as_deref());
+    let (ok, nuclei) = words::nuclei_line(nuclei_marker(rows).as_deref(), finds_cells(page, rows));
     body = body.child(mark_line(
         if ok { Mark::Ok } else { Mark::Warn },
         nuclei,
@@ -229,18 +252,13 @@ fn measure_cell(
     areas: &[(AreaChoice, bool)],
 ) -> Held {
     match r.use_as {
-        ImageChannelUse::Nuclei => return fitted::muted("Finds the cells and the tissue"),
+        ImageChannelUse::Nuclei => {
+            return fitted::muted(words::nuclei_for(finds_cells(page, rows)));
+        }
         ImageChannelUse::Marker => {}
         _ => return fitted::muted("—"),
     }
-    let m = page
-        .g
-        .cells
-        .measure
-        .as_ref()
-        .and_then(|m| m.get(ix))
-        .copied()
-        .unwrap_or(Measure::Guess);
+    let m = measure_of(page, ix);
     let (now, guess) = m.resolved(&r.marker.get());
     let (area, area_guess) = areas.get(ix).copied().unwrap_or_default();
     let pick = a.cells.with(move |wb, c| wb.images_measure(ix, c));

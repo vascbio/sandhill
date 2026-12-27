@@ -162,6 +162,15 @@ pub fn tissue_found(m: Measured, nuclei: bool) -> String {
     )
 }
 
+/// Positive areas' footer until the job says which field it is at.
+pub fn measuring_areas(m: Measured) -> &'static str {
+    if m.only_areas() {
+        "Measuring areas"
+    } else {
+        "Measuring areas and vessels"
+    }
+}
+
 /// What to look at in Positive areas.
 pub fn areas_look_at(m: Measured) -> &'static str {
     if m.only_areas() {
@@ -1201,20 +1210,38 @@ pub fn suggested_uses(channels: &[ImageChannel]) -> Vec<ImageChannelUse> {
         .collect()
 }
 
-/// The nuclei line under the checks.
-pub fn nuclei_line(marker: Option<&str>) -> (bool, String) {
-    match marker {
-        Some(name) if !name.trim().is_empty() => (
+/// The nuclei line under the checks. Without cells to find, the tissue
+/// uses a nuclei channel when there is one and asks for none.
+pub fn nuclei_line(marker: Option<&str>, cells: bool) -> (bool, String) {
+    match marker.map(str::trim).filter(|name| !name.is_empty()) {
+        Some(name) => (
             true,
             format!(
-                "{} is the nuclei channel: Find the cells and the tissue area use it.",
-                name.trim()
+                "{name} is the nuclei channel: {} it.",
+                if cells {
+                    "Find the cells and the tissue area use"
+                } else {
+                    "the tissue area uses"
+                }
             ),
         ),
-        _ => (
+        None if cells => (
             false,
             "Choose the nuclei channel: Find the cells needs one.".into(),
         ),
+        None => (
+            true,
+            "No nuclei channel is needed: no cells are counted, and the tissue area comes from the other channels.".into(),
+        ),
+    }
+}
+
+/// What the nuclei channel is for, in its Measure cell.
+pub fn nuclei_for(cells: bool) -> &'static str {
+    if cells {
+        "Finds the cells and the tissue"
+    } else {
+        "Helps find the tissue"
     }
 }
 

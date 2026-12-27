@@ -119,7 +119,7 @@ impl Work {
             Work::Compare => "Compare groups in microscope images",
             Work::Report => "Write the immunofluorescence report",
             Work::Calibrate => "Calibrate microscope images",
-            Work::Areas => "Measure areas and vessels",
+            Work::Areas => sandhill_proto::MEASURE_AREAS_JOB,
             Work::Tissue => "Prepare tissue preview",
         }
     }

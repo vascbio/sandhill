@@ -50,7 +50,7 @@ impl Grid {
             cwd: info.cwd.clone(),
             buffer: TerminalBuffer::new(SCROLLBACK)?,
             component: component_ref(),
-            title: signal(info.name.clone().unwrap_or_else(|| info.title.clone())),
+            title: signal(info.shown_name().to_string()),
             read_only,
             next_offset: Rc::default(),
         })

@@ -1174,7 +1174,7 @@ pub fn areas_footer(page: &Page, a: &Actions) -> View {
             .running
             .as_ref()
             .and_then(|r| run::progress_line(&r.job.output))
-            .unwrap_or_else(|| "Measuring areas and vessels".into());
+            .unwrap_or_else(|| words::measuring_areas(area_facts::measured(page.analysis)).into());
         if let Some(v) = super::running_footer(page, a, message, "measuring") {
             return v;
         }

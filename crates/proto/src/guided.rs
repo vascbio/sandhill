@@ -303,6 +303,11 @@ impl GuidedAnalysis {
         const REGIONS: &str =
             "Run Nearby genes first: Find changed regions labels regions by their nearest gene.";
         const CONFIRM: &str = "Confirm Your images, Channels and Your samples first.";
+        let areas = if self.measures_vessels() {
+            "Save the lines in Positive areas first: the areas and vessels come from them."
+        } else {
+            "Save the lines in Positive areas first: the areas come from them."
+        };
         let first: &[(GuidedStepId, &'static str)] = match (self.kind, id) {
             (kind, Changed) if kind.peaks() => &[(NearbyGenes, REGIONS)],
             (kind, Motifs | Pathways) if kind.peaks() => {
@@ -327,10 +332,7 @@ impl GuidedAnalysis {
                     PositiveCells,
                     "Save the lines in Positive cells first: the shares come from them.",
                 ),
-                (
-                    PositiveAreas,
-                    "Save the lines in Positive areas first: the areas and vessels come from them.",
-                ),
+                (PositiveAreas, areas),
             ],
             _ => return None,
         };
@@ -360,7 +362,16 @@ impl GuidedAnalysis {
         Some(channels.facts[key].as_array()?.len())
     }
 
-    /// Only areas and vessels are measured: the cell steps of an
+    /// Channels chose to measure a marker's vessels.
+    fn measures_vessels(&self) -> bool {
+        self.steps
+            .iter()
+            .find(|s| s.id == GuidedStepId::Channels)
+            .and_then(|channels| channels.facts["area_markers"].as_array())
+            .is_some_and(|markers| markers.iter().any(|m| m["vessels"] == true))
+    }
+
+    /// Only areas, or areas and vessels, are measured: the cell steps of an
     /// immunofluorescence analysis are skipped.
     pub fn counts_no_cells(&self) -> bool {
         self.image_choices("positive_cells") == Some(0)
@@ -373,9 +384,11 @@ impl GuidedAnalysis {
     pub fn agent_problem(&self, id: GuidedStepId) -> Option<&'static str> {
         if self.kind == GuidedKind::Immunofluorescence && id == GuidedStepId::FindCells {
             if self.counts_no_cells() {
-                return Some(
-                    "Find the cells is skipped here: Channels says only areas and vessels are measured.",
-                );
+                return Some(if self.measures_vessels() {
+                    "Find the cells is skipped here: Channels says only areas and vessels are measured."
+                } else {
+                    "Find the cells is skipped here: Channels says only areas are measured."
+                });
             }
             let check = self.steps.iter().find(|s| s.id == GuidedStepId::CheckCells);
             if check.is_some_and(|step| {
@@ -411,7 +424,7 @@ impl GuidedAnalysis {
                     crate::ImageCheckStatus::Warning => GuidedOutcome::Warning,
                     _ => GuidedOutcome::Pass,
                 },
-                text: check.text.clone(),
+                text: check.said(!self.counts_no_cells()),
             })
             .collect()
     }

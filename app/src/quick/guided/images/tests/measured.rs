@@ -5,12 +5,14 @@
 use serde_json::json;
 
 use sandhill_proto::{
-    GuidedAnalysis, GuidedImaging, GuidedStatus, GuidedStepId, ImageChannelUse, ImageCheck,
-    ImageCheckStatus, ImageMarker, ImageMeasureAdjustment, ImageSettingComparison,
+    CellCompartment, GuidedAnalysis, GuidedImaging, GuidedStatus, GuidedStepId, ImageChannelUse,
+    ImageCheck, ImageCheckStatus, ImageMarker, ImageMeasureAdjustment, ImageSettingComparison,
+    TerminalInfo,
 };
 
 use super::super::area_facts::measured;
-use super::super::areas::{Correction, QuPathFile, QuPathIn, QuPathPreview};
+use super::super::areas::{AreaChoice, AreaPick, Correction, QuPathFile, QuPathIn, QuPathPreview};
+use super::super::cells::Measure;
 use super::super::{Detail, ImagesGuide, Work, words};
 use super::cells::{at_work, compared_ready, open_change, plan, step};
 use super::{draw_with, imaging, quality};
@@ -40,6 +42,14 @@ fn record(cells: bool, vessels: bool) -> (GuidedImaging, GuidedAnalysis) {
     })
     .into();
     let mut q = quality();
+    for check in &mut q.checks {
+        // The first as an older daemon saved it, the second as today's does.
+        match check.id.as_str() {
+            "autofluorescence" => check.text = BRIGHT_CELLS.into(),
+            "bleed_through" => check.text = CONTROLS.into(),
+            _ => {}
+        }
+    }
     q.checks.push(ImageCheck {
         id: "uneven_light".into(),
         status: ImageCheckStatus::Warning,
@@ -139,6 +149,11 @@ const WALLS: &str = "Whether the edge follows the vessel walls in a field of eac
 const SIGNAL: &str = "Whether the edge follows the signal in a field of each group, with no background let in and no weak parts lost. The image view shows it on every field.";
 const TISSUE_VESSELS: &str = "Tissue: where there are nuclei or any channel is above its background, smoothed by 10 µm. Holes over 1,000 µm², such as tears, are not tissue; a vessel’s lumen is.";
 const TISSUE: &str = "Tissue: where there are nuclei or any channel is above its background, smoothed by 10 µm. Holes over 1,000 µm², such as tears, are not tissue.";
+const BRIGHT_CELLS: &str = "At least 1% of a sample's bright objects shine in every marker channel. Review the examples. Leaving them out takes effect once cells are found.";
+const BRIGHT: &str =
+    "At least 1% of a sample's bright objects shine in every marker channel. Review the examples.";
+const CONTROLS_CELLS: &str = "Choose single-stained controls to measure bleed-through. Check the cells can flag correlated brightness without them.";
+const CONTROLS: &str = "Choose single-stained controls to measure bleed-through.";
 const RECORDED: &str = "Taken out: 1 excluded region and 0 left-out fields, as Image quality and Check the cells recorded.";
 const RECORDED_QUALITY: &str =
     "Taken out: 0 excluded regions and 0 left-out fields, as Image quality recorded.";
@@ -225,6 +240,18 @@ fn places() -> Vec<Place> {
             [SEAM_VESSEL, SEAM, SEAM_VESSEL, SEAM],
         ),
         (
+            "the footer before the first field",
+            PositiveAreas,
+            as_is,
+            |g| at_work(g, Work::Areas),
+            [
+                "Measuring areas and vessels · 0.0s so far",
+                "Measuring areas · 0.0s so far",
+                "Measuring areas and vessels · 0.0s so far",
+                "Measuring areas · 0.0s so far",
+            ],
+        ),
+        (
             "a skipped cell step",
             FindCells,
             as_is,
@@ -288,6 +315,20 @@ fn places() -> Vec<Place> {
                 "A difference that follows the groups can’t be told apart from a real change. That marker’s brightness can’t be compared, and the same line is a lower bar at the higher gain: its area and vessels carry the warning in Compare groups and the report. A new set of pictures with one setting would settle it.",
                 "A difference that follows the groups can’t be told apart from a real change. That marker’s brightness can’t be compared, and the same line is a lower bar at the higher gain: its area carries the warning in Compare groups and the report. A new set of pictures with one setting would settle it.",
             ],
+        ),
+        (
+            "bright objects among the checks",
+            ImageQuality,
+            as_is,
+            |_| {},
+            [BRIGHT_CELLS, BRIGHT_CELLS, BRIGHT, BRIGHT],
+        ),
+        (
+            "bleed-through among the checks",
+            ImageQuality,
+            as_is,
+            |_| {},
+            [CONTROLS_CELLS, CONTROLS_CELLS, CONTROLS, CONTROLS],
         ),
         (
             "objects bright in every channel",
@@ -459,4 +500,93 @@ fn the_tissue_names_nuclei_only_with_a_nuclei_channel() {
     let want = "Tissue: where any channel is above its background, smoothed by 10 µm. Holes over 1,000 µm², such as tears, are not tissue.";
     assert!(texts.iter().any(|t| t == want), "{texts:?}");
     assert!(!texts.iter().any(|t| t.contains("nuclei")), "{texts:?}");
+}
+
+/// Channels asks for a nuclei channel only for cells, as Measure is ticked
+/// now; the tissue uses one when there is one.
+#[test]
+fn channels_ask_for_nuclei_only_to_find_cells() {
+    fn ticks(g: &mut ImagesGuide, cells: bool, area: bool) {
+        let cells = cells.then_some(CellCompartment::WholeCell);
+        g.cells.measure = Some(vec![Measure::Chosen(cells); 3]);
+        let area = AreaChoice {
+            area,
+            ..AreaChoice::default()
+        };
+        g.areas.picks = Some(vec![AreaPick::Chosen(area); 3]);
+    }
+    const FOR_CELLS: &str =
+        "DAPI is the nuclei channel: Find the cells and the tissue area use it.";
+    const FOR_TISSUE: &str = "DAPI is the nuclei channel: the tissue area uses it.";
+    const ASKED: &str = "Choose the nuclei channel: Find the cells needs one.";
+    const NOT_NEEDED: &str = "No nuclei channel is needed: no cells are counted, and the tissue area comes from the other channels.";
+    const BOTH: &str = "Finds the cells and the tissue";
+    const TISSUE_ONLY: &str = "Helps find the tissue";
+    type Ticks = fn(&mut ImagesGuide);
+    let rows: [(&str, bool, Ticks, [&str; 2]); 7] = [
+        ("cells", true, |g| ticks(g, true, false), [FOR_CELLS, BOTH]),
+        ("both", true, |g| ticks(g, true, true), [FOR_CELLS, BOTH]),
+        (
+            "areas",
+            true,
+            |g| ticks(g, false, true),
+            [FOR_TISSUE, TISSUE_ONLY],
+        ),
+        (
+            "nothing",
+            true,
+            |g| ticks(g, false, false),
+            [FOR_CELLS, BOTH],
+        ),
+        (
+            "cells, no nuclei",
+            false,
+            |g| ticks(g, true, false),
+            [ASKED, ""],
+        ),
+        (
+            "areas, no nuclei",
+            false,
+            |g| ticks(g, false, true),
+            [NOT_NEEDED, ""],
+        ),
+        (
+            "nothing, no nuclei",
+            false,
+            |g| ticks(g, false, false),
+            [ASKED, ""],
+        ),
+    ];
+    for (row, nuclei, edit, want) in rows {
+        let (mut i, a) = record(true, false);
+        if !nuclei {
+            i.channel_map[0].use_as = ImageChannelUse::NotUsed;
+        }
+        let texts = draw_with(i, a, GuidedStepId::Channels, edit);
+        for said in [FOR_CELLS, FOR_TISSUE, ASKED, NOT_NEEDED, BOTH, TISSUE_ONLY] {
+            let times = texts.iter().filter(|t| *t == said).count();
+            assert_eq!(times, usize::from(want.contains(&said)), "{row}: {said}");
+        }
+    }
+}
+
+/// The daemon, of any version, knows the areas' job by the title it always
+/// had; people read a name that is true without vessels too.
+#[test]
+fn the_areas_job_keeps_its_title_and_shows_a_name_of_its_own() {
+    assert_eq!(Work::Areas.title(), "Measure areas and vessels");
+    assert_eq!(
+        Work::from_title("Measure areas and vessels"),
+        Some(Work::Areas)
+    );
+    let mut job: TerminalInfo = serde_json::from_value(json!({
+        "id": "j1", "kind": "job", "title": "Measure areas and vessels", "cwd": "/",
+        "created_ms": 0, "running": true, "end": 0,
+    }))
+    .unwrap();
+    assert_eq!(job.shown_name(), "Measure positive areas");
+    job.name = Some("Tumour set".into());
+    assert_eq!(job.shown_name(), "Tumour set");
+    (job.name, job.title) = (None, "align.sh".into());
+    assert_eq!(job.shown_name(), "align.sh");
 }

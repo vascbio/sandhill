@@ -446,7 +446,7 @@ fn summarise(state: &GuidedImaging, measured: &[Measurement]) -> ImageQuality {
         })
         .collect();
     let suggested = !auto.is_empty();
-    checks.push(row("autofluorescence", Note, auto, "At least 1% of a sample's bright objects shine in every marker channel. Review the examples. Leaving them out takes effect once cells are found.", "No measured sample was above the autofluorescence mark."));
+    checks.push(row("autofluorescence", Note, auto, "At least 1% of a sample's bright objects shine in every marker channel. Review the examples.", "No measured sample was above the autofluorescence mark."));
     let ordered = reference
         .map(|reference| {
             metric_fields(state)
@@ -496,7 +496,13 @@ fn summarise(state: &GuidedImaging, measured: &[Measurement]) -> ImageQuality {
         "Some samples have under a third of the usual number of usable fields.",
         "Field counts are balanced across the samples in use.",
     ));
-    checks.push(ImageCheck { id:"bleed_through".into(), status:Later, text:"Choose single-stained controls to measure bleed-through. Check the cells can flag correlated brightness without them.".into(), fields:Vec::new(), findings:Vec::new() });
+    checks.push(ImageCheck {
+        id: "bleed_through".into(),
+        status: Later,
+        text: "Choose single-stained controls to measure bleed-through.".into(),
+        fields: Vec::new(),
+        findings: Vec::new(),
+    });
 
     let (mut settings, missing, different_fields) = compare_settings(state);
     let mut settings_check = row(

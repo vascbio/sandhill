@@ -1089,6 +1089,25 @@ pub struct ImageCheck {
     pub findings: Vec<ImageFinding>,
 }
 
+impl ImageCheck {
+    /// The check's text for what Channels measures now: Image quality is
+    /// saved before that may change, so what is about cells is added here,
+    /// and taken off a record that still carries it (Juanjose, 2026-12-27).
+    pub fn said(&self, cells: bool) -> String {
+        let about_cells = match (self.id.as_str(), self.status) {
+            ("autofluorescence", ImageCheckStatus::Note) => {
+                " Leaving them out takes effect once cells are found."
+            }
+            ("bleed_through", ImageCheckStatus::Later) => {
+                " Check the cells can flag correlated brightness without them."
+            }
+            _ => return self.text.clone(),
+        };
+        let text = self.text.strip_suffix(about_cells).unwrap_or(&self.text);
+        format!("{text}{}", if cells { about_cells } else { "" })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ImageCheckStatus {

@@ -447,7 +447,7 @@ fn job_row(wb: &Workbench, row: ReadSignal<TerminalInfo>) -> AnyElement {
         let p = look::palette();
         let job = row.get();
         let jobs = &wb.bottom.jobs;
-        let name = job.name.as_ref().unwrap_or(&job.title).clone();
+        let name = job.shown_name().to_string();
         let selected = jobs.selected.with(|id| id.as_ref() == Some(&job.id));
         let mark = if job.running {
             // The done mark's size (Juanjose, 2026-12-18).
@@ -613,7 +613,7 @@ fn job_log(wb: &Workbench) -> View {
                     command: Some(command),
                     ..
                 }) => command.clone(),
-                _ => job.title,
+                _ => job.shown_name().to_string(),
             };
             let place = job.cwd.rsplit('/').next().unwrap_or(&job.cwd);
             let mut header = view()

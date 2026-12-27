@@ -226,6 +226,15 @@ pub(super) fn planes(
         .collect()
 }
 
+/// What a run measures, in its progress line.
+fn what_is_measured(markers: &[ImageAreaMarker]) -> &'static str {
+    if markers.iter().any(|m| m.vessels) {
+        "areas and vessels"
+    } else {
+        "areas"
+    }
+}
+
 /// How vessels were found and measured: nothing when none were asked for.
 fn vessel_methods(settings: &ImageAreaSettings, markers: &[ImageAreaMarker]) -> String {
     if !markers.iter().any(|marker| marker.vessels) {
@@ -474,9 +483,10 @@ pub(super) fn measure(
     for (i, field) in fields.iter().enumerate() {
         let id = field["id"].as_str().context("Missing field ID.")?;
         println!(
-            "Field {} of {} · measuring areas and vessels",
+            "Field {} of {} · measuring {}",
             i + 1,
-            fields.len()
+            fields.len(),
+            what_is_measured(&markers)
         );
         let folder = output.path().join(id);
         super::temp_files(&folder)?;
@@ -753,6 +763,7 @@ mod tests {
             (vec![area.clone(), marker(true, None)], true, false),
             (vec![marker(true, Some(2)), area.clone()], true, true),
         ] {
+            assert_eq!(what_is_measured(&markers).contains("vessels"), vessels);
             let said = vessel_methods(&ImageAreaSettings::default(), &markers);
             let pooled = pooling_methods(&markers);
             assert_eq!(said.contains("Vessels closed gaps"), vessels, "{said}");

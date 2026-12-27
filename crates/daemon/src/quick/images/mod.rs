@@ -247,7 +247,7 @@ impl Work {
             Self::Read => "Read microscope images",
             Self::Quality => "Check microscope images",
             Self::Calibrate(..) => "Calibrate microscope images",
-            Self::Areas(..) => "Measure areas and vessels",
+            Self::Areas(..) => sandhill_proto::MEASURE_AREAS_JOB,
             Self::Tissue(..) => "Prepare tissue preview",
             Self::Find(_, _, true, _) | Self::TryOtherFields(..) => {
                 "Try finding cells on a few fields"
@@ -264,7 +264,7 @@ impl Work {
             "Read microscope images"
                 | "Check microscope images"
                 | "Calibrate microscope images"
-                | "Measure areas and vessels"
+                | sandhill_proto::MEASURE_AREAS_JOB
                 | "Prepare tissue preview"
                 | "Try finding cells on a few fields"
                 | "Find cells in microscope images"
