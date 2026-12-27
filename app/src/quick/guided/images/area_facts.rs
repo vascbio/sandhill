@@ -528,6 +528,31 @@ pub fn area_markers(a: &GuidedAnalysis) -> Option<Vec<ImageAreaMarker>> {
     of::<ChannelAreas>(step_of(a, GuidedStepId::Channels)).area_markers
 }
 
+/// What the Guide measures, for the explanations that name it (Juanjose,
+/// 2026-12-27). Before Channels is saved, all of it still may be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Measured {
+    pub cells: bool,
+    pub areas: bool,
+    pub vessels: bool,
+}
+
+impl Measured {
+    /// Areas with no vessels among them.
+    pub fn only_areas(self) -> bool {
+        self.areas && !self.vessels
+    }
+}
+
+pub fn measured(a: &GuidedAnalysis) -> Measured {
+    let areas = area_markers(a);
+    Measured {
+        cells: super::skipped(a, GuidedStepId::FindCells).is_none(),
+        areas: areas.as_ref().is_none_or(|m| !m.is_empty()),
+        vessels: areas.is_none_or(|m| m.iter().any(|m| m.vessels)),
+    }
+}
+
 /// Save for QuPath's starting ticks: cells only when cells were found (and
 /// their steps aren't skipped), vessels whenever they were measured.
 pub fn qupath_export_defaults(a: &GuidedAnalysis) -> sandhill_proto::ImageQuPathExport {

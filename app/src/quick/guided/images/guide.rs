@@ -10,7 +10,7 @@ use sandhill_link::LOCAL;
 use sandhill_proto::{GuidedStatus, GuidedStep, GuidedStepId, ImageChannelUse, ImageSampleUnit};
 
 use super::view::{self as pages, Actions, Page};
-use super::{Detail, words};
+use super::{Detail, area_facts, words};
 use crate::look;
 use crate::quick::guided::view::Shown;
 use crate::quick::view::{gp, line};
@@ -132,7 +132,9 @@ pub fn rail_line(s: &Shown, step: &GuidedStep) -> Option<(GuidedStatus, String)>
             ),
             GuidedStepId::PositiveAreas => (
                 step.status,
-                pages::areas_rail(page).unwrap_or_else(|| words::AREAS_PURPOSE.into()),
+                pages::areas_rail(page).unwrap_or_else(|| {
+                    words::areas_purpose(area_facts::measured(page.analysis)).into()
+                }),
             ),
             GuidedStepId::CompareGroups => (
                 step.status,
@@ -151,7 +153,13 @@ pub fn rail_line(s: &Shown, step: &GuidedStep) -> Option<(GuidedStatus, String)>
 /// number and name faint with "Skipped", never opened from the rail. When
 /// its page is the one shown (opened before Measure changed), it is raised
 /// like any shown step, and the page says the same.
-pub fn skipped_row(ix: usize, id: GuidedStepId, summary: &'static str, shown: bool) -> View {
+pub fn skipped_row(
+    ix: usize,
+    id: GuidedStepId,
+    summary: &'static str,
+    tip: String,
+    shown: bool,
+) -> View {
     let p = gp();
     let faint = p.faint;
     let row = view()
@@ -161,9 +169,7 @@ pub fn skipped_row(ix: usize, id: GuidedStepId, summary: &'static str, shown: bo
         .p(px(look::GAP_6))
         .min_h(move || px(look::row()))
         .test_id(&format!("guided-step-{}", ix + 1))
-        .tooltip(look::tip(
-            "Only areas and vessels are measured: Channels counts no cells.",
-        ))
+        .tooltip(look::tip(&tip))
         .child(
             view().w(move || px(look::icon())).items_center().child(
                 view()

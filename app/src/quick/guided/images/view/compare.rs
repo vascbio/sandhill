@@ -20,7 +20,7 @@ use sandhill_proto::{
 };
 
 use super::super::facts::{self, CompareFacts, ComparisonPlan, MeasureOption, TestRow};
-use super::super::{Work, run, words};
+use super::super::{Work, area_facts, run, words};
 use super::{
     Act, Actions, Mark, Page, WIDE, bar, makes, mark_line, muted, plain_bar, running_footer, split,
 };
@@ -32,7 +32,16 @@ use crate::quick::guided::view::{
 use crate::quick::view::{field, gp, line, pill, small_button};
 use crate::welcome::widgets::Kind;
 
-const PROSE: &str = "Each sample gives one value per measure: its fields are pooled first, so people count as people, not as cells. The test compares those values.";
+fn explained(page: &Page) -> Text {
+    prose(format!(
+        "Each sample gives one value per measure: its fields are pooled first, so people count as people, not as {}. The test compares those values.",
+        if area_facts::measured(page.analysis).cells {
+            "cells"
+        } else {
+            "fields"
+        }
+    ))
+}
 
 const MAKES: &[(&str, &[(&str, &str)])] = &[
     (
@@ -75,15 +84,19 @@ fn waiting(page: &Page) -> Option<&'static str> {
     if !cells {
         return Some("Save the lines in Positive cells first: the shares come from them.");
     }
-    let areas =
-        super::super::area_facts::area_markers(page.analysis).is_some_and(|m| !m.is_empty());
-    (areas && !done(GuidedStepId::PositiveAreas))
-        .then_some("Save the lines in Positive areas first: the areas and vessels come from them.")
+    let areas = area_facts::area_markers(page.analysis).is_some_and(|m| !m.is_empty());
+    (areas && !done(GuidedStepId::PositiveAreas)).then_some(
+        if area_facts::measured(page.analysis).vessels {
+            "Save the lines in Positive areas first: the areas and vessels come from them."
+        } else {
+            "Save the lines in Positive areas first: the areas come from them."
+        },
+    )
 }
 
 /// The regions' choices, from the plan (question 541).
 fn region_options(page: &Page, plan: &ComparisonPlan) -> facts::RegionOptions {
-    let order: Vec<String> = super::super::area_facts::regions(page.analysis)
+    let order: Vec<String> = area_facts::regions(page.analysis)
         .into_iter()
         .filter(|r| !r.exclude)
         .map(|r| r.name)
@@ -289,7 +302,7 @@ pub fn compare_body(page: &Page, a: &Actions, history: Option<View>) -> View {
         body = body.child(line(error.clone(), p.err).max_w(px(WIDE)));
     }
     if let Some(first) = waiting(page) {
-        return body.child(prose(PROSE)).child(muted(first));
+        return body.child(explained(page)).child(muted(first));
     }
     if page.g.running(Work::Compare) {
         let progress = page
@@ -299,7 +312,7 @@ pub fn compare_body(page: &Page, a: &Actions, history: Option<View>) -> View {
             .and_then(|r| run::progress_line(&r.job.output))
             .unwrap_or_else(|| "Starting R…".into());
         return body
-            .child(prose(PROSE))
+            .child(explained(page))
             .child(mark_line(Mark::Busy, progress, false))
             .child(muted(
                 "You can go on meanwhile: Sandhill tells you when the groups are compared.",
@@ -317,7 +330,7 @@ pub fn compare_body(page: &Page, a: &Actions, history: Option<View>) -> View {
     if !done.tests.is_empty() && !c.compare_change {
         return results(page, a, &done, step, body, history);
     }
-    body = body.child(prose(PROSE)).child(
+    body = body.child(explained(page)).child(
         t(test_sentence(page, c.test))
             .max_w(px(WIDE))
             .test_id("compare-sentence"),
@@ -406,7 +419,12 @@ fn measures(page: &Page, a: &Actions, plan: &ComparisonPlan) -> View {
     if !areas {
         list = list.child(head("Measures"));
     }
-    for (section, of_areas) in [("Cells", false), ("Areas and vessels", true)] {
+    let areas_named = if area_facts::measured(page.analysis).vessels {
+        "Areas and vessels"
+    } else {
+        "Areas"
+    };
+    for (section, of_areas) in [("Cells", false), (areas_named, true)] {
         let rows: Vec<&MeasureOption> = plan
             .measures
             .iter()
@@ -775,7 +793,11 @@ fn choose_page(page: &Page, a: &Actions) -> View {
                 )),
         )
         .child(line(
-            "Differences: “how much higher”. For shares of cells, as here.",
+            if area_facts::measured(page.analysis).cells {
+                "Differences: “how much higher”. For shares of cells, as here."
+            } else {
+                "Differences: “how much higher”. For shares of tissue, as here."
+            },
             p.muted,
         ));
     let suggested_on = d.engine.test.is_none() && d.engine.correction.is_none() && !d.every_field;
@@ -1907,9 +1929,11 @@ fn pooling(analysis: &sandhill_proto::GuidedAnalysis) -> String {
         );
     }
     if finished(analysis, GuidedStepId::PositiveAreas) {
-        parts.push(
-            "Areas and vessel density: all positive pixels and vessels over all the tissue of the kept fields. Vessel sizes and coverage: the median over the sample’s vessels.",
-        );
+        parts.push(if area_facts::measured(analysis).vessels {
+            "Areas and vessel density: all positive pixels and vessels over all the tissue of the kept fields. Vessel sizes and coverage: the median over the sample’s vessels."
+        } else {
+            "Areas: all positive pixels over all the tissue of the kept fields."
+        });
     }
     parts.join(" ")
 }

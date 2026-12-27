@@ -268,7 +268,10 @@ pub fn import_card(page: &Page, a: &Actions) -> Option<View> {
         };
         v = v.child(ask_row(
             question,
-            "Positive cells and the steps after it go out of date.",
+            &format!(
+                "{} and the steps after it go out of date.",
+                words::first_out_of_date(area_facts::measured(page.analysis))
+            ),
             vec![
                 small_button("Cancel", Kind::Plain, true, move || cancel())
                     .test_id("qupath-in-cancel"),

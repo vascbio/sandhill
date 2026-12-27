@@ -106,7 +106,7 @@ fn failure<'a>(page: &'a Page) -> Option<(Failure, Option<&'a CellProgress>)> {
 
 pub fn find_body(page: &Page, a: &Actions, history: Option<View>) -> View {
     if super::skipped_step(page, GuidedStepId::FindCells) {
-        return super::skipped_body(GuidedStepId::FindCells);
+        return super::skipped_body(page, GuidedStepId::FindCells);
     }
     let p = gp();
     let c = &page.g.cells;

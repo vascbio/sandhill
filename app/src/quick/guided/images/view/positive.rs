@@ -81,7 +81,7 @@ const CELLS: lines::Step = lines::Step {
 
 pub fn positive_body(page: &Page, a: &Actions) -> View {
     if super::skipped_step(page, GuidedStepId::PositiveCells) {
-        return super::skipped_body(GuidedStepId::PositiveCells);
+        return super::skipped_body(page, GuidedStepId::PositiveCells);
     }
     let p = gp();
     let c = &page.g.cells;

@@ -9,7 +9,7 @@ use nsh_core::prelude::*;
 use sandhill_proto::{GuidedStatus, GuidedStepId, ImageCheck, ImageCheckStatus, ImageQuality};
 
 use super::super::areas::Correction;
-use super::super::{Detail, Work, run, words};
+use super::super::{Detail, Work, area_facts, run, words};
 use super::{
     Actions, Mark, Page, WIDE, bar, corrections, mark, mark_line, muted, plain_bar, running_footer,
     tile,
@@ -445,7 +445,9 @@ fn settings_by_group(page: &Page, quality: &ImageQuality) -> View {
         .gap(px(look::GAP_6))
         .child(bold("The microscope’s settings by group, from the files"))
         .child(table.draw(table_box().test_id("quality-settings"), 0.0))
-        .child(muted(words::SETTINGS_BY_GROUP_NOTE))
+        .child(muted(words::settings_by_group_note(area_facts::measured(
+            page.analysis,
+        ))))
 }
 
 /// The blurred field beside the sharpest.
@@ -557,10 +559,15 @@ fn autofluorescence(page: &Page, a: &Actions, quality: &ImageQuality) -> View {
         .settings_confirmed
         .unwrap_or(page.imaging.settings.settings_confirmed);
     let set = a.quality.clone();
-    let suggested = if quality.suggest_exclude_autofluorescence {
-        format!("· suggested: above 1% in {where_}. It acts once cells are found.")
+    let acts = if area_facts::measured(page.analysis).cells {
+        "It acts once cells are found."
     } else {
-        "· It acts once cells are found.".into()
+        "It acts on cells only, and Channels counts none."
+    };
+    let suggested = if quality.suggest_exclude_autofluorescence {
+        format!("· suggested: above 1% in {where_}. {acts}")
+    } else {
+        format!("· {acts}")
     };
     column()
         .gap(px(look::GAP_6))

@@ -1011,7 +1011,7 @@ pub(super) fn compared_ready() -> GuidedAnalysis {
     a
 }
 
-fn plan() -> super::super::facts::ComparisonPlan {
+pub(super) fn plan() -> super::super::facts::ComparisonPlan {
     serde_json::from_value(json!({
         "measures": [
             {"id": "positive_1", "label": "CD31+ cells, share of cells", "selected": true, "requires_confirmation": false},
@@ -1069,7 +1069,7 @@ fn compare_groups_unticks_brightness_and_asks_to_test_anyway() {
 
 /// Change… open, as `p2-image-choose` draws it: its draft, the fields and
 /// cells a sample needs.
-fn open_change(g: &mut ImagesGuide, adjustment: sandhill_proto::ImageMeasureAdjustment) {
+pub(super) fn open_change(g: &mut ImagesGuide, adjustment: sandhill_proto::ImageMeasureAdjustment) {
     g.cells.compare_change = true;
     g.cells.draft = Some(super::super::cells::ImageDraft {
         adjustment,
@@ -2284,7 +2284,7 @@ fn a_vessels_only_analysis_shows_the_cell_steps_skipped() {
         let texts = draw(i.clone(), a.clone(), id);
         for want in [
             id.label(),
-            words::SKIPPED_WHY,
+            &words::skipped_why(area_facts::measured(&a)),
             words::SKIPPED_HOW,
             words::SKIPPED_FOOTER,
             "Open Channels",
@@ -2307,7 +2307,10 @@ fn a_vessels_only_analysis_shows_the_cell_steps_skipped() {
     });
     assert_eq!(skipped(&a, GuidedStepId::FindCells), None);
     let texts = draw(i, a, GuidedStepId::FindCells);
-    assert!(!texts.iter().any(|t| t == words::SKIPPED_WHY), "{texts:?}");
+    assert!(
+        !texts.iter().any(|t| t.starts_with("Skipped: ")),
+        "{texts:?}"
+    );
 }
 
 mod vessels_only {

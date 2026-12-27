@@ -414,7 +414,10 @@ pub fn undo_row(page: &Page, a: &Actions, c: Correction) -> View {
             Correction::Bleed => "Undo the bleed-through correction?",
         }))
         .child(line(
-            "Positive cells and the steps after it go out of date.",
+            format!(
+                "{} and the steps after it go out of date.",
+                words::first_out_of_date(area_facts::measured(page.analysis))
+            ),
             p.muted,
         ))
         .child(view().flex_1())
@@ -425,9 +428,11 @@ pub fn undo_row(page: &Page, a: &Actions, c: Correction) -> View {
         .child(red_button("Undo", true, move || undo()).test_id("quality-undo-confirm"))
 }
 
-/// The note once corrected: what went out of date and what stayed.
+/// The note once corrected: what went out of date and what stayed, where
+/// cells are measured.
 pub fn corrected_note(page: &Page) -> Option<View> {
     if corrections_on(page) == 0
+        || !area_facts::measured(page.analysis).cells
         || page.status(GuidedStepId::PositiveCells) != GuidedStatus::OutOfDate
     {
         return None;
@@ -608,13 +613,12 @@ fn flat_card(page: &Page, a: &Actions) -> View {
                 ),
         );
     }
+    let measured = area_facts::measured(page.analysis);
     v = v
         .child(muted(
             "Estimated from the darkest tenth of each field’s tissue, smoothed and averaged over all fields, so no single field’s tissue shapes it. It needs at least 10 fields per channel.",
         ))
-        .child(muted(
-            "Brightness, positive areas and vessels use the corrected pictures. The cells stay as found, with their fixes. The microscope files are never changed, and the methods say how it was done.",
-        ));
+        .child(muted(words::corrected_pictures(measured)));
     if !on {
         let cancel = a.cells.act(|wb| wb.images_area_card(None));
         let settings = card_settings(page, "flat").unwrap_or_default();
@@ -622,7 +626,11 @@ fn flat_card(page: &Page, a: &Actions) -> View {
         let busy = page.sending() || page.g.running.is_some();
         v = v.child(ask_row(
             format!("Correct all {} fields the same way?", count(n)),
-            "Positive cells, Positive areas, Compare groups and the Report go out of date.",
+            if measured.cells {
+                "Positive cells, Positive areas, Compare groups and the Report go out of date."
+            } else {
+                "Positive areas, Compare groups and the Report go out of date."
+            },
             vec![
                 small_button("Cancel", Kind::Plain, true, move || cancel())
                     .test_id("quality-flat-cancel"),
@@ -891,9 +899,15 @@ fn bleed_card(page: &Page, a: &Actions) -> View {
             "Each pixel of the control’s tissue, its {from} channel against its {into} channel. The dashed line’s slope is the share of {from}’s light that reaches {into}’s channel."
         )));
     }
-    v = v.child(muted(
-        "Correct Bleed-Through takes each measured share out of the channel it reaches, in every field, before anything is measured. A share under 5% is left alone. Without single-stained controls, Check the cells still compares the cells, as before.",
-    ));
+    let cells = area_facts::measured(page.analysis).cells;
+    v = v.child(muted(format!(
+        "Correct Bleed-Through takes each measured share out of the channel it reaches, in every field, before anything is measured. A share under 5% is left alone.{}",
+        if cells {
+            " Without single-stained controls, Check the cells still compares the cells, as before."
+        } else {
+            ""
+        }
+    )));
     let busy = page.sending() || page.g.running.is_some();
     let cancel = a.cells.act(|wb| wb.images_area_card(None));
     let all_chosen = stains.values().all(Option::is_some) && !stains.is_empty();
@@ -930,7 +944,11 @@ fn bleed_card(page: &Page, a: &Actions) -> View {
                 "Correct bleed-through in all {} fields?",
                 count(sample_fields(page))
             ),
-            "Positive cells and the steps after it go out of date; the cells stay.",
+            if cells {
+                "Positive cells and the steps after it go out of date; the cells stay."
+            } else {
+                "Positive areas and the steps after it go out of date."
+            },
             vec![
                 small_button("Cancel", Kind::Plain, true, move || cancel())
                     .test_id("quality-bleed-cancel"),

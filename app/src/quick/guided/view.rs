@@ -1455,6 +1455,7 @@ fn frame(s: &Shown) -> AnyElement {
                     ix,
                     step.id,
                     summary,
+                    images::words::skipped_tip(images::area_facts::measured(&s.analysis)),
                     open == Some(step.id),
                 ));
                 continue;

@@ -25,7 +25,10 @@ use crate::quick::guided::view::{column, look_at_note, prose, row, t};
 use crate::quick::view::{field, gp, line, small_button};
 use crate::welcome::widgets::Kind;
 
-pub const AREA_PROSE: &str = "The share of each field’s tissue above one line per marker, and the vessels: each separate positive piece is one vessel. Fields are pooled per sample, as for cells.";
+/// The step's explanation, for what is measured.
+fn explained(page: &Page) -> Text {
+    prose(words::areas_explained(area_facts::measured(page.analysis)))
+}
 
 /// The lines' page prose, with the settings in use.
 fn line_prose(page: &Page) -> String {
@@ -115,14 +118,14 @@ pub fn areas_body(page: &Page, a: &Actions) -> View {
         body = body.child(line(error.clone(), p.err).max_w(px(WIDE)));
     }
     if !ready(page) {
-        return body.child(prose(AREA_PROSE)).child(muted(
+        return body.child(explained(page)).child(muted(
             "Run Image quality first: the tissue and the lines are found on checked fields.",
         ));
     }
     if markers(page).is_empty() {
         let open = a.open.clone();
         return body
-            .child(prose(AREA_PROSE))
+            .child(explained(page))
             .child(muted(
                 "No marker is measured as an area: Channels’ Measure says what each marker is counted as.",
             ))
@@ -204,7 +207,7 @@ fn measuring(page: &Page) -> View {
         .unwrap_or_else(|| "Starting to measure…".into());
     let mut v = column()
         .gap(px(look::GAP_6))
-        .child(prose(AREA_PROSE))
+        .child(explained(page))
         .child(mark_line(Mark::Busy, progress, false));
     if let Some(b) = page
         .g
@@ -278,9 +281,14 @@ fn blocks_view(page: &Page, p: &serde_json::Value) -> Option<View> {
                         count(total)
                     )))
                     .child(muted(format!(
-                        "Blocks of {} pixels, overlapping by {} µm, so a vessel across a seam is joined{resumed}{memory}.",
+                        "Blocks of {} pixels, overlapping by {} µm, so a {} across a seam is joined{resumed}{memory}.",
                         count(p["block_pixels"].as_u64().unwrap_or(2048)),
-                        p["overlap_um"].as_f64().unwrap_or(64.0)
+                        p["overlap_um"].as_f64().unwrap_or(64.0),
+                        if area_facts::measured(page.analysis).only_areas() {
+                            "positive piece"
+                        } else {
+                            "vessel"
+                        }
                     ))),
             )
             .test_id("areas-blocks"),
@@ -344,15 +352,24 @@ fn start(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
                 .child(tile(area_facts::mm2(tf.excluded_um2), "excluded", None)),
         );
     }
+    let measured = area_facts::measured(page.analysis);
+    let nuclei = (page.imaging.channel_map.iter())
+        .any(|m| m.use_as == sandhill_proto::ImageChannelUse::Nuclei);
     checks = checks.child(ok_line(if s.whole_field {
         "Tissue: the whole field, less what is excluded.".to_string()
     } else {
-        "Tissue: where there are nuclei or any channel is above its background, smoothed by 10 µm. Holes over 1,000 µm², such as tears, are not tissue; a vessel’s lumen is.".to_string()
+        words::tissue_found(measured, nuclei)
     }));
     checks = checks.child(ok_line(format!(
-        "Taken out: {} and {}, as Image quality and Check the cells recorded.",
+        "Taken out: {} and {}, as Image quality{} recorded.",
         words::n(excluded, "excluded region", "excluded regions"),
-        words::n(left_out, "left-out field", "left-out fields")
+        words::n(left_out, "left-out field", "left-out fields"),
+        // Skipped, but what it recorded before it was still counts.
+        if measured.cells || page.status(GuidedStepId::CheckCells) != GuidedStatus::NotRun {
+            " and Check the cells"
+        } else {
+            ""
+        }
     )));
     let named = saved.regions.iter().filter(|r| !r.exclude).count();
     if named > 0 {
@@ -464,7 +481,7 @@ fn start(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
     };
     column()
         .gap(px(look::GAP_8))
-        .child(prose(AREA_PROSE))
+        .child(explained(page))
         .child(t(what_sentence(page)).max_w(px(WIDE)))
         .child(row_)
         .child(makes(&[("Plots", &plots), ("Tables", &tables)]))
@@ -504,8 +521,12 @@ fn controls(page: &Page, a: &Actions, lines: &[AreaLine], shown: usize) -> View 
     lines::controls(a, &AREAS, &lines, shown, &g.drafts, g.groups_hidden)
 }
 
-/// Positive cells' saved line for the same marker, if any.
+/// Positive cells' saved line for the same marker, if any, while cells are
+/// still counted.
 fn cells_line(page: &Page, channel: u32) -> Option<f64> {
+    if !area_facts::measured(page.analysis).cells {
+        return None;
+    }
     facts::positive(page.analysis)
         .thresholds
         .iter()
@@ -824,9 +845,9 @@ fn saved_view(page: &Page, a: &Actions, saved: &AreaFacts, head: View) -> View {
     if let Some(caution) = &saved.vessel_caution {
         notes = notes.child(mark_line(Mark::Note, caution.clone(), true));
     }
-    notes = notes.child(look_at_note(
-        "Whether the edge follows the vessel walls in a field of each group, not the background between them. The image view shows it on every field.",
-    ));
+    notes = notes.child(look_at_note(words::areas_look_at(area_facts::measured(
+        page.analysis,
+    ))));
     let _ = p;
     let qupath = a.cells.act(|wb| wb.images_qupath_out(true));
     notes = notes.child(

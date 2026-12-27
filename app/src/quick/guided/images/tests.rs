@@ -15,6 +15,7 @@ use super::{ImagesGuide, words};
 use crate::quick::guided::whole_tables;
 
 mod cells;
+mod measured;
 mod widths;
 
 fn channel(name: &str, em: f64, gain: &str) -> ImageChannel {

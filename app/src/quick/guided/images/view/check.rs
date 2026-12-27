@@ -156,7 +156,7 @@ pub fn bleed_line(b: &Bleed) -> String {
 
 pub fn check_body(page: &Page, a: &Actions) -> View {
     if super::skipped_step(page, GuidedStepId::CheckCells) {
-        return super::skipped_body(GuidedStepId::CheckCells);
+        return super::skipped_body(page, GuidedStepId::CheckCells);
     }
     let p = gp();
     let c = &page.g.cells;

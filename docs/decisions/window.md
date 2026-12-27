@@ -2194,6 +2194,9 @@ Phase 3 screen answers (Juanjose, 2026-12-02, Q532–Q543 and Q548).
   else its light's, else by its place, where two channels are green and
   magenta (`ImageChannel::drawn_colour`). A saved merge adds the colours up,
   as the picture on screen does, so it shows where two channels overlap.
+- Explanations and hints name only what Channels' Measure chose (Juanjose,
+  2026-12-27): no vessels where only areas are measured, no cells where none
+  are counted. The pages where that is chosen still explain every choice.
 
 ### RT-qPCR
 

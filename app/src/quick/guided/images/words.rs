@@ -10,6 +10,7 @@ use sandhill_proto::{
     PixelFrom,
 };
 
+use super::area_facts::Measured;
 use super::{sample_groups, usable};
 use crate::quick::guided::reads::pipeline::words::listed;
 use crate::quick::single_cell::python::download::decimal_size;
@@ -23,12 +24,9 @@ pub const QUALITY_PURPOSE: &str = "every picture checked before measuring";
 pub const FIND_PURPOSE: &str = "an outline around every nucleus";
 pub const CHECK_PURPOSE: &str = "the outlines, looked at and fixed";
 pub const POSITIVE_PURPOSE: &str = "one line per marker, set once";
-pub const AREAS_PURPOSE: &str = "tissue, positive areas and vessels";
 pub const COMPARE_PURPOSE: &str = "the samples compared, one value each";
 pub const REPORT_PURPOSE: &str = "figures, tables and methods in one document";
-/// A cell step skipped on purpose (a vessels-only analysis): why, and the
-/// Measure menu that brings the cell steps back.
-pub const SKIPPED_WHY: &str = "Skipped: only areas and vessels are measured. No marker’s Measure menu in Channels counts cells, so no cells are found, and Compare groups and the Report leave cells out.";
+/// The Measure menu that brings skipped cell steps back.
 pub const SKIPPED_HOW: &str = "To count cells, open Channels and choose Whole cell or Nucleus only under Positive cells in a marker’s Measure menu. Find the cells, Check the cells and Positive cells then come back.";
 pub const SKIPPED_FOOTER: &str = "Skipped: Channels counts no cells.";
 pub const CHANNELS_EXPLAINED: &str = "Name each channel as its marker and say what it is for. Measure says what each marker is counted as: Positive cells, Positive areas and the vessels use it. The colours start from each dye’s wavelength; they are for looking only and change no numbers.";
@@ -105,9 +103,127 @@ pub const WITHOUT_BRIGHTNESS: &str = "Going on without brightness: counts and ar
 pub const ENDINGS_EXPLAINED: &str = "How the files’ names end, one ending per channel, in channel order, separated by commas: for example _w1, _w2 or -DAPI, -CD31. A long ID after the channel, as an ImageXpress writes, is passed over.";
 pub const AUTOFLUORESCENCE_NOTE: &str = "Small round objects shining in every channel alike, often inside vessels: most likely red blood cells. Lipofuscin and elastin glow too, most in older tissue. A cell can truly carry every marker, so look before leaving them out.";
 pub const LEAVE_OUT_BRIGHT: &str = "Leave Out Objects Bright in Every Channel";
+
+// Explanations that name only what is measured (Juanjose, 2026-12-27).
+
+/// Positive areas in the step list, before it has run.
+pub fn areas_purpose(m: Measured) -> &'static str {
+    if m.only_areas() {
+        "tissue and positive areas"
+    } else {
+        "tissue, positive areas and vessels"
+    }
+}
+
+/// Why a cell step is skipped, on its page.
+pub fn skipped_why(m: Measured) -> String {
+    format!(
+        "Skipped: only {} measured. No marker’s Measure menu in Channels counts cells, so no cells are found, and Compare groups and the Report leave cells out.",
+        areas_are(m)
+    )
+}
+
+/// The same in the step list, under the pointer.
+pub fn skipped_tip(m: Measured) -> String {
+    format!("Only {} measured: Channels counts no cells.", areas_are(m))
+}
+
+fn areas_are(m: Measured) -> &'static str {
+    if m.only_areas() {
+        "areas are"
+    } else {
+        "areas and vessels are"
+    }
+}
+
+/// Positive areas' explanation.
+pub fn areas_explained(m: Measured) -> String {
+    format!(
+        "The share of each field’s tissue above one line per marker{}. Fields are pooled per sample{}.",
+        if m.only_areas() {
+            ""
+        } else {
+            ", and the vessels: each separate positive piece is one vessel"
+        },
+        if m.cells { ", as for cells" } else { "" }
+    )
+}
+
+/// How the tissue is found, where it isn't the whole field.
+pub fn tissue_found(m: Measured, nuclei: bool) -> String {
+    format!(
+        "Tissue: where {}any channel is above its background, smoothed by 10 µm. Holes over 1,000 µm², such as tears, are not tissue{}.",
+        if nuclei { "there are nuclei or " } else { "" },
+        if m.only_areas() {
+            ""
+        } else {
+            "; a vessel’s lumen is"
+        }
+    )
+}
+
+/// What to look at in Positive areas.
+pub fn areas_look_at(m: Measured) -> &'static str {
+    if m.only_areas() {
+        "Whether the edge follows the signal in a field of each group, with no background let in and no weak parts lost. The image view shows it on every field."
+    } else {
+        "Whether the edge follows the vessel walls in a field of each group, not the background between them. The image view shows it on every field."
+    }
+}
+
 /// Under the settings by group (question 548: counts and areas carry the
 /// warning too).
-pub const SETTINGS_BY_GROUP_NOTE: &str = "A difference that follows the groups can’t be told apart from a real change. That marker’s brightness can’t be compared, and the same line is a lower bar at the higher gain: its positive cells, area and vessels carry the warning in Compare groups and the report. A new set of pictures with one setting would settle it.";
+pub fn settings_by_group_note(m: Measured) -> String {
+    let what: Vec<&str> = [
+        (m.cells, "positive cells"),
+        (m.areas, "area"),
+        (m.vessels, "vessels"),
+    ]
+    .into_iter()
+    .filter_map(|(on, what)| on.then_some(what))
+    .collect();
+    let carry = if what == ["area"] { "carries" } else { "carry" };
+    format!(
+        "A difference that follows the groups can’t be told apart from a real change. That marker’s brightness can’t be compared, and the same line is a lower bar at the higher gain: its {} {carry} the warning in Compare groups and the report. A new set of pictures with one setting would settle it.",
+        and_list(&what)
+    )
+}
+
+/// What a flat-field correction changes.
+pub fn corrected_pictures(m: Measured) -> String {
+    let what: Vec<&str> = [
+        (m.cells, "brightness"),
+        (m.areas, "positive areas"),
+        (m.vessels, "vessels"),
+    ]
+    .into_iter()
+    .filter_map(|(on, what)| on.then_some(what))
+    .collect();
+    let mut s = and_list(&what);
+    s[..1].make_ascii_uppercase();
+    format!(
+        "{s} {} the corrected pictures.{} The microscope files are never changed, and the methods say how it was done.",
+        if what == ["brightness"] {
+            "uses"
+        } else {
+            "use"
+        },
+        if m.cells {
+            " The cells stay as found, with their fixes."
+        } else {
+            ""
+        }
+    )
+}
+
+/// The first step that a change in Image quality puts out of date.
+pub fn first_out_of_date(m: Measured) -> &'static str {
+    if m.cells {
+        "Positive cells"
+    } else {
+        "Positive areas"
+    }
+}
 
 /// "1 field", "76 fields".
 pub fn n(count: usize, one: &str, many: &str) -> String {

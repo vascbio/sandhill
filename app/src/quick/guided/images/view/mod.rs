@@ -981,12 +981,14 @@ fn skipped_step(page: &Page, id: GuidedStepId) -> bool {
     super::skipped(page.analysis, id).is_some()
 }
 
-fn skipped_body(id: GuidedStepId) -> View {
+fn skipped_body(page: &Page, id: GuidedStepId) -> View {
     crate::quick::guided::view::column()
         .gap(px(look::GAP_8))
         .test_id("cells-skipped")
         .child(crate::quick::guided::reads::view::title(id.label()))
-        .child(crate::quick::guided::view::prose(super::words::SKIPPED_WHY))
+        .child(crate::quick::guided::view::prose(
+            super::words::skipped_why(super::area_facts::measured(page.analysis)),
+        ))
         .child(crate::quick::guided::view::prose(super::words::SKIPPED_HOW))
 }
 
