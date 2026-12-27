@@ -939,7 +939,7 @@ pub fn row_words(grid: &Grid) -> (String, String) {
 
 /// What the card and the header say of an X and Y table: how many X,
 /// the series' names, the repeats, the rows without an X (a standard
-/// curve's samples) and every row.
+/// curve's samples) and every row (of a line, those with an X and a Y).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Counts {
     pub xs: usize,
@@ -953,7 +953,12 @@ pub fn counts(grid: &Grid, facts: &MeasureFacts) -> Option<Counts> {
     let x = facts.xy.as_ref()?;
     let shape = read(grid, x)?;
     let all_x = x_values(grid, &shape);
-    let rows = data_rows(grid).len();
+    let rows = if shape.kind == XyKind::Line {
+        // The rows that the line goes through, as R counts them.
+        values(grid, facts).len()
+    } else {
+        data_rows(grid).len()
+    };
     // A standard curve's blank (X = 0) is not one of its standards.
     let xs = if shape.kind == XyKind::Standard {
         all_x.iter().filter(|x| **x > 0.0).count()

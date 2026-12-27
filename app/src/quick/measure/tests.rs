@@ -1996,6 +1996,8 @@ fn the_other_tables_count_their_empty_cells_too() {
         if table == m::HBA1C {
             f.xy = Some(super::xy::picked());
             spec::follow(&mut f, &Grid::new(3, 5), &grid);
+            // The bar over the page counts the rows that the line uses.
+            assert_eq!(super::xy::counts(&grid, &f).unwrap().rows, 23);
         }
         grid.pasted = false;
         let shown = texts(Drawn::new(data(f), grid));
