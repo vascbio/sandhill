@@ -6,7 +6,7 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nsh_testing::Headless;
 use sandhill_proto::{Call, GuidedStatus, GuidedStepId, ImageComparison, QuickRequest, StepRun};
@@ -345,5 +345,88 @@ fn compare_ends(bench: &Bench, end: End, closed: bool) {
     for said in [SAID, R_STOPPED, HALTED] {
         assert!(!app.screen().matches(said).unwrap(), "{}", texts(&app));
     }
+    close(app, w);
+}
+
+/// Ends the test's own R, the app closed.
+pub fn r_gone(w: &World) {
+    signal_r(w, "-KILL");
+    let start = Instant::now();
+    while !sessions(w).is_empty() {
+        assert!(start.elapsed() < LONG, "the R never went");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// A project opened again has a new R, without the tables that the figures
+/// on the pages were drawn from: Options… draws each of them all the same,
+/// to the byte, and Keep draws those of the step `before` again in the
+/// colours chosen (Juanjose, 2026-12-26). With that step come its button
+/// that draws, and what its page shows once drawn.
+pub fn options_draw_in_a_project_opened_again(bench: &Bench, before: (GuidedStepId, &str, &str)) {
+    let Some(w) = (bench.world)("codex") else {
+        return;
+    };
+    let (earlier, draw, shows_drawn) = before;
+    let mut app = open(&w);
+    open_step(&mut app, &w.project, earlier, draw);
+    press_once_on(&mut app, draw);
+    drawn(&mut app, &w, earlier);
+    open_step(&mut app, &w.project, COMPARE, "id:guided-continue");
+    app.press("id:guided-continue").unwrap();
+    drawn(&mut app, &w, COMPARE);
+    wait_for(&mut app, bench.settled);
+    drop(app);
+    r_gone(&w);
+
+    let mut app = open(&w);
+    let previewed = |screen: &nsh_testing::Screen| {
+        screen.enabled("id:figure-options-keep").unwrap_or(false)
+            && !screen.shows("Drawing…")
+            && !screen.shows("Waiting for R…")
+    };
+    let folder = Path::new(&w.project);
+    for (id, shows) in [(earlier, shows_drawn), (COMPARE, bench.stays)] {
+        open_step(&mut app, &w.project, id, shows);
+        for figure in &step(&record(&w.project), id).figures {
+            press_once_on(&mut app, &format!("id:figure-options-open-{}", figure.file));
+            wait_for(&mut app, "id:figure-options-picture");
+            app.wait_until("the options drawn", LONG, previewed)
+                .unwrap_or_else(|err| panic!("{}: {err}\n{}", figure.file, texts(&app)));
+            let name = Path::new(&figure.file).file_name().unwrap();
+            let preview = folder.join(".sandhill/figure-preview").join(name);
+            assert!(
+                std::fs::read(preview).unwrap()
+                    == std::fs::read(folder.join(&figure.file)).unwrap(),
+                "{} is drawn differently",
+                figure.file
+            );
+            press_once_on(&mut app, "id:figure-options-cancel");
+            app.wait_for_gone("id:figure-options-picture", LONG)
+                .unwrap();
+        }
+    }
+
+    let figure = step(&record(&w.project), COMPARE).figures[0].file.clone();
+    press_once_on(&mut app, &format!("id:figure-options-open-{figure}"));
+    wait_for(&mut app, "id:figure-options-scheme");
+    app.press("id:figure-options-scheme").unwrap();
+    app.choose_menu_item("Colour-blind safe").unwrap();
+    app.wait_until("the colours drawn", LONG, previewed)
+        .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+    press_once_on(&mut app, "id:figure-options-keep");
+    wait_record(&mut app, &w, "every figure in the colours", |analysis| {
+        let plots = |id| {
+            let requests = step(analysis, id).requests.iter();
+            requests.filter_map(|request| match request {
+                QuickRequest::Plot { settings, .. } => Some(settings.colours.is_some()),
+                _ => None,
+            })
+        };
+        plots(earlier)
+            .chain(plots(COMPARE))
+            .all(|coloured| coloured)
+    });
+    assert!(!app.screen().matches(SAID).unwrap(), "{}", texts(&app));
     close(app, w);
 }

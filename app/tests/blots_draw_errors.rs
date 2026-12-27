@@ -13,7 +13,7 @@ use crate::support;
 
 use support::bench_errors::{
     BLOTS_SETTLED, Bench, COMPARE, End, NO_R, R_STOPPED, close, compare_groups_ends,
-    compare_groups_ends_while_closed, drawn, on_page, open,
+    compare_groups_ends_while_closed, drawn, on_page, open, options_draw_in_a_project_opened_again,
 };
 use support::guide_bench::{blots_measured_world, blots_to_normalise_world};
 use support::guide_peaks::{open_step, step, texts, wait_for, wait_record};
@@ -52,6 +52,11 @@ fn compare_groups_can_be_stopped() {
 #[test]
 fn a_table_not_saved_while_the_project_is_closed_is_told() {
     compare_groups_ends_while_closed(&BLOTS, End::Shut(BLOTS_COMPARE));
+}
+
+#[test]
+fn a_figures_options_draw_in_a_project_opened_again() {
+    options_draw_in_a_project_opened_again(&BLOTS, (NORMALISE, DRAW, FIRST_LANE));
 }
 
 /// Normalise draws again for another loading control: the figures of the one

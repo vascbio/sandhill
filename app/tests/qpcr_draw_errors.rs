@@ -6,25 +6,28 @@
 //!
 //! Needs what `qpcr_figures.rs` needs, and skips with a message as it does.
 
+use std::io::Write as _;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::process::Command;
 
-use sandhill_proto::{GuidedStatus, GuidedStepId, QPCR_FOLD_CHANGES};
+use sandhill_proto::{GuidedStatus, GuidedStepId, QPCR_FOLD_CHANGES, QPCR_REFERENCE_CQ};
 
 use crate::support;
 
 use support::bench_errors::{
-    Bench, COMPARE, End, FIGURES, NO_R, SAID, close, compare_groups_ends,
-    compare_groups_ends_while_closed, drawn, on_page, open, press_once_on, signal_r,
+    Bench, End, FIGURES, NO_R, SAID, close, compare_groups_ends, compare_groups_ends_while_closed,
+    drawn, on_page, open, options_draw_in_a_project_opened_again, r_gone,
 };
 use support::guide_bench::qpcr_world;
-use support::guide_held::{LONG, sessions};
-use support::guide_peaks::{open_step, step, texts, wait_for};
+use support::guide_held::LONG;
+use support::guide_peaks::{open_step, step, texts, wait_for, wait_record};
 use support::guide_world::record;
+use support::wait_outside;
 
 const WELLS: GuidedStepId = GuidedStepId::WellChecks;
 const REFERENCES: GuidedStepId = GuidedStepId::ReferenceGenes;
 const DRAW: &str = "id:qpcr-draw-references";
+const REFERENCES_DRAWN: &str = "text:Each reference gene, by group";
 
 const QPCR: Bench = Bench {
     world: qpcr_world,
@@ -79,52 +82,45 @@ fn stopped_with_the_project_compare_groups_is_put_away() {
     compare_groups_ends_while_closed(&QPCR, End::Halted);
 }
 
-/// A project opened again has a new R, without the tables that the figures
-/// on the page were drawn from: Options… of a figure draws all the same
-/// (Juanjose, 2026-12-26).
 #[test]
 fn a_figures_options_draw_in_a_project_opened_again() {
+    options_draw_in_a_project_opened_again(&QPCR, (REFERENCES, DRAW, REFERENCES_DRAWN));
+}
+
+/// The new R of a project opened again reads those tables first: a step
+/// pressed meanwhile waits for it. R stops at a table that the test has not
+/// written yet.
+#[test]
+fn a_step_pressed_while_the_tables_are_read_runs_after() {
     let Some(w) = qpcr_world("codex") else {
         return;
     };
     let mut app = open(&w);
-    open_step(&mut app, &w.project, COMPARE, "id:guided-continue");
-    app.press("id:guided-continue").unwrap();
-    drawn(&mut app, &w, COMPARE);
-    wait_for(&mut app, QPCR.settled);
+    open_step(&mut app, &w.project, REFERENCES, DRAW);
+    app.press(DRAW).unwrap();
+    drawn(&mut app, &w, REFERENCES);
     drop(app);
-    signal_r(&w, "-KILL");
-    let start = Instant::now();
-    while !sessions(&w).is_empty() {
-        assert!(start.elapsed() < LONG, "the R never went");
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    r_gone(&w);
+
+    let table = Path::new(&w.project).join(QPCR_REFERENCE_CQ);
+    let aside = table.with_extension("aside");
+    std::fs::rename(&table, &aside).unwrap();
+    let made = Command::new("/usr/bin/mkfifo").arg(&table).status();
+    assert!(made.unwrap().success());
+    // Opened once R opens it.
+    let pipe = table.clone();
+    let opened = std::thread::spawn(move || std::fs::File::create(pipe).unwrap());
     let mut app = open(&w);
-    open_step(&mut app, &w.project, COMPARE, QPCR.settled);
-    let ready = |screen: &nsh_testing::Screen| {
-        screen.enabled("id:figure-options-keep").unwrap_or(false)
-            && !screen.shows("Drawing…")
-            && !screen.shows("Waiting for R…")
-    };
-    for figure in &step(&record(&w.project), COMPARE).figures {
-        let options = format!("id:figure-options-open-{}", figure.file);
-        press_once_on(&mut app, &options);
-        wait_for(&mut app, "id:figure-options-picture");
-        app.wait_until("the options drawn", LONG, ready)
-            .unwrap_or_else(|err| panic!("{}: {err}\n{}", figure.file, texts(&app)));
-        // The tables read back from the project draw the same picture.
-        let folder = Path::new(&w.project);
-        let name = Path::new(&figure.file).file_name().unwrap();
-        let preview = folder.join(".sandhill/figure-preview").join(name);
-        assert!(
-            std::fs::read(preview).unwrap() == std::fs::read(folder.join(&figure.file)).unwrap(),
-            "{} is drawn differently",
-            figure.file
-        );
-        press_once_on(&mut app, "id:figure-options-cancel");
-        app.wait_for_gone("id:figure-options-picture", LONG)
-            .unwrap();
-    }
+    open_step(&mut app, &w.project, WELLS, "id:guided-continue");
+    wait_outside(&mut app, "R at the table", LONG, || opened.is_finished());
+    app.press("id:guided-continue").unwrap();
+    wait_record(&mut app, &w, "the older figure gone", |analysis| {
+        step(analysis, REFERENCES).figures.is_empty()
+    });
+    std::fs::rename(&aside, &table).unwrap();
+    let text = std::fs::read(&table).unwrap();
+    opened.join().unwrap().write_all(&text).unwrap();
+    drawn(&mut app, &w, REFERENCES);
     close(app, w);
 }
 

@@ -20,6 +20,7 @@ use super::run::{Asks, options_before};
 use super::view::Shown;
 use super::{finished, step_mut};
 use crate::quick::Quick;
+use crate::quick::session::{READING_TABLES, STARTING_R};
 use crate::quick::view::small_button;
 use crate::welcome::widgets::Kind;
 use crate::workbench::Workbench;
@@ -244,9 +245,11 @@ impl Workbench {
     /// has stopped. What went wrong before goes as it starts.
     fn bench_in_r(&self, step: GuidedStepId, run: impl FnOnce(&Workbench) + 'static) {
         let Some((ready, starting, stopped)) = self.with_quick_untracked(|q| {
+            // The new R reads the figures' tables before it runs a step.
+            let reading = q.busy.as_deref() == Some(READING_TABLES);
             (
-                q.loaded_in.is_some(),
-                q.busy.as_deref() == Some("Starting R…"),
+                q.loaded_in.is_some() && !reading,
+                reading || q.busy.as_deref() == Some(STARTING_R),
                 q.stopped.is_some(),
             )
         }) else {

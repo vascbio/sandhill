@@ -304,9 +304,17 @@ pub fn drawn_from(analysis: &GuidedAnalysis) -> Vec<QuickRequest> {
             .requests
             .iter()
             .filter_map(|request| match request {
-                QuickRequest::Plot { table, .. } => Some(table.as_str()),
+                // The p-values over a figure are in a table of their own.
+                QuickRequest::Plot {
+                    table, settings, ..
+                } => {
+                    let tests = settings.qpcr.as_ref().and_then(|q| q.tests.as_deref());
+                    Some([Some(table.as_str()), tests])
+                }
                 _ => None,
             })
+            .flatten()
+            .flatten()
             .collect();
         for request in &step.requests {
             let read = match request {

@@ -1,7 +1,7 @@
 use sandhill_proto::{
     GuidedAnalysis, GuidedFigure, GuidedKind, GuidedLanguage, GuidedStatus, GuidedStep,
-    GuidedStepId, ImageComparison, QpcrCompareSettings, QuickColourScheme, QuickColours,
-    QuickComparison, QuickFigure, QuickPlot, QuickRequest, QuickSettings,
+    GuidedStepId, ImageComparison, QpcrCompareSettings, QpcrPlotSettings, QuickColourScheme,
+    QuickColours, QuickComparison, QuickFigure, QuickPlot, QuickRequest, QuickSettings,
 };
 
 use sandhill_daemon::quick::figure_choices::{apply_factors, apply_factors_all, carry_options};
@@ -1015,6 +1015,18 @@ fn a_new_r_reads_the_tables_behind_the_figures() {
         settings: Box::default(),
         output: None,
     };
+    let with_tests = |name: &str, tests: &str| QuickRequest::Plot {
+        plot: QuickPlot::QpcrByGroup,
+        table: name.into(),
+        settings: Box::new(QuickSettings {
+            qpcr: Some(Box::new(QpcrPlotSettings {
+                tests: Some(tests.into()),
+                ..Default::default()
+            })),
+            ..Default::default()
+        }),
+        output: None,
+    };
     let step = |id, status, requests: &[QuickRequest]| GuidedStep {
         status,
         requests: requests.to_vec(),
@@ -1043,8 +1055,7 @@ fn a_new_r_reads_the_tables_behind_the_figures() {
                 &[
                     read("samples"),
                     compare.clone(),
-                    drawn("samples"),
-                    drawn("fold-changes"),
+                    with_tests("samples", "fold-changes"),
                     read("cq"),
                     drawn("cq"),
                 ],

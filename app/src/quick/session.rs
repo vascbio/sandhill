@@ -295,7 +295,9 @@ use super::{
 use nsh_core::prelude::*;
 
 /// What the Guide says while its R starts.
-const STARTING_R: &str = "Starting R…";
+pub(crate) const STARTING_R: &str = "Starting R…";
+/// The same while the new R reads the project's tables.
+pub(crate) const READING_TABLES: &str = "Reading your tables…";
 
 impl Workbench {
     /// The project opened: its Guide's record is looked for (on the disk
@@ -595,7 +597,7 @@ impl Workbench {
                 if combine.is_some() {
                     "Combining counts…"
                 } else {
-                    "Reading your tables…"
+                    READING_TABLES
                 }
                 .into(),
             );
@@ -919,7 +921,7 @@ impl Workbench {
             return ready();
         }
         self.update_quick(|q| {
-            q.busy = Some("Reading your tables…".into());
+            q.busy = Some(READING_TABLES.into());
             q.error = why_failed(q);
         });
         let wb = self.clone();
