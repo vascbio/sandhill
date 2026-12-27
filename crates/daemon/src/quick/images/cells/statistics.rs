@@ -1223,6 +1223,8 @@ pub(in super::super) fn report(
         .filter_map(|row| row["acquisition_warning"].as_str().map(str::to_owned))
         .collect();
     analysis.steps[0].methods = Some(images_method);
+    // The report, its Methods file and the page say the same.
+    analysis.steps[SAMPLES].methods = super::super::left_out_methods(&analysis);
     analysis.steps[REPORT].status = GuidedStatus::Done;
     analysis.steps[REPORT].figures = figures;
     analysis.steps[REPORT].checks = bleed_checks(&bleed);
@@ -1236,14 +1238,10 @@ pub(in super::super) fn report(
     ));
     let mut text = String::from("# Methods\n\n");
     for step in &analysis.steps {
-        let method = match step.id {
-            GuidedStepId::Samples => super::super::left_out_methods(&analysis),
-            _ => step.methods.clone(),
-        };
         if matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)
-            && let Some(method) = method
+            && let Some(method) = &step.methods
         {
-            text.push_str(&method);
+            text.push_str(method);
             text.push_str("\n\n");
         }
     }

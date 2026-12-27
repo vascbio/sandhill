@@ -26,6 +26,7 @@ pub(super) use statistics::{compare, put_away, report};
 pub(crate) use statistics::{comparison_plan, preview_superplots};
 
 const CHANNELS: usize = 1;
+const SAMPLES: usize = 2;
 const QUALITY: usize = 3;
 const FIND: usize = 4;
 const CHECK: usize = 5;

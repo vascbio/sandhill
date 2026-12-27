@@ -405,7 +405,8 @@ fn western_blots_report_step() {
 /// card together from the steps. How the pictures for the paper were made is
 /// in its Methods file, which the page says; and once a step has run after
 /// the report, there is no card till it is written again. So its first
-/// report, before any AI, has to be there too.
+/// report, before any AI, has to be there too. Each names the sample that is
+/// left out.
 #[test]
 fn immunofluorescences_report_step() {
     let Some(w) = areas_world("codex") else {
@@ -420,6 +421,9 @@ fn immunofluorescences_report_step() {
                        "sentence": "PSMA-positive area share: higher.", "measure": "area_fraction_1"}],
             "selected_measures": ["area_fraction_1"]
         });
+        let row = &mut record["imaging"]["samples"]["rows"][2];
+        assert_eq!(row["sample"], "Vehicle_3");
+        row["keep"] = json!(false);
     });
     every_step_ran(&w, &["find-cells", "check-cells", "positive-cells"]);
     ran(&w, "compare-groups", None);
@@ -444,10 +448,14 @@ fn immunofluorescences_report_step() {
         assert!(written.len() > 3, "{written:?}");
         let shown = shown(app, &w, IMAGES_CARD);
         assert_eq!(shown, written.join("\n\n"));
+        let left_out = "Vehicle_3 (Vehicle) was left out of the comparison.";
         let paper = "Paper panels were made from";
         assert!(!shown.contains(paper), "{shown}");
         let file = step(&now, REPORT).facts["methods_file"].as_str().unwrap();
         assert!(read(file).contains(paper));
+        for said in [&shown, &read(file)] {
+            assert_eq!(said.matches(left_out).count(), 1, "{said}");
+        }
         shown
     };
     assert_eq!(about_ai(&write(&mut app)), [false, false]);
