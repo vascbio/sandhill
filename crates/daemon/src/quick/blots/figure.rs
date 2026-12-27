@@ -20,6 +20,7 @@ use sandhill_proto::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::proteins;
 use super::record::{blots_mut, done, measured, read_analysis, revision};
 use crate::quick::guided;
 use crate::quick::staged::Stage;
@@ -555,6 +556,7 @@ fn draw_figure(
         })
         .collect();
     blots.figure = Some(BlotFigure {
+        proteins_on: proteins::strips_on(blots, &options.proteins, membrane),
         options,
         membrane,
         png: stage.named(&reply.files.png),

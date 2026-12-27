@@ -20,6 +20,7 @@ use sandhill_proto::{
     GuidedStatus, GuidedStepId, QuickRequest, blot_band_names, blot_housekeeping,
 };
 
+use super::proteins;
 use super::record::{
     advance, and_list, blots_mut, check, done, downstream, index, lanes_words, measured, num,
     number_word, picture_name, read_analysis, revision, write_table,
@@ -425,10 +426,14 @@ fn compute(
     let offered = offered(blots, &kept);
     let (suggested, why) = suggest(blots, &kept, &offered);
     let earlier = blots.normalise.as_ref();
-    let divide = divide
-        .or_else(|| earlier.map(|n| n.divide.clone()))
-        .filter(|d| *d == BlotDivide::Nothing || offered.contains(d))
-        .unwrap_or_else(|| suggested.clone());
+    let there = |d: &BlotDivide| *d == BlotDivide::Nothing || offered.contains(d);
+    let kept_choice = divide
+        .or_else(|| earlier.and_then(|n| proteins::divide_now(blots, n)))
+        .filter(there);
+    // One that can't be kept is said, not only changed.
+    let not_there = earlier.filter(|_| kept_choice.is_none());
+    let not_there = not_there.map(|n| n.divide.label());
+    let divide = kept_choice.unwrap_or_else(|| suggested.clone());
     let show = show.or_else(|| earlier.map(|n| n.show)).unwrap_or_default();
     let groups = group_order(blots);
     let samples_now = blots.bench_samples();
@@ -463,6 +468,15 @@ fn compute(
     }
     let mut warnings: Vec<String> = Vec::new();
     let mut passes: Vec<String> = Vec::new();
+    if let Some(was) = not_there {
+        let now = match &divide {
+            BlotDivide::Nothing => "they aren't divided now".to_string(),
+            by => format!("they are divided by {} now", by.label()),
+        };
+        warnings.push(format!(
+            "The bands were divided by {was} before, which isn't one of the loading controls now: {now}."
+        ));
+    }
     if let (Some(was), Some(now)) = (gone, &reference) {
         warnings.push(format!(
             "{was}, the control group before, is not a group any more: the folds are of {now}."
@@ -925,6 +939,7 @@ fn compute(
         .chain(passes.into_iter().map(|t| check(GuidedOutcome::Pass, t)))
         .collect();
     BlotNormalise {
+        divide_on: proteins::divide_on(blots, &divide),
         divide,
         suggested,
         why,

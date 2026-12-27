@@ -487,6 +487,7 @@ impl Workbench {
         let antibodies: Vec<BlotAntibody> = rows
             .iter()
             .map(|r| BlotAntibody {
+                on: Vec::new(),
                 protein: r.protein.clone(),
                 maker: r.maker.get_untracked().trim().to_string(),
                 catalogue: r.catalogue.get_untracked().trim().to_string(),

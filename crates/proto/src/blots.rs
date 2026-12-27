@@ -173,10 +173,20 @@ pub struct BlotPictureEdit {
     pub membrane: Option<u32>,
 }
 
+/// A band's place, whatever protein it is called (Juanjose, 2026-12-26).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlotPlace {
+    pub picture: String,
+    pub band: u32,
+}
+
 /// An antibody, for the methods: "catalog, lot and RRID numbers".
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlotAntibody {
     pub protein: String,
+    /// The pictures that show it: it stays theirs through another name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on: Vec<String>,
     #[serde(default)]
     pub maker: String,
     #[serde(default)]
@@ -518,6 +528,10 @@ pub struct BlotLaneLoading {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct BlotNormalise {
     pub divide: BlotDivide,
+    /// The bands of the protein it divides by: the choice is theirs,
+    /// whatever they are called.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub divide_on: Vec<BlotPlace>,
     /// Sandhill's choice and why, in plain words.
     pub suggested: BlotDivide,
     #[serde(default)]
@@ -622,6 +636,10 @@ pub struct BlotFigure {
     pub pdf: String,
     pub tiff: String,
     pub strips: Vec<BlotStrip>,
+    /// The band of each of the options' proteins, in their order: none for
+    /// total protein.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proteins_on: Vec<Option<BlotPlace>>,
     /// A dividing line stands before each of these positions in the
     /// figure (lanes that didn't sit side by side on the gel).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

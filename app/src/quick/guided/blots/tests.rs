@@ -760,6 +760,7 @@ fn normalised() -> GuidedBlots {
         })
         .collect();
     blots.normalise = Some(BlotNormalise {
+        divide_on: Vec::new(),
         divide: BlotDivide::Total,
         suggested: BlotDivide::Total,
         why: "Suggested: GAPDH ran out of range in 3 lanes.".into(),
@@ -1247,6 +1248,7 @@ const PICTURE: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAY
 
 fn figure() -> BlotFigure {
     BlotFigure {
+        proteins_on: Vec::new(),
         options: BlotFigureOptions::default(),
         membrane: 1,
         png: "results/figures/blot/blot-figure.png".into(),

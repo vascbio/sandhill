@@ -84,6 +84,14 @@ impl Bench {
         *self.analysis().blots.unwrap()
     }
 
+    /// The record changed by itself, as another step or Sandhill left it.
+    pub(super) fn change(&self, change: impl FnOnce(&mut GuidedAnalysis)) {
+        let mut analysis = self.analysis();
+        change(&mut analysis);
+        let _guard = guided::record_lock(&self.project).unwrap();
+        guided::save_record(&self.project, &analysis).unwrap();
+    }
+
     fn status(&self, id: GuidedStepId) -> GuidedStatus {
         let steps = self.analysis().steps;
         steps.iter().find(|s| s.id == id).unwrap().status

@@ -21,7 +21,7 @@ use sandhill_proto::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{names, plan, reread};
+use super::{names, plan, proteins, reread};
 use crate::quick::{bench_samples, guided};
 
 const DISPLAY: &str = ".sandhill/blots/display";
@@ -1626,7 +1626,7 @@ pub(crate) fn read_project(project: &Path) -> Result<GuidedBlots> {
 pub(crate) fn save_blots(
     project: &Path,
     expected: u64,
-    edits: BlotEdits,
+    mut edits: BlotEdits,
     confirm: bool,
 ) -> Result<GuidedBlots> {
     let _guard = guided::record_lock(project)?;
@@ -1635,9 +1635,11 @@ pub(crate) fn save_blots(
     let at = index(&analysis, GuidedStepId::Blots)?;
     let blots = blots_mut(&mut analysis);
     remember_older(blots);
+    proteins::remember(blots, &mut edits);
     let changed = blots.edits != edits;
     blots.edits = edits;
     apply(blots);
+    proteins::follow(blots);
     if confirm {
         ensure!(
             blots.pictures.iter().any(|p| measured(blots, p)),

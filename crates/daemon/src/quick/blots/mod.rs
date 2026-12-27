@@ -12,6 +12,7 @@ mod named_tests;
 mod names;
 mod normalise;
 mod plan;
+mod proteins;
 mod record;
 pub(crate) mod report;
 mod reread;
