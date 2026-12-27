@@ -669,6 +669,8 @@ pub struct PageResult {
     pub can_draw: bool,
     #[serde(default)]
     pub why: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub r_words: String,
     #[serde(default)]
     pub width_mm: f64,
     #[serde(default)]
@@ -1432,6 +1434,10 @@ pub struct GroupResult {
     pub can_test: bool,
     #[serde(default)]
     pub why: String,
+    /// R's own words for what it could not work out: the whole test (`why`
+    /// says so in plain words), or a curve or a ratio (a check does).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub r_words: String,
     /// The test that ran, in words.
     #[serde(default)]
     pub test: String,

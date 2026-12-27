@@ -19,7 +19,9 @@ use crate::quick::guided::images::view::{
     Act, Do, Mark, bar, button_row, card, cell, cell_text, comparisons_table, dropdown, muted,
     split,
 };
-use crate::quick::guided::qpcr::answer_pages::{fold_interval, fold_or_dash, fold_rows, p_or_dash};
+use crate::quick::guided::qpcr::answer_pages::{
+    compare_check_lines, fold_interval, fold_or_dash, fold_rows, p_or_dash,
+};
 use crate::quick::guided::reads::view::{
     numeric_column_width, scrolling_table, table_box, table_row, tick, title,
 };
@@ -948,7 +950,7 @@ pub fn compare_body(
     let checks: Vec<GuidedCheck> = step.checks.clone();
     let mut notes = column().gap(px(look::GAP_6));
     if ran {
-        notes = check_lines(notes.child(notes_head(&checks)), &checks)
+        notes = compare_check_lines(notes.child(notes_head(&checks)), &checks, &step.facts)
             .child(card("What the figure never does", 460.0).child(muted(NEVER_DOES)))
             .child(look_at_note(COMPARE_LOOK));
     }

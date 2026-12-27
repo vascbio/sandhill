@@ -514,6 +514,18 @@ fn blots_are_blocks_and_the_fixed_point_tests_against_one() {
         .map(|l| format!("{l}\n"))
         .collect();
     std::fs::write(dir.path().join("two.tsv"), two).unwrap();
+    // R1881 exactly three doublings above Vehicle on every blot; then
+    // Vehicle and R1881 alone.
+    let even = BLOT_SAMPLES
+        .replace("\t-2.1\t", "\t-2.0\t")
+        .replace("\t-4.0\t2\t", "\t-4.1\t2\t");
+    std::fs::write(dir.path().join("even.tsv"), &even).unwrap();
+    let even_two: String = even
+        .lines()
+        .filter(|l| !l.starts_with('E'))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(dir.path().join("even_two.tsv"), even_two).unwrap();
     let code = format!(
         "{BLOT_LOAD}{}",
         r#"
@@ -560,6 +572,22 @@ t2 <- compare("blocked", "blot_two")
 p <- stats::t.test(c(-2.1, 1.0, -4.0), c(-5.0, -2.0, -7.1), paired = TRUE)
 stopifnot(abs(row(t2, "R1881")$p - p$p.value) < 1e-9,
           abs(row(t2, "R1881")$doublings_low - p$conf.int[1L]) < 1e-9)
+# Blots that all give the same ratio leave nothing to test it against: said
+# in plain words with R's own beside them, and no p or interval, while the
+# other group keeps its test (Juanjose, 2026-12-27).
+invisible(q(list(action = "load", file = "even.tsv", name = "blot_even")))
+e <- compare("fixed", "blot_even")
+said <- paste("PSA: The test of R1881 against the fixed point can't be worked out for these values. Every blot gives the same ratio, so there is",
+              "no scatter to hold a difference against. No p-value or interval was calculated, and no other test was used instead. Look whether",
+              "some values were copied or worked out from others, and enter them as they were measured, with all their decimals.")
+stopifnot(said %in% texts(e), identical(e$facts$r_words, stats::setNames(list("data are essentially constant"), said)))
+stopifnot(row(e, "R1881")$test == "No test", is.na(row(e, "R1881")$p), is.na(row(e, "R1881")$doublings_low), abs(row(e, "R1881")$doublings - 3) < 1e-9,
+          is.finite(row(e, "Enza")$p), is.null(f$facts$r_words))
+invisible(q(list(action = "load", file = "even_two.tsv", name = "blot_even_two")))
+e <- compare("blocked", "blot_even_two")
+stopifnot(row(e, "R1881")$test == "No test", is.na(row(e, "R1881")$p),
+          any(startsWith(texts(e), "PSA: The ANOVA can't be worked out for these values. Every experiment changes in exactly the same way, so")),
+          identical(unlist(e$facts$r_words, use.names = FALSE), "essentially perfect fit: summary may be unreliable"))
 "#
     );
     run_r(dir.path(), &code, "blots compare");

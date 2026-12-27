@@ -2596,3 +2596,15 @@ test chosen from the design, a figure with its marks).
   columns says so and is out of date. A row with neither a time nor an
   event is not counted, and the page and the result say which. A time of 0
   counts, as R's survival counts it, and both say who has one.
+- What R can't work out is said in plain words (Juanjose, 2026-12-27, "Do
+  it"): a mixed model that finds no answer, a curve that can't be fitted,
+  a test of values without any scatter, a hazard ratio without a limit.
+  Over the numbers, or in a check where the rest has an answer: what
+  happened, that nothing was calculated or put in its place, and what one
+  can do, with R's own words under the pointer. Change… opens on what was
+  asked. No other test, adjustment or curve takes its place without a
+  word: where the first curve can't be fitted, nothing is compared with
+  the next one, and Dunnett's test without the Statistics kit says that it
+  needs it. Values that leave no scatter have no p-value, where R's models
+  gave one made of rounding. In Explore, on a figure page, and in the
+  RT-qPCR, Western blot and Immunofluorescence Guides.

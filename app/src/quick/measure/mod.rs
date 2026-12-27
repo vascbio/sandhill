@@ -227,6 +227,34 @@ impl OptionsDraft {
     }
 }
 
+/// Why there is no result.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Failed {
+    pub said: String,
+    /// R's own words, under the pointer.
+    pub r_words: String,
+    /// What was asked, when it can't be worked out for these values
+    /// (Juanjose, 2026-12-27): Change… opens on it.
+    pub asked: Option<Box<CompareSpec>>,
+}
+
+impl From<String> for Failed {
+    fn from(said: String) -> Self {
+        Self {
+            said,
+            ..Self::default()
+        }
+    }
+}
+
+impl Failed {
+    /// What happened, and the rest: what was not calculated, and what one
+    /// can do.
+    pub fn parts(&self) -> (&str, &str) {
+        self.said.split_once(". ").unwrap_or((&self.said, ""))
+    }
+}
+
 /// What takes the result's place: Change… or Script and Methods…, each
 /// in the step's place as the Guides open them. Options… is a dialog over
 /// the window (`view::options`, Q1378), its draft in
@@ -283,7 +311,7 @@ pub struct MeasureUi {
     pub live: Signal<Live>,
     /// A Compare Groups run asked for is out.
     pub running: Signal<bool>,
-    pub error: Signal<Option<String>>,
+    pub error: Signal<Option<Failed>>,
     pub panel: Signal<Panel>,
     /// Leave Out… asked for this cell; its reason.
     pub leaving: Signal<Option<Pos>>,

@@ -1170,7 +1170,7 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         .checks
         .iter()
         .filter(|c| c.level == "warn")
-        .map(|c| check(words::typographic(&c.text), true))
+        .map(|c| super::result_check(c, &outcome.result))
         .collect();
     let mut oks: Vec<View> = outcome
         .result
@@ -1280,7 +1280,8 @@ pub(super) fn result_footer(outcome: &Outcome, series_name: &str) -> String {
             "spread" => "what is left over grows or shrinks along the line".into(),
             "one" => "one row moves the line".into(),
             "unit" => "wells of one experiment".into(),
-            "fit" => "a curve that did not fit".into(),
+            "fit" => "a curve that could not be fitted".into(),
+            "no_x" => "a row without X".into(),
             "compare" => "no test between the curves".into(),
             _ => continue,
         };

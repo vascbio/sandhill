@@ -27,7 +27,7 @@ use super::{
 use crate::look;
 use crate::quick::guided::reads::view::{tick, title, top};
 use crate::quick::guided::view::{
-    bold, check_line, column, look_at_note, plot_grid, prose, row, t,
+    bold, check_line, column, look_at_note, plot_grid, prose, r_words_of, row, t, with_r_words,
 };
 use crate::quick::view::{field, gp, line, pill, small_button};
 use crate::welcome::widgets::Kind;
@@ -1401,8 +1401,10 @@ fn results(
     let mut notes = column().gap(px(look::GAP_6));
     let checks = step.map(|s| s.checks.as_slice()).unwrap_or_default();
     let passed = |c: &&GuidedCheck| c.outcome == GuidedOutcome::Pass;
+    // R's own words under the pointer where a test can't be worked out.
+    let facts = step.map(|s| &s.facts).unwrap_or(&serde_json::Value::Null);
     for check in checks.iter().filter(|c| !passed(c)) {
-        notes = notes.child(check_line(check));
+        notes = notes.child(with_r_words(check_line(check), r_words_of(facts, check)));
     }
     if let Some(floor) = floor_line(done, step, cells_found(page.analysis)) {
         notes = notes.child(mark_line(Mark::Ok, floor, true));

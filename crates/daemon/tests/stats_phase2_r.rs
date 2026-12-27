@@ -254,6 +254,155 @@ if (length(wrong)) stop(paste(wrong, collapse = "\n"))
     );
 }
 
+/// What R can't work out (Juanjose, 2026-12-27) is said in plain words:
+/// what happened, that nothing was calculated or put in its place, and what
+/// one can do, with R's own words beside them, the same as R gives when it
+/// is asked directly. In every kind of table, once each.
+#[test]
+fn what_r_cannot_work_out_is_said_and_no_other_test_takes_its_place() {
+    let Some(rscript) = rscript().filter(|r| common::r_has(r, &["survival"])) else {
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    r_code(
+        &rscript,
+        dir.path(),
+        r#"
+wrong <- character()
+tab <- function(lines) { writeLines(lines, "t.tsv"); "t.tsv" }
+none <- "No p-value or interval was calculated, and no other test was used instead."
+decimals <- "Look whether some values were copied or worked out from others, and enter them as they were measured, with all their decimals."
+flat <- function(what, same) paste(what, paste0(same, ", so there is no scatter to hold a difference against."), none, decimals)
+r_says <- function(x) tryCatch({ x; "nothing" }, error = conditionMessage)
+# `r_own`: R's words when it is asked without Sandhill.
+case <- function(what, r, why, r_own) {
+  if (!identical(r$can_test, FALSE) || !identical(r$why, why)) wrong <<- c(wrong, paste0(what, ":\n  ", r$why, r$sentence, "\n  ", why))
+  if (!identical(r$r_words, r_own)) wrong <<- c(wrong, paste0(what, ", R's words: ", r$r_words, " | ", r_own))
+  if (NROW(r$comparisons) || nzchar(r$methods) || length(r$figures)) wrong <<- c(wrong, paste0(what, ": something else is given"))
+}
+groups <- function(lines, ...) sandhill_compare$run(list(table = tab(lines), row_names = TRUE, ...))
+
+# Every experiment moves by the same amount: the mixed model stops, or ends
+# with p < 0.0001 made of rounding, by the last digit.
+additive <- "Every experiment changes in exactly the same way"
+perfect <- "essentially perfect fit: summary may be unreliable"
+for (gap in list(c("\tA\tB\tC", "Exp 1\t5\t6\t7", "Exp 2\t6\t\t8", "Exp 3\t7\t8\t9"),
+                 c("\tA\tB\tC", "Exp 1\t10.1\t10.4\t12", "Exp 2\t7.3\t\t9.2", "Exp 3\t8.9\t9.2\t10.8")))
+  case("a gap", groups(gap, one_row_is = "experiment", compare = "every pair"),
+       flat("The mixed model can't be worked out for these values.", additive), perfect)
+two <- c("\tVehicle\tVehicle\tVehicle\tDrug\tDrug\tDrug", "\t1\t2\t3\t1\t2\t3")
+subjects <- c(two, "WT\t1\t2\t3\t2\t3\t4", "KO\t3\t4\t5\t4\t5\t6")
+case("two things, a subject", groups(subjects, repeat_is = "subject"),
+     flat("The mixed model can't be worked out for these values.", "Every subject changes in exactly the same way"), perfect)
+
+# A model that R itself stops looking for, here after one step: what one can
+# do depends on the table.
+gap <- c("\tA\tB\tC", "Exp 1\t5\t6\t7", "Exp 2\t6\t\t8.4", "Exp 3\t7\t8.4\t9.1", "Exp 4\t5.2\t6.9\t7.1")
+wells <- c("Group\tExperiment\tV", paste(rep(c("A", "B", "C"), each = 6), rep(paste("Exp", 1:3), each = 2), c(5, 5.3, 6, 6.4, 7, 6.6, 6, 6.5, 7.2, 7, 8.4, 8.1, 7, 7.7, 8.4, 8, 9.1, 9.5), sep = "\t"))
+nested <- function() { writeLines(wells, "w.tsv"); sandhill_compare$run(list(table = "w.tsv", one_row_is = "well", block_column = "Experiment", group_column = "Group",
+  measures = list("V"), groups = list("A", "B", "C"), compare = "every pair", test = "mixed")) }
+subjects <- c(two, "WT\t1\t2\t3\t2.2\t3.1\t4.5", "KO\t3\t4.4\t5\t4\t5.6\t6")
+fits <- list(groups(gap, one_row_is = "experiment", compare = "every pair"), nested(), groups(subjects, repeat_is = "subject"))
+for (r in fits) if (!isTRUE(r$can_test) || !is.null(r$r_words)) wrong <- c(wrong, paste("a model with an answer:", r$why))
+control <- nlme::lmeControl
+utils::assignInNamespace("lmeControl", function(...) control(msMaxIter = 1, msMaxEval = 1), "nlme")
+stopped <- function(own, next_step) paste("The mixed model could not be fitted to these values.", sprintf("R found no answer for how much the %s differ from each other.", own), none, next_step)
+d <- data.frame(v = c(5, 6, 7, 6, 8.4, 7, 8.4, 9.1, 5.2, 6.9, 7.1), g = factor(c("A", "B", "C", "A", "C", "A", "B", "C", "A", "B", "C")), e = factor(c(1, 1, 1, 2, 2, 3, 3, 3, 4, 4, 4)))
+own <- gsub("\\s*\n\\s*", " ", r_says(nlme::lme(v ~ g, random = ~ 1 | e, data = d, method = "REML")))
+stopifnot(startsWith(own, "nlminb problem"))
+case("a gap, stopped", groups(gap, one_row_is = "experiment", compare = "every pair"), stopped("experiments",
+     "Type the missing value if it exists, or leave out the rest of Exp 2: the experiments that have every group are then compared without this model."), own)
+case("wells, stopped", nested(), stopped("experiments and their cultures", "The suggested test in Change… averages each experiment's wells first, and needs no such model."), own)
+case("a subject, stopped", groups(subjects, repeat_is = "subject"), stopped("subjects",
+     "Look for a value typed in the wrong row or twice; with more subjects the model may find its answer."), own)
+utils::assignInNamespace("lmeControl", control, "nlme")
+
+# Tests that need scatter.
+case("Welch's", groups(c("\tA\tB", "\t5\t6", "\t5\t6", "\t5\t6")),
+     flat("Welch's t-test can't be worked out for these values.", "The values of each group are all the same"), r_says(t.test(c(5, 5, 5), c(6, 6, 6))))
+case("paired", groups(c("\tA\tB", "Exp 1\t5\t6", "Exp 2\t6\t7", "Exp 3\t7\t8"), one_row_is = "experiment"),
+     flat("The paired t-test can't be worked out for these values.", additive), r_says(t.test(c(1, 1, 1))))
+case("ANOVA", groups(c("\tA\tB\tC", "\t5\t6\t7", "\t5\t6\t7", "\t5\t6\t7")),
+     flat("The ANOVA can't be worked out for these values.", "The values of each group are all the same"), perfect)
+case("ranks", groups(c("\tA\tB\tC", "\t5\t5\t5", "\t5\t5\t5", "\t5\t5\t5"), test = "kruskal"),
+     flat("The Kruskal-Wallis test can't be worked out for these values.", "Every value is the same"), "p-value = NaN")
+case("a number", groups(c("\tA", "\t5", "\t5", "\t5"), compare = "number", number = 1),
+     flat("The one-sample t-test can't be worked out for these values.", "Every value is the same"), r_says(t.test(c(5, 5, 5), mu = 1)))
+case("two things", groups(c(two, "WT\t1\t1\t1\t2\t2\t2", "KO\t3\t3\t3\t4\t4\t4"), repeat_is = "sample"),
+     flat("The two-way ANOVA can't be worked out for these values.", "The values of each place are all the same"), perfect)
+# One flat group of two still has an answer.
+r <- groups(c("\tA\tB", "\t5\t6", "\t5\t7", "\t5\t8"))
+if (!isTRUE(r$can_test) || !is.null(r$r_words)) wrong <- c(wrong, paste("has an answer:", r$why))
+
+# Several measures: the one without an answer is named, the others wait.
+writeLines(c("Group\tExperiment\tKLK3\tFKBP5", "A\t1\t5\t1.2", "B\t1\t6\t3.1", "A\t2\t6\t1.9", "B\t2\t7\t3.3", "A\t3\t7\t1.4", "B\t3\t8\t4.2"), "m.tsv")
+case("a measure", sandhill_compare$run(list(table = "m.tsv", one_row_is = "experiment", block_column = "Experiment", group_column = "Group",
+                                            measures = list("KLK3", "FKBP5"), groups = list("A", "B"), control = "A", compare = "control")),
+     paste0("KLK3: ", flat("The paired t-test can't be worked out for these values.", additive),
+            " The other measures wait for it, as every p-value is adjusted across all of them."), paste("KLK3:", r_says(t.test(c(1, 1, 1)))))
+
+# Dunnett's test without the kit that works it out: never Holm's under its name.
+at <- environment(sandhill_stats$dunnett_any)
+assign("requireNamespace", function(package, ...) if (package == "mvtnorm") FALSE else base::requireNamespace(package, ...), envir = at)
+# (Up to four groups never need it; these gaps in five do.)
+r <- groups(gap, one_row_is = "experiment", compare = "control", control = "A")
+if (!grepl("mixed model", r$test)) wrong <- c(wrong, paste("no mvtnorm, three groups:", r$why, r$test))
+gap <- c("\tA\tB\tC\tD\tE", "Exp 1\t5\t6\t7\t6.6\t5.2", "Exp 2\t6\t\t\t7.7\t6.3", "Exp 3\t7\t8.3\t9\t8.2\t7.4", "Exp 4\t6.5\t8\t8.2\t8.4\t6.4", "Exp 5\t6.1\t7.2\t\t\t6.6")
+r <- groups(gap, one_row_is = "experiment", compare = "control", control = "A", test = "mixed")
+if (!identical(r$can_test, FALSE) || !startsWith(r$why, "Dunnett's test here needs the Statistics kit: get it in R and Python. No p-value") || !grepl("mvtnorm", r$r_words))
+  wrong <- c(wrong, paste("no mvtnorm:", r$why, r$sentence, r$test))
+# A gap then leaves its experiment out, as without nlme, and says so (Q1102).
+r <- groups(gap, one_row_is = "experiment", compare = "control", control = "A")
+if (!isTRUE(r$can_test) || !identical(r$left_out_blocks$block, c("Exp 2", "Exp 5")) || !any(grepl("get the Statistics kit", r$checks$text, fixed = TRUE))) wrong <- c(wrong, paste("no mvtnorm, a gap:", r$why, r$test))
+rm("requireNamespace", envir = at)
+
+# Curves: a line without one is named, and nothing is compared with the next.
+dose <- c(1, 3, 10, 30, 100, 300, 1000)
+wave <- c(0.8, -1.1, 0.4, 1.3, -0.7, 0.2, -0.5)
+hill <- function(ic, k) round(100 / (1 + dose / ic) + k * wave, 3)
+even <- rep(100, 7)
+curves <- function(...) {
+  m <- cbind(dose, ...)
+  tab(c("Dose\tE1\tE2\tE1\tE2", apply(m, 1, paste, collapse = "\t")))
+  sandhill_compare$run(list(table = "t.tsv", values_name = "Viability", unit = "%", xy = list(kind = "curve", x_name = "Dose", x_unit = "nM", repeat_is = "experiment",
+    model = "dose4", series = list(list(name = "LNCaP", columns = list(1, 2), reps = list("Exp 1", "Exp 2")), list(name = "PC-3", columns = list(3, 4), reps = list("Exp 1", "Exp 2"))))))
+}
+own <- "singular gradient matrix at initial parameter estimates"
+r <- curves(even, hill(26, -1), hill(80, 0.7), hill(120, -0.8))
+said <- r$checks$text[r$checks$kind == "fit"]
+if (!identical(said, "LNCaP has no curve: “Dose and response, four numbers” could not be fitted to its values in Exp 1, as when they hardly change along X. So it has no IC50, and nothing is compared: the others are compared with it. Look for a value typed in the wrong row, or pick another curve in Change…."))
+  wrong <- c(wrong, paste("the first line:", said))
+if (!startsWith(r$sentence, "PC-3: half of ") || !endsWith(r$sentence, "No curve could be fitted to LNCaP.") || NROW(r$xy$comparisons) || r$r_words != paste("LNCaP, Exp 1:", own))
+  wrong <- c(wrong, paste("the first line's sentence:", r$sentence, r$r_words))
+if (!grepl("No curve could be fitted to LNCaP.", r$methods, fixed = TRUE)) wrong <- c(wrong, paste("the first line's methods:", r$methods))
+r <- curves(hill(20, 1), hill(26, -1), even, hill(120, -0.8))
+if (!grepl("PC-3 has no curve", paste(r$checks$text, collapse = " ")) || !startsWith(r$sentence, "LNCaP: half of ")) wrong <- c(wrong, paste("the second line:", r$sentence))
+r <- curves(even, even, even, even)
+if (!identical(r$why, "No curve could be fitted to these values. “Dose and response, four numbers” does not describe them, as when they hardly change along X. No IC50 was calculated, and no other curve was tried. Look for a value typed in the wrong row, or pick another curve in Change….") || !grepl(own, r$r_words))
+  wrong <- c(wrong, paste("no line has a curve:", r$why))
+r <- curves(hill(20, 1), hill(20, 1), hill(80, 1), hill(80, 1))
+if (!startsWith(r$why, "LNCaP and PC-3 can't be compared by these experiments. Their IC50s differ in exactly the same way in every experiment") || r$r_words != "data are essentially constant") wrong <- c(wrong, paste("copied experiments:", r$why, r$sentence))
+standard <- sandhill_compare$run(list(table = tab(c("Conc\tA", paste(c(0, 1, 10, 100, 1000, ""), 0.1, sep = "\t"))), values_name = "A450",
+                                      xy = list(kind = "standard", x_name = "Conc", model = "standard4", series = list(list(name = "A450", columns = list(1))))))
+if (!startsWith(standard$why, "The standard curve could not be fitted to these standards. ") || !grepl("No sample was read off, and no other curve was tried.", standard$why, fixed = TRUE) || !nzchar(standard$r_words))
+  wrong <- c(wrong, paste("standards:", standard$why))
+
+# Times: a ratio without a limit is said, and everyone at one time.
+times <- function(time, event) sandhill_compare$run(list(table = tab(c("Months\tDied\tArm", paste(time, event, rep(c("A", "B"), each = 4), sep = "\t"))),
+  survival = list(time_column = 0, event_column = 1, group_column = 2, event_value = "1", event_word = "died")))
+r <- times(c(3, 5, 8, 9, 10, 12, 14, 15), c(1, 1, 1, 0, 0, 0, 0, 0))
+own <- tryCatch(survival::coxph(survival::Surv(c(3, 5, 8, 9, 10, 12, 14, 15), c(1, 1, 1, 0, 0, 0, 0, 0)) ~ rep(c("A", "B"), each = 4)), warning = conditionMessage)
+said <- r$checks$text[r$checks$kind == "hazard"]
+if (!isTRUE(r$can_test) || length(said) != 1L || !grepl("have no hazard ratio: no one in b died, so it has no upper limit. The log-rank test does not need it; Mantel–Haenszel's ratio, in Change…, can be worked out here.", said, fixed = TRUE) ||
+    !identical(trimws(r$r_words), trimws(own)) || any(grepl("one hazard ratio describes them", r$checks$text))) wrong <- c(wrong, paste("no event in B:", said, "|", r$r_words, "|", own))
+r <- times(rep(5, 8), rep(1, 8))
+if (!identical(r$can_test, FALSE) || !startsWith(r$why, "The log-rank test can't be worked out for these times. Each time someone died, everyone still followed did, or only one group was still followed, so there is nothing to compare. No p-value") || !nzchar(r$r_words))
+  wrong <- c(wrong, paste("everyone at one time:", r$why, r$sentence))
+if (length(wrong)) stop(paste(wrong, collapse = "\n"))
+"#,
+    );
+}
+
 fn two_way_spec(table: &str) -> CompareSpec {
     CompareSpec {
         table: table.into(),

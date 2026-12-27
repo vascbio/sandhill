@@ -21,7 +21,9 @@ use crate::quick::guided::images::view::{
     Act, Do, Mark, bar, card, comparisons_table, dropdown, mark_line, muted, split,
 };
 use crate::quick::guided::reads::view::{table_box, table_row, tick, title};
-use crate::quick::guided::view::{bold, column, look_at_note, prose, row, t};
+use crate::quick::guided::view::{
+    bold, column, look_at_note, prose, r_words_of, row, t, with_r_words,
+};
 use crate::quick::guided::{finished, step};
 use crate::quick::view::{gp, line, pill, small_button};
 use crate::welcome::widgets::Kind;
@@ -112,9 +114,20 @@ fn notes_head(checks: &[GuidedCheck]) -> View {
     }))
 }
 
-fn check_lines(mut notes: View, checks: &[GuidedCheck]) -> View {
+fn check_lines(notes: View, checks: &[GuidedCheck]) -> View {
+    compare_check_lines(notes, checks, &serde_json::Value::Null)
+}
+
+/// Compare groups' checks (RT-qPCR's and Western blot's), with R's own words
+/// under the pointer where a test can't be worked out: the step's `facts`
+/// have them.
+pub(crate) fn compare_check_lines(
+    mut notes: View,
+    checks: &[GuidedCheck],
+    facts: &serde_json::Value,
+) -> View {
     for c in checks {
-        notes = notes.child(mark_line(
+        let line = mark_line(
             match c.outcome {
                 GuidedOutcome::Warning => Mark::Warn,
                 GuidedOutcome::Fail => Mark::No,
@@ -122,7 +135,8 @@ fn check_lines(mut notes: View, checks: &[GuidedCheck]) -> View {
             },
             c.text.clone(),
             false,
-        ));
+        );
+        notes = notes.child(with_r_words(line, r_words_of(facts, c)));
     }
     notes
 }
@@ -606,7 +620,8 @@ pub fn compare_body(page: &Page, d: &Do, figures: Option<View>, history: Option<
     let checks: Vec<GuidedCheck> = step.map(|s| s.checks.clone()).unwrap_or_default();
     let mut notes = column().gap(px(look::GAP_6));
     if ran {
-        notes = check_lines(notes.child(notes_head(&checks)), &checks)
+        let facts = step.map(|s| &s.facts).unwrap_or(&serde_json::Value::Null);
+        notes = compare_check_lines(notes.child(notes_head(&checks)), &checks, facts)
             .child(look_at_note(COMPARE_LOOK));
     }
     notes = notes.children(history);

@@ -388,6 +388,22 @@ pub fn check_line(check: &GuidedCheck) -> View {
         .child(t(check.text.clone()).select_text().flex_1().min_w(px(0.0)))
 }
 
+/// `v` with R's own words under the pointer, when there are any: beside the
+/// plain words for what R could not work out (Juanjose, 2026-12-27).
+pub(crate) fn with_r_words(v: View, r_words: &str) -> View {
+    if r_words.is_empty() {
+        return v;
+    }
+    let said = format!("R says: {r_words}");
+    v.tooltip(crate::panes::git::tip_lines(said.clone()))
+        .label(said)
+}
+
+/// R's own words for a Compare step's check, from the step's facts.
+pub(crate) fn r_words_of<'a>(facts: &'a serde_json::Value, check: &GuidedCheck) -> &'a str {
+    facts["r_words"][&check.text].as_str().unwrap_or_default()
+}
+
 /// The first step's checks, problems first, each tinted
 /// (`view/quick/differential.rs` `sample_checks`).
 pub fn sample_checks(checks: &[GuidedCheck]) -> View {

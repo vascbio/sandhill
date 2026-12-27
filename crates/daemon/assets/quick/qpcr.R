@@ -68,6 +68,14 @@ sandhill_qpcr <- function(env) local({
     adjust <- is.null(config$adjustment) || identical(config$adjustment, "holm")
     notes <- character()
     warn <- function(text) notes <<- unique(c(notes, text))
+    # What can't be worked out for a target, in plain words, and R's own for
+    # each (the app shows them under the pointer).
+    r_words <- list()
+    no_answer <- function(target, e) {
+      said <- paste0(target, ": ", conditionMessage(e))
+      warn(said)
+      if (inherits(e, "sandhill_no_answer")) r_words[[said]] <<- e$r_words
+    }
     rows <- list()
     used_tests <- character()
     conclusion <- function(target, a, b, n, test_name, estimate = NA_real_, low = NA_real_,
@@ -128,7 +136,13 @@ sandhill_qpcr <- function(env) local({
                                                     if (length(x)) mean(x) else NA_real_)
             next
           }
-          t <- stats::t.test(x, mu = 0)
+          t <- tryCatch(sandhill_stats$tried(stats::t.test(x, mu = 0), function() sandhill_stats$no_test(
+            sprintf("The test of %s against the fixed point", p[2L]), if (length(unique(signif(x, 10))) == 1L) "Every blot gives the same ratio" else "")),
+            sandhill_no_answer = function(e) { no_answer(target, e); NULL })
+          if (is.null(t)) {
+            rows[[length(rows) + 1L]] <- conclusion(target, p[1L], p[2L], n, "No test", mean(x))
+            next
+          }
           used_tests <- unique(c(used_tests, "fixed"))
           rows[[length(rows) + 1L]] <- conclusion(target, p[1L], p[2L], n, "One-sample t-test (fixed point)",
                                                   mean(x), t$conf.int[1L], t$conf.int[2L], t$p.value)
@@ -197,7 +211,7 @@ sandhill_qpcr <- function(env) local({
         })
       }, error = function(e) {
         if (inherits(e, "sandhill_missing_packages")) stop(e)
-        warn(paste0(target, ": ", conditionMessage(e)))
+        no_answer(target, e)
         lapply(wanted, function(p) conclusion(target, p[1L], p[2L], n, "No test",
                                               mean(value(p[2L])) - mean(value(p[1L]))))
       })
@@ -372,7 +386,7 @@ sandhill_qpcr <- function(env) local({
       sentence <- paste0(sentence, " ", each, "; ", against, ", on log2 values.")
     }
     list(sentence = sentence,
-         facts = list(rows = out, checks = checks, methods = methods, versions = versions,
+         facts = list(rows = out, checks = checks, r_words = if (length(r_words)) r_words, methods = methods, versions = versions,
                       reference = reference, levels = I(levels), explore_file = explore_file,
                       explore_colours = explore_colours, blocks_used = blocks_used))
   }

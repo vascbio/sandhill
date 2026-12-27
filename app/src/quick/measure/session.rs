@@ -1084,7 +1084,12 @@ impl Workbench {
         let Some((_, ui)) = self.measure_ui() else {
             return;
         };
-        let live = live && ui.outcome.with_untracked(Option::is_some);
+        // Compared before, whether it had an answer or not.
+        let live = live
+            && (ui.outcome.with_untracked(Option::is_some)
+                || ui
+                    .error
+                    .with_untracked(|e| e.as_ref().is_some_and(|e| e.asked.is_some())));
         if live {
             ui.live.update(|l| {
                 l.change();
@@ -1212,7 +1217,7 @@ impl Workbench {
         self.task(async move {
             if let Err(err) = wb.measure_write(&file, &grid).await {
                 ui.error
-                    .set(Some(format!("The table couldn't be saved: {err:#}")));
+                    .set(Some(format!("The table couldn't be saved: {err:#}").into()));
                 ui.running.set(false);
                 return;
             }
@@ -1298,14 +1303,25 @@ impl Workbench {
                                 ui.outcome.set(Some(outcome));
                                 wb.measure_figure(ui, figure);
                             } else {
-                                ui.error
-                                    .set(Some(super::words::typographic(&outcome.result.why)));
+                                let result = &outcome.result;
+                                let none = !result.r_words.is_empty();
+                                ui.error.set(Some(super::Failed {
+                                    said: super::words::typographic(&result.why),
+                                    r_words: result.r_words.clone(),
+                                    asked: none.then(|| Box::new(outcome.spec.clone())),
+                                }));
+                                // No other result stands where this one has
+                                // no answer.
+                                if none {
+                                    ui.outcome.set(None);
+                                    ui.figure.set(None);
+                                }
                             }
                         }
                     }
                     Err(err) => {
                         ui.live.update(|l| l.failed());
-                        ui.error.set(Some(crate::quick::plain_error(&err)));
+                        ui.error.set(Some(crate::quick::plain_error(&err).into()));
                     }
                 }
                 if !live && wb.with_quick_untracked(|q| !q.made).unwrap_or(false) {

@@ -11,7 +11,7 @@ use super::{check, column, note, notes, prose, title, track};
 use crate::icons::icon;
 use crate::look;
 use crate::quick::guided::reads::view::{SPINNER, footer_bar};
-use crate::quick::guided::view::{beside_notes, bold, t};
+use crate::quick::guided::view::{beside_notes, bold, t, with_r_words};
 use crate::quick::measure::page::{NOT_DRAWN, PageUi, drawn_tables};
 use crate::quick::measure::{kept, words};
 use crate::quick::view::{gp, line, pill, small_button};
@@ -158,7 +158,9 @@ fn body(
         .child(dynamic(move || {
             let p = gp();
             match (ui.figure.get(), ui.error.get(), ui.running.get()) {
-                (_, Some(err), _) => Some(view().child(line(err, p.warn))),
+                (_, Some(err), _) => {
+                    Some(with_r_words(view().child(line(err.said, p.warn)), &err.r_words))
+                }
                 (Some(url), _, _) => Some(
                     view()
                         .w_full()

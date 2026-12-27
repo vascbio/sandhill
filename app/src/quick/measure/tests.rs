@@ -89,6 +89,8 @@ struct Drawn {
     /// Each kept change makes the page again, as Explore does when a
     /// result comes with it.
     remakes: bool,
+    /// Why there is no result.
+    failed: Option<super::Failed>,
 }
 
 impl Drawn {
@@ -104,6 +106,7 @@ impl Drawn {
             focus: false,
             behind: false,
             remakes: false,
+            failed: None,
         }
     }
 }
@@ -136,6 +139,7 @@ fn Shown() -> impl IntoElement {
             l.change();
         });
     }
+    ui.error.set(s.failed.clone());
     ui.panel.set(s.panel.clone());
     ui.options.set(s.options.clone());
     ui.keyboard.set(s.keyboard);
@@ -538,6 +542,111 @@ fn the_result_shows_the_spread_warning_by_the_groups_sizes() {
         "Script and Methods…",
     ] {
         has(&texts, want);
+    }
+}
+
+/// The tooltip `said` comes up with the pointer on `at`.
+fn under_the_pointer(app: &mut nsh_testing::Headless, at: &str, said: &str) {
+    let said = format!("text:{said}");
+    assert_eq!(
+        app.screen().count(&said),
+        Ok(0),
+        "{said} before the pointer"
+    );
+    app.hover(at).unwrap();
+    app.wait_for_within(&said, Duration::from_secs(5))
+        .unwrap_or_else(|e| panic!("{at}: {e}"));
+}
+
+/// What R can't work out stands over the numbers: what happened, what was
+/// not calculated and what one can do, R's own words under the pointer;
+/// and Change… opens on what was asked (Juanjose, 2026-12-27). The words
+/// are `stats.R`'s own (`what_r_cannot_work_out_is_said_…` has them all).
+#[test]
+fn what_r_cannot_work_out_is_said_over_the_numbers() {
+    let (grid, f, outcome) = answered();
+    let why = "The mixed model could not be fitted to these values. R found no answer for how much the experiments differ from each other. No p-value or interval was calculated, and no other test was used instead. Type the missing value if it exists, or leave out the rest of Exp 2: the experiments that have every group are then compared without this model.";
+    let own = "nlminb problem, convergence error code = 1 message = singular convergence (7)";
+    let failed = super::Failed {
+        said: why.into(),
+        r_words: own.into(),
+        asked: Some(Box::new(outcome.spec.clone())),
+    };
+    let mut s = Drawn::new(data(f.clone()), grid.clone());
+    s.failed = Some(failed.clone());
+    look_at(s, |app| {
+        for (want, times) in [
+            // The box, and the footer's one line.
+            ("The mixed model could not be fitted to these values", 1),
+            ("The mixed model could not be fitted to these values.", 1),
+            (why.split_once(". ").unwrap().1, 1),
+            // The numbers under it, to mend.
+            ("Exp 4", 1),
+            ("Compare Groups", 1),
+        ] {
+            let texts = app.screen().texts();
+            let found = texts.iter().filter(|t| **t == want).count();
+            assert!(found >= times, "{want:?} {found} times in {texts:#?}");
+        }
+        under_the_pointer(app, "id:measure-no-answer", &format!("R says: {own}"));
+        app.press("id:measure-change").unwrap();
+        app.wait_for_within("text:Use This Test", Duration::from_secs(5))
+            .unwrap();
+        assert_eq!(app.screen().count("id:measure-no-answer"), Ok(0));
+    });
+    // Any other reason has no box and no Change….
+    let mut s = Drawn::new(data(f.clone()), grid.clone());
+    s.failed = Some("R stopped.".to_string().into());
+    look_at(s, |app| {
+        assert_eq!(app.screen().count("id:measure-no-answer"), Ok(0));
+        assert_eq!(app.screen().count("id:measure-change"), Ok(0));
+        has(
+            &app.screen()
+                .texts()
+                .into_iter()
+                .map(str::to_string)
+                .collect::<Vec<_>>(),
+            "R stopped.",
+        );
+    });
+}
+
+/// A result that lacks a curve or a hazard ratio: its check has R's own
+/// words under the pointer, and the footer says what is missing.
+#[test]
+fn a_result_without_a_curve_or_a_ratio_has_rs_words_under_the_pointer() {
+    use super::made_up::{DOCETAXEL, REMISSION, docetaxel_reply, remission_reply};
+    for (table, mut reply, kind, said, own, footer) in [
+        (
+            DOCETAXEL,
+            docetaxel_reply(),
+            "fit",
+            "PC-3 has no curve: “Dose and response, four numbers” could not be fitted to its values.",
+            "PC-3, Exp 1: singular gradient matrix at initial parameter estimates",
+            "a curve that could not be fitted",
+        ),
+        (
+            REMISSION,
+            remission_reply(),
+            "hazard",
+            "A and B have no hazard ratio: no one in B relapsed, so it has no upper limit.",
+            "Loglik converged before variable 1; coefficient may be infinite.",
+            "no hazard ratio",
+        ),
+    ] {
+        let (grid, f) = super::made_up::answered(table, "table-1");
+        reply.facts["checks"] = serde_json::json!([{"kind": kind, "level": "warn", "text": said}]);
+        reply.facts["r_words"] = serde_json::json!(own);
+        look_at(resulting(f, grid, &reply), |app| {
+            let texts = app.screen().texts();
+            assert!(
+                texts
+                    .iter()
+                    .any(|t| t.ends_with(&format!("1 warning: {footer}."))),
+                "{footer}: {texts:#?}"
+            );
+            under_the_pointer(app, &format!("text:{said}"), &format!("R says: {own}"));
+        });
     }
 }
 

@@ -39,7 +39,7 @@ use crate::guide::figures;
 use crate::icons::icon;
 use crate::look;
 use crate::quick::guided::reads::view::{SPINNER, footer_bar};
-use crate::quick::guided::view::{beside_notes, bold, column, row, t};
+use crate::quick::guided::view::{beside_notes, bold, column, row, t, with_r_words};
 use crate::quick::view::{field, gp, line, small_button};
 use crate::welcome::widgets::Kind;
 
@@ -195,12 +195,15 @@ impl PageData {
 /// Which page shows now.
 pub fn layout(d: &PageData, ui: MeasureUi) -> Layout {
     let shown = ui.outcome.with(Option::is_some);
+    let asked = ui
+        .error
+        .with(|e| e.as_ref().is_some_and(|e| e.asked.is_some()));
     match ui.panel.with(|p| match p {
         Panel::Choose(_) => Some(Layout::Choose),
         Panel::Methods => Some(Layout::Methods),
         Panel::None => None,
     }) {
-        Some(panel) if shown => return panel,
+        Some(panel) if shown || asked && panel == Layout::Choose => return panel,
         _ => {}
     }
     if ui.grid.with(|g| g.no_values()) {
@@ -622,6 +625,30 @@ fn stop(heading: String, body: String) -> View {
         .child(line(body, p.muted))
 }
 
+/// Over the numbers whose test, model or curve can't be worked out: what
+/// happened, what was not calculated and what one can do, with R's own
+/// words under the pointer.
+fn no_answer(ui: MeasureUi) -> Option<View> {
+    let failed = ui.error.get()?;
+    failed.asked.as_ref()?;
+    let (heading, rest) = failed.parts();
+    let said = stop(heading.to_string(), rest.to_string()).test_id("measure-no-answer");
+    Some(
+        view()
+            .items_start()
+            .pb(px(look::GAP_8))
+            .child(with_r_words(said, &failed.r_words)),
+    )
+}
+
+/// A check with R's own words under the pointer where it is of what R could
+/// not work out.
+fn result_check(c: &sandhill_proto::GroupCheck, result: &sandhill_proto::GroupResult) -> View {
+    let line = check(words::typographic(&c.text), c.level == "warn");
+    let none = matches!(c.kind.as_str(), "fit" | "hazard");
+    with_r_words(line, if none { &result.r_words } else { "" })
+}
+
 thread_local! {
     /// Where each table's page was scrolled to, by its file.
     static SCROLLED: std::cell::RefCell<std::collections::HashMap<String, f32>> =
@@ -672,6 +699,11 @@ pub fn page(d: PageData, a: Actions, ui: MeasureUi) -> View {
                         .px(px(look::PANE_PAD_X))
                         .py(px(look::PANE_PAD_Y))
                         .child(dynamic(move || left::first(&sd, &sa, ui)))
+                        .child(dynamic(move || {
+                            (now.get() == Layout::Numbers)
+                                .then(|| no_answer(ui))
+                                .flatten()
+                        }))
                         .child(dynamic(move || {
                             let l = now.get();
                             untracked(|| body(l, &bd, &ba, ui))
@@ -1343,9 +1375,14 @@ fn busy_line(s: String, since: Option<Signal<Option<i64>>>) -> View {
 /// Opens Change… on the result's choices, and on `pairs`, those that What we
 /// know has: they follow their groups' names before a result does.
 pub(crate) fn open_choose(pairs: Vec<[String; 2]>, ui: MeasureUi) {
+    let asked = || {
+        ui.error
+            .with_untracked(|e| e.as_ref()?.asked.as_deref().cloned())
+    };
     let Some(spec) = ui
         .outcome
         .with_untracked(|o| o.as_ref().map(|o| o.spec.clone()))
+        .or_else(asked)
     else {
         return;
     };
@@ -1524,11 +1561,30 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         _ => {}
     }
     if let Some(error) = ui.error.get() {
-        return footer_bar(
-            Some(("step.failed", p.err)),
-            error,
-            vec![compare_button(d.r_ready, false)],
+        let mut buttons = vec![compare_button(d.r_ready, false)];
+        // Another test or curve is a way out.
+        let none = error.asked.is_some();
+        if none {
+            buttons.insert(
+                0,
+                small_button("Change…", Kind::Plain, true, change(d.facts.pairs.clone()))
+                    .test_id("measure-change"),
+            );
+        }
+        let bar = footer_bar(
+            Some(if none {
+                ("warning", p.warn)
+            } else {
+                ("step.failed", p.err)
+            }),
+            if none {
+                format!("{}.", error.parts().0.trim_end_matches('.'))
+            } else {
+                error.said.clone()
+            },
+            buttons,
         );
+        return with_r_words(bar, &error.r_words);
     }
     if ui.running.get() {
         return footer_bar(

@@ -103,6 +103,42 @@ sandhill_stats <- local({
       exact = FALSE))
   }
 
+  # ---- What can't be worked out ---------------------------------------------
+  # A model or a test that R can't finish (Juanjose, 2026-12-27): said in
+  # plain words, what happened first, then that nothing was calculated or
+  # put in its place, then what one can do; R's own words go beside them in
+  # `r_words`. Nothing here tries another test.
+  no_answer <- function(why, r_words, needs = NULL) stop(structure(class = c(needs, "sandhill_no_answer", "error", "condition"),
+    list(message = why, call = NULL, r_words = gsub("\\s*\n\\s*", " ", trimws(r_words)))))
+  NOTHING <- "No p-value or interval was calculated, and no other test was used instead."
+  AS_MEASURED <- "Look whether some values were copied or worked out from others, and enter them as they were measured, with all their decimals."
+  # R's own test or model in `expr`; `why`: the words when it stops.
+  tried <- function(expr, why) tryCatch(expr, sandhill_no_answer = function(e) stop(e), error = function(e) no_answer(why(), conditionMessage(e)))
+  # Whether `rhs` gives every value exactly though it could have missed, so
+  # nothing is left to measure a difference against.
+  exact_fit <- function(d, rhs) {
+    d$value <- d$value - mean(d$value)
+    fit <- stats::lm(stats::as.formula(paste("value ~", rhs)), data = d)
+    stats::df.residual(fit) > 0 && sum(stats::resid(fit)^2) <= 1e-20 * sum(d$value^2)
+  }
+  # A test's words. `same`: what is the same everywhere, when that is why.
+  no_test <- function(test, same) paste(test, "can't be worked out for these values.",
+    if (nzchar(same)) paste0(same, ", so there is no scatter to hold a difference against.") else "R stopped before it reached an answer.",
+    NOTHING, if (nzchar(same)) AS_MEASURED else "Look for a value typed in the wrong place.")
+  same_values <- function(d) if (length(unique(d$value)) == 1L) "Every value is the same" else
+    if (!is.null(d$block) && exact_fit(d, "group + block")) "Every experiment changes in exactly the same way" else
+    if (is.null(d$block) && exact_fit(d, "group")) "The values of each group are all the same" else ""
+  # A model that leaves no scatter: R fits it all the same, or its mixed
+  # model stops or not by the last digit, and the p-value is made of the
+  # numbers' rounding. R's t-test stops here by itself.
+  no_scatter <- function(test, same) no_answer(no_test(test, same), "essentially perfect fit: summary may be unreliable")
+  # The words of a mixed model that R can't finish. `own`: what has its own
+  # level in it; `next_step`: what one can do on the page.
+  no_model <- function(own, next_step) paste("The mixed model could not be fitted to these values.",
+    sprintf("R found no answer for how much the %s differ from each other.", own), NOTHING, next_step)
+  need_mvtnorm <- function() no_answer(paste("Dunnett's test here needs the Statistics kit: get it in R and Python.", NOTHING,
+    "Every pair with every other needs only R."), "there is no package called ‘mvtnorm’", "sandhill_needs_mvtnorm")
+
   # Contrasts of groups from a model's coefficients in treatment coding
   # (`prefix` then the level; the first level is the baseline), with the
   # comparisons' correction. `k_tukey`: how many means Tukey's ranges over.
@@ -123,15 +159,10 @@ sandhill_stats <- local({
     exact <- TRUE
     if (correction == "dunnett") {
       d <- dunnett_any(t, stats::cov2cor(Vc), df)
-      if (is.null(d)) {
-        correction <- "holm"
-        adjusted <- adjust(p, "holm")
-        half <- stats::qt(0.975, df) * se
-      } else {
-        adjusted <- d$p
-        half <- d$q * se
-        exact <- d$exact
-      }
+      if (is.null(d)) need_mvtnorm()
+      adjusted <- d$p
+      half <- d$q * se
+      exact <- d$exact
     } else if (correction == "tukey") {
       adjusted <- stats::ptukey(abs(t) * sqrt(2), k_tukey, df, lower.tail = FALSE)
       half <- stats::qtukey(0.95, k_tukey, df) / sqrt(2) * se
@@ -157,7 +188,22 @@ sandhill_stats <- local({
     d$block <- factor(d$block %||% d$sample)
     if (random == "nested") d$cell <- factor(paste(d$block, d$group, sep = "\r"))
     form <- switch(random, nested = list(block = ~1, cell = ~1), ~ 1 | block)
-    fit <- nlme::lme(value ~ group, random = form, data = d, method = "REML", na.action = stats::na.omit)
+    if (exact_fit(d, if (random == "sample") "group" else "group + block")) no_scatter("The mixed model",
+      if (random == "sample") "The values of each group are all the same" else "Every experiment changes in exactly the same way")
+    fit <- tried(nlme::lme(value ~ group, random = form, data = d, method = "REML", na.action = stats::na.omit), function() {
+      if (random == "nested") return(no_model("experiments and their cultures",
+        "The suggested test in Change… averages each experiment's wells first, and needs no such model."))
+      if (random == "sample") return(no_model("samples",
+        "Comparing one mean for each sample, in Change…, needs no such model."))
+      # A table with an experiment in each row: with a gap, or picked.
+      has <- table(d$block, d$group)
+      gaps <- rownames(has)[apply(has == 0L, 1L, any)]
+      no_model("experiments",
+        if (!length(gaps)) "The suggested test in Change… needs no such model." else
+          if (nrow(has) - length(gaps) < 2L) "Type the missing values if they exist, or add experiments that have every group." else sprintf(
+            "Type the missing value if it exists, or leave out the rest of %s: the experiments that have every group are then compared without this model.",
+            paste(gaps, collapse = ", ")))
+    })
     a <- nlme::anova.lme(fit)
     df <- a["group", "denDF"]
     cmp <- contrasts_of(nlme::fixef(fit), stats::vcov(fit), groups, pairs, "group", df, correction)
@@ -226,6 +272,7 @@ sandhill_stats <- local({
     blocked <- !is.null(d$block)
     fit <- if (blocked) stats::lm(value ~ 0 + group + factor(block), data = d) else
       stats::lm(value ~ 0 + group, data = d)
+    if (exact_fit(d, if (blocked) "group + block" else "group")) no_scatter("The ANOVA", same_values(d))
     coefs <- names(stats::coef(fit))
     K <- matrix(0, length(pairs), length(coefs))
     for (i in seq_along(pairs)) {
@@ -251,7 +298,7 @@ sandhill_stats <- local({
         # Blocks that hold some groups more than once (a blot): the
         # comparisons' correlations have no simple form.
         general <- if (alternative == "two.sided") dunnett_any(t, stats::cov2cor(V), df)
-        if (is.null(general)) stop("Dunnett's here needs one control and complete blocks, or the Statistics kit.")
+        if (is.null(general)) need_mvtnorm()
         adjusted <- general$p
         ci <- sides(general$q)
       }
@@ -439,6 +486,7 @@ sandhill_stats <- local({
       }
       d <- stats::aggregate(value ~ group + sample, data = d, FUN = mean)
     }
+    mixed_correction <- function(compare) design$correction %||% switch(compare, "every pair" = "tukey", "pairs" = "holm", "dunnett")
     # A matched table with a gap: with the Statistics kit in R, the mixed
     # model keeps every value (Q1152); without it, only the experiments
     # with every group are tested (Q1102), and the kit is offered.
@@ -450,7 +498,16 @@ sandhill_stats <- local({
       lacks <- vapply(gaps, function(b) paste(groups[has[b, ] == 0L], collapse = ", "), "")
       said <- paste(sprintf("%s has no value for %s", gaps, lacks), collapse = "; ")
       complete <- nrow(has) - length(gaps)
-      if (length(gaps) && test == "default" && complete >= 1L && requireNamespace("nlme", quietly = TRUE)) {
+      # The kit's nlme; and its mvtnorm where these gaps make Dunnett's need
+      # it, which the model itself tells.
+      needs_mvtnorm <- function() {
+        if (identical(design$compare_as, "ratios")) d$value <- suppressWarnings(log2(d$value))
+        tryCatch({ mixed_comparisons(d, groups, pairs_of(design, groups), mixed_correction(design[["compare"]] %||% "control"), "block"); FALSE },
+                 sandhill_needs_mvtnorm = function(e) TRUE, error = function(e) FALSE)
+      }
+      kit <- requireNamespace("nlme", quietly = TRUE) &&
+        (!length(gaps) || requireNamespace("mvtnorm", quietly = TRUE) || !needs_mvtnorm())
+      if (length(gaps) && test == "default" && complete >= 1L && kit) {
         mixed <- "block"
         gap_mixed <- TRUE
         checks <- rbind(checks, check("gap_mixed", "ok", sprintf(
@@ -462,7 +519,7 @@ sandhill_stats <- local({
         checks <- rbind(checks, check("gap", "warn", sprintf(
           "%s: so %d %s tested, not %d. Type the value if it exists%s.",
           said, length(unique(d$block)), if (length(unique(d$block)) == 1L) "experiment is" else "experiments are", nrow(has),
-          if (requireNamespace("nlme", quietly = TRUE)) "" else ", or get the Statistics kit in R and Python: its mixed model keeps every value")))
+          if (kit) "" else ", or get the Statistics kit in R and Python: its mixed model keeps every value")))
       }
     }
     ratios <- identical(design$compare_as, "ratios")
@@ -489,26 +546,28 @@ sandhill_stats <- local({
       mu <- design$number %||% 0
       x <- d$value[d$group == groups[1L]]
       if (test == "wilcoxon") {
-        w <- stats::wilcox.test(x, mu = mu, alternative = alternative)
+        w <- tried(stats::wilcox.test(x, mu = mu, alternative = alternative), function() no_test("Wilcoxon's signed-rank test", same_values(d)))
         comparisons <- row(groups[1L], format(mu), statistic = unname(w$statistic), p = w$p.value,
                            test = "Wilcoxon signed-rank")
       } else {
-        t <- stats::t.test(x, mu = mu, alternative = alternative)
+        t <- tried(stats::t.test(x, mu = mu, alternative = alternative), function() no_test("The one-sample t-test", same_values(d)))
         comparisons <- row(groups[1L], format(mu), estimate = mean(x) - mu, se = unname(t$stderr),
                            low = t$conf.int[1L], high = t$conf.int[2L], statistic = unname(t$statistic),
                            df = unname(t$parameter), p = t$p.value, test = "one-sample t")
       }
     } else {
       pairs <- pairs_of(design, groups)
+      two_name <- switch(test, mann_whitney = "The Mann-Whitney test", wilcoxon = "Wilcoxon's signed-rank test", student = "Student's t-test",
+                         if (is.null(d$block)) "Welch's t-test" else "The paired t-test")
       if (!is.null(mixed)) {
         if (!requireNamespace("nlme", quietly = TRUE)) stop("The mixed model needs nlme: get the Statistics kit in R and Python.")
-        correction <- design$correction %||% switch(compare, "every pair" = "tukey", "pairs" = "holm", "dunnett")
+        correction <- mixed_correction(compare)
         fitted <- mixed_comparisons(d, groups, pairs, correction, mixed)
         overall <- fitted$overall
         comparisons <- fitted$comparisons
         exact <- fitted$exact
       } else if (k == 2L && !test %in% c("anova", "welch_anova", "kruskal", "friedman")) {
-        comparisons <- two_groups(d, pairs[[1L]][1L], pairs[[1L]][2L], test, alternative)
+        comparisons <- tried(two_groups(d, pairs[[1L]][1L], pairs[[1L]][2L], test, alternative), function() no_test(two_name, same_values(d)))
       } else if (test == "kruskal") {
         kw <- stats::kruskal.test(d$value, factor(d$group, levels = groups))
         overall <- overall_row("Kruskal-Wallis", unname(kw$statistic), unname(kw$parameter), NA, kw$p.value)
@@ -520,11 +579,15 @@ sandhill_stats <- local({
         overall <- overall_row("Friedman", unname(fr$statistic), unname(fr$parameter), NA, fr$p.value)
         comparisons <- friedman_pairs(d, groups, pairs, design$correction %||% "holm")
       } else if (test == "welch_anova") {
-        w <- stats::oneway.test(value ~ group, data = d, var.equal = FALSE)
+        # A group without any spread has no place in Welch's formula.
+        flat <- groups[vapply(groups, function(g) length(unique(d$value[d$group == g])) == 1L, logical(1))]
+        why <- function() no_test("Welch's ANOVA", if (length(flat)) sprintf("Every value of %s is the same", paste(flat, collapse = " and of ")) else "")
+        w <- tried(stats::oneway.test(value ~ group, data = d, var.equal = FALSE), why)
+        if (!is.finite(w$p.value)) no_answer(why(), sprintf("p-value = %s", format(w$p.value)))
         overall <- overall_row("Welch's ANOVA", unname(w$statistic), unname(w$parameter[1L]),
                                unname(w$parameter[2L]), w$p.value)
         correction <- design$correction %||% if (compare == "every pair") "games_howell" else "dunnett_t3"
-        if (k > 2L) comparisons <- unequal_spreads(d, groups, pairs, correction)
+        if (k > 2L) comparisons <- tried(unequal_spreads(d, groups, pairs, correction), why)
       } else {
         correction <- design$correction %||% switch(compare, "every pair" = "tukey", "pairs" = "holm", "dunnett")
         fitted <- model_comparisons(d, groups, pairs, correction, alternative)
@@ -532,6 +595,9 @@ sandhill_stats <- local({
         comparisons <- fitted$comparisons
       }
     }
+    # A rank test of values that are all the same ends without a p-value.
+    if (nrow(comparisons) && !any(is.finite(comparisons$p))) no_answer(no_test(switch(test, kruskal = "The Kruskal-Wallis test",
+      friedman = "Friedman's test", if (k == 2L) two_name else "The test"), same_values(d)), sprintf("p-value = %s", format(comparisons$p[1L])))
     if (ratios && nrow(comparisons)) {
       for (col in c("estimate", "ci_low", "ci_high")) comparisons[[col]] <- 2^comparisons[[col]]
     }
@@ -631,8 +697,15 @@ sandhill_stats <- local({
                                                   df2 = tab["Residuals", "Df"], p = tab[name, "Pr(>F)"], stringsAsFactors = FALSE)
     marginal <- inside == "marginal"
     main_only <- inside == "main"
+    # The model with each subject's own level.
+    fit_lme <- function(form) tried(nlme::lme(form, random = ~ 1 | subject, data = d, method = "REML"), function() no_model(
+      "subjects", "Look for a value typed in the wrong row or twice; with more subjects the model may find its answer."))
+    if (exact_fit(d, paste0(if (blocked) "block + " else if (subject) "subject + " else "", if (main_only) "a + b" else "cell"))) no_scatter(
+      if (subject) "The mixed model" else "The two-way ANOVA",
+      if (blocked) "Every experiment changes in exactly the same way" else
+        if (subject) "Every subject changes in exactly the same way" else "The values of each place are all the same")
     if (subject) {
-      fit <- nlme::lme(if (main_only) value ~ a + b else value ~ a * b, random = ~ 1 | subject, data = d, method = "REML")
+      fit <- fit_lme(if (main_only) value ~ a + b else value ~ a * b)
       an <- nlme::anova.lme(fit)
       lme_term <- function(name, label) data.frame(term = label, statistic = an[name, "F-value"], df1 = an[name, "numDF"],
                                                    df2 = an[name, "denDF"], p = an[name, "p-value"], stringsAsFactors = FALSE)
@@ -690,7 +763,7 @@ sandhill_stats <- local({
       pairs <- pairs_of(list(compare = compare, control = control, pairs = design$pairs), cols)
       correction <- design$correction %||% switch(compare, "every pair" = "tukey", "pairs" = "holm", "dunnett")
       if (subject) {
-        fit <- nlme::lme(value ~ a + b, random = ~ 1 | subject, data = d, method = "REML")
+        fit <- fit_lme(value ~ a + b)
         cmp <- contrasts_of(nlme::fixef(fit), stats::vcov(fit), cols, pairs, "b", nlme::anova.lme(fit)["b", "denDF"], correction)
       } else {
         fit <- fit_lm("a + b")
@@ -700,7 +773,7 @@ sandhill_stats <- local({
       cmp <- cbind(row = "", cmp, stringsAsFactors = FALSE)
     } else {
       if (subject) {
-        fit <- nlme::lme(value ~ cell, random = ~ 1 | subject, data = d, method = "REML")
+        fit <- fit_lme(value ~ cell)
         beta <- nlme::fixef(fit)
         V <- stats::vcov(fit)
         # Places in one row and different columns are different subjects:
@@ -747,7 +820,8 @@ sandhill_stats <- local({
   }
 
   list(compare_groups = compare_groups, two_way = two_way, adjust = adjust, dunnett_p = dunnett_p,
-       dunnett_q = dunnett_q, spread_limit = spread_limit, contrasts_of = contrasts_of, dunnett_any = dunnett_any)
+       dunnett_q = dunnett_q, spread_limit = spread_limit, contrasts_of = contrasts_of, dunnett_any = dunnett_any,
+       no_answer = no_answer, no_test = no_test, tried = tried, NOTHING = NOTHING, AS_MEASURED = AS_MEASURED)
 })
 
 # Compare Groups as one request (docs/design/stats-graphs-plan.md, phase 1):
@@ -1397,9 +1471,20 @@ sandhill_compare <- local({
     per <- lapply(measures, function(m) {
       used <- one %||% counts
       used <- used[used$measure == m, , drop = FALSE]
-      sandhill_stats$compare_groups(list(value = used$value, group = used$group, block = used$row), design)
+      tryCatch(sandhill_stats$compare_groups(list(value = used$value, group = used$group, block = used$row), design),
+               sandhill_no_answer = identity)
     })
     names(per) <- measures
+    # Measures without an answer, those with the same words together. The
+    # p-values are adjusted across every measure, so the others wait.
+    none <- vapply(per, inherits, logical(1), "sandhill_no_answer")
+    if (any(none)) {
+      if (length(per) == 1L) stop(per[[1L]])
+      why <- vapply(per[none], conditionMessage, "")
+      why <- vapply(unique(why), function(w) paste0(join_and(names(why)[why == w]), ": ", w), "")
+      sandhill_stats$no_answer(paste(c(why, if (!all(none)) "The other measures wait for it, as every p-value is adjusted across all of them."), collapse = " "),
+                               paste(sprintf("%s: %s", names(per)[none], vapply(per[none], `[[`, "", "r_words")), collapse = "; "))
+    }
     ratios <- isTRUE(per[[1L]]$ratios)
     across <- across_method(length(measures))
     tag <- function(d, m) if (!is.null(d) && nrow(d)) cbind(measure = m, d, stringsAsFactors = FALSE) else NULL
@@ -1700,7 +1785,16 @@ sandhill_compare <- local({
          methods = methods_text, figures = figures, versions = as.list(versions), two_way = TRUE)
   }
 
-  run <- function(s) {
+  # What can't be worked out ends as a result that says so (`why`), with
+  # R's own words beside it.
+  run <- function(s) tryCatch(run_any(s), sandhill_no_answer = function(e) {
+    why <- conditionMessage(e)
+    list(can_test = FALSE, why = why, r_words = e$r_words, test = "", sentence = why, overall = "", comparisons = data.frame(),
+         groups = data.frame(), checks = data.frame(kind = "no_answer", level = "warn", text = why, stringsAsFactors = FALSE), spread = NULL,
+         left_out_blocks = data.frame(), left_out = data.frame(), methods = "", figures = list(),
+         versions = list(R = as.character(getRversion())))
+  })
+  run_any <- function(s) {
     # X and Y (phase 3): a line, a curve or a standard curve.
     if (!is.null(s$xy)) return(sandhill_xy$run(s))
     # Time to an event and counts (phase 4).
@@ -1871,15 +1965,19 @@ sandhill_xy <- local({
     form <- stats::as.formula(paste0("y ~ .f(x, ", paste(sprintf("%s = %s", free, free), collapse = ", "), ")"))
     environment(form) <- environment()
     ctl <- stats::nls.control(maxiter = 1000L, tol = 1e-10, minFactor = 1e-12, warnOnly = FALSE, scaleOffset = 1)
+    said <- ""
     attempt <- function(start, algorithm) tryCatch(suppressWarnings(stats::nls(form, d, start = as.list(start), algorithm = algorithm,
-                                                                               control = ctl)), error = function(e) NULL)
+                                                                               control = ctl)), error = function(e) {
+      said <<- conditionMessage(e)
+      NULL
+    })
     fit <- attempt(st, "port")
     if (is.null(fit)) {
       sse <- function(p) { names(p) <- free; sum((y - m$f(x, c(as.list(p), fixed)))^2) }
       o <- stats::optim(st, sse, control = list(maxit = 5000L, reltol = 1e-14))
       o <- stats::optim(o$par, sse, method = "BFGS", control = list(maxit = 1000L, reltol = 1e-14))
       fit <- attempt(o$par, "default") %||% attempt(o$par, "port")
-      if (is.null(fit)) stop("the curve could not be fitted: its values may not follow this curve")
+      if (is.null(fit)) stop(said)
     } else {
       # Polish with Gauss-Newton, which keeps the last digits of a
       # certified answer; keep port's when it will not.
@@ -2000,7 +2098,9 @@ sandhill_xy <- local({
     groups <- if (each) split(u, u$rep) else {
       if (identical(xy$repeat_is, "wells")) list(all = stats::aggregate(value ~ x, data = u, FUN = mean)) else list(all = u)
     }
-    fits <- lapply(groups, function(g) fit_one(model, g$x, g$value, fixed))
+    fits <- lapply(names(groups), function(k) tryCatch(fit_one(model, groups[[k]]$x, groups[[k]]$value, fixed), error = function(e)
+      stop(structure(class = c("no_fit", "error", "condition"), list(message = conditionMessage(e), call = NULL, rep = if (each && length(groups) > 1L) k)))))
+    names(fits) <- names(groups)
     what <- shown(model)
     rows <- do.call(rbind, lapply(what, function(w) {
       g <- derived[[w]]
@@ -2098,9 +2198,11 @@ sandhill_xy <- local({
       va <- vapply(first$fits, function(f) value_se(f, w)[["est"]], numeric(1))
       vb <- vapply(b$fits, function(f) value_se(f, w)[["est"]], numeric(1))
       paired <- identical(xy$repeat_is, "experiment") && setequal(names(va), names(vb)) && length(va) > 1L
-      tt <- if (length(va) > 1L && length(vb) > 1L) {
+      tt <- if (length(va) > 1L && length(vb) > 1L) sandhill_stats$tried({
         if (paired) stats::t.test(vb[names(va)], va, paired = TRUE) else stats::t.test(vb, va)
-      } else NULL
+      }, function() paste(sprintf("%s and %s can't be compared by these experiments.", names_s[1L], nm), sprintf(
+        "Their %s differ in exactly the same way in every experiment, so there is no scatter to hold a difference against.", number_word(w, model, TRUE)),
+        sandhill_stats$NOTHING, "Look whether one experiment's values were entered twice.")) else NULL
       est <- if (is.null(tt)) mean(vb) - mean(va) else if (paired) unname(tt$estimate) else mean(vb) - mean(va)
       back <- function(v) if (log_scale) 10^v else v
       data.frame(parameter = w, series = nm, against = names_s[1L], ratio = if (log_scale) 10^est else NA_real_,
@@ -2187,6 +2289,7 @@ sandhill_xy <- local({
       d <- d[order(match(d$row, used$row)), , drop = FALSE]
       if (nrow(d) < 3L) return(fail("A line needs at least 3 rows with both values."))
       if (length(unique(d$x)) < 2L) return(fail("Every row has the same X: no line can be drawn through it."))
+      if (length(unique(d$value)) < 2L) return(fail(sprintf("Every row has the same %s: there is no line or correlation to work out.", y_name)))
       l <- fit_line(d$x, d$value, d$row)
       t_unit <- if (nzchar(y_unit)) y_unit else ""
       spearman <- identical(xy$correlation, "spearman")
@@ -2254,7 +2357,9 @@ sandhill_xy <- local({
       sug <- suggest_standard(stdm$x, stdm$mean)
       model <- xy$model %||% sug$model
       on <- if (model == "standard4") std[std$x > 0, , drop = FALSE] else std
-      fit <- fit_one(model, on$x, on$value)
+      fit <- sandhill_stats$tried(fit_one(model, on$x, on$value), function() paste("The standard curve could not be fitted to these standards.",
+        "Four numbers do not describe them, as when they hardly change along X. No sample was read off, and no other curve was tried.",
+        "Look for a standard typed in the wrong row, or pick the straight line in Change…."))
       lowest <- min(std$x[std$x > 0]); highest <- max(std$x)
       at <- function(v) models[[model]]$f(v, fit$p)
       y_low <- at(lowest); y_high <- at(highest)
@@ -2338,17 +2443,32 @@ sandhill_xy <- local({
     u <- used[is.finite(used$x) & (!models[[model]]$log_x | used$x > 0), , drop = FALSE]
     if (length(unique(u$x)) < length(models[[model]]$params) + 1L)
       return(fail(sprintf("%s needs at least %d values of X.", models[[model]]$words, length(models[[model]]$params) + 1L)))
-    per <- list()
-    for (nm in series) {
-      per[[nm]] <- tryCatch(fit_series(u[u$series == nm, , drop = FALSE], model, xy), error = function(e) {
-        checks <<- rbind(checks, check("fit", "warn", sprintf("%s: %s.", nm, conditionMessage(e))))
-        NULL
-      })
+    per <- lapply(stats::setNames(series, series), function(nm) tryCatch(fit_series(u[u$series == nm, , drop = FALSE], model, xy), error = identity))
+    none <- per[vapply(per, inherits, logical(1), "error")]
+    per <- per[setdiff(series, names(none))]
+    # What a series without its curve lacks, and what its curve is called.
+    main <- number_word(intersect(c("ic50", "half_life", "half", "slope"), shown(model))[1L], model)
+    r_words <- paste(sprintf("%s%s: %s", names(none), vapply(none, function(e) if (is.null(e$rep)) "" else paste0(", ", e$rep), ""),
+                             vapply(none, conditionMessage, "")), collapse = "; ")
+    if (!length(per)) sandhill_stats$no_answer(paste(if (length(none) > 1L) "No curve could be fitted to these values." else "The curve could not be fitted to these values.",
+      sprintf("“%s” does not describe them, as when they hardly change along X.", models[[model]]$words),
+      sprintf("No %s was calculated, and no other curve was tried.", main),
+      "Look for a value typed in the wrong row, or pick another curve in Change…."), r_words)
+    # The others are compared with the first series: without its curve,
+    # never with the next one instead.
+    lost_first <- series[1L] %in% names(none)
+    if (length(none)) {
+      out$r_words <- r_words
+      compared <- length(series) > 1L && !identical(xy$compare, "none")
+      for (nm in names(none)) checks <- rbind(checks, check("fit", "warn", paste0(
+        sprintf("%s has no curve: “%s” could not be fitted to its values%s, as when they hardly change along X.", nm, models[[model]]$words,
+                if (is.null(none[[nm]]$rep)) "" else paste(" in", none[[nm]]$rep)),
+        sprintf(" So it has no %s%s.", main, if (!compared) "" else if (nm == series[1L] && length(per) > 0L)
+          ", and nothing is compared: the others are compared with it" else ", and is not compared"),
+        " Look for a value typed in the wrong row, or pick another curve in Change….")))
     }
-    per <- per[!vapply(per, is.null, logical(1))]
-    if (!length(per)) return(fail("No curve could be fitted: its values may not follow this curve. Try another in Change…."))
     params <- do.call(rbind, lapply(names(per), function(nm) cbind(series = nm, per[[nm]]$params, stringsAsFactors = FALSE)))
-    cmp <- compare_series(per, xy, model)
+    cmp <- if (lost_first) data.frame() else compare_series(per, xy, model)
     dose <- model %in% c("dose4", "dose3", "dose5")
     guesses <- character(); guess_said <- character()
     if (dose) for (nm in names(per)) {
@@ -2476,7 +2596,11 @@ sandhill_xy <- local({
       sprintf("%s changes %s for each %s of %s (95%% interval %s to %s).", y_name, num(sl$estimate), each, x_name, num(sl$low), num(sl$high))
     }
     out$test <- models[[model]]$words
-    out$sentence <- sentence
+    # One curve left of several is said by its name; the series without one,
+    # by theirs.
+    without <- if (length(none)) sprintf(" No curve could be fitted to %s.", join_and(names(none))) else ""
+    if (length(none) && length(per) == 1L) sentence <- paste0(names(per), ": ", lower_first(sentence))
+    out$sentence <- paste0(sentence, without)
     out$checks <- checks
     curves <- lapply(names(per), function(nm) per[[nm]]$curve)
     names(curves) <- names(per)
@@ -2505,12 +2629,12 @@ sandhill_xy <- local({
       else sprintf("%d values of %s, %s to %s%s,", length(xs), lower_first(x_name), num(xs[1L]), num(xs[length(xs)]), per_unit(x_unit))
     out$methods <- paste0(y_name, " was measured at ", at, " in ",
       if (identical(xy$repeat_is, "wells")) "wells of one experiment, averaged at each value" else plural(experiments, "independent experiment", "independent experiments"),
-      if (length(per) > 1L) sprintf(", for each of %s", join_and(names(per))) else "", ". ",
+      if (length(series) > 1L) sprintf(", for each of %s", join_and(series)) else "", ". ",
       said, " was fitted by least squares (R's nls)",
       if (identical(xy$combine %||% "each", "each") && !identical(xy$repeat_is, "wells") && n_each > 1L)
         paste0(" to each experiment, and each number put together across the experiments as a mean with its 95% interval",
                if (!is.na(logged)) sprintf(" (%s on the log scale)", logged) else "")
-      else paste0(if (experiments > n_each) " to every experiment's values at once", " with 95% intervals from the fit"), ".",
+      else paste0(if (experiments > n_each) " to every experiment's values at once", " with 95% intervals from the fit"), ".", without,
       if (!is.null(xy$fix_bottom)) sprintf(" The bottom was fixed at %s.", num(xy$fix_bottom)) else "",
       if (!is.null(xy$fix_top)) sprintf(" The %s was fixed at %s.", if (model == "decay") "start" else "top", num(xy$fix_top)) else "",
       if (ratio_only) sprintf(" %s were compared%s %s, without a test.", compared, if (length(others)) "," else "", as_what) else if (nrow(cmp))
@@ -2528,7 +2652,7 @@ sandhill_xy <- local({
       if (nrow(cmp)) utils::write.table(cmp, file.path(s$output, "comparisons.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
     }
     if (!is.null(s$figure) && requireNamespace("ggplot2", quietly = TRUE)) {
-      sandhill_compare$draw(figure_curves(u, per, model, s, params), s$figure)
+      sandhill_compare$draw(figure_curves(u, per, model, s, params, series), s$figure)
       out$figures <- list(list(file = s$figure$relative %||% s$figure$file, label = s$figure$label %||% paste(y_name, "by", tolower(x_name))))
     }
     out
@@ -2545,23 +2669,24 @@ sandhill_xy <- local({
   x_label <- function(s) paste0(s$xy$x_name %||% "X", if (nzchar(s$xy$x_unit %||% "")) paste0(" (", s$xy$x_unit, ")") else "")
   dot <- function(o) switch(o$dot_size %||% "medium", small = 1.8, large = 3.6, 2.6)
 
-  figure_curves <- function(u, per, model, s, params) {
+  figure_curves <- function(u, per, model, s, params, all) {
     o <- s$options %||% list()
     log_x <- models[[model]]$log_x
     nms <- names(per)
-    colours <- sandhill_compare$colours_of(o, nms)
+    # A series without a curve keeps its dots and its colour.
+    colours <- sandhill_compare$colours_of(o, all)
     rng <- range(u$x[if (log_x) u$x > 0 else TRUE])
     grid <- if (log_x) 10^seq(log10(rng[1L]) - 0.15, log10(rng[2L]) + 0.15, length.out = 200L) else seq(rng[1L], rng[2L] * 1.03, length.out = 200L)
     lines <- do.call(rbind, lapply(nms, function(nm) data.frame(x = grid, y = models[[model]]$f(grid, per[[nm]]$curve), series = nm)))
     pts <- u
-    pts$series <- factor(pts$series, levels = nms)
-    lines$series <- factor(lines$series, levels = nms)
+    pts$series <- factor(pts$series, levels = all)
+    lines$series <- factor(lines$series, levels = all)
     marks <- do.call(rbind, lapply(nms, function(nm) {
       what <- intersect(c("ic50", "half_life", "half"), shown(model))[1L]
       if (is.na(what)) return(NULL)
       r <- params[params$series == nm & params$parameter == what, ]
       p <- per[[nm]]$curve
-      data.frame(x = r$estimate, y = models[[model]]$f(r$estimate, p), series = factor(nm, levels = nms),
+      data.frame(x = r$estimate, y = models[[model]]$f(r$estimate, p), series = factor(nm, levels = all),
                  label = sprintf("%s %s%s", if (what == "ic50") "IC50" else if (what == "half_life") "half-life" else "half", num(r$estimate, 2L),
                                  per_unit(s$xy$x_unit)))
     }))
@@ -2582,7 +2707,7 @@ sandhill_xy <- local({
                      if (identical(s$xy$combine, "one")) "through every value" else if (length(nms) > 1L) "from its experiments" else "from the experiments"),
                    if (model %in% c("decay", "rise")) "the half-life" else "the IC50")
     p + ggplot2::labs(x = x_label(s), y = y_label(s), title = o$title, caption = if (isFALSE(o$caption)) NULL else wrap(s, cap)) +
-      theme_of(o) + (if (length(nms) < 2L) ggplot2::theme(legend.position = "none") else NULL)
+      theme_of(o) + (if (length(all) < 2L) ggplot2::theme(legend.position = "none") else NULL)
   }
 
   figure_line <- function(d, l, s) {
@@ -2757,8 +2882,12 @@ sandhill_survival <- local({
     k <- length(sm$U)
     if (k < 2L) return(c(statistic = NA_real_, df = NA_real_, p = NA_real_))
     keep <- seq_len(k - 1L)
-    stat <- tryCatch(drop(t(sm$U[keep]) %*% solve(sm$V[keep, keep, drop = FALSE], sm$U[keep])), error = function(e) NA_real_)
-    c(statistic = stat, df = k - 1, p = stats::pchisq(stat, k - 1, lower.tail = FALSE))
+    said <- NULL
+    stat <- tryCatch(drop(t(sm$U[keep]) %*% solve(sm$V[keep, keep, drop = FALSE], sm$U[keep])), error = function(e) {
+      said <<- conditionMessage(e)
+      NA_real_
+    })
+    structure(c(statistic = stat, df = k - 1, p = stats::pchisq(stat, k - 1, lower.tail = FALSE)), said = said)
   }
   # The log-rank test for trend: the groups' scores (1, 2, 3… in their
   # order) times the log-rank sums, on 1 degree of freedom.
@@ -2793,9 +2922,12 @@ sandhill_survival <- local({
       return(c(estimate = exp(l), low = exp(l - z), high = exp(l + z), p = NA_real_))
     }
     d$group <- factor(d$group, levels = c(against, of))
+    # Without an answer there is no ratio, and what R said goes with it.
+    said <- ""
+    stopped <- function(e) { said <<- conditionMessage(e); NULL }
     m <- tryCatch(survival::coxph(fml(if (by) "group + strata(stratum)" else "group"), data = d, ties = "efron"),
-                  error = function(e) NULL, warning = function(w) NULL)
-    if (is.null(m)) return(c(estimate = NA_real_, low = NA_real_, high = NA_real_, p = NA_real_))
+                  error = stopped, warning = stopped)
+    if (is.null(m)) return(structure(c(estimate = NA_real_, low = NA_real_, high = NA_real_, p = NA_real_), said = said))
     ci <- summary(m)$conf.int
     co <- summary(m)$coefficients
     c(estimate = ci[1L, "exp(coef)"], low = ci[1L, "lower .95"], high = ci[1L, "upper .95"], p = co[1L, "Pr(>|z|)"])
@@ -2885,10 +3017,17 @@ sandhill_survival <- local({
     # The tests: across the groups, then each pair (Holm's), and the hazard
     # ratio of each pair said so that it is 1 or more (Q1196).
     strat <- if (test == "stratified") used$stratum else NULL
-    overall <- NULL; pairs <- data.frame()
+    overall <- NULL; pairs <- data.frame(); no_ratio <- list()
+    test_name <- c(logrank = "log-rank", gehan = "Gehan–Breslow–Wilcoxon", stratified = "stratified log-rank", trend = "log-rank trend")[[test]]
+    # A log-rank test with nothing to compare.
+    tested <- function(x) if (is.finite(x[["p"]])) x else sandhill_stats$no_answer(paste(
+      sprintf("The %s test can't be worked out for these times.", test_name),
+      sprintf("Each time someone %s, everyone still followed did, or only one group was still followed, so there is nothing to compare.", happened),
+      sandhill_stats$NOTHING, "Look whether the times are those of the event, and not the same for everyone."),
+      attr(x, "said") %||% sprintf("p-value = %s", format(x[["p"]])))
     if (k >= 2L) {
       sm <- sums(used$time, used$event, used$group, groups, weight = if (test == "gehan") "n" else "one", stratum = strat)
-      overall <- if (test == "trend") trend_of(sm, seq_len(k)) else chi_of(sm)
+      overall <- tested(if (test == "trend") trend_of(sm, seq_len(k)) else chi_of(sm))
       combos <- utils::combn(k, 2L)
       if (k == 2L || !identical(sv$three, "all")) pairs <- do.call(rbind, lapply(seq_len(ncol(combos)), function(j) {
         a <- groups[combos[1L, j]]; b <- groups[combos[2L, j]]
@@ -2900,6 +3039,17 @@ sandhill_survival <- local({
         if (is.finite(h[["estimate"]]) && h[["estimate"]] < 1) { tmp <- a; a <- b; b <- tmp }
         hr <- hazard(u, b, a, method, by)
         cox <- if (identical(method, "cox")) hr else hazard(u, b, a, "cox", by)
+        if (!is.finite(hr[["estimate"]])) {
+          # Said only of a ratio that would be shown; Mantel-Haenszel's is
+          # offered where it can be worked out.
+          none <- c(a, b)[vapply(c(a, b), function(g) !any(u$event[u$group == g]), logical(1))]
+          other <- if (identical(method, "cox")) hazard(u, b, a, "mantel_haenszel", by)
+          no_ratio[[length(no_ratio) + 1L]] <<- list(r = attr(hr, "said") %||% "", text = paste0(
+            sprintf("%s and %s have no hazard ratio: ", named(a), named(b)),
+            if (length(none)) sprintf("no one %s %s, so it has no upper limit", where(none[1L]), happened) else "Cox's model could not be fitted to their times",
+            sprintf(". The %s test does not need it", test_name),
+            if (!is.null(other) && all(is.finite(other[c("estimate", "low", "high")]))) "; Mantel–Haenszel's ratio, in Change…, can be worked out here." else "."))
+        }
         data.frame(group = b, against = a, statistic = pt[["statistic"]], p = pt[["p"]], hazard_ratio = hr[["estimate"]],
                    low = hr[["low"]], high = hr[["high"]], cox = cox[["estimate"]], stringsAsFactors = FALSE)
       }))
@@ -2907,6 +3057,8 @@ sandhill_survival <- local({
     }
 
     # Checks, warnings first (section 3).
+    for (one in no_ratio) checks <- rbind(checks, check("hazard", "warn", one$text))
+    if (length(no_ratio)) out$r_words <- paste(unique(vapply(no_ratio, `[[`, "", "r")), collapse = "; ")
     if (total_events < 10L) checks <- rbind(checks, check("events", "warn", sprintf(
       "Only %s in all: the test and the hazard ratio are rough with fewer than 10 events. Say the curves and the medians, and follow more %s.",
       plural(total_events, "event", events_word), people)))
@@ -2937,7 +3089,8 @@ sandhill_survival <- local({
       "%s%s %s when last seen (the ticks): each counts until then.", plural(tab$censored[i], person, people),
       if (k > 1L) paste0(" ", where(tab$group[i])) else "", without)))
     if (k >= 2L && !length(crossing)) checks <- rbind(checks, check("cross", "ok",
-      if (k == 2L) "The curves do not cross, so one hazard ratio describes them." else "No two curves cross, so a hazard ratio describes each pair."))
+      if (length(no_ratio)) "No two curves cross." else
+        if (k == 2L) "The curves do not cross, so one hazard ratio describes them." else "No two curves cross, so a hazard ratio describes each pair."))
     for (i in seq_len(nrow(tab))) {
       if (!is.finite(tab$median[i])) checks <- rbind(checks, check("median", "ok", sprintf(
         "%s has no median: fewer than half %s in the %s%s followed.", if (k > 1L) tab$group[i] else "The curve", happened, num(tab$last[i]), tu)))
@@ -3513,7 +3666,7 @@ sandhill_page <- local({
   num <- function(x) format(round(x), big.mark = ",")
 
   run <- function(page) {
-    fail <- function(why) list(can_draw = FALSE, why = why, width_mm = 0, height_mm = 0, legend = "", methods = "",
+    fail <- function(why, r_words = NULL) list(can_draw = FALSE, why = why, r_words = r_words %||% "", width_mm = 0, height_mm = 0, legend = "", methods = "",
                                panels = data.frame(), checks = data.frame(kind = "page", level = "warn", text = why), figures = list())
     if (!requireNamespace("patchwork", quietly = TRUE) || !requireNamespace("ggplot2", quietly = TRUE))
       return(fail("The figure page needs ggplot2 and patchwork, which come in the plots kit."))
@@ -3545,11 +3698,13 @@ sandhill_page <- local({
       s$output <- file.path(tempdir(), "sandhill-page", i)
       s$figure <- list(format = "object", width = w / 25.4, height = w * ratio / 25.4, one_size = pt, label = s$figure$label)
       rm(list = ls(sandhill_compare$kept), envir = sandhill_compare$kept)
-      res <- tryCatch(sandhill_compare$run(s), error = function(e) list(can_test = FALSE, why = conditionMessage(e)))
+      res <- tryCatch(sandhill_compare$run(s), error = function(e) list(can_test = FALSE, why = "its table could not be worked out.",
+                                                                        r_words = conditionMessage(e)))
       p <- get0("plot", envir = sandhill_compare$kept, inherits = FALSE)
       label[i] <- (res$figures[[1L]]$label %||% s$figure$label) %||% sprintf("Panel %s", tags[i])
       if (!isTRUE(res$can_test) || is.null(p))
-        return(fail(sprintf("Panel %s (%s) can't be drawn: %s", tags[i], label[i], res$why %||% "its table can't be compared yet.")))
+        return(fail(sprintf("Panel %s (%s) can't be drawn: %s", tags[i], label[i], if (nzchar(res$why %||% "")) res$why else "its table can't be compared yet."),
+                    res$r_words))
       versions <- c(versions, unlist(res$versions)[setdiff(names(unlist(res$versions)), names(versions))])
       cap <- attr(p, "sandhill_caption") %||% (if (inherits(p, "ggplot")) p$labels$caption) %||% ""
       caption[i] <- trimws(gsub("\\s*\n\\s*", " ", cap))

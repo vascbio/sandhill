@@ -59,6 +59,8 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
   tested <- list()
   samples <- list()
   notes <- character()
+  # R's own words for a test that can't be worked out, by its note.
+  r_words <- list()
   format_number <- function(x) if (is.finite(x)) format(signif(x, 3), trim = TRUE) else "NA"
   is_share <- function(id) grepl("^positive_[0-9]+$", id) || identical(id, "double_positive") ||
     grepl("^(area_fraction|vessels_covered|ring_coverage)_", id)
@@ -226,7 +228,9 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
                                              block = if (paired_rows) valid$pair else NULL, sample = valid$sample), engine_design)
         }
       }, error = function(e) {
-        warn(paste0(label, ": ", conditionMessage(e)))
+        said <- paste0(label, ": ", conditionMessage(e))
+        warn(said)
+        if (inherits(e, "sandhill_no_answer")) r_words[[said]] <<- e$r_words
         NULL
       })
       if (is.null(engine)) {
@@ -459,7 +463,7 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
   tests$engine_sentence <- NULL
   versions <- sapply(c("ggplot2", "ggsci", "PubOmixR", "nlme", "mvtnorm"), function(pkg)
     if (requireNamespace(pkg, quietly = TRUE)) as.character(utils::packageVersion(pkg)) else "absent")
-  list(figures = I(figures), positive_figures = I(positive_figures), area_figures = I(area_figures), warnings = I(notes), tests = tests,
+  list(r_words = if (length(r_words)) r_words, figures = I(figures), positive_figures = I(positive_figures), area_figures = I(area_figures), warnings = I(notes), tests = tests,
        explore_colours = explore_colours,
        versions = as.list(c(R = as.character(getRversion()), versions)), measures = I(measured))
 }

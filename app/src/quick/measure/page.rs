@@ -35,7 +35,7 @@ pub struct PageUi {
     /// The page's tables that it was drawn without, each with why.
     pub off: Signal<Vec<(String, String)>>,
     pub running: Signal<bool>,
-    pub error: Signal<Option<String>>,
+    pub error: Signal<Option<super::Failed>>,
     /// Each run's number: only the newest is shown.
     pub revision: Signal<u64>,
     /// Script and Methods… is open.
@@ -371,10 +371,14 @@ impl Workbench {
                     let result: PageResult =
                         serde_json::from_value(r.facts.clone()).unwrap_or_default();
                     if !result.can_draw {
-                        ui.error.set(Some(if result.why.is_empty() {
-                            "The page could not be drawn.".to_string()
-                        } else {
-                            result.why.clone()
+                        ui.error.set(Some(super::Failed {
+                            said: if result.why.is_empty() {
+                                "The page could not be drawn.".to_string()
+                            } else {
+                                super::words::typographic(&result.why)
+                            },
+                            r_words: result.r_words.clone(),
+                            asked: None,
                         }));
                         return;
                     }
@@ -388,7 +392,7 @@ impl Workbench {
                         ui.figure.set(Some(url));
                     }
                 }
-                Err(err) => ui.error.set(Some(crate::quick::plain_error(&err))),
+                Err(err) => ui.error.set(Some(crate::quick::plain_error(&err).into())),
             }
         });
     }

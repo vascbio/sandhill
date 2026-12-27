@@ -691,7 +691,7 @@ fn result_notes(ui: MeasureUi) -> Option<View> {
     let warnings: Vec<View> = checks
         .iter()
         .filter(|c| c.level == "warn")
-        .map(|c| check(words::typographic(&c.text), true))
+        .map(|c| super::result_check(c, &outcome.result))
         .collect();
     let mut oks: Vec<View> = checks
         .iter()
@@ -787,6 +787,8 @@ pub(super) fn result_footer(outcome: &Outcome) -> String {
         let said = match *kind {
             "events" => "few events",
             "cross" => "the curves cross",
+            "hazard" => "no hazard ratio",
+            "uncounted" => "a row that is not counted",
             _ => continue,
         };
         if !why.contains(&said) {
