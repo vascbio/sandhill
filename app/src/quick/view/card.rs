@@ -1321,7 +1321,21 @@ fn counts_facts(
         .each_is
         .as_ref()
         .is_some_and(|k| k.value == CountIs::Cells && k.from == QuickFrom::Told);
-    if let Some((control, from)) = words::control_is(m, &rows).filter(|_| !cells) {
+    if let Some(what) = model::compared(c, rows.len()).filter(|_| !cells) {
+        let from = match c.three {
+            Some(_) => "you said",
+            None => "suggested: the table has three rows or more",
+        };
+        card = card.child(fact_said(
+            wb,
+            q,
+            Item::Control,
+            "Compare",
+            Some((what, from.into())),
+        ));
+    } else if let Some((control, from)) =
+        words::control_is(m, &rows).filter(|_| !cells && cols.len() == 2)
+    {
         let named = model::says_control(&control);
         card = card.child(fact_said(
             wb,
@@ -1703,10 +1717,11 @@ fn measure_choices(wb: &Workbench, q: &Quick, table: &QuickCardTable, item: Item
                     .collect(),
             )
         }
-        Item::Control if !crate::quick::measure::spec::needs_control(m) => view().child(line(
-            "Choose what is compared in Change…, beside the test.",
-            p.muted,
-        )),
+        Item::Control if !crate::quick::measure::spec::has_control(m, &m.groups.value) => view()
+            .child(line(
+                "Choose what is compared in Change…, beside the test.",
+                p.muted,
+            )),
         Item::Control => {
             let now = crate::quick::measure::spec::control(m, &m.groups.value);
             pills(

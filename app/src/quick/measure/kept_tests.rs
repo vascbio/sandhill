@@ -583,6 +583,14 @@ fn a_control_picked_in_an_older_table_is_used_and_its_result_out_of_date() {
     let gone = ("KRAS G12D".into(), "KRAS wild-type".into());
     assert_eq!(spec::control_gone(&facts, &groups), Some(gone));
     assert_eq!(facts.outdated, None);
+    // Each pair of three rows is compared: no pick changes that.
+    for picked in ["Stage III", "Stage I"] {
+        let (facts, grid) = older(made_up::STAGES, picked);
+        let groups = spec::group_names(&facts, &grid);
+        assert_eq!(groups.len(), 3);
+        assert_eq!(facts.outdated, None, "{picked}");
+        assert_eq!(spec::control_gone(&facts, &groups), None, "{picked}");
+    }
 }
 
 /// An older table whose rows had no names, opened and changed again there:

@@ -607,7 +607,7 @@ fn compared_with(facts: &MeasureFacts) -> Option<String> {
 /// picked, and the result stayed as it was.
 fn other_control(facts: &MeasureFacts, was: &String, grid: &Grid) -> Option<String> {
     let groups = spec::group_names(facts, grid);
-    let now = spec::control(facts, &groups).filter(|_| spec::needs_control(facts))?;
+    let now = spec::control(facts, &groups).filter(|_| spec::has_control(facts, &groups))?;
     (now != *was && groups.contains(was)).then(|| super::words::other_control(was, &now))
 }
 

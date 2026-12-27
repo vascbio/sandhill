@@ -367,7 +367,8 @@ fn result_prose(outcome: &Outcome) -> String {
             "{} {cw}, each counted once, by {by} and by {what}. {} rows: one test across them{}.",
             words::num(n),
             words::number_word_cap(ct.rows.len()),
-            if ct.three.as_deref() == Some("all") {
+            // R pairs three rows or more; two are compared by the one test.
+            if ct.rows.len() < 3 || ct.three.as_deref() == Some("all") {
                 ""
             } else {
                 ", then each pair"

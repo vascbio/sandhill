@@ -609,6 +609,22 @@ pub fn in_sentence(name: &str) -> String {
     }
 }
 
+/// What counts of three rows or more compare: only two rows are said one
+/// against the other, so no row of these is the control.
+pub fn compared(facts: &CountsFacts, rows: usize) -> Option<String> {
+    let name = &facts.rows_name;
+    // A name in capitals (KRAS) stays a row, as in the result's words.
+    let plural = if name.is_empty() || name.chars().nth(1).is_some_and(char::is_uppercase) {
+        "rows".to_string()
+    } else {
+        super::words::lower_plural(name)
+    };
+    (rows > 2).then(|| match facts.three.as_deref() {
+        Some("all") => format!("The {rows} {plural} together, by one test"),
+        _ => format!("Every pair of {plural}"),
+    })
+}
+
 /// Counts picked in New Table… or the layout cards.
 pub fn picked() -> CountsFacts {
     CountsFacts {

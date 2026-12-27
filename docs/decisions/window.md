@@ -2509,7 +2509,9 @@ test chosen from the design, a figure with its marks).
   is called the control; What we know and the notes name what is compared
   ("Every pair of groups"), and Change… marks the choice that is in use,
   picked pairs too. A table in which every place is compared with every
-  other has no column for Holm's adjustment, which it did not get. Empty
+  other has no column for Holm's adjustment, which it did not get. Counts
+  have a control only in two rows by two columns: of three rows or more
+  each pair is compared, or all of them by one test. Empty
   cells are counted in every kind of table before any page says that none
   is missing.
 - An adjustment is named, and its paper is listed, only where R used it

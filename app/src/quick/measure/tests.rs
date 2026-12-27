@@ -3330,6 +3330,35 @@ fn a_larger_table_says_its_small_box_and_each_pair() {
     );
 }
 
+/// R compares each pair of three rows or more; two rows have the one test.
+#[test]
+fn two_rows_of_counts_are_not_said_to_be_compared_in_pairs() {
+    use super::made_up as m;
+    let wide = "\tGrew\tStable\tShrank\nVehicle\t9\t5\t2\nEnza\t3\t6\t7\n";
+    let words = "30 organoid lines, each counted once, by stage and by whether they responded.";
+    for (text, says) in [
+        (
+            m::STAGES,
+            "Three rows: one test across them, then each pair.",
+        ),
+        (wide, "Two rows: one test across them."),
+    ] {
+        let shown = texts(p4_drawn(
+            text,
+            "tables/stages.tsv",
+            true,
+            Some(m::stages_reply()),
+        ));
+        let line = shown
+            .iter()
+            .find(|t| t.contains("rows: one test across them"));
+        assert!(line.is_some_and(|t| t.ends_with(says)), "{line:?}");
+        if text == m::STAGES {
+            has(&shown, &format!("{words} {says}"));
+        }
+    }
+}
+
 #[test]
 fn counts_of_cells_offer_a_table_of_each_samples_share() {
     let text = "\tKi67+ cells\tKi67− cells\nCtrl 1\t120\t380\nCtrl 2\t90\t410\nsiKD 1\t40\t460\nsiKD 2\t55\t445\n";

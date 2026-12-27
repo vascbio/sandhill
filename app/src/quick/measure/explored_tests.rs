@@ -591,6 +591,37 @@ fn no_group_is_named_the_control_where_none_is() {
     }
 }
 
+/// Counts of more than two rows and two columns have no control either: each
+/// pair of three rows is compared, and two rows by the one test.
+#[test]
+fn larger_counts_name_no_row_the_control() {
+    let wide = "\tGrew\tStable\tShrank\nVehicle\t9\t5\t2\nEnza\t3\t6\t7\n";
+    for (table, three, what) in [
+        (made_up::STAGES, None, Some("Every pair of stages")),
+        (
+            made_up::STAGES,
+            Some("all"),
+            Some("The 3 stages together, by one test"),
+        ),
+        (wide, None, None),
+    ] {
+        let (grid, mut facts) = made_up::answered(table, "stages");
+        facts.counts.as_mut().unwrap().three = three.map(String::from);
+        explored(grid, facts, |app| {
+            let shows = |app: &Headless, text: &str| app.screen().texts().contains(&text);
+            assert!(!shows(app, "Compare with"), "{what:?}");
+            assert_eq!(shows(app, "Compare"), what.is_some(), "{what:?}");
+            let Some(what) = what else { return };
+            assert!(shows(app, what), "{what}: {:?}", app.screen().texts());
+            app.press("text:Compare").unwrap();
+            assert!(shows(
+                app,
+                "Choose what is compared in Change…, beside the test."
+            ));
+        });
+    }
+}
+
 /// Another control picked in What we know of a table of counts is the row
 /// that R compares with, and the result shown is worked out again.
 #[test]

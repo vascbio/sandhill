@@ -539,10 +539,16 @@ pub fn needs_control(facts: &MeasureFacts) -> bool {
     compares && facts.xy.is_none() && facts.survival.is_none()
 }
 
+/// The same with the table's groups known: of counts, only two rows are said
+/// one against the other.
+pub fn has_control(facts: &MeasureFacts, groups: &[String]) -> bool {
+    needs_control(facts) && (facts.counts.is_none() || groups.len() <= 2)
+}
+
 /// The control that the person said, when the result needs one and the table
 /// has it no more, and the one that takes its place.
 pub fn control_gone(facts: &MeasureFacts, groups: &[String]) -> Option<(String, String)> {
-    if !needs_control(facts) {
+    if !has_control(facts, groups) {
         return None;
     }
     let said = match &facts.counts {
