@@ -256,8 +256,11 @@ fn a_geo_study_becomes_a_guided_analysis() {
     let project = documents.join("GSE159851 Blood-brain barrier alterations in human brain");
     let counts = project.join("data/GSE159851_raw_counts.tsv.gz");
     let sheet = project.join("data/GSE159851_samples.tsv");
+    let written = |sheet: &PathBuf| {
+        std::fs::read_to_string(sheet).is_ok_and(|text| text.contains("GSM4848464"))
+    };
     for _ in 0..600 {
-        if counts.exists() && sheet.exists() {
+        if counts.exists() && written(&sheet) {
             break;
         }
         std::thread::sleep(Duration::from_millis(100));
