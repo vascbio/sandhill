@@ -14,13 +14,14 @@ use sandhill_proto::{
     BLOT_DISPLAY_WARNING, BLOTS_BANDS, BLOTS_LANES, BLOTS_PICTURES, BLOTS_PROFILES,
     BLOTS_SAMPLE_GROUPS, BlotAside, BlotAsk, BlotBackground, BlotBand, BlotEdits, BlotFix,
     BlotLane, BlotLaneHolds, BlotMembrane, BlotPicture, BlotProfile, BlotRole, BlotTotal,
-    GuidedAnalysis, GuidedBlots, GuidedCheck, GuidedKind, GuidedLeftOut, GuidedOutcome,
-    GuidedStatus, GuidedStepId, ImageSample, ImageSampleUnit, ImageSamples, ImageTable,
+    GuidedAnalysis, GuidedBlots, GuidedCheck, GuidedInput, GuidedInputRole, GuidedKind,
+    GuidedLeftOut, GuidedOutcome, GuidedStatus, GuidedStepId, ImageSample, ImageSampleUnit,
+    ImageSamples, ImageTable,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{names, plan};
+use super::{names, plan, reread};
 use crate::quick::{bench_samples, guided};
 
 const DISPLAY: &str = ".sandhill/blots/display";
@@ -397,7 +398,7 @@ fn read_pictures(
 /// protein and role from the name, the membrane from the size and the
 /// blot's name, and the one exposure measured when a blot was imaged
 /// several times (the longest without a saturated pixel).
-fn apply(blots: &mut GuidedBlots) {
+pub(super) fn apply(blots: &mut GuidedBlots) {
     let mut keys: Vec<(u32, u32, String)> = Vec::new();
     for p in &mut blots.pictures {
         let (protein, role) = names::guess(&p.file);
@@ -1335,13 +1336,49 @@ fn write_sample_groups(project: &Path, blots: &mut GuidedBlots) -> Result<()> {
 
 // ---- The calls ---------------------------------------------------------------------
 
+/// The pictures read from `data/` again, and what was worked out from
+/// others put out of date.
 fn refresh(project: &Path, analysis: &mut GuidedAnalysis) -> Result<()> {
+    let another = files_now(project, &mut analysis.inputs);
     let (pictures, aside) = read_pictures(project, analysis)?;
+    remember_older(blots_mut(analysis));
+    let before = blots_mut(analysis).membranes.clone();
+    let again = reread::taken_in(analysis, pictures, aside, &another);
     let blots = blots_mut(analysis);
-    blots.pictures = pictures;
-    blots.aside = aside;
-    apply(blots);
+    for membrane in again {
+        let turn = blots.membranes.iter().find(|m| m.membrane == membrane);
+        let turn = turn.map_or(0.0, |m| m.turn);
+        let found = find_membrane_lanes(project, blots, membrane, None, None, turn);
+        blots.membranes.retain(|m| m.membrane != membrane);
+        // Continue on Your blots looks for them again, and says so when it
+        // can't find them.
+        blots.membranes.extend(found);
+        blots.membranes.sort_by_key(|m| m.membrane);
+    }
+    if blots.membranes != before {
+        blots.lane_checks = lane_checks(blots);
+        write_lanes(project, blots)?;
+        write_bands(project, blots)?;
+    }
     turned_displays(project, blots)
+}
+
+/// Each picture's file as it is now; those that are others than before.
+fn files_now(project: &Path, inputs: &mut [GuidedInput]) -> BTreeSet<String> {
+    let mut another = BTreeSet::new();
+    for input in inputs {
+        let file = project.join(&input.file);
+        // The reader says which it can't read.
+        if input.role == GuidedInputRole::BlotPicture
+            && let Ok(sha256) = guided::file_sha256(&file)
+            && sha256 != input.sha256
+        {
+            another.insert(input.file.clone());
+            input.sha256 = sha256;
+            input.bytes = fs::metadata(&file).ok().map(|m| m.len());
+        }
+    }
+    another
 }
 
 #[derive(Deserialize)]
@@ -1532,7 +1569,7 @@ pub(crate) fn add_pictures(project: &Path, expected: u64, folder: &Path) -> Resu
 /// the lanes are new (found again, or one added or taken away) the hand
 /// fixes go too, as each names a lane by its place. The bands asked for
 /// stay: their lane is only where the search starts.
-fn lanes_changed(blots: &mut GuidedBlots, membrane: u32, new_lanes: bool) {
+pub(super) fn lanes_changed(blots: &mut GuidedBlots, membrane: u32, new_lanes: bool) {
     let on: BTreeSet<String> = blots
         .pictures
         .iter()

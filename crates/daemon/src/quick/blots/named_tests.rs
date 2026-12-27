@@ -14,13 +14,13 @@ use crate::quick::guided;
 const SAMPLES: [&str; 6] = ["Veh_1", "R1881_1", "Enza_1", "Veh_2", "R1881_2", "Enza_2"];
 
 /// Two membranes of three lanes, PSA and a stain-free total on each.
-struct Bench {
+pub(super) struct Bench {
     _dir: tempfile::TempDir,
-    project: PathBuf,
+    pub(super) project: PathBuf,
 }
 
 impl Bench {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("blots");
         let (mut pictures, mut membranes) = (Vec::new(), Vec::new());
@@ -76,11 +76,11 @@ impl Bench {
         bench
     }
 
-    fn analysis(&self) -> GuidedAnalysis {
+    pub(super) fn analysis(&self) -> GuidedAnalysis {
         read_analysis(&self.project).unwrap()
     }
 
-    fn blots(&self) -> GuidedBlots {
+    pub(super) fn blots(&self) -> GuidedBlots {
         *self.analysis().blots.unwrap()
     }
 
@@ -106,7 +106,7 @@ impl Bench {
         .unwrap();
     }
 
-    fn samples(&self, answer: impl Fn(&mut ImageSample)) {
+    pub(super) fn samples(&self, answer: impl Fn(&mut ImageSample)) {
         let blots = self.blots();
         let mut samples = blots.samples;
         samples.rows.iter_mut().for_each(answer);

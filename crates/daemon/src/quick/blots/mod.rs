@@ -14,6 +14,7 @@ mod normalise;
 mod plan;
 mod record;
 pub(crate) mod report;
+mod reread;
 #[cfg(test)]
 mod tests;
 
