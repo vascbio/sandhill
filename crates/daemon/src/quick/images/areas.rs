@@ -235,6 +235,23 @@ fn what_is_measured(markers: &[ImageAreaMarker]) -> &'static str {
     }
 }
 
+/// What the areas are a share of, as `areas.py` takes it.
+fn tissue_methods(settings: &ImageAreaSettings, channels: &[ImageMarker]) -> String {
+    if settings.whole_field {
+        return "the whole field except exclusions".into();
+    }
+    let used: Vec<&str> = channels
+        .iter()
+        .filter(|c| c.use_as != ImageChannelUse::NotUsed)
+        .map(|c| c.marker.trim())
+        .collect();
+    format!(
+        "tissue, taken in each field as the pixels where at least one channel in use ({}) was above its background after Gaussian smoothing (σ {} µm): the channel's 10th percentile plus 3% of the way from it to the 99th. Exclusions and pixels dark in every channel were left out: tears, open vessel lumens and tissue with no signal between the cells",
+        used.join(", "),
+        settings.smoothing_um
+    )
+}
+
 /// How vessels were found and measured: nothing when none were asked for.
 fn vessel_methods(settings: &ImageAreaSettings, markers: &[ImageAreaMarker]) -> String {
     if !markers.iter().any(|marker| marker.vessels) {
@@ -566,6 +583,7 @@ pub(super) fn measure(
             &output.path().join(format!("{key}.csv"))
         )?);
     }
+    let tissue = tissue_methods(&request.settings, &imaging(&analysis).channel_map);
     let _guard = record_lock(project)?;
     revision(&read(project)?, expected)?;
     let step = &mut analysis.steps[STEP];
@@ -592,12 +610,7 @@ pub(super) fn measure(
         .filter_map(|key| saved[format!("{key}_table")].as_str().map(str::to_owned))
         .collect();
     step.methods = Some(format!(
-        "Areas were measured on {}. Each marker used one line for the experiment ({}). Group names were {} while setting the lines. Positive pixels used Gaussian smoothing (σ {} µm) and dropped pieces under {} µm².{} Regions were measured separately in source coordinates. Overlapping regions were kept separate from whole-field sample pooling.",
-        if request.settings.whole_field {
-            "the whole field except exclusions"
-        } else {
-            "tissue estimated from nuclei and overall signal, with holes and exclusions removed"
-        },
+        "Areas were measured on {tissue}. Each marker used one line for the experiment ({}). Group names were {} while setting the lines. Positive pixels used Gaussian smoothing (σ {} µm) and dropped pieces under {} µm².{} Regions were measured separately in source coordinates. Overlapping regions were kept separate from whole-field sample pooling.",
         request
             .thresholds
             .iter()
@@ -774,5 +787,41 @@ mod tests {
             assert!(pooled.contains("Area shares"), "{pooled}");
         }
         assert_eq!(pooling_methods(&[]), "", "cells alone");
+    }
+
+    /// The methods say how `areas.py` takes the tissue, with the channels
+    /// and the smoothing it used (Juanjose, 2026-12-27).
+    #[test]
+    fn the_methods_say_what_was_taken_as_tissue() {
+        let channel = |marker: &str, use_as| ImageMarker {
+            marker: marker.into(),
+            use_as,
+            colour: None,
+            source_channels: Default::default(),
+        };
+        let mut channels = [
+            channel("DAPI", ImageChannelUse::Nuclei),
+            channel("CD31", ImageChannelUse::Marker),
+            channel("aSMA", ImageChannelUse::NotUsed),
+        ];
+        let mut settings = ImageAreaSettings::default();
+        let said = tissue_methods(&settings, &channels);
+        assert!(said.contains("in use (DAPI, CD31) was"), "{said}");
+        assert!(said.contains("(σ 1 µm)"), "{said}");
+        assert!(
+            said.contains("10th percentile plus 3% of the way"),
+            "{said}"
+        );
+        let program = include_str!("../../../assets/quick/images/areas.py");
+        assert!(program.contains("np.quantile(values, [.1, .99])"));
+        assert!(program.contains("lo + .03*(hi-lo)"));
+        channels[0].use_as = ImageChannelUse::NotUsed;
+        settings.smoothing_um = 2.5;
+        let said = tissue_methods(&settings, &channels);
+        assert!(said.contains("in use (CD31) was"), "{said}");
+        assert!(said.contains("(σ 2.5 µm)"), "{said}");
+        settings.whole_field = true;
+        let said = tissue_methods(&settings, &channels);
+        assert_eq!(said, "the whole field except exclusions");
     }
 }

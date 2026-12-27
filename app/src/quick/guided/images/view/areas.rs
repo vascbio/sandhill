@@ -358,7 +358,7 @@ fn start(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
     checks = checks.child(ok_line(if s.whole_field {
         "Tissue: the whole field, less what is excluded.".to_string()
     } else {
-        words::tissue_found(measured, nuclei)
+        words::tissue_found(measured, nuclei, s)
     }));
     checks = checks.child(ok_line(format!(
         "Taken out: {} and {}, as Image quality{} recorded.",

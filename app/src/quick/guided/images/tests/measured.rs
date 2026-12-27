@@ -147,8 +147,8 @@ type Place = (
 
 const WALLS: &str = "Whether the edge follows the vessel walls in a field of each group, not the background between them. The image view shows it on every field.";
 const SIGNAL: &str = "Whether the edge follows the signal in a field of each group, with no background let in and no weak parts lost. The image view shows it on every field.";
-const TISSUE_VESSELS: &str = "Tissue: where there are nuclei or any channel is above its background, smoothed by 10 µm. Holes over 1,000 µm², such as tears, are not tissue; a vessel’s lumen is.";
-const TISSUE: &str = "Tissue: where there are nuclei or any channel is above its background, smoothed by 10 µm. Holes over 1,000 µm², such as tears, are not tissue.";
+const TISSUE_VESSELS: &str = "Tissue: where there are nuclei or any channel in use is above its background, after 1 µm of smoothing. Places dark in every channel are left out: tears, a vessel’s open lumen and tissue with no signal between the cells.";
+const TISSUE: &str = "Tissue: where there are nuclei or any channel in use is above its background, after 1 µm of smoothing. Places dark in every channel are left out: tears and tissue with no signal between the cells.";
 const BRIGHT_CELLS: &str = "At least 1% of a sample's bright objects shine in every marker channel. Review the examples. Leaving them out takes effect once cells are found.";
 const BRIGHT: &str =
     "At least 1% of a sample's bright objects shine in every marker channel. Review the examples.";
@@ -491,13 +491,16 @@ fn a_step_with_nothing_chosen_is_explained_whole() {
     assert!(words::settings_by_group_note(cells).contains("its positive cells carry the warning"));
 }
 
-/// The tissue is found on nuclei only where a channel is one.
+/// The tissue is found on nuclei only where a channel is one, and with the
+/// smoothing that is set.
 #[test]
 fn the_tissue_names_nuclei_only_with_a_nuclei_channel() {
     let (mut i, a) = record(false, false);
     i.channel_map[0].use_as = ImageChannelUse::NotUsed;
-    let texts = draw_with(i, a, GuidedStepId::PositiveAreas, |_| {});
-    let want = "Tissue: where any channel is above its background, smoothed by 10 µm. Holes over 1,000 µm², such as tears, are not tissue.";
+    let texts = draw_with(i, a, GuidedStepId::PositiveAreas, |g| {
+        g.areas.settings.smoothing_um = 2.5;
+    });
+    let want = "Tissue: where any channel in use is above its background, after 2.5 µm of smoothing. Places dark in every channel are left out: tears and tissue with no signal between the cells.";
     assert!(texts.iter().any(|t| t == want), "{texts:?}");
     assert!(!texts.iter().any(|t| t.contains("nuclei")), "{texts:?}");
 }

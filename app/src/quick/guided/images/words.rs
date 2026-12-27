@@ -150,14 +150,19 @@ pub fn areas_explained(m: Measured) -> String {
 }
 
 /// How the tissue is found, where it isn't the whole field.
-pub fn tissue_found(m: Measured, nuclei: bool) -> String {
+pub fn tissue_found(
+    m: Measured,
+    nuclei: bool,
+    settings: &sandhill_proto::ImageAreaSettings,
+) -> String {
     format!(
-        "Tissue: where {}any channel is above its background, smoothed by 10 µm. Holes over 1,000 µm², such as tears, are not tissue{}.",
+        "Tissue: where {}any channel in use is above its background, after {} µm of smoothing. Places dark in every channel are left out: tears{} tissue with no signal between the cells.",
         if nuclei { "there are nuclei or " } else { "" },
+        number(settings.smoothing_um, 1),
         if m.only_areas() {
-            ""
+            " and"
         } else {
-            "; a vessel’s lumen is"
+            ", a vessel’s open lumen and"
         }
     )
 }
