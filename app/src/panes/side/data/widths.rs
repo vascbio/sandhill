@@ -335,6 +335,8 @@ mod tests {
         let mut config = EngineConfig::new(nsh_testing::windowed_root::<Pane>());
         config.environment.os = Os::MacOs;
         config.viewport = size(px(1700.0), px(500.0));
+        // Two clicks are a double one by this clock, however slow the Mac.
+        config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
         config
     }
 

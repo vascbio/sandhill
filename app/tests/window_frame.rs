@@ -715,7 +715,8 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     // A double-click on a pane's top row fills the window below the title
     // bar with the pane; again, and the others come back (Juanjose after
     // stage 2, question 363). Presses on one view count as one double
-    // click within half a second, so pairs are set apart.
+    // click within half a second, so pairs are set apart; the second of a
+    // pair says that it is one, however long the first took on a slow Mac.
     let apart = || std::thread::sleep(Duration::from_millis(600));
     let width_is = |id: &'static str, w: f32| {
         move |s: &nsh_testing::Screen| {
@@ -730,7 +731,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     let row = bounds(&app, "id:left-tabs");
     let spot = point(px(3.0), px(row.size.height.0 / 2.0));
     app.press_at("id:left-tabs", spot).unwrap();
-    app.press_at("id:left-tabs", spot).unwrap();
+    support::second_click(&mut app, "id:left-tabs");
     app.wait_until(
         "the left column fills the window",
         long,
@@ -751,14 +752,14 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     no_divider(&app);
     apart();
     app.press_at("id:left-tabs", spot).unwrap();
-    app.press_at("id:left-tabs", spot).unwrap();
+    support::second_click(&mut app, "id:left-tabs");
     app.wait_for_within("id:right-tabs", long).unwrap();
     assert_eq!(bounds(&app, "id:left-column").size.width.0, left_before);
     mac_against_the_line(&app);
     // An icon tab pressed twice is picked and fills the window; Escape
     // brings the others back.
     app.press("id:tab-viewer").unwrap();
-    app.press("id:tab-viewer").unwrap();
+    support::second_click(&mut app, "id:tab-viewer");
     app.wait_until(
         "the Viewer fills the window",
         long,
@@ -785,7 +786,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     let bar = bounds(&app, "id:jump-bar");
     let spot = point(px(bar.size.width.0 / 2.0), px(bar.size.height.0 / 2.0));
     app.press_at("id:jump-bar", spot).unwrap();
-    app.press_at("id:jump-bar", spot).unwrap();
+    support::second_click(&mut app, "id:jump-bar");
     app.wait_until(
         "the editor fills the window",
         long,
@@ -808,7 +809,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     let head = bounds(&app, "id:console-head");
     let spot = point(px(head.size.width.0 / 2.0), px(head.size.height.0 / 2.0));
     app.press_at("id:console-head", spot).unwrap();
-    app.press_at("id:console-head", spot).unwrap();
+    support::second_click(&mut app, "id:console-head");
     app.wait_until("the Console fills the window", long, |s| {
         s.layout("id:console-panel")
             .ok()

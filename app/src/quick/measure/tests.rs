@@ -3307,10 +3307,12 @@ fn a_press_on_a_cell_in_view_never_scrolls() {
 }
 
 /// The table stays where it is, so a second press finds the same cell: it
-/// keeps the keyboard, and two quick ones open its text.
+/// keeps the keyboard, and two quick ones, by the test's clock, open its
+/// text.
 #[test]
 fn a_cell_pressed_again_still_takes_the_keys() {
-    in_the_middle(false, |app| {
+    let clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+    in_the_middle_by(clock, false, |app| {
         let shown = whole(app);
         let pos = shown[shown.len() / 2];
         let cell = format!("id:measure-cell-{}-{}", pos.row, pos.col);
