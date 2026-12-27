@@ -49,6 +49,7 @@ mod h5ad;
 mod help;
 mod idle_agents;
 mod imaging;
+mod imaging_names;
 mod input;
 mod install;
 mod irkernel;

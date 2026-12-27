@@ -37,7 +37,7 @@ fn without(table: &str, spec: &CompareSpec) -> String {
 }
 
 /// Each expression's value in plain R.
-fn plain_r(rscript: &Path, folder: &Path, asked: &[&str]) -> Vec<f64> {
+pub fn plain_r(rscript: &Path, folder: &Path, asked: &[&str]) -> Vec<f64> {
     let mut script = String::from("out <- c(\n");
     script += &asked.join(",\n");
     script += ")\nwriteLines(sprintf(\"%.17g\", unname(out)), \"plain.txt\")\n";

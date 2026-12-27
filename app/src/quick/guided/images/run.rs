@@ -100,6 +100,10 @@ impl Workbench {
                 g.settings_confirmed = None;
                 g.exclude_autofluorescence = None;
             }
+            if let Some(before) = g.imaging.as_ref().filter(|_| changed) {
+                let then = before.bench_samples();
+                g.cells.follow_groups(&then, &imaging);
+            }
             g.imaging = Some(imaging);
             if landed {
                 g.read_landed();

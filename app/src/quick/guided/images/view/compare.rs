@@ -14,6 +14,7 @@
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
+use sandhill_proto::bench_samples::{GroupNow, group_now};
 use sandhill_proto::{
     GuidedCheck, GuidedOutcome, GuidedStepId, ImageGroupTest, ImageMeasureAdjustment, with_article,
 };
@@ -109,34 +110,64 @@ pub fn caution_short(w: &str) -> String {
     }
 }
 
-/// The samples kept, and the groups they make.
+/// How many samples are kept, and the groups they make.
 fn groups(page: &Page) -> (usize, Vec<String>) {
-    let s = &page.imaging.samples;
-    let kept: Vec<_> = s.rows.iter().filter(|r| r.keep).collect();
-    let mut names: Vec<String> = s
-        .group_factor
-        .as_ref()
-        .map(|g| {
-            kept.iter()
-                .filter_map(|r| r.factors.get(g).cloned())
-                .collect()
-        })
-        .unwrap_or_default();
-    names.sort();
-    names.dedup();
-    (kept.len(), names)
+    let kept = page.imaging.samples.rows.iter().filter(|r| r.keep);
+    (kept.count(), facts::group_names(page.imaging))
 }
 
-/// The group Dunnett's test compares the others with: `compare.R` takes
-/// the group of the first sample it is given, in the samples' order (the
-/// app names no other).
+/// The group Dunnett's test compares the others with, which `compare.R`
+/// takes: the first in Your samples (the app names no other).
 fn control_group(page: &Page) -> Option<String> {
-    let s = &page.imaging.samples;
-    let g = s.group_factor.as_ref()?;
-    s.rows
-        .iter()
-        .filter(|r| r.keep && r.usable_fields > 0)
-        .find_map(|r| r.factors.get(g).cloned())
+    page.imaging.groups().first().map(|g| (*g).to_owned())
+}
+
+/// The control is another group than the one the last comparison was with,
+/// not the same one under a new name.
+fn another_control(page: &Page) -> Option<String> {
+    let last = facts::compare(page.analysis).control?;
+    let now = control_group(page)?;
+    let samples = page.imaging.bench_samples();
+    let same = match group_now(&page.imaging.compared, &samples, &last) {
+        GroupNow::Renamed(name) => name == now,
+        _ => last == now,
+    };
+    (!same).then(|| {
+        format!(
+            "The control group is {now} now, the first in Your samples. The last comparison was with {last}."
+        )
+    })
+}
+
+/// The pairs picked in Change… that can't be compared: one of their groups
+/// has no samples now, or its samples went to several groups.
+fn pairs_gone(page: &Page) -> Option<String> {
+    let engine = &page.g.cells.engine;
+    let there = engine.pairs_there(page.imaging);
+    if engine.compare != sandhill_proto::CompareWith::Pairs || there.len() == engine.pairs.len() {
+        return None;
+    }
+    let groups = page.imaging.groups();
+    let gone = engine.pairs.iter().filter(|pair| !there.contains(pair));
+    let missing: std::collections::BTreeSet<&str> = gone
+        .clone()
+        .flatten()
+        .map(String::as_str)
+        .filter(|group| !groups.contains(group))
+        .collect();
+    let pairs: Vec<String> = gone.map(|[a, b]| format!("{b} with {a}")).collect();
+    let pairs: Vec<&str> = pairs.iter().map(String::as_str).collect();
+    let mut said = format!(
+        "{}, picked in Change…, can’t be compared: no sample is in {} now.",
+        words::and_list(&pairs),
+        missing.into_iter().collect::<Vec<_>>().join(" or ")
+    );
+    if there.is_empty()
+        && let Some(control) = control_group(page)
+    {
+        said.push_str(&format!(" Each group is compared with {control}."));
+    }
+    Some(said)
 }
 
 /// "Dunnett’s test of each group against Vehicle".
@@ -291,6 +322,12 @@ pub fn compare_body(page: &Page, a: &Actions, history: Option<View>) -> View {
             .max_w(px(WIDE))
             .test_id("compare-sentence"),
     );
+    for (said, id) in [
+        (another_control(page), "compare-another-control"),
+        (pairs_gone(page), "compare-pairs-gone"),
+    ] {
+        body = body.children(said.map(|said| mark_line(Mark::Warn, said, true).test_id(id)));
+    }
     if let Some(Ok(plan)) = &c.plan {
         let options = region_options(page, plan);
         let (pairs, _) =
@@ -608,6 +645,8 @@ fn design(page: &Page) -> (Vec<(String, usize, u32)>, usize) {
             None => out.push((name.clone(), 1, r.usable_fields)),
         }
     }
+    let groups = page.imaging.groups();
+    out.sort_by_key(|(name, _, _)| groups.iter().position(|g| g == name));
     (out, blocks.len())
 }
 
@@ -1059,7 +1098,7 @@ fn results(
         .map(|t| t.label.as_str())
         .collect::<std::collections::BTreeSet<_>>()
         .len();
-    let what = match page.g.cells.engine.compare {
+    let what = match page.g.cells.engine.as_run(page.imaging).compare {
         sandhill_proto::CompareWith::EveryPair => "Every pair of groups".to_string(),
         sandhill_proto::CompareWith::Pairs => "The chosen pairs".to_string(),
         sandhill_proto::CompareWith::Control => format!(
@@ -1263,7 +1302,7 @@ fn results(
         // The Guide's own choices from Change… and Options…, so Explore
         // opens with the same test and figure (every field, the mixed
         // model, needs the fields and stays in the Guide).
-        let engine = page.g.cells.engine.clone();
+        let engine = page.g.cells.engine.as_run(page.imaging);
         let figure = page.g.cells.figure.clone();
         let unit = match page.imaging.samples.unit {
             Some(sandhill_proto::ImageSampleUnit::Person) => "person",
@@ -1287,9 +1326,7 @@ fn results(
                 "Per {unit}, its fields pooled"
             )));
             facts.compare = engine.compare;
-            if engine.compare == sandhill_proto::CompareWith::Pairs {
-                facts.pairs = engine.pairs.clone();
-            }
+            facts.pairs = engine.pairs.clone();
             facts.test = engine.test;
             facts.correction = engine.correction.clone();
             facts.compare_as = engine.compare_as;

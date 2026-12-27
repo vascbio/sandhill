@@ -15,8 +15,8 @@ use sandhill_proto::{
     BLOTS_SAMPLE_GROUPS, BlotAside, BlotAsk, BlotBackground, BlotBand, BlotEdits, BlotFix,
     BlotLane, BlotLaneHolds, BlotMembrane, BlotPicture, BlotProfile, BlotRole, BlotTotal,
     GuidedAnalysis, GuidedBlots, GuidedCheck, GuidedInput, GuidedInputRole, GuidedKind,
-    GuidedLeftOut, GuidedOutcome, GuidedStatus, GuidedStepId, ImageSample, ImageSampleUnit,
-    ImageSamples, ImageTable,
+    GuidedOutcome, GuidedStatus, GuidedStepId, ImageSample, ImageSampleUnit, ImageSamples,
+    ImageTable,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -1255,7 +1255,7 @@ fn update_samples(blots: &mut GuidedBlots) {
     // as they are now.
     let fresh = blots.saved_samples.is_empty();
     let said = &blots.saved_samples;
-    let (mut rows, notes) = bench_samples::rows(said, &now, guess, bench_samples::LANES);
+    let (mut rows, notes) = bench_samples::rows(said, &now, guess, "group", bench_samples::LANES);
     for row in &mut rows {
         row.fields = lanes.get(&row.sample).copied().unwrap_or(0);
         row.usable_fields = row.fields;
@@ -1931,16 +1931,7 @@ fn settle_samples(project: &Path, analysis: &mut GuidedAnalysis, at: usize) -> R
         .filter(|r| r.keep)
         .filter_map(|r| r.factors.get("experiment"))
         .collect();
-    let left_out: Vec<GuidedLeftOut> = blots
-        .samples
-        .rows
-        .iter()
-        .filter(|r| !r.keep)
-        .map(|r| GuidedLeftOut {
-            sample: r.sample.clone(),
-            reason: "Left out in Your samples.".into(),
-        })
-        .collect();
+    let left_out = bench_samples::left_out(&blots.samples);
     let mut sentence = format!(
         "{} {}",
         groups.len(),

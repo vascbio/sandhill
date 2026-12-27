@@ -1191,7 +1191,7 @@ fn update_samples(qpcr: &mut GuidedQpcr) {
     // are now (a swap changes every one of them).
     let fresh = qpcr.samples.unit.is_none();
     let said = &qpcr.saved_samples;
-    let (mut rows, notes) = bench_samples::rows(said, &now, guess, bench_samples::WELLS);
+    let (mut rows, notes) = bench_samples::rows(said, &now, guess, "group", bench_samples::WELLS);
     for row in &mut rows {
         (row.fields, row.usable_fields) = counts.get(&row.sample).copied().unwrap_or_default();
     }
@@ -1724,19 +1724,7 @@ pub(crate) fn save_samples(
         "{kept} {}",
         if kept == 1 { "sample" } else { "samples" }
     ));
-    step.left_out = analysis
-        .qpcr
-        .as_ref()
-        .expect("read")
-        .samples
-        .rows
-        .iter()
-        .filter(|r| !r.keep)
-        .map(|r| GuidedLeftOut {
-            sample: r.sample.clone(),
-            reason: "Left out in Your samples.".into(),
-        })
-        .collect();
+    step.left_out = bench_samples::left_out(&analysis.qpcr.as_ref().expect("read").samples);
     let step = &mut analysis.steps[at];
     step.status = if warned {
         GuidedStatus::Warning

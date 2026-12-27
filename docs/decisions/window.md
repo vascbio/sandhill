@@ -2275,6 +2275,27 @@ Q1060; R starts once Replicates and blanks is done).
   use, its typed efficiency and a reference gene's tick stay with its wells
   too. An older analysis whose left-out sample has lost its name says so in
   Your samples (2026-12-26, after Q1844).
+- Immunofluorescence keeps the same rules, with each sample's images in the
+  place of its wells: ticks, groups, roles and the reason why an image was
+  left out stay with the images, whatever they are named and however often
+  they are read again. Its control is still the first group in Your samples:
+  a row keeps its place when its name changes or it is left out, so another
+  group is the control only when none of the first one's samples is
+  compared any more. Compare groups then says which group is the control now
+  and which the last comparison was with. Pairs picked and the figure's
+  colours and names go with their groups to new names; a pair whose group is
+  gone is left out of the test and the page says so (2026-12-26).
+- Read Again in the three Guides looks at the files' contents. When nothing
+  changed, nothing goes out of date. When something did, the results after it
+  are out of date and one line on their pages says what changed: which wells,
+  which pictures or which images. What was said by hand stays with the
+  samples, membranes and images that are still there, and one that can't be
+  read for a while has it back when it can (2026-12-26).
+- In Western blot what is chosen for a protein (what it is divided by, its
+  place in the figure) belongs to its place on the membrane and stays when
+  its name changes. Names typed for the lanes of a confirmed membrane are
+  saved on leaving Lanes, and what was worked out from the older ones goes
+  out of date (2026-12-26).
 - Western blot's Normalise table is as wide as its words: every sample and
   group name is whole on one line, and what doesn't fit is reached by
   scrolling the table sideways, as in the other Guides' wide tables. A line

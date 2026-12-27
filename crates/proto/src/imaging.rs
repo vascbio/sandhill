@@ -745,6 +745,29 @@ pub struct GuidedImaging {
     pub ranges: Vec<ImageRange>,
     pub table: Option<ImageTable>,
     pub quality: Option<ImageQuality>,
+    /// Your samples as last saved, with the images that held each: what
+    /// was said of a sample is read back by these, whatever it is called.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub saved_samples: Vec<crate::bench_samples::BenchSample>,
+    /// The samples Compare groups last compared: what its chosen pairs and
+    /// its figures' names and colours are of.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub compared: Vec<crate::bench_samples::BenchSample>,
+    /// What was said of images that couldn't be read the last time, for
+    /// when they are there again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub away: Vec<ImageSaid>,
+}
+
+/// What a person said of a field in Your images and Image quality, by
+/// where it is ([`crate::bench_samples::image_places`]).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ImageSaid {
+    pub images: std::collections::BTreeSet<String>,
+    pub sample: String,
+    pub role: ImageRole,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exclusion: Option<String>,
 }
 
 pub const IMAGE_FIELDS: &str = "results/images/fields.tsv";

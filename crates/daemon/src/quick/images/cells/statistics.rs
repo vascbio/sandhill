@@ -419,7 +419,7 @@ fn design(state: &GuidedImaging, comparison: &mut ImageComparison) -> Result<Vec
             .cloned()
             .unwrap_or_default()
     };
-    let rows = rows.map(|r| {
+    let mut rows = rows.map(|r| {
         let group = if group_factor.is_some() {
             factor(r, group_factor)
         } else { "All samples".into() };
@@ -433,6 +433,18 @@ fn design(state: &GuidedImaging, comparison: &mut ImageComparison) -> Result<Vec
                 .all(|r| r["group"].as_str().is_some_and(|g| !g.trim().is_empty())),
         "Set a group for every sample in use."
     );
+    // `compare.R` takes the groups in the samples' order, and the first as
+    // the control: a sample left out gives its group's place to no other.
+    let order = state.groups();
+    let mut sent: Vec<&str> = Vec::new();
+    for group in rows.iter().filter_map(|row| row["group"].as_str()) {
+        if !sent.contains(&group) {
+            sent.push(group);
+        }
+    }
+    if sent != order {
+        rows.sort_by_key(|row| order.iter().position(|g| Some(*g) == row["group"].as_str()));
+    }
     let groups: BTreeSet<_> = rows
         .iter()
         .filter_map(|row| row["group"].as_str())
@@ -812,6 +824,7 @@ pub(in super::super) fn compare(
     result["bleed_through"] = pairs;
     result["selected_measures"] = json!(measures);
     result["comparison"] = json!(comparison);
+    result["control"] = json!(control);
     result["samples_table"] = json!(relative(project, &output.path().join("samples.csv"))?);
     result["comparisons_table"] = json!(relative(project, &output.path().join("comparisons.csv"))?);
     // Explore This Table's samples (Q1150), beside the Guide's tables.
@@ -943,6 +956,8 @@ pub(in super::super) fn compare(
     step.methods = Some(format!(
         "One sample represented {unit}.{cell_pooling} {test} {adjustment} Samples below {floors} were flagged and retained whenever a value was available.{positive_floor} Area shares and vessel density pooled pixel areas across fields. Vessel sizes and ring coverage used medians over vessels. Named regions were compared within samples as pairs, or between groups when each group had the region. SuperPlots show fields and samples with the group means and their 95% confidence intervals, a bracket for each comparison. {versions}."
     ));
+    let state = super::super::analysis::imaging_mut(&mut analysis);
+    state.compared = state.bench_samples();
     invalidate(&mut analysis, REPORT);
     advance(project, analysis)?;
     let _ = output.keep();

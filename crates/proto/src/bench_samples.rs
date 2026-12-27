@@ -1,9 +1,10 @@
-//! What a person said of the samples of an RT-qPCR or a Western blot, and
-//! what follows it through a new name (Juanjose, 2026-12-26).
+//! What a person said of the samples of an RT-qPCR, a Western blot or an
+//! immunofluorescence analysis, and what follows it through a new name
+//! (Juanjose, 2026-12-26).
 //!
 //! A sample's name is typed, corrected and typed again. Its tick, its group
 //! and the choices made for a group belong to the sample itself: to the
-//! wells or the lanes that hold it. So each answer is kept with the places
+//! wells, lanes or images that hold it. So each answer is kept with the places
 //! its samples were in ([`BenchSample`]), and read back by these. It is
 //! always read from the answer as it was given, never from what a change
 //! before left of it, so a name emptied, doubled or typed letter by letter
@@ -14,7 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BlotLaneHolds, GuidedBlots, GuidedQpcr, ImageComparison, ImageSamples, QpcrRole, QuickColours,
+    BlotLaneHolds, GuidedBlots, GuidedImaging, GuidedQpcr, ImageComparison, ImageField, ImageRole,
+    ImageSamples, QpcrRole, QuickColours,
 };
 
 /// A lane as it was on its membrane's pictures.
@@ -60,13 +62,23 @@ pub struct BenchSample {
     /// Western blot: its lanes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lanes: Vec<BenchLane>,
+    /// Immunofluorescence: the images its fields are in ([`image_places`]).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub images: BTreeSet<String>,
 }
 
 impl BenchSample {
     /// Whether it is in none of the places a sample can be in.
     pub fn nowhere(&self) -> bool {
-        self.wells.is_empty() && self.lanes.is_empty()
+        self.wells.is_empty() && self.lanes.is_empty() && self.images.is_empty()
     }
+}
+
+/// Where a field is, whatever number it was read with: each file and the
+/// image in it. Several files when its channels are kept apart.
+pub fn image_places(field: &ImageField) -> BTreeSet<String> {
+    let planes = field.planes.iter();
+    planes.map(|p| format!("{}#{}", p.file, p.series)).collect()
 }
 
 /// Which of `then` was in each of the places `now` is in, each once.
@@ -92,6 +104,11 @@ pub fn before<'a>(then: &'a [BenchSample], now: &BenchSample) -> Vec<&'a BenchSa
             found.insert(i);
         }
     }
+    for (i, old) in then.iter().enumerate() {
+        if !old.images.is_disjoint(&now.images) {
+            found.insert(i);
+        }
+    }
     found.into_iter().map(|i| &then[i]).collect()
 }
 
@@ -111,6 +128,7 @@ pub fn remembered(then: &[BenchSample], now: Vec<BenchSample>) -> Vec<BenchSampl
             }
             rest.lanes
                 .retain(|l| sample.lanes.iter().all(|s| s.shared(l) <= 0.5));
+            rest.images.retain(|i| !sample.images.contains(i));
         }
         rest.wells.retain(|_, wells| !wells.is_empty());
         if !rest.nowhere() {
@@ -172,8 +190,9 @@ pub fn group_now(then: &[BenchSample], now: &[BenchSample], group: &str) -> Grou
     }
 }
 
-/// A comparison chosen of `then`, with its groups by their names now. One
-/// that is gone keeps the name it had, which no group answers to.
+/// A comparison chosen of `then`, with its groups by their names now, in
+/// its figure's options too. One that is gone keeps the name it had, which
+/// no group answers to.
 pub fn comparison_now(
     then: &[BenchSample],
     now: &[BenchSample],
@@ -186,6 +205,16 @@ pub fn comparison_now(
     };
     chosen.reference.iter_mut().for_each(follow);
     chosen.pairs.iter_mut().flatten().for_each(follow);
+    if let Some(figure) = &mut chosen.figure {
+        for of_group in [&mut figure.names, &mut figure.colours] {
+            let named = std::mem::take(of_group).into_iter();
+            let named = named.map(|(group, value)| (new_name(then, now, &group), group, value));
+            // A new name takes the place of what an older group left by it.
+            let (moved, stay): (Vec<_>, Vec<_>) = named.partition(|(to, ..)| to.is_some());
+            of_group.extend(stay.into_iter().map(|(_, group, value)| (group, value)));
+            of_group.extend(moved.into_iter().filter_map(|(to, _, v)| Some((to?, v))));
+        }
+    }
     chosen
 }
 
@@ -296,6 +325,47 @@ impl GuidedQpcr {
         plates
             .filter(|(_, wells): &(_, BTreeSet<_>)| !wells.is_empty())
             .collect()
+    }
+}
+
+impl GuidedImaging {
+    /// Your samples as they are, with the images that hold each.
+    pub fn bench_samples(&self) -> Vec<BenchSample> {
+        placed(&self.samples, |sample| {
+            sample.images = self.images_of(&sample.sample);
+        })
+    }
+
+    /// The images of this sample's fields, those left out too.
+    pub fn images_of(&self, sample: &str) -> BTreeSet<String> {
+        let fields = self.fields.iter();
+        let mine = fields.filter(|f| f.role == ImageRole::Sample && f.sample == sample);
+        mine.flat_map(image_places).collect()
+    }
+
+    /// The groups that can be compared, in the order of Your samples: the
+    /// first is the control (Juanjose, 2026-12-23). A row that is left out
+    /// keeps its place, so another group is first only when none of the
+    /// first one's samples is left.
+    pub fn groups(&self) -> Vec<&str> {
+        let Some(factor) = &self.samples.group_factor else {
+            return Vec::new();
+        };
+        let group = |row: &'_ crate::ImageSample| row.factors.get(factor).cloned();
+        let used = self.samples.rows.iter();
+        let used = used.filter(|row| row.keep && row.usable_fields > 0);
+        let used: BTreeSet<String> = used.filter_map(group).collect();
+        let mut groups: Vec<&str> = Vec::new();
+        for row in &self.samples.rows {
+            if let Some(group) = row.factors.get(factor)
+                && used.contains(group)
+                && !group.trim().is_empty()
+                && !groups.contains(&group.as_str())
+            {
+                groups.push(group);
+            }
+        }
+        groups
     }
 }
 

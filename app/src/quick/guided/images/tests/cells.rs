@@ -1138,11 +1138,7 @@ fn change_sets_the_adjustment_and_says_so() {
     assert_eq!(plan().defaults.min_cells, 100);
 }
 
-/// Three groups on the engine (phase 2, question 1078): Dunnett's against
-/// the first group in the samples' order, or every pair as Tukey's; the
-/// rank test is Kruskal–Wallis then Dunn's; the mixed model is nlme's.
-#[test]
-fn three_groups_say_dunnett_and_offer_kruskal_and_every_pair() {
+fn three_groups() -> GuidedImaging {
     let mut i = imaging();
     i.samples = sandhill_proto::ImageSamples {
         unit: Some(sandhill_proto::ImageSampleUnit::Person),
@@ -1166,6 +1162,15 @@ fn three_groups_say_dunnett_and_offer_kruskal_and_every_pair() {
         checks: Vec::new(),
         table: None,
     };
+    i
+}
+
+/// Three groups on the engine (phase 2, question 1078): Dunnett's against
+/// the first group in the samples' order, or every pair as Tukey's; the
+/// rank test is Kruskal–Wallis then Dunn's; the mixed model is nlme's.
+#[test]
+fn three_groups_say_dunnett_and_offer_kruskal_and_every_pair() {
+    let i = three_groups();
     let texts = draw_with(
         i.clone(),
         compared_ready(),
@@ -1177,7 +1182,7 @@ fn three_groups_say_dunnett_and_offer_kruskal_and_every_pair() {
     );
     assert!(
         texts.iter().any(|t| t
-            == "Compares 3 groups (Enzalutamide, R1881, Vehicle) in 4 samples. A one-way ANOVA runs, then Dunnett’s test of each group against Vehicle, the first in Your samples."),
+            == "Compares 3 groups (Vehicle, R1881, Enzalutamide) in 4 samples. A one-way ANOVA runs, then Dunnett’s test of each group against Vehicle, the first in Your samples."),
         "{texts:?}"
     );
     // Change… as drawn (`p2-image-choose`): Explore's tests, every field
@@ -1299,6 +1304,79 @@ fn three_groups_say_dunnett_and_offer_kruskal_and_every_pair() {
         )),
         "{texts:?}"
     );
+}
+
+/// What was picked goes with a group to its new name; what can't be compared
+/// any more, and another control, are said on the page (Juanjose, 2026-12-26).
+#[test]
+fn the_pairs_picked_follow_their_groups_and_a_lost_one_is_said() {
+    let then = three_groups();
+    let mut now = then.clone();
+    for row in &mut now.samples.rows {
+        let group = row.factors.get_mut("treatment").unwrap();
+        *group = group.replace("Vehicle", "Ethanol");
+    }
+    fn picked(g: &mut ImagesGuide, control: &str) {
+        let pairs = [[control, "R1881"], ["R1881", "Enzalutamide"]];
+        g.cells.plan = Some(Ok(plan()));
+        g.cells.engine.compare = sandhill_proto::CompareWith::Pairs;
+        g.cells.engine.pairs = pairs.map(|pair| pair.map(Into::into)).to_vec();
+        g.cells.engine.correction = Some("none".into());
+    }
+    let mut g = ImagesGuide::default();
+    picked(&mut g, "Vehicle");
+    g.cells.figure = Some(sandhill_proto::GroupFigureOptions {
+        colours: BTreeMap::from([("Vehicle".into(), "#777777".into())]),
+        ..Default::default()
+    });
+    g.cells.follow_groups(&then.bench_samples(), &now);
+    let engine = g.cells.engine.clone();
+    assert_eq!(engine.pairs[0], ["Ethanol", "R1881"]);
+    assert_eq!(engine.as_run(&now), engine);
+    let colours = &g.cells.figure.as_ref().unwrap().colours;
+    assert_eq!(colours.keys().collect::<Vec<_>>(), ["Ethanol"]);
+
+    let drawn = |imaging: &GuidedImaging| {
+        let mut analysis = compared_ready();
+        // The last comparison, of the samples as they were.
+        step(&mut analysis, GuidedStepId::CompareGroups).status = GuidedStatus::OutOfDate;
+        step(&mut analysis, GuidedStepId::CompareGroups).facts = json!({"control": "Vehicle"});
+        let mut imaging = imaging.clone();
+        imaging.compared = then.bench_samples();
+        let texts = draw_with(imaging, analysis, GuidedStepId::CompareGroups, |g| {
+            picked(g, "Ethanol");
+        });
+        let said = |start: &str| texts.iter().any(|t| t.contains(start));
+        (
+            said("The control group is "),
+            said("picked in Change…"),
+            texts,
+        )
+    };
+    let (control, gone, texts) = drawn(&now);
+    assert!(!control && !gone, "the same group: {texts:?}");
+
+    // Both of its samples left out: the next group is the control.
+    for row in &mut now.samples.rows {
+        row.keep = row.factors["treatment"] != "Ethanol";
+    }
+    assert_eq!(engine.as_run(&now).pairs, engine.pairs[1..]);
+    let texts = drawn(&now).2;
+    for want in [
+        "The control group is R1881 now, the first in Your samples. The last comparison was with Vehicle.",
+        "R1881 with Ethanol, picked in Change…, can’t be compared: no sample is in Ethanol now.",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+
+    // No pair is left: each group with the control, without the pairs' own
+    // adjustment.
+    now.samples.rows[2].factors = BTreeMap::from([("treatment".into(), "Bicalutamide".into())]);
+    let runs = engine.as_run(&now);
+    assert_eq!((runs.compare, runs.correction), Default::default());
+    let texts = drawn(&now).2;
+    let want = "R1881 with Ethanol and Enzalutamide with R1881, picked in Change…, can’t be compared: no sample is in Enzalutamide or Ethanol now. Each group is compared with R1881.";
+    assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
 }
 
 /// Save for QuPath starts with cells ticked only once cells were found, and

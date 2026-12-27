@@ -9,6 +9,7 @@ mod environment;
 mod files;
 mod quality;
 pub(crate) mod qupath;
+mod reread;
 pub(crate) mod transfer;
 mod view;
 
@@ -30,7 +31,7 @@ use super::reads::tools::IMAGING;
 
 pub(crate) use addons::graphics_review;
 pub(in crate::quick) use addons::probe_cuda;
-pub(crate) use analysis::belongs_to;
+pub(crate) use analysis::{belongs_to, left_out_before};
 pub(crate) use analysis::{
     change_folder, create, save_channels, save_endings, save_images, save_quality, save_samples,
     set_exclusion,

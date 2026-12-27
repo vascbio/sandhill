@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, symlink};
 use std::path::{Path, PathBuf};
@@ -6,6 +6,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
+use sandhill_proto::bench_samples::{BenchSample, before, remembered};
 use sandhill_proto::*;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -13,7 +14,9 @@ use serde_json::json;
 use super::super::guided;
 use super::super::number::{self, There};
 use super::super::step_run::{MOVED, REPLACED};
+use super::super::{bench_samples, step_result};
 use super::files::{export, find, original, parts, sample_guess};
+use super::reread;
 
 pub(crate) fn create(
     parent: &str,
@@ -108,12 +111,44 @@ fn still_there(project: &Path) -> Result<()> {
 /// again before it writes it.
 pub(super) fn read(project: &Path) -> Result<GuidedAnalysis> {
     still_there(project)?;
-    let analysis = guided::read(project)?;
+    let mut analysis = guided::read(project)?;
     ensure!(
         analysis.kind == GuidedKind::Immunofluorescence && analysis.imaging.is_some(),
         "This isn't an immunofluorescence analysis."
     );
+    // An analysis from before answers were kept with their images: they
+    // are taken as they stand, before a sample is named or read again.
+    let state = imaging_mut(&mut analysis);
+    if state.saved_samples.is_empty() && state.samples.unit.is_some() {
+        state.saved_samples = state.bench_samples();
+    }
     Ok(analysis)
+}
+
+/// The samples left out when an older Sandhill last saved Your samples that
+/// have lost their name since, and their tick with it: their images can't be
+/// told any more, so the page says their names while the step waits to be
+/// saved again. They stand in the table it wrote.
+pub(crate) fn left_out_before(project: &Path, analysis: &mut GuidedAnalysis) {
+    let Some(state) = analysis.imaging.as_deref_mut() else {
+        return;
+    };
+    let waits =
+        |s: &GuidedStep| s.id == GuidedStepId::Samples && s.status == GuidedStatus::OutOfDate;
+    if !analysis.steps.iter().any(waits) {
+        return;
+    }
+    let table = fs::read_to_string(project.join(IMAGE_SAMPLES)).unwrap_or_default();
+    let left_out = table.lines().skip(1).filter_map(|line| {
+        let mut cells = line.split('\t');
+        let name = cells.next()?;
+        let name = name
+            .strip_prefix('"')
+            .and_then(|n| n.strip_suffix('"'))
+            .unwrap_or(name);
+        (cells.nth(2)? == "false").then(|| name.replace("\"\"", "\""))
+    });
+    bench_samples::say_lost(left_out.collect(), &mut state.samples, &state.saved_samples);
 }
 
 pub(super) fn imaging(analysis: &GuidedAnalysis) -> &GuidedImaging {
@@ -504,41 +539,30 @@ pub(super) fn read_inputs(record: &Path, project: &Path) -> Result<()> {
             true
         });
     }
-    let mut kept: Vec<ImageField> = Vec::new();
-    for mut field in single {
-        if kept.iter().any(|other| overlaps(&field, other)) {
-            field.exclusion = Some("This tile overlaps another field from the same image. Stitch the tiles in the microscope software before measuring them together.".into());
-            field
-                .warnings
-                .push(field.exclusion.as_deref().unwrap_or_default().into());
-        }
-        kept.push(field);
-    }
-    // Keep prior names, controls, and exclusions when the same field is read again.
-    let prior = imaging(&analysis);
-    for new in &mut kept {
-        if let Some(old) = prior
-            .fields
-            .iter()
-            .find(|old| old.id == new.id && old.planes == new.planes)
-        {
-            new.sample.clone_from(&old.sample);
-            new.role = old.role;
-            new.exclusion.clone_from(&old.exclusion);
-        }
-    }
-    {
-        let state = imaging_mut(&mut analysis);
-        state.fields = kept;
-        state.aside = aside;
+    let state = imaging_mut(&mut analysis);
+    let first = state.fields.is_empty() && state.away.is_empty();
+    let why = reread::taken_in(state, single);
+    state.aside = aside;
+    let another = first || why.is_some();
+    if another {
         state.channel_map.clear();
         state.quality = None;
-        recompute(state, &highlights);
     }
+    recompute(state, &highlights);
     let _guard = guided::record_lock(project)?;
     revision(&read(project)?, expected)?;
-    downstream(&mut analysis, 0);
-    analysis.steps[0] = GuidedStep::new(GuidedStepId::Images);
+    // The same images leave every step as it was.
+    if another {
+        downstream(&mut analysis, 0);
+        let was = analysis.steps[0].status;
+        analysis.steps[0] = GuidedStep::new(GuidedStepId::Images);
+        analysis.steps[0].status = was;
+    }
+    if let Some(why) = &why {
+        step_result::outdate_reread(&mut analysis, 0, why);
+    } else if first {
+        analysis.steps[0].status = GuidedStatus::NotRun;
+    }
     analysis.steps[0].sentence = Some(format!(
         "{} fields read, {} files or series set aside.",
         imaging(&analysis).fields.len(),
@@ -574,7 +598,7 @@ pub(super) fn read_inputs(record: &Path, project: &Path) -> Result<()> {
     Ok(())
 }
 
-fn overlaps(field: &ImageField, other: &ImageField) -> bool {
+pub(super) fn overlaps(field: &ImageField, other: &ImageField) -> bool {
     let close = |a: Option<f64>, b: Option<f64>, spacing: Option<f64>, size: u32, other: u32| {
         a.zip(b).zip(spacing).is_some_and(|((a, b), spacing)| {
             (a - b).abs() < spacing * f64::from(size.min(other)) * 0.99
@@ -809,53 +833,54 @@ fn field_count(rows: &[ImageField], name: &str) -> (u32, u32) {
     )
 }
 
-fn update_samples(state: &mut GuidedImaging) {
-    let mut names: Vec<_> = state
-        .fields
-        .iter()
-        .filter(|field| field.role == ImageRole::Sample)
-        .map(|field| field.sample.clone())
-        .collect();
-    names.sort();
-    names.dedup();
-    let mut previous = std::mem::take(&mut state.samples.rows)
+/// Your samples' rows for the names in Your images as they are: what was
+/// said of the samples in these images, in the places they had. The first
+/// group is the control, so a new name moves no row; samples that are new
+/// stand after the others.
+pub(super) fn update_samples(state: &mut GuidedImaging) {
+    let fields = state.fields.iter();
+    let names = fields.filter(|field| field.role == ImageRole::Sample);
+    let names: BTreeSet<&String> = names.map(|field| &field.sample).collect();
+    let said = &state.saved_samples;
+    let place = |sample: &BenchSample| {
+        let was = before(said, sample).first().copied();
+        let is = |old: &BenchSample| was.map_or(old.sample == sample.sample, |w| w == old);
+        said.iter().position(is).unwrap_or(said.len())
+    };
+    let mut now: Vec<BenchSample> = names
         .into_iter()
-        .map(|row| (row.sample.clone(), row))
-        .collect::<BTreeMap<_, _>>();
-    state.samples.rows = names
-        .into_iter()
-        .map(|sample| {
-            let (fields, usable_fields) = field_count(&state.fields, &sample);
-            let mut row = previous.remove(&sample).unwrap_or_else(|| {
-                let factors = sample
-                    .rsplit_once('_')
-                    .filter(|(id, group)| !id.is_empty() && !group.is_empty())
-                    .map(|(id, group)| {
-                        BTreeMap::from([
-                            ("group".into(), group.into()),
-                            ("sample_id".into(), id.into()),
-                        ])
-                    })
-                    .unwrap_or_default();
-                ImageSample {
-                    sample,
-                    fields,
-                    usable_fields,
-                    keep: true,
-                    factors,
-                }
-            });
-            row.fields = fields;
-            row.usable_fields = usable_fields;
-            row
+        .map(|sample| BenchSample {
+            images: state.images_of(sample),
+            sample: sample.clone(),
+            ..BenchSample::default()
         })
         .collect();
+    now.sort_by_cached_key(place);
+    // Once Your samples was saved, a name gives no factor it doesn't have.
+    let factors: BTreeSet<&String> = said.iter().flat_map(|s| s.factors.keys()).collect();
+    let guess = |name: &str, _: &BenchSample| {
+        let parts = name.rsplit_once('_');
+        let parts = parts.filter(|(id, group)| !id.is_empty() && !group.is_empty());
+        let parts = parts.into_iter().flat_map(|(id, group)| {
+            [("group", group), ("sample_id", id)].map(|(f, v)| (f.to_owned(), v.to_owned()))
+        });
+        parts
+            .filter(|(factor, _)| said.is_empty() || factors.contains(factor))
+            .collect()
+    };
+    let group = state.samples.group_factor.as_deref().unwrap_or("group");
+    let (mut rows, mut checks) =
+        bench_samples::rows(said, &now, guess, group, bench_samples::IMAGES);
+    for row in &mut rows {
+        (row.fields, row.usable_fields) = field_count(&state.fields, &row.sample);
+    }
+    state.samples.rows = rows;
     let kept = state.samples.rows.iter().filter(|row| row.keep);
-    let mut checks: Vec<String> = kept
-        .clone()
-        .filter(|row| row.usable_fields == 0)
-        .map(|row| format!("{} has no usable fields.", row.sample))
-        .collect();
+    checks.extend(
+        kept.clone()
+            .filter(|row| row.usable_fields == 0)
+            .map(|row| format!("{} has no usable fields.", row.sample)),
+    );
     if let Some(factor) = &state.samples.group_factor {
         let mut groups = BTreeMap::new();
         let mut batches = BTreeMap::<_, HashSet<_>>::new();
@@ -1097,10 +1122,16 @@ pub(crate) fn save_samples(
     );
     ensure!(samples.unit.is_some(), "Choose what one sample is.");
     samples.table = None;
+    let rows = &state.samples.rows;
+    let place = |row: &ImageSample| rows.iter().position(|old| old.sample == row.sample);
+    samples.rows.sort_by_cached_key(place);
     state.samples = samples;
+    state.saved_samples = remembered(&state.saved_samples, state.bench_samples());
     update_samples(state);
     write_samples(project, state)?;
+    let left_out = bench_samples::left_out(&state.samples);
     downstream(&mut analysis, 2);
+    analysis.steps[2].left_out = left_out;
     analysis.steps[2].outputs = vec![IMAGE_SAMPLES.into()];
     analysis.steps[2].status = if imaging(&analysis).samples.checks.is_empty() {
         GuidedStatus::Done
@@ -1341,7 +1372,24 @@ pub(crate) fn save_endings(project: &Path, endings: Vec<String>) -> Result<()> {
             "Give each channel ending once."
         );
     }
-    imaging_mut(&mut analysis).settings.channel_endings = endings;
+    let state = imaging_mut(&mut analysis);
+    // A name that was read from the file's is read from it anew; a name a
+    // person typed stays with its images.
+    for field in &mut state.fields {
+        let file = field.planes.first().map(|p| p.file.as_str());
+        let file = file
+            .and_then(|f| f.strip_prefix("data/"))
+            .unwrap_or_default();
+        let guess = |endings: &[String]| sample_guess(&parts(file, endings).0);
+        let (then, now) = (guess(&state.settings.channel_endings), guess(&endings));
+        if field.sample == then.0 {
+            field.sample = now.0;
+        }
+        if field.role == then.1 {
+            field.role = now.1;
+        }
+    }
+    state.settings.channel_endings = endings;
     advance(project, analysis)?;
     Ok(())
 }

@@ -7,10 +7,11 @@
 use std::collections::BTreeMap;
 
 use nsh_core::prelude::*;
+use sandhill_proto::bench_samples::{BenchSample, comparison_now};
 use sandhill_proto::{
-    CellCompartment, CellFinder, CellPreparation, CellThresholdMethod, DoublePositive,
-    FindCellSettings, ImageFoundCells, ImageGroupTest, ImageMeasureAdjustment,
-    ImagingCellToolsReview,
+    CellCompartment, CellFinder, CellPreparation, CellThresholdMethod, CompareWith, DoublePositive,
+    FindCellSettings, GuidedImaging, ImageComparison, ImageFoundCells, ImageGroupTest,
+    ImageMeasureAdjustment, ImagingCellToolsReview,
 };
 
 use super::facts::{CellProgress, ComparisonPlan, MarkerLine, SampleShare, ToolsProgress};
@@ -199,6 +200,68 @@ pub struct EngineChoice {
     pub test: Option<sandhill_proto::GroupTest>,
     /// The chosen pairs' adjustment picked with the test (none: Holm's).
     pub correction: Option<String>,
+}
+
+impl EngineChoice {
+    /// The pairs whose groups can both be compared.
+    pub fn pairs_there(&self, imaging: &GuidedImaging) -> Vec<[String; 2]> {
+        let groups = imaging.groups();
+        let there = |pair: &&[String; 2]| pair.iter().all(|g| groups.contains(&g.as_str()));
+        self.pairs.iter().filter(there).cloned().collect()
+    }
+
+    /// What runs of it: the pairs that are there, and each group with the
+    /// control when none is, as the page says.
+    pub fn as_run(&self, imaging: &GuidedImaging) -> Self {
+        let mut runs = self.clone();
+        runs.pairs = match self.compare {
+            CompareWith::Pairs => self.pairs_there(imaging),
+            CompareWith::Control | CompareWith::EveryPair => Vec::new(),
+        };
+        if self.compare == CompareWith::Pairs && runs.pairs.is_empty() {
+            runs.compare = CompareWith::Control;
+            runs.correction = None;
+        }
+        runs
+    }
+}
+
+/// `comparison`, chosen of `then`, with its groups by their names now, and
+/// each pair the later group with the earlier one.
+pub fn chosen_now(
+    then: &[BenchSample],
+    imaging: &GuidedImaging,
+    comparison: ImageComparison,
+) -> ImageComparison {
+    let mut chosen = comparison_now(then, &imaging.bench_samples(), comparison);
+    let groups = imaging.groups();
+    let at = |group: &String| groups.iter().position(|g| g == group);
+    for pair in &mut chosen.pairs {
+        if at(&pair[1]).is_some_and(|b| at(&pair[0]).is_some_and(|a| b < a)) {
+            pair.swap(0, 1);
+        }
+    }
+    chosen
+}
+
+impl CellsGuide {
+    /// The samples were `then` until this record: what is chosen on the page
+    /// goes on with the groups' names now.
+    pub fn follow_groups(&mut self, then: &[BenchSample], imaging: &GuidedImaging) {
+        let draft = self.draft.as_mut().map(|draft| &mut draft.engine);
+        for engine in [Some(&mut self.engine), draft].into_iter().flatten() {
+            let of = ImageComparison {
+                pairs: std::mem::take(&mut engine.pairs),
+                ..ImageComparison::default()
+            };
+            engine.pairs = chosen_now(then, imaging, of).pairs;
+        }
+        let of = ImageComparison {
+            figure: self.figure.take(),
+            ..ImageComparison::default()
+        };
+        self.figure = chosen_now(then, imaging, of).figure;
+    }
 }
 
 /// Change…'s draft: the engine's choices, every field (the mixed model)

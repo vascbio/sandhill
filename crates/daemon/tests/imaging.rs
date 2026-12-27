@@ -15,6 +15,15 @@ use tokio::process::Child;
 use tokio::time::{sleep, timeout};
 
 async fn daemon(root: &Path, with_python: bool) -> (Client, Child) {
+    daemon_reading_with(root, with_python, None).await
+}
+
+/// With the images read by a program in place of sandhill-imaging's Python.
+pub async fn daemon_reading_with(
+    root: &Path,
+    with_python: bool,
+    reader: Option<&Path>,
+) -> (Client, Child) {
     let home = root.join("home");
     fs::create_dir_all(&home).unwrap();
     let state = root.join("state");
@@ -28,6 +37,9 @@ async fn daemon(root: &Path, with_python: bool) -> (Client, Child) {
         .kill_on_drop(true);
     if !with_python {
         command.env_remove("SANDHILL_TEST_PYTHON");
+    }
+    if let Some(reader) = reader {
+        command.env("SANDHILL_TEST_PYTHON", reader);
     }
     if let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT")
         && let Some(bin) = Path::new(&rscript).parent()
@@ -53,7 +65,7 @@ async fn daemon(root: &Path, with_python: bool) -> (Client, Child) {
 }
 
 /// Why the image groups can't be compared here, if they can't.
-fn no_comparison() -> Option<String> {
+pub fn no_comparison() -> Option<String> {
     let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT") else {
         return Some(skips::test_r());
     };
@@ -61,7 +73,7 @@ fn no_comparison() -> Option<String> {
     (!lacks.is_empty()).then(|| skips::r_packages(lacks.join(", ")))
 }
 
-async fn finished(client: &Client, job: QuickInstalling) {
+pub async fn finished(client: &Client, job: QuickInstalling) {
     finished_with(client, job, 0).await;
 }
 
@@ -97,7 +109,7 @@ async fn finished_by(client: &Client, job: QuickInstalling, code: i32, limit: Du
     });
 }
 
-async fn read(client: &Client, project: &str) -> GuidedAnalysis {
+pub async fn read(client: &Client, project: &str) -> GuidedAnalysis {
     client
         .call(Call::GuidedRead {
             project: project.into(),

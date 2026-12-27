@@ -848,15 +848,18 @@ impl Workbench {
             project: project.clone(),
             revision,
         });
-        let last = self
-            .guided_analysis()
-            .and_then(|a| facts::compare(&a).comparison);
         let wb = self.clone();
         self.task(async move {
             let read = read.await.map_err(|err| format!("{err:#}"));
             if wb.project_path().as_deref() != Some(&project) {
                 return;
             }
+            // By the names its groups have now, as the record has them.
+            let last = wb.guided_analysis().and_then(|analysis| {
+                let last = facts::compare(&analysis).comparison?;
+                let imaging = analysis.imaging.as_deref()?;
+                Some(super::cells::chosen_now(&imaging.compared, imaging, last))
+            });
             wb.cells_update(|c| {
                 // The last comparison's settings, else the plan's defaults.
                 if !c.compare_read {
@@ -979,6 +982,11 @@ impl Workbench {
     pub fn images_compare_change(&self, open: bool) {
         if open {
             let (fields, cells) = self.cells_with(|c| (c.min_fields, c.min_cells));
+            // A pair that can't be compared has no box to untick.
+            let there = self.guide.images.with_untracked(|g| {
+                let imaging = g.imaging.as_ref();
+                imaging.map_or_else(Vec::new, |i| g.cells.engine.pairs_there(i))
+            });
             let floors = self.in_window(|| {
                 (
                     signal(fields.to_string()),
@@ -988,7 +996,10 @@ impl Workbench {
             self.cells_update(|c| {
                 c.floors = Some(floors);
                 c.draft = Some(super::cells::ImageDraft {
-                    engine: c.engine.clone(),
+                    engine: super::cells::EngineChoice {
+                        pairs: there,
+                        ..c.engine.clone()
+                    },
                     every_field: c.test == sandhill_proto::ImageGroupTest::MixedModel,
                     adjustment: c.adjustment,
                 });
@@ -1276,6 +1287,11 @@ impl Workbench {
                 .imaging
                 .as_ref()
                 .and_then(|i| i.samples.batch_factor.clone());
+            let engine = &g.cells.engine;
+            let engine = match &g.imaging {
+                Some(imaging) => engine.as_run(imaging),
+                None => engine.clone(),
+            };
             (
                 ImageComparison {
                     test: g.cells.test,
@@ -1287,15 +1303,11 @@ impl Workbench {
                     min_cells: g.cells.min_cells,
                     region_pairs,
                     within_regions,
-                    compare: g.cells.engine.compare,
-                    pairs: if g.cells.engine.compare == sandhill_proto::CompareWith::Pairs {
-                        g.cells.engine.pairs.clone()
-                    } else {
-                        Vec::new()
-                    },
-                    engine_test: g.cells.engine.test,
-                    correction: g.cells.engine.correction.clone(),
-                    compare_as: g.cells.engine.compare_as,
+                    compare: engine.compare,
+                    pairs: engine.pairs,
+                    engine_test: engine.test,
+                    correction: engine.correction,
+                    compare_as: engine.compare_as,
                     figure: g.cells.figure.clone(),
                     ..ImageComparison::default()
                 },

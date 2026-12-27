@@ -520,23 +520,10 @@ pub struct RegionOptions {
     pub without: Vec<String>,
 }
 
-/// The groups of the samples kept, by Your samples' group column.
+/// The groups compared, in the order of Your samples: the first is the
+/// control.
 pub fn group_names(imaging: &sandhill_proto::GuidedImaging) -> Vec<String> {
-    let s = &imaging.samples;
-    let mut names: Vec<String> = s
-        .group_factor
-        .as_ref()
-        .map(|g| {
-            s.rows
-                .iter()
-                .filter(|r| r.keep)
-                .filter_map(|r| r.factors.get(g).cloned())
-                .collect()
-        })
-        .unwrap_or_default();
-    names.sort();
-    names.dedup();
-    names
+    imaging.groups().into_iter().map(Into::into).collect()
 }
 
 /// The regions' pairs and the regions every group has, in the order the
@@ -691,6 +678,8 @@ pub struct CompareFacts {
     pub bleed_through: Vec<Bleed>,
     /// The settings the comparison ran with.
     pub comparison: Option<ImageComparison>,
+    /// The group the others were compared with; an older one doesn't say.
+    pub control: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -756,6 +745,7 @@ pub fn compare(a: &GuidedAnalysis) -> CompareFacts {
     }
     CompareFacts {
         comparison: facts.comparison,
+        control: facts.control,
         ..CompareFacts::default()
     }
 }

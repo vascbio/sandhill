@@ -1,26 +1,31 @@
-//! Your samples in the RT-qPCR and Western blot Guides, read back from what
-//! the person said of them by the wells and lanes that hold them, whatever
-//! they are called now (Juanjose, 2026-12-26; `sandhill_proto::bench_samples`).
+//! Your samples in the RT-qPCR, Western blot and Immunofluorescence Guides,
+//! read back from what the person said of them by the wells, lanes and
+//! images that hold them, whatever they are called now (Juanjose,
+//! 2026-12-26; `sandhill_proto::bench_samples`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use sandhill_proto::bench_samples::{BenchSample, before};
-use sandhill_proto::{GuidedAnalysis, GuidedStatus, GuidedStepId, ImageSample};
+use sandhill_proto::{
+    GuidedAnalysis, GuidedLeftOut, GuidedStatus, GuidedStepId, ImageSample, ImageSamples,
+};
 
 type Factors = BTreeMap<String, String>;
 
 /// What a Guide calls a sample's places.
 pub(super) const WELLS: &str = "wells";
 pub(super) const LANES: &str = "lanes";
+pub(super) const IMAGES: &str = "images";
 
 /// Your samples' rows for the samples there are `now` (their names and
 /// places), and what the person should look at before they save the step
 /// again. `guess` gives a name's own group and experiment, for a sample in
-/// these places.
+/// these places; `group` is the factor that is compared.
 pub(super) fn rows(
     said: &[BenchSample],
     now: &[BenchSample],
     guess: impl Fn(&str, &BenchSample) -> Factors,
+    group: &str,
     places: &str,
 ) -> (Vec<ImageSample>, Vec<String>) {
     let mut notes = Notes::default();
@@ -47,7 +52,7 @@ pub(super) fn rows(
             None => guess(name, sample),
         };
         if !said.is_empty() {
-            notes.add(name, keep, &factors, &was);
+            notes.add(name, keep, factors.get(group), &was);
         }
         ImageSample {
             sample: name.clone(),
@@ -87,9 +92,10 @@ struct Notes {
 }
 
 impl Notes {
-    fn add(&mut self, name: &str, keep: bool, factors: &Factors, was: &[&BenchSample]) {
+    fn add(&mut self, name: &str, keep: bool, group: Option<&String>, was: &[&BenchSample]) {
         if was.is_empty() {
-            self.new.push(name.into());
+            // One with no group is told as that.
+            self.new.extend(group.map(|_| name.into()));
             return;
         }
         let other = was.iter().filter(|old| old.keep != keep);
@@ -99,10 +105,11 @@ impl Notes {
             self.mixed.push((name.into(), keep, and_list(&other)));
         } else if was.iter().all(|old| old.sample != name) {
             let old = was[0];
-            if old.factors.get("group") == factors.get("group") {
+            // The group of a sample that had none is its name.
+            if group.is_none_or(|group| *group == old.group) {
                 self.renamed.push(format!("{name} ({})", old.sample));
             } else {
-                let group = factors.get("group").map_or("none", String::as_str);
+                let group = group.map_or("none", String::as_str);
                 self.regrouped
                     .push(format!("{name} was {}: its group is {group}", old.sample));
             }
@@ -164,6 +171,12 @@ pub(super) fn left_out_before(analysis: &mut GuidedAnalysis) {
     } else {
         return;
     };
+    say_lost(left_out, samples, saved);
+}
+
+/// Of the samples that were `left_out`, those that have lost their name, and
+/// their tick with it.
+pub(super) fn say_lost(left_out: Vec<String>, samples: &mut ImageSamples, saved: &[BenchSample]) {
     let known = |name: &String| {
         samples.rows.iter().any(|row| row.sample == *name)
             || saved.iter().any(|said| said.sample == *name && !said.keep)
@@ -185,6 +198,16 @@ pub(super) fn left_out_before(analysis: &mut GuidedAnalysis) {
     if !samples.checks.contains(&note) {
         samples.checks.insert(0, note);
     }
+}
+
+/// The samples left out in Your samples, as its step says them.
+pub(super) fn left_out(samples: &ImageSamples) -> Vec<GuidedLeftOut> {
+    let left_out = samples.rows.iter().filter(|row| !row.keep);
+    let each = left_out.map(|row| GuidedLeftOut {
+        sample: row.sample.clone(),
+        reason: "Left out in Your samples.".into(),
+    });
+    each.collect()
 }
 
 fn and_list(items: &[String]) -> String {
@@ -282,7 +305,7 @@ mod tests {
                 each.find(|s| wells(s).contains(well)).map(|s| !s.keep)
             };
             let now = named(&now);
-            let (rows, notes) = rows(&said, &now, guess, WELLS);
+            let (rows, notes) = rows(&said, &now, guess, "group", WELLS);
             prop_assert_eq!(rows.len(), now.len());
             for (row, sample) in rows.iter().zip(&now) {
                 let known: Vec<bool> = wells(sample).iter().filter_map(was_out).collect();
@@ -294,7 +317,7 @@ mod tests {
                 }
             }
             // The names as they were: every answer as it was, nothing said.
-            let (rows, notes) = super::rows(&said, &named(&then), guess, WELLS);
+            let (rows, notes) = super::rows(&said, &named(&then), guess, "group", WELLS);
             prop_assert!(notes.is_empty(), "{notes:?}");
             for (row, old) in rows.iter().zip(&said) {
                 prop_assert_eq!((&row.sample, row.keep, &row.factors),
