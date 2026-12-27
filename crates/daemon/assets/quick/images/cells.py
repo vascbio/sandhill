@@ -908,8 +908,20 @@ def write_cell_tables(params):
                     second=share(quadrants[2]+quadrants[3])) if double else None)
 
 
+def paper_font(size):
+    """DejaVu Sans, which comes with matplotlib.
+
+    Pillow's own font has no µ, no ² and no Greek letters: a scale bar read
+    "20 ▯m", and a marker "▯SMA".
+    """
+    from importlib.util import find_spec
+    from PIL import ImageFont
+    matplotlib = Path(find_spec('matplotlib').origin).parent
+    return ImageFont.truetype(matplotlib/'mpl-data/fonts/ttf/DejaVuSans.ttf', size)
+
+
 def paper_panels(params):
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw
     field = params['field']
     shape = field['height'], field['width']
     output = Path(params['output'])
@@ -921,7 +933,7 @@ def paper_panels(params):
     bar = max(1, round(scale_um/spacing))
     names = []
     inset = max(2, round(diagonal*.025))
-    font = ImageFont.load_default(size=max(10, min(80, round(diagonal*.025))))
+    font = paper_font(max(10, min(80, round(diagonal*.025))))
     def save(stem, label, image):
         pen = ImageDraw.Draw(image)
         y = image.height-inset

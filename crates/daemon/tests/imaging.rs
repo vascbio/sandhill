@@ -1865,6 +1865,40 @@ for folder, tables in {'shades': (grey, green), 'beside': (None, green), 'fire':
     }
 }
 
+/// The scale bar's µ was an empty box in the pictures for the paper, and a
+/// marker's Greek letter too (Juanjose, 2026-12-26, Q1848).
+#[test]
+fn the_paper_pictures_font_has_every_sign() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    if !common::python_has(&python, &["numpy", "matplotlib", "PIL.Image"]) {
+        return;
+    }
+    let draws = r#"
+import sys
+from pathlib import Path
+from PIL import Image, ImageDraw
+exec(Path(sys.argv[1]).read_text())
+font = paper_font(20)
+def drawn(sign):
+    image = Image.new('L', (40, 40))
+    ImageDraw.Draw(image).text((5, 5), sign, font=font, fill=255)
+    return image.tobytes()
+print(''.join(sign for sign in 'µμ²³−≥≤αβγδκΔ°×±′–’' if drawn(sign) == drawn('\uffff')))
+"#;
+    let cells = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/quick/images/cells.py");
+    let drawn = common::python_command(&python)
+        .args(["-c", draws])
+        .arg(cells)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&drawn.stderr);
+    assert!(drawn.status.success(), "{said}");
+    let boxes = String::from_utf8_lossy(&drawn.stdout);
+    assert_eq!(boxes.trim(), "", "signs drawn as an empty box");
+}
+
 #[tokio::test]
 async fn display_copies_alone_go_on_without_brightness() {
     let Some(python) = common::python() else {
@@ -2015,7 +2049,7 @@ async fn cells_and_markers_from_synthetic_images_to_the_report() {
     if !readers(&python) {
         return;
     }
-    if !common::python_has(&python, &["scipy", "skimage", "shapely"]) {
+    if !common::python_has(&python, &["scipy", "skimage", "shapely", "matplotlib"]) {
         return;
     }
     let dir = common::tempdir().unwrap();
