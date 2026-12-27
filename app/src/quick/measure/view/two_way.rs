@@ -266,6 +266,9 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             false,
         ));
     }
+    if let Some(c) = words::compared_note(&d.facts, &d.facts.groups.value) {
+        oks.push(check(c, false));
+    }
     oks.extend(ui.grid.with(|g| left::left_notes(&d.facts, g, a)));
     let look_at = format!(
         "the two names. Sandhill reads the rows’ names as one thing varied (the {}) and the names over the columns as the other (the {}). Either can be the one compared inside the other: Change… after the first result.",
@@ -308,12 +311,20 @@ fn anova_table(outcome: &Outcome, tw: &TwoWay) -> View {
 /// The comparisons inside each row, the row's name on its first line.
 fn comparisons_table(outcome: &Outcome, tw: &TwoWay) -> View {
     let [_, estimate, interval, within] = words::comparison_headers(&outcome.spec, outcome);
+    let made = &outcome.result.comparisons;
+    // Compared inside each row, whose p Holm's then adjusts across the rows:
+    // no row's name and no such p otherwise.
+    let inside = made.iter().any(|c| c.p_across.is_some());
     let count = outcome.spec.rows.len().max(1);
     let across = format!("p, {count} {} (Holm’s)", words::lower_plural(&tw.row_name));
     let mut rows = Vec::new();
     let mut last: Option<String> = None;
-    for c in &outcome.result.comparisons {
+    for c in made {
         let [name, est, ci, pw] = words::comparison_row(&outcome.spec, c);
+        if !inside {
+            rows.push(vec![name, est, ci, pw]);
+            continue;
+        }
         let r = c.row.clone().unwrap_or_default();
         let shown = if last.as_ref() == Some(&r) {
             String::new()
@@ -323,6 +334,11 @@ fn comparisons_table(outcome: &Outcome, tw: &TwoWay) -> View {
         last = Some(r);
         let pa = c.p_across.map_or("—".into(), words::p_value);
         rows.push(vec![shown, name, est, ci, pw, pa]);
+    }
+    if !inside {
+        let head = vec!["Comparison".into(), estimate, interval, within];
+        let widths = [Names, Least(100.0), Least(120.0), Least(110.0)];
+        return full_table(head, rows, &widths, "measure-comparisons");
     }
     let head = vec![
         tw.row_name.clone(),
@@ -347,17 +363,18 @@ fn result_prose(outcome: &Outcome, tw: &TwoWay) -> String {
     let column = tw.column_name.to_lowercase();
     let row = tw.row_name.to_lowercase();
     let columns = words::lower_plural(&tw.column_name);
+    let pairs = match outcome.spec.compare {
+        CompareWith::Control => format!(
+            "Each {column} with {}",
+            outcome.spec.control.as_deref().unwrap_or("the control")
+        ),
+        CompareWith::EveryPair => format!("Every pair of {columns}"),
+        CompareWith::Pairs => format!("The chosen pairs of {columns}"),
+    };
     let what = match outcome.spec.inside.unwrap_or_default() {
-        Inside::Rows => match outcome.spec.compare {
-            CompareWith::Control => format!(
-                "Each {column} with {} inside each {row}",
-                outcome.spec.control.as_deref().unwrap_or("the control")
-            ),
-            CompareWith::EveryPair => format!("Every pair of {columns} inside each {row}"),
-            CompareWith::Pairs => format!("The chosen pairs of {columns} inside each {row}"),
-        },
+        Inside::Rows => format!("{pairs} inside each {row}"),
         Inside::Cells => "Every place with every other".into(),
-        Inside::Main => format!("The {columns} over every {row}"),
+        Inside::Main => format!("{pairs}, over every {row}"),
     };
     let inside = match outcome.spec.repeat_is {
         Some(RepeatIs::Experiment) => ", inside each experiment",
@@ -504,9 +521,16 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         left::left_line(&outcome, "value", "values").unwrap_or_else(|| "No value left out.".into()),
         false,
     ));
+    let why = match outcome.spec.inside.unwrap_or_default() {
+        Inside::Rows => format!(
+            ", and the reason the {} are compared apart",
+            words::lower_plural(&tw.row_name)
+        ),
+        Inside::Cells => String::new(),
+        Inside::Main => format!(", which an answer over every {row} does not show"),
+    };
     let look_at = format!(
-        "each {row}’s dots. When one {row} rises and another stays flat, that is the interplay, and the reason the {} are compared apart.",
-        words::lower_plural(&tw.row_name)
+        "each {row}’s dots. When one {row} rises and another stays flat, that is the interplay{why}."
     );
     Some(notes(warnings, oks, Some(look_at)))
 }
@@ -517,8 +541,9 @@ pub(super) fn result_footer(outcome: &Outcome, tw: &TwoWay) -> String {
     let m = outcome.result.comparisons.len();
     let rows = outcome.spec.rows.len().max(1);
     let said = words::plural(m, "comparison", "comparisons");
-    if outcome.spec.inside.unwrap_or_default() != Inside::Rows {
-        return format!("{said}.");
+    let inside = outcome.spec.inside.unwrap_or_default();
+    if inside == Inside::Cells {
+        return format!("{said}: every place with every other.");
     }
     let whom = match outcome.spec.compare {
         CompareWith::Control => format!(
@@ -529,6 +554,9 @@ pub(super) fn result_footer(outcome: &Outcome, tw: &TwoWay) -> String {
         CompareWith::Pairs => ": the chosen pairs".into(),
     };
     let row = tw.row_name.to_lowercase();
+    if inside == Inside::Main {
+        return format!("{said}{whom}, over every {row}.");
+    }
     format!("{said}{whom}, {} in each {row}.", m / rows)
 }
 
@@ -559,7 +587,8 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
         .child(prose(
             "Sandhill picks the test from what the table is. Change what is compared and the test follows; each choice says when it fits.",
         ));
-    let control = spec::control(&d.facts, &d.facts.groups.value).unwrap_or_default();
+    let groups = d.facts.groups.value.clone();
+    let control = spec::control(&d.facts, &groups).unwrap_or_default();
     let each = model::repeat_is(&d.facts);
     let (row, rows, column_word, columns) = (
         tw.row_name.to_lowercase(),
@@ -571,22 +600,39 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
         let c = draft()?;
         let inside = c.inside.unwrap_or_default();
         let label = |s: &str| line(s.to_string(), p.muted).w(px(140.0)).flex_none();
-        let options = [
+        // Pairs come with a table that had them: they are not chosen here.
+        let pairs: Vec<String> = c
+            .pairs
+            .iter()
+            .filter(|pair| spec::has_pair(&groups, pair))
+            .map(|[a, b]| format!("{b} with {a}"))
+            .collect();
+        let mut options = vec![
             (Inside::Rows, CompareWith::Control, format!("Each {column_word} with {control} inside each {row}")),
             (Inside::Rows, CompareWith::EveryPair, format!("Every pair inside each {row}")),
             (Inside::Cells, CompareWith::EveryPair, "Every place with every other".to_string()),
             (Inside::Main, CompareWith::Control, format!("The {columns} over every {row}")),
         ];
-        let mut track = super::track();
-        for (i, cw, words_) in options.clone() {
+        if !pairs.is_empty() {
+            options.insert(2, (Inside::Rows, CompareWith::Pairs, format!("The chosen pairs inside each {row}")));
+        }
+        let mut pills = Vec::new();
+        for (i, cw, words_) in options {
             let on = inside == i && (i != Inside::Rows || c.compare == cw);
-            track = track.child(pill(&words_, on, move || {
+            pills.push(pill(&words_, on, move || {
                 set(&|d: &mut ChooseDraft| {
                     d.inside = Some(i);
                     d.compare = cw;
                 })
             }));
         }
+        // Five in one line run past the page: those inside a row first.
+        let over = if pairs.is_empty() { Vec::new() } else { pills.split_off(3) };
+        let compared = view()
+            .gap(px(look::GAP_4))
+            .items_start()
+            .child(super::track().children(pills))
+            .children((!over.is_empty()).then(|| super::track().children(over)));
         let as_track = super::track()
             .child(pill("Differences, as measured", c.compare_as == CompareAs::Differences, move || {
                 set(&|d: &mut ChooseDraft| d.compare_as = CompareAs::Differences)
@@ -600,13 +646,18 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
         };
         let (name, why) = match inside {
             Inside::Rows => (
-                format!(
-                    "Two-way ANOVA{block}, then {} inside each {row}; Holm’s across the {rows}",
-                    if c.compare == CompareWith::EveryPair { "Tukey’s test" } else { "Dunnett’s test" }
-                ),
+                format!("Two-way ANOVA{block}, then {} inside each {row}; Holm’s across the {rows}", match c.compare {
+                    CompareWith::Control => "Dunnett’s test".into(),
+                    CompareWith::EveryPair => "Tukey’s test".into(),
+                    CompareWith::Pairs => words::chosen_pairs_test(pairs.len(), c.correction.as_deref()),
+                }),
                 vec![
                     format!("Two things varied, so one test of both and of their interplay first: whether the {column_word} works the same in every {row}."),
-                    format!("Inside each {row}, {}; Holm’s adjustment then counts every {row}’s comparisons together.", if c.compare == CompareWith::EveryPair { "every pair of " .to_string() + &columns } else { format!("each {column_word} with {control}") }),
+                    format!("Inside each {row}, {}; Holm’s adjustment then counts every {row}’s comparisons together.", match c.compare {
+                        CompareWith::Control => format!("each {column_word} with {control}"),
+                        CompareWith::EveryPair => format!("every pair of {columns}"),
+                        CompareWith::Pairs => words::list(&pairs),
+                    }),
                 ],
             ),
             Inside::Cells => (
@@ -639,7 +690,7 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
         Some(
             column()
                 .gap(px(look::GAP_8))
-                .child(view().flex_row().items_center().gap(px(look::GAP_6)).child(label("Compare")).child(track))
+                .child(view().flex_row().items_center().gap(px(look::GAP_6)).child(label("Compare")).child(compared))
                 .child(view().flex_row().items_center().gap(px(look::GAP_6)).child(label("As")).child(as_track))
                 .child(sug),
         )
@@ -648,7 +699,7 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
         .gap(px(look::GAP_8))
         .child(super::note(
             "How Sandhill chose",
-            "From What we know: the two things, what each repeat is, which column the others are compared with, and whether differences or ratios are asked for.",
+            "From What we know: the two things, what each repeat is, what is compared, and whether differences or ratios are asked for.",
         ))
         .child(super::note(
             "The words",

@@ -369,6 +369,13 @@ means <- do.call(rbind, lapply(names(cells), function(n)
 for (reps in list(exps, rep("Rep", 12), rep("", 12), paste("Patient", 1:12)))
   case(paste("named", reps[1L]), reps, "sample", "4 separate samples in each place", "value, 4 in each place")
 case("one left out", exps, "sample", "3 to 4 separate samples in each place", "value, 3 to 4 in each place", one)
+# Each row is said to be compared on its own only where the rows are.
+for (inside in c("rows", "cells", "main")) {
+  r <- sandhill_compare$run(list(table = "counted.tsv", row_names = TRUE, groups = as.list(groups), rows = as.list(names(cells)),
+    repeat_is = "sample", compare = if (inside == "cells") "every pair" else "control", compare_as = "ratios", inside = inside))
+  own <- any(grepl("each row is compared on its own", r$checks$text, fixed = TRUE))
+  if (own != (inside == "rows")) wrong <- c(wrong, paste("inside", inside, ":", paste(r$checks$text, collapse = " ")))
+}
 case("used again in another group", exps, "experiment", "in 4 independent experiments, each with every place", "value of the 4 experiments, joined")
 case("one without a name", sub("Exp 4", "", exps), "experiment", "in 4 independent experiments, each with every place",
      "value of the 4 experiments, joined")

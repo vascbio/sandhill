@@ -47,6 +47,7 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let results = view().child(dynamic(move || choices(&bd, ui)));
     let nd = d.clone();
     let notes = view().child(dynamic(move || {
+        let compare = draft(ui)?.compare;
         let (k, control) = ui.grid.with(|g| {
             let names = spec::group_names(&nd.facts, g);
             (names.len(), spec::control(&nd.facts, &names).unwrap_or_default())
@@ -58,9 +59,12 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             .and_then(Known::usable)
             .copied()
             .unwrap_or(OneRowIs::Sample);
-        column()
+        Some(column()
             .gap(px(look::GAP_8))
-            .child(note("How Sandhill chose", words::how_chosen(k, one_row, &control)))
+            .child(note(
+                "How Sandhill chose",
+                words::how_chosen(k, one_row, compare, &control),
+            ))
             .child(note(
                 "Nothing to install",
                 "Every test here is R’s own or Sandhill’s, run in this session’s R.",
@@ -68,7 +72,7 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             .child(note(
                 "The words",
                 "ANOVA: one test of whether any group differs. Block: something that makes values go up and down together, such as the day. p: how often a difference this large would turn up if the treatments did nothing.",
-            ))
+            )))
     }));
     beside_notes(d.beside, head, results, notes)
 }

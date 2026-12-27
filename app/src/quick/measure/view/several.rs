@@ -535,7 +535,11 @@ fn result_notes(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> Option<View> {
     if from.is_some() {
         oks.push(check(
             format!(
-                "Opened from the Guide with its design: the groups, what one row is, the control and {}. Change any of them in What we know; the Guide keeps its own.",
+                "Opened from the Guide with its design: the groups, what one row is, {} and {}. Change any of them in What we know; the Guide keeps its own.",
+                match outcome.spec.compare {
+                    CompareWith::Control => "the control",
+                    _ => "the pairs compared",
+                },
                 match outcome.spec.compare_as {
                     CompareAs::Ratios => "ratios",
                     CompareAs::Differences => "differences",
@@ -612,11 +616,13 @@ fn result_notes(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> Option<View> {
         left::left_line(&outcome, "value", "values").unwrap_or_else(|| "No value left out.".into()),
         false,
     ));
-    let control = outcome
-        .spec
-        .control
-        .clone()
-        .unwrap_or_else(|| "the control".into());
+    let from_whom = match outcome.spec.compare {
+        CompareWith::Control => format!(
+            "from {}",
+            outcome.spec.control.as_deref().unwrap_or("the control")
+        ),
+        _ => "apart".into(),
+    };
     let not_told = outcome
         .result
         .comparisons
@@ -642,7 +648,7 @@ fn result_notes(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> Option<View> {
         "Change…: a rank test, every pair, or another figure, without touching the Guide. Save Session… keeps this session inside the Guide’s project folder, beside its results.".to_string()
     } else {
         format!(
-            "each panel’s own axis: the measures can differ a hundredfold, so each is drawn on its own scale. {not_told} of the {m} comparisons cannot be told from {control} once the {n} measures are counted."
+            "each panel’s own axis: the measures can differ a hundredfold, so each is drawn on its own scale. {not_told} of the {m} comparisons cannot be told {from_whom} once the {n} measures are counted."
         )
     };
     Some(notes(warnings, oks, Some(look_at)))

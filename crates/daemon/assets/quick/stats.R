@@ -735,8 +735,9 @@ sandhill_stats <- local({
     }
     if (ratios && nrow(cmp)) for (col in c("estimate", "ci_low", "ci_high")) cmp[[col]] <- 2^cmp[[col]]
     if (!main_only && nrow(overall) && overall$term[1L] == "interplay" && is.finite(overall$p[1L]))
-      checks <- rbind(checks, check("interplay", "ok", if (overall$p[1L] < 0.05)
-        "The interplay first. It asks whether the columns differ alike in every row; here they do not, so each row is compared on its own." else
+      checks <- rbind(checks, check("interplay", "ok", if (overall$p[1L] < 0.05) paste0(
+        "The interplay first. It asks whether the columns differ alike in every row; here they do not",
+        if (inside == "cells") "." else ", so each row is compared on its own.") else
         "The interplay first. It asks whether the columns differ alike in every row; by this test they do, so the columns over every row (Change…) answer too."))
     versions <- c(R = as.character(getRversion()))
     if (subject) versions <- c(versions, nlme = utils::packageDescription("nlme")$Version)

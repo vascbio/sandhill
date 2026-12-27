@@ -449,6 +449,9 @@ pub fn control_note(
     groups: &[String],
     s: &SeveralMeasures,
 ) -> Option<String> {
+    if !super::spec::needs_control(facts) {
+        return super::words::compared_note(facts, groups);
+    }
     let (control, from) = control_is(facts, groups)?;
     let why = match from {
         ControlFrom::Told => {

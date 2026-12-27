@@ -503,6 +503,94 @@ fn a_control_that_is_gone_is_said_and_one_named_anew_is_followed() {
     });
 }
 
+/// What we know names a control only where the others are compared with it:
+/// else it says what is compared, and its row offers no group to pick.
+#[test]
+fn no_group_is_named_the_control_where_none_is() {
+    use sandhill_proto::{CompareWith, Inside};
+    let choose = "Choose what is compared in Change…, beside the test.";
+    for (table, compare, inside, what) in [
+        (made_up::PSA, CompareWith::Control, Inside::Rows, "Vehicle"),
+        (
+            made_up::PSA,
+            CompareWith::EveryPair,
+            Inside::Rows,
+            "Every pair of groups",
+        ),
+        (
+            made_up::PSA,
+            CompareWith::Pairs,
+            Inside::Rows,
+            "R1881 + Enza with R1881",
+        ),
+        (
+            made_up::VIABLE,
+            CompareWith::Control,
+            Inside::Main,
+            "Vehicle",
+        ),
+        (
+            made_up::VIABLE,
+            CompareWith::EveryPair,
+            Inside::Rows,
+            "Every pair of treatments",
+        ),
+        (
+            made_up::VIABLE,
+            CompareWith::EveryPair,
+            Inside::Cells,
+            "Every place with every other",
+        ),
+        (
+            made_up::VIABLE,
+            CompareWith::Pairs,
+            Inside::Rows,
+            "R1881 + Enza with R1881",
+        ),
+        (
+            made_up::CYTOKINES,
+            CompareWith::Control,
+            Inside::Rows,
+            "Vehicle",
+        ),
+        (
+            made_up::CYTOKINES,
+            CompareWith::EveryPair,
+            Inside::Rows,
+            "Every pair of groups",
+        ),
+        (
+            made_up::CYTOKINES,
+            CompareWith::Pairs,
+            Inside::Rows,
+            "LPS + Dex with LPS",
+        ),
+    ] {
+        let (grid, mut facts) = made_up::answered(table, "table");
+        let groups = &facts.groups.value;
+        facts.pairs = vec![[groups[1].clone(), groups[2].clone()]];
+        facts.compare = compare;
+        if let Some(two) = facts.two_way.as_mut() {
+            two.inside = inside;
+        }
+        let vehicle = groups[0].clone();
+        explored(grid, facts, |app| {
+            let control = compare == CompareWith::Control;
+            let label = if control { "Compare with" } else { "Compare" };
+            let count = |app: &Headless, text: &str| {
+                let said = app.screen().texts();
+                said.iter().filter(|t| **t == text).count()
+            };
+            assert_eq!(count(app, "Compare with"), usize::from(control), "{what}");
+            assert!(count(app, what) > 0, "{what}: {:?}", app.screen().texts());
+            let named = count(app, &vehicle);
+            app.press(&format!("text:{label}")).unwrap();
+            assert_eq!(count(app, choose), usize::from(!control), "{what}");
+            assert_eq!(count(app, &vehicle) > named, control, "{what}");
+        });
+    }
+}
+
 /// Another control picked in What we know of a table of counts is the row
 /// that R compares with, and the result shown is worked out again.
 #[test]

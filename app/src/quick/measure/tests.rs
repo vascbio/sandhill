@@ -625,8 +625,26 @@ fn chosen_pairs_are_ticked_and_adjusted_with_holms_unless_changed() {
     let mut s = Drawn::new(data(f), grid);
     s.outcome = Some(outcome);
     look_at(s, |app| {
+        let chose = |what: &str| {
+            format!(
+                "text:From four facts in What we know: how many groups (3), what one row is (one experiment), {what}, and whether differences or ratios are asked for."
+            )
+        };
         app.press("id:measure-change-test").unwrap();
-        app.press("id:measure-chosen-pairs").unwrap();
+        for (pressed, what) in [
+            (None, "which group the others are compared with (Vehicle)"),
+            (Some("text:Every pair"), "what is compared (every pair)"),
+            (
+                Some("id:measure-chosen-pairs"),
+                "what is compared (the pairs you choose)",
+            ),
+        ] {
+            if let Some(pressed) = pressed {
+                app.press(pressed).unwrap();
+            }
+            app.wait_for_within(&chose(what), Duration::from_secs(5))
+                .unwrap();
+        }
         app.wait_for_within("text:Tick at least one pair.", Duration::from_secs(5))
             .unwrap();
         for want in [
@@ -1959,29 +1977,59 @@ fn two_things_varied_answers_with_the_interplay_first() {
 #[test]
 fn two_things_varied_say_what_was_compared_and_by_which_test() {
     use super::made_up as m;
-    use sandhill_proto::CompareWith;
+    use sandhill_proto::{CompareWith, Inside};
     let control = "Vehicle is taken as the treatment the others are compared with: it is named so.";
-    for (compare, reply, first, note, footer) in [
+    let apart = ", and the reason the cell lines are compared apart.";
+    for (compare, inside, reply, before, first, note, footer, look) in [
         (
             CompareWith::Control,
+            Inside::Rows,
             m::two_way_reply(),
+            control,
             "Each treatment with Vehicle inside each cell line, inside each experiment. Compared as ratios.",
             "4 comparisons, 2 in each cell line. Dunnett’s test keeps the chance of a false alarm at 5% inside a cell line; Holm’s adjustment keeps it at 5% across the 2.",
             "4 comparisons with Vehicle, 2 in each cell line.",
+            apart,
         ),
         (
             CompareWith::EveryPair,
+            Inside::Rows,
             m::two_way_pairs_reply("every"),
+            "Every pair of treatments is compared: none is the control.",
             "Every pair of treatments inside each cell line, inside each experiment. Compared as ratios.",
             "6 comparisons, 3 in each cell line. Tukey’s test keeps the chance of a false alarm at 5% inside a cell line; Holm’s adjustment keeps it at 5% across the 2.",
             "6 comparisons: every pair, 3 in each cell line.",
+            apart,
+        ),
+        (
+            CompareWith::EveryPair,
+            Inside::Cells,
+            m::two_way_pairs_reply("cells"),
+            "Every place is compared with every other: none is the control.",
+            "Every place with every other, inside each experiment. Compared as ratios.",
+            "The interplay first. It asks whether the columns differ alike in every row; here they do not.",
+            "15 comparisons: every place with every other.",
+            ".",
+        ),
+        (
+            CompareWith::Control,
+            Inside::Main,
+            m::two_way_pairs_reply("main"),
+            control,
+            "Each treatment with Vehicle, over every cell line, inside each experiment. Compared as ratios.",
+            "No value left out.",
+            "2 comparisons with Vehicle, over every cell line.",
+            ", which an answer over every cell line does not show.",
         ),
         (
             CompareWith::Pairs,
+            Inside::Rows,
             m::two_way_pairs_reply("chosen"),
+            "Only the pairs you chose are compared: R1881 + Enza with R1881.",
             "The chosen pairs of treatments inside each cell line, inside each experiment. Compared as ratios.",
             "2 comparisons, 1 in each cell line. Holm’s adjustment keeps the chance of a false alarm at 5% inside a cell line; Holm’s adjustment keeps it at 5% across the 2.",
             "2 comparisons: the chosen pairs, 1 in each cell line.",
+            apart,
         ),
     ] {
         let (grid, mut f) = pasted(m::VIABLE);
@@ -1989,14 +2037,23 @@ fn two_things_varied_say_what_was_compared_and_by_which_test() {
             Some(Known::told(sandhill_proto::RepeatIs::Experiment));
         f.compare_as = sandhill_proto::CompareAs::Ratios;
         f.compare = compare;
+        f.two_way.as_mut().unwrap().inside = inside;
         f.pairs = vec![["R1881".into(), "R1881 + Enza".into()]];
-        let before = texts(Drawn::new(data(f.clone()), grid.clone()));
+        let numbers = texts(Drawn::new(data(f.clone()), grid.clone()));
+        has(&numbers, before);
         let with_control = compare == CompareWith::Control;
-        assert_eq!(before.iter().any(|t| t == control), with_control);
+        assert_eq!(numbers.iter().any(|t| t == control), with_control);
         let shown = texts(resulting(f.clone(), grid.clone(), &reply));
-        for want in [first, note, footer] {
+        let look = format!(
+            "each cell line’s dots. When one cell line rises and another stays flat, that is the interplay{look}"
+        );
+        for want in [first, note, footer, &look] {
             has(&shown, want);
         }
+        // The p across the rows where there is one, not a column of dashes.
+        let across = shown.iter().any(|t| t == "p, 2 cell lines (Holm’s)");
+        assert_eq!(across, inside == Inside::Rows, "{shown:?}");
+        lacks(&shown, "—");
         let mut methods = resulting(f, grid, &reply);
         methods.panel = Panel::Methods;
         // Nor is Dunnett's paper cited for another test.
@@ -2004,6 +2061,142 @@ fn two_things_varied_say_what_was_compared_and_by_which_test() {
             let dunnett = shown.iter().any(|t| t.contains(said));
             assert_eq!(dunnett, with_control, "{shown:?}");
         }
+    }
+}
+
+/// So does the page of several measures.
+#[test]
+fn several_measures_name_no_control_where_none_is() {
+    use super::made_up as m;
+    use sandhill_proto::CompareWith;
+    for (compare, reply, before, footer, not_told) in [
+        (
+            CompareWith::Control,
+            m::cytokines_reply(),
+            "Vehicle is taken as the group the others are compared with: it is named so. Change it in What we know.",
+            "6 comparisons with Vehicle across 3 measures.",
+            "1 of the 6 comparisons cannot be told from Vehicle once the 3 measures are counted.",
+        ),
+        (
+            CompareWith::EveryPair,
+            m::cytokines_pairs_reply("every"),
+            "Every pair of groups is compared: none is the control.",
+            "9 comparisons, every pair, across 3 measures.",
+            "3 of the 9 comparisons cannot be told apart once the 3 measures are counted.",
+        ),
+        (
+            CompareWith::Pairs,
+            m::cytokines_pairs_reply("chosen"),
+            "Only the pairs you chose are compared: LPS + Dex with LPS.",
+            "3 comparisons, the chosen pairs, across 3 measures.",
+            "1 of the 3 comparisons cannot be told apart once the 3 measures are counted.",
+        ),
+    ] {
+        let (grid, mut f) = cytokines(true);
+        f.compare = compare;
+        f.pairs = vec![["LPS".into(), "LPS + Dex".into()]];
+        has(&texts(Drawn::new(read_in(f.clone()), grid.clone())), before);
+        let shown = texts(resulting(f.clone(), grid.clone(), &reply));
+        has(&shown, footer);
+        assert!(shown.iter().any(|t| t.ends_with(not_told)), "{shown:?}");
+        // Opened from a Guide, its design came along: with a control or not.
+        let from = serde_json::json!({"guide": "RT-qPCR", "project": "p", "folder": "p"});
+        f.from_guide = serde_json::from_value(from).unwrap();
+        let shown = texts(resulting(f, grid, &reply));
+        let design = format!(
+            "Opened from the Guide with its design: the groups, what one row is, {} and ratios. Change any of them in What we know; the Guide keeps its own.",
+            if compare == CompareWith::Control {
+                "the control"
+            } else {
+                "the pairs compared"
+            }
+        );
+        has(&shown, &design);
+    }
+}
+
+/// Change… for two things varied marks what is compared now, chosen pairs
+/// too, and names the test that they get.
+#[test]
+fn two_things_varied_change_marks_what_is_compared() {
+    use sandhill_proto::CompareWith;
+    let pair = |a: &str, b: &str| [a.to_string(), b.to_string()];
+    let one = vec![pair("R1881", "R1881 + Enza")];
+    let two = vec![pair("Vehicle", "R1881"), one[0].clone()];
+    let gone = vec![pair("Vehicle", "DHT")];
+    let block = "Two-way ANOVA with the experiment as a block, then";
+    let end = "inside each cell line; Holm’s across the cell lines";
+    for (compare, pairs, correction, test, inside) in [
+        (
+            CompareWith::Control,
+            &gone,
+            None,
+            "Dunnett’s test",
+            "each treatment with Vehicle",
+        ),
+        (
+            CompareWith::EveryPair,
+            &one,
+            None,
+            "Tukey’s test",
+            "every pair of treatments",
+        ),
+        (
+            CompareWith::Pairs,
+            &one,
+            None,
+            "the chosen pair",
+            "R1881 + Enza with R1881",
+        ),
+        (
+            CompareWith::Pairs,
+            &two,
+            None,
+            "the chosen pairs with Holm’s adjustment",
+            "R1881 with Vehicle and R1881 + Enza with R1881",
+        ),
+        (
+            CompareWith::Pairs,
+            &two,
+            Some("bonferroni"),
+            "the chosen pairs with Bonferroni’s adjustment",
+            "R1881 with Vehicle and R1881 + Enza with R1881",
+        ),
+    ] {
+        let mut s = viable();
+        s.panel = Panel::Choose(ChooseDraft {
+            compare,
+            compare_as: sandhill_proto::CompareAs::Ratios,
+            test: None,
+            pairs: pairs.clone(),
+            correction: correction.map(String::from),
+            inside: Some(sandhill_proto::Inside::Rows),
+            xy: None,
+            survival: None,
+            counts: None,
+        });
+        look_at(s, |app| {
+            let shown: Vec<String> = app.screen().texts().iter().map(|t| t.to_string()).collect();
+            has(&shown, &format!("{block} {test} {end}"));
+            has(
+                &shown,
+                &format!(
+                    "• Inside each cell line, {inside}; Holm’s adjustment then counts every cell line’s comparisons together."
+                ),
+            );
+            let pill = "The chosen pairs inside each cell line";
+            assert_eq!(shown.iter().any(|t| t == pill), pairs != &gone, "{shown:?}");
+            // Another way and back: the pairs are still there to go back to.
+            if compare == CompareWith::Pairs {
+                app.press("text:Every place with every other").unwrap();
+                app.press(&format!("text:{pill}")).unwrap();
+                app.wait_for_within(
+                    &format!("text:{block} {test} {end}"),
+                    Duration::from_secs(5),
+                )
+                .unwrap();
+            }
+        });
     }
 }
 

@@ -370,6 +370,25 @@ fn fact(
     fact_said(wb, q, item, label, value)
 }
 
+/// What is compared: each group with the control, which its row changes, or
+/// what Change… says where no group is one (`chosen`: who said so).
+fn compare_fact(
+    wb: &Workbench,
+    q: &Quick,
+    m: &sandhill_proto::MeasureFacts,
+    groups: &[String],
+    from: String,
+    chosen: &str,
+) -> Option<View> {
+    use crate::quick::measure::{spec, words};
+    if spec::needs_control(m) {
+        let control = Some((spec::control(m, groups)?, from));
+        return Some(fact_said(wb, q, Item::Control, "Compare with", control));
+    }
+    let what = words::compared(m, groups).map(|what| (what, chosen.to_string()));
+    Some(fact_said(wb, q, Item::Control, "Compare", what))
+}
+
 /// One fact with where it came from in words of its own ("found in the
 /// table: the first column").
 fn fact_said(
@@ -895,14 +914,8 @@ fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, ca
                     )
                 }),
             ));
-        if known && let Some(control) = crate::quick::measure::spec::control(m, &groups) {
-            card = card.child(fact_said(
-                wb,
-                q,
-                Item::Control,
-                "Compare with",
-                Some((control, from.clone())),
-            ));
+        if known {
+            card = card.children(compare_fact(wb, q, m, &groups, from.clone(), &from));
         }
         card = card.child(fact_said(
             wb,
@@ -975,14 +988,9 @@ fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, ca
                     .as_ref()
                     .map(|k| (k.value.label().to_string(), k.from)),
             ));
-        if known && let Some(control) = crate::quick::measure::spec::control(m, &groups) {
-            card = card.child(fact_said(
-                wb,
-                q,
-                Item::Control,
-                "Compare with",
-                Some((control, words::control_from(m, &groups).to_string())),
-            ));
+        if known {
+            let from = words::control_from(m, &groups).to_string();
+            card = card.children(compare_fact(wb, q, m, &groups, from, "you said"));
         }
         card = card.child(fact(
             wb,
@@ -1050,20 +1058,12 @@ fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, ca
         (said, k.from)
     });
     card = card.child(fact(wb, q, Item::OneRow, "One row is", one_row));
-    if known && let Some(control) = crate::quick::measure::spec::control(m, &groups) {
-        card = card.child(fact_said(
-            wb,
-            q,
-            Item::Control,
-            "Compare with",
-            Some((
-                control.clone(),
-                match several {
-                    Some(s) => crate::quick::measure::several::control_from(m, &groups, s),
-                    None => words::control_from(m, &groups).to_string(),
-                },
-            )),
-        ));
+    if known {
+        let from = match several {
+            Some(s) => crate::quick::measure::several::control_from(m, &groups, s),
+            None => words::control_from(m, &groups).to_string(),
+        };
+        card = card.children(compare_fact(wb, q, m, &groups, from, "you said"));
     }
     card = card.child(fact(
         wb,
@@ -1703,6 +1703,10 @@ fn measure_choices(wb: &Workbench, q: &Quick, table: &QuickCardTable, item: Item
                     .collect(),
             )
         }
+        Item::Control if !crate::quick::measure::spec::needs_control(m) => view().child(line(
+            "Choose what is compared in Change…, beside the test.",
+            p.muted,
+        )),
         Item::Control => {
             let now = crate::quick::measure::spec::control(m, &m.groups.value);
             pills(

@@ -188,6 +188,14 @@ pub fn cytokines_reply() -> QuickResult {
 /// made up; the repeats' names in the first row.
 pub const VIABLE: &str = "Treatment\tVehicle\tVehicle\tVehicle\tR1881\tR1881\tR1881\tR1881 + Enza\tR1881 + Enza\tR1881 + Enza\nCell line\tExp 1\tExp 2\tExp 3\tExp 1\tExp 2\tExp 3\tExp 1\tExp 2\tExp 3\nLNCaP\t52.2\t56.4\t36.8\t98.1\t127.1\t82.1\t61.4\t73.2\t39.5\nPC-3\t197.7\t265.6\t164.7\t182.9\t270.2\t144.7\t166.7\t248.6\t147.4\n";
 
+/// [`CYTOKINES`] with every pair compared (`every`), or one chosen pair, LPS
+/// with LPS + Dex (`chosen`).
+pub fn cytokines_pairs_reply(which: &str) -> QuickResult {
+    let replies = include_str!("made_up_replies/cytokines-pairs.json");
+    let replies: serde_json::Value = serde_json::from_str(replies).expect("made-up replies");
+    reply_of(&replies[which])
+}
+
 /// The approved drawing's wells (`p2-repeats-question`): an
 /// androgen-responsive luciferase, 3 wells in each group of each of 3
 /// experiments (thousand light units), made up.
@@ -217,7 +225,8 @@ pub fn two_way_reply() -> QuickResult {
 }
 
 /// The same table with every pair compared (`every`), or one chosen pair,
-/// R1881 with R1881 + Enza (`chosen`).
+/// R1881 with R1881 + Enza (`chosen`); every place with every other
+/// (`cells`), or each treatment with Vehicle over both lines (`main`).
 pub fn two_way_pairs_reply(which: &str) -> QuickResult {
     let replies = include_str!("made_up_replies/two-way-pairs.json");
     let replies: serde_json::Value = serde_json::from_str(replies).expect("made-up replies");

@@ -4,7 +4,7 @@
 
 use sandhill_daemon::quick::paste::{Bound, Reason};
 use sandhill_proto::{
-    CompareAs, CompareSpec, CompareWith, GroupComparison, GroupTest, LeftOut, MeasureFacts,
+    CompareAs, CompareSpec, CompareWith, GroupComparison, GroupTest, Inside, LeftOut, MeasureFacts,
     OneRowIs,
 };
 
@@ -394,8 +394,44 @@ pub fn control_is(facts: &MeasureFacts, groups: &[String]) -> Option<(String, Co
     Some((control, from))
 }
 
-/// Who the control is and why, for the notes.
+/// What is compared where no group is the control: "Every pair of
+/// treatments", "R1881 + Enza with R1881". Nothing with a control, or of
+/// pairs that the table has no more.
+pub fn compared(facts: &MeasureFacts, groups: &[String]) -> Option<String> {
+    if super::spec::needs_control(facts) {
+        return None;
+    }
+    if facts.compare == CompareWith::Pairs {
+        let pairs = super::spec::pairs(facts, groups);
+        let said: Vec<String> = pairs.iter().map(|[a, b]| format!("{b} with {a}")).collect();
+        return (!said.is_empty()).then(|| list(&said));
+    }
+    Some(match &facts.two_way {
+        Some(t) if t.inside == Inside::Cells => "Every place with every other".into(),
+        Some(t) => format!("Every pair of {}", lower_plural(&t.column_name)),
+        None => "Every pair of groups".into(),
+    })
+}
+
+/// The same for the notes, where they would say who the control is.
+pub fn compared_note(facts: &MeasureFacts, groups: &[String]) -> Option<String> {
+    let what = compared(facts, groups)?;
+    let places = |t: &sandhill_proto::TwoWay| t.inside == Inside::Cells;
+    Some(match facts.compare {
+        CompareWith::Pairs => format!("Only the pairs you chose are compared: {what}."),
+        _ if facts.two_way.as_ref().is_some_and(places) => {
+            "Every place is compared with every other: none is the control.".into()
+        }
+        _ => format!("{what} is compared: none is the control."),
+    })
+}
+
+/// Who the control is and why, for the notes, or what is compared without
+/// one.
 pub fn control_note(facts: &MeasureFacts, groups: &[String], with_change: bool) -> Option<String> {
+    if !super::spec::needs_control(facts) {
+        return compared_note(facts, groups);
+    }
     let (control, from) = control_is(facts, groups)?;
     let why = match from {
         ControlFrom::Told => "you said so",
@@ -801,6 +837,18 @@ pub fn correction_short(correction: &str) -> Option<&'static str> {
         "dunnett_t3" => "Dunnett’s T3",
         _ => return None,
     })
+}
+
+/// The chosen pairs' test in a test's name: one pair has nothing to adjust.
+pub fn chosen_pairs_test(pairs: usize, correction: Option<&str>) -> String {
+    match correction.unwrap_or("holm") {
+        _ if pairs == 1 => "the chosen pair".into(),
+        "tukey" => "Tukey’s test of the chosen pairs".into(),
+        other => format!(
+            "the chosen pairs with {} adjustment",
+            correction_short(other).unwrap_or("Holm’s")
+        ),
+    }
 }
 
 /// A correction's name starting a sentence.
@@ -1574,10 +1622,17 @@ fn format_small(p: f64) -> String {
     }
 }
 
-/// How Sandhill chose, in Change…'s notes.
-pub fn how_chosen(k: usize, one_row: OneRowIs, control: &str) -> String {
+/// How Sandhill chose, in Change…'s notes, for what is compared there now.
+pub fn how_chosen(k: usize, one_row: OneRowIs, compare: CompareWith, control: &str) -> String {
+    let whom = match compare {
+        CompareWith::Control => {
+            format!("which group the others are compared with ({control})")
+        }
+        CompareWith::EveryPair => "what is compared (every pair)".into(),
+        CompareWith::Pairs => "what is compared (the pairs you choose)".into(),
+    };
     format!(
-        "From four facts in What we know: how many groups ({k}), what one row is ({}), which group the others are compared with ({control}), and whether differences or ratios are asked for.",
+        "From four facts in What we know: how many groups ({k}), what one row is ({}), {whom}, and whether differences or ratios are asked for.",
         match one_row {
             OneRowIs::Experiment => "one experiment",
             OneRowIs::Sample => "a separate sample",

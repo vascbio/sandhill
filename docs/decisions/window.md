@@ -2504,6 +2504,14 @@ test chosen from the design, a figure with its marks).
   before, which counted each value on its own (so its p can be too
   small), says that it is out of date and stays until the person has it
   worked out again.
+- What is compared is said as it is (Juanjose, 2026-12-27, "Do it"): where
+  every pair, every place or pairs picked by hand are compared, no group
+  is called the control; What we know and the notes name what is compared
+  ("Every pair of groups"), and Change… marks the choice that is in use,
+  picked pairs too. A table in which every place is compared with every
+  other has no column for Holm's adjustment, which it did not get. Empty
+  cells are counted in every kind of table before any page says that none
+  is missing.
 - Phase 3's screens, X and Y (Juanjose, 2026-12-09, Q1173–Q1180, as drawn
   in `docs/design/ui/stats-graphs/p3-*.png`): a curve whose end is not
   reached is fitted anyway, with a warning saying how wide the guess is
