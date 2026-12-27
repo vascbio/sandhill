@@ -1816,7 +1816,26 @@ fn the_other_tables_count_their_empty_cells_too() {
             m::REMISSION,
             "Patient 2\t1\t",
             "Patient 2\t\t",
-            &["42 people: 1 has no time."],
+            &["Patient 2 has a value under Relapsed but no time. Type it, or leave the row out."],
+        ),
+        // Nobody to count there: said, and the others are.
+        (
+            m::REMISSION,
+            "Patient 2\t1\t1\t",
+            "Patient 2\t\t\t",
+            &[
+                "Patient 2 has no time and nothing under Relapsed: not counted.",
+                "41 people, none missing a time or a group.",
+            ],
+        ),
+        (
+            m::REMISSION,
+            "Patient 2\t1\t",
+            "Patient 2\t0\t",
+            &[
+                "42 people, none missing a time or a group.",
+                "A time of 0 counts (Patient 2): an event then lowers the curve at its start, and a person last seen then is followed no further. Leave out any whose 0 stands for a time that is not known.",
+            ],
         ),
         (
             &m::REMISSION
@@ -1824,7 +1843,9 @@ fn the_other_tables_count_their_empty_cells_too() {
                 .replace("\t3\t1\tPlacebo", "\t3\t1\t"),
             "Patient 1\t6\t1\t6-MP",
             "Patient 1\t6\t1\t",
-            &["42 people: 1 has no time, 2 have no group."],
+            &[
+                "Patient 2 has a value under Relapsed but no time. Patient 1 and Patient 10 have a time but nothing under Treatment. Type them, or leave the rows out.",
+            ],
         ),
     ] {
         assert!(table.contains(cells), "{cells}");

@@ -1973,12 +1973,14 @@ sandhill_xy <- local({
     long
   }
 
+  # Rows by their names, 12 at most, as the app's page names them.
+  named_rows <- function(rows) if (length(rows) <= 12L) join_and(rows) else
+    sprintf("%s and %d more", paste(rows[1:11], collapse = ", "), length(rows) - 11L)
   # What a line or a curve can't use for want of an X (words::no_x in the
   # app), and the values as they are written: those not used.
   no_x_check <- function(rows) {
     if (!length(rows)) return(NULL)
-    who <- if (length(rows) <= 4L) join_and(rows) else sprintf("%d rows (%s to %s)", length(rows), rows[1L], rows[length(rows)])
-    check("no_x", "warn", paste(who, if (length(rows) == 1L) "has no X: its values are not used." else "have no X: their values are not used."))
+    check("no_x", "warn", paste(named_rows(rows), if (length(rows) == 1L) "has no X: its values are not used." else "have no X: their values are not used."))
   }
   written <- function(long) {
     none <- long$used & !is.finite(long$x)
@@ -2617,7 +2619,7 @@ sandhill_xy <- local({
   }
 
   list(run = run, fit_one = fit_one, fit_series = fit_series, fit_line = fit_line, value_se = value_se, read_back = read_back,
-       suggest_standard = suggest_standard, models = models, compare_series = compare_series, reached = reached)
+       suggest_standard = suggest_standard, models = models, compare_series = compare_series, reached = reached, named_rows = named_rows)
 })
 
 
@@ -2654,6 +2656,7 @@ sandhill_survival <- local({
     paste0(tolower(substr(x, 1L, 1L)), substr(x, 2L, nchar(x))) else x
   join_and <- function(x) if (length(x) <= 1L) paste(x) else paste(paste(x[-length(x)], collapse = ", "), "and", x[length(x)])
   upper_first <- function(x) paste0(toupper(substr(x, 1L, 1L)), substr(x, 2L, nchar(x)))
+  named_rows <- sandhill_xy$named_rows
 
   need <- function() if (!requireNamespace("survival", quietly = TRUE))
     stop("Survival needs R's survival package: install the Statistics kit (on the R and Python page, or in Getting Ready).")
@@ -2678,17 +2681,23 @@ sandhill_survival <- local({
       named <- unlist(sv[["groups"]])
       gcols <- if (length(named)) match(named, names(t)) else setdiff(seq_along(t), c(tcol, ncol))
       if (anyNA(gcols)) stop(sprintf("The table has no column %s.", paste(named[is.na(gcols)], collapse = ", ")))
+      # A time in a row where no group has a value: a person whose event isn't said.
+      marked <- Reduce(`|`, lapply(gcols, function(j) nzchar(trimws(t[[j]]))), logical(nrow(t)))
+      none <- nzchar(trimws(t[[tcol]])) & !marked
+      keep_row <- none | marked
       long <- do.call(rbind, lapply(gcols, function(j) {
         cells <- trimws(t[[j]])
         keep <- nzchar(cells)
         data.frame(row = names_all[keep], time_text = trimws(t[[tcol]])[keep], event_text = cells[keep],
                    group = rep(names(t)[j], sum(keep)), stratum = rep("", sum(keep)), .line = lines[keep], stringsAsFactors = FALSE)
       }))
+      long <- rbind(long, data.frame(row = names_all[none], time_text = trimws(t[[tcol]])[none], event_text = rep("", sum(none)),
+                                     group = rep("", sum(none)), stratum = rep("", sum(none)), .line = lines[none], stringsAsFactors = FALSE))
     } else {
       ecol <- col(sv$event_column %||% 1L)
       gcol <- col(sv$group_column)
       scol <- col(sv$strata_column)
-      keep <- nzchar(trimws(t[[tcol]])) | nzchar(trimws(t[[ecol]]))
+      keep <- keep_row <- nzchar(trimws(t[[tcol]])) | nzchar(trimws(t[[ecol]]))
       long <- data.frame(row = names_all[keep], time_text = trimws(t[[tcol]])[keep], event_text = trimws(t[[ecol]])[keep],
                          group = if (is.null(gcol)) rep("All", sum(keep)) else trimws(t[[gcol]])[keep],
                          stratum = if (is.null(scol)) rep("", sum(keep)) else trimws(t[[scol]])[keep], .line = lines[keep], stringsAsFactors = FALSE)
@@ -2699,17 +2708,21 @@ sandhill_survival <- local({
     long <- sandhill_compare$leave_out(long, s, function(long, o) long$row == o$row, whole_row = TRUE)
     long <- sandhill_compare$read_cells_done(long)
     u <- long$used
-    bad <- which(u & (!is.finite(long$time) | long$time < 0))
-    if (length(bad)) stop(sprintf("%s: the time “%s” is not a number of 0 or more. Type one, or leave the row out with a reason.",
-                                  long$row[bad[1L]], long$time_text[bad[1L]]))
-    bad <- which(u & !nzchar(long$event_text))
-    if (length(bad)) stop(sprintf("%s has a time but no event. Type the event's value, or leave the row out with a reason.", long$row[bad[1L]]))
+    # What a person lacks, each said by the name of their row: the app says
+    # it before it asks (survival::lacks), a script here.
+    lacks <- function(bad, what, type) if (any(bad)) stop(sprintf("%s %s %s. Type %s, or leave the row%s out with a reason.",
+      named_rows(long$row[bad]), if (sum(bad) == 1L) "has" else "have", what, type, if (sum(bad) == 1L) "" else "s"), call. = FALSE)
+    lacks(u & !nzchar(long$time_text), "an event but no time", "the time")
+    lacks(u & nzchar(long$time_text) & !is.finite(long$time), "a time that is not a number", "a number")
+    lacks(u & is.finite(long$time) & long$time < 0, "a time below 0", "a time of 0 or more")
+    lacks(u & !nzchar(long$event_text), "a time but no event", "the event's value")
     values <- unique(long$event_text[u])
     if (length(values) > 2L) stop(sprintf("The event column holds %s: it must hold two values, one for the event and one for none.",
                                           join_and(sprintf("“%s”", values))))
-    bad <- which(u & !nzchar(long$group))
-    if (length(bad)) stop(sprintf("%s has no group. Type its group, or leave the row out with a reason.", long$row[bad[1L]]))
+    lacks(u & !nzchar(long$group), "a time but no group", "the group")
     long$event <- long$event_text == ev
+    # The rows with something in them and nobody to count.
+    attr(long, "uncounted") <- names_all[!keep_row & !is.na(lines)]
     long
   }
 
@@ -2813,6 +2826,7 @@ sandhill_survival <- local({
     need()
     sv <- s$survival
     long <- read_people(s)
+    uncounted <- attr(long, "uncounted")
     used <- long[long$used, , drop = FALSE]
     groups <- unlist(sv[["groups"]]) %||% unique(used$group)
     groups <- groups[groups %in% used$group]
@@ -2860,6 +2874,12 @@ sandhill_survival <- local({
     breaks <- breaks[breaks <= max(used$time)]
     risk <- do.call(rbind, lapply(groups, function(g) data.frame(group = g, at = breaks, n = at_risk(used$time[used$group == g], breaks))))
     checks <- check("", "", "")[0L, ]
+    # As the app's page says them (words::uncounted, words::at_zero).
+    if (length(uncounted)) checks <- rbind(checks, check("uncounted", "warn", sprintf("%s %s no time and %s: not counted.", named_rows(uncounted),
+      if (length(uncounted) == 1L) "has" else "have", if (identical(sv$layout, "prism")) "no 1 or 0" else paste("nothing under", sv$event_name %||% "the event"))))
+    if (any(used$time == 0)) checks <- rbind(checks, check("zero", "ok", sprintf(paste(
+      "A time of 0 counts (%s): an event then lowers the curve at its start, and a person last seen then is followed no further.",
+      "Leave out any whose 0 stands for a time that is not known."), named_rows(used$row[used$time == 0]))))
     total_events <- sum(tab$events)
 
     # The tests: across the groups, then each pair (Holm's), and the hazard

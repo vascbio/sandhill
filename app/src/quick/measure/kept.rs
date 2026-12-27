@@ -13,7 +13,8 @@
 //! person answers.
 
 use sandhill_proto::{
-    CompareSpec, Gone, Known, LeftOut, MeasureFacts, OneRowIs, QuickFrom, SeveralMeasures, XyKind,
+    CompareSpec, Gone, Known, LeftOut, MeasureFacts, OneRowIs, QuickFrom, SeveralMeasures,
+    SurvivalFacts, XyKind,
 };
 
 use super::grid::{Grid, Pos};
@@ -37,9 +38,9 @@ enum Layout<'a> {
     None,
     /// A column for each group, as typed.
     Columns,
-    /// One person a row, left out whole: the time's column, and each row's
-    /// name.
-    People(usize, Vec<String>),
+    /// One person a row, left out whole: the time's column, each row's name,
+    /// and whether there is a person in it.
+    People(usize, Vec<String>, Vec<bool>),
     Xy(xy::Shape),
     Several(&'a SeveralMeasures, Vec<String>),
     /// Two things varied: each column's level and repeat.
@@ -50,16 +51,25 @@ enum Layout<'a> {
 
 impl<'a> Values<'a> {
     fn of(facts: &'a MeasureFacts, grid: &'a Grid) -> Self {
-        let people = |picked: bool, names: &dyn Fn(&survival::Shape) -> Vec<String>| {
-            survival::shape(grid, picked).map_or(Layout::None, |shape| {
-                let names = names(&shape);
-                Layout::People(shape.time, names)
+        let layout = |shape: Option<survival::Shape>, engine: bool| {
+            shape.map_or(Layout::None, |shape| {
+                if engine {
+                    let (names, people) = (
+                        survival::row_labels(grid, &shape),
+                        survival::people(grid, &shape),
+                    );
+                    return Layout::People(shape.time, names, people);
+                }
+                let rows = 0..grid.rows();
+                let names = rows.clone().map(|r| grid.row_name(r)).collect();
+                let timed = |r| !survival::text(grid, shape.time, r).is_empty();
+                Layout::People(shape.time, names, rows.map(timed).collect())
             })
         };
         let layout = if facts.counts.is_some() {
             Layout::None
         } else if let Some(s) = &facts.survival {
-            people(s.picked, &|shape| survival::row_labels(grid, shape))
+            layout(survival::shape(grid, s.picked), true)
         } else if let Some(x) = &facts.xy {
             xy::read(grid, x).map_or(Layout::None, Layout::Xy)
         } else if let Some(s) = &facts.several {
@@ -69,9 +79,7 @@ impl<'a> Values<'a> {
         } else {
             match spec::turn(facts, grid) {
                 Turn::Columns => Layout::Columns,
-                Turn::Times => people(false, &|_| {
-                    (0..grid.rows()).map(|r| grid.row_name(r)).collect()
-                }),
+                Turn::Times => layout(survival::shape(grid, false), false),
                 Turn::Rows => xy::shape(grid, false).map_or(Layout::None, Layout::Turned),
             }
         };
@@ -81,7 +89,7 @@ impl<'a> Values<'a> {
     /// The cell that stands for the value at `pos`: a person's, their time.
     fn cell(&self, pos: Pos) -> Pos {
         match &self.layout {
-            Layout::People(time, _) => Pos::new(pos.row, *time),
+            Layout::People(time, ..) => Pos::new(pos.row, *time),
             _ => pos,
         }
     }
@@ -108,13 +116,22 @@ impl<'a> Values<'a> {
     /// Every cell that holds something, once each.
     fn cells(&self) -> Vec<Pos> {
         let cols = match &self.layout {
-            Layout::People(time, _) => *time..=*time,
+            Layout::People(time, ..) => *time..=*time,
             _ => 1..=self.grid.cols(),
         };
         (1..=self.grid.rows())
             .flat_map(|row| cols.clone().map(move |col| Pos::new(row, col)))
-            .filter(|pos| !self.grid.text(*pos).is_empty())
+            .filter(|pos| self.holds(*pos))
             .collect()
+    }
+
+    /// Whether there is a value at `pos`, or a person in its row: one may
+    /// lack the time.
+    fn holds(&self, pos: Pos) -> bool {
+        match &self.layout {
+            Layout::People(_, _, people) => people.get(pos.row - 1) == Some(&true),
+            _ => !self.grid.text(pos).is_empty(),
+        }
     }
 
     /// The names of the value at `pos`; none where the layout has none.
@@ -127,7 +144,7 @@ impl<'a> Values<'a> {
                 ..LeftOut::default()
             })
         };
-        if let Layout::People(_, names) = &self.layout {
+        if let Layout::People(_, names, _) = &self.layout {
             return of(names[row].clone(), String::new());
         }
         let col = pos.col.checked_sub(1).filter(|c| *c < self.grid.cols())?;
@@ -241,9 +258,10 @@ pub fn left(facts: &MeasureFacts, grid: &Grid) -> Vec<Left> {
 
 /// What the request leaves out: the values themselves, each by its place.
 pub fn asked(facts: &MeasureFacts, grid: &Grid) -> Vec<LeftOut> {
+    let values = Values::of(facts, grid);
     left(facts, grid)
         .into_iter()
-        .filter(|l| l.applies && !grid.text(l.pos).is_empty())
+        .filter(|l| l.applies && values.holds(l.pos))
         .map(|l| l.said)
         .collect()
 }
@@ -520,6 +538,20 @@ pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
             facts.outdated = Some(super::words::NO_SAMPLES.into());
         }
         spec::follow(facts, &Grid::new(0, 0), grid);
+    }
+    // And a time below 0 made another column the time.
+    let columns = |s: &SurvivalFacts| (s.layout, s.time_column, s.event_column, s.group_column);
+    if let Some(s) = facts.survival.clone()
+        && survival::shape(grid, s.picked).is_some()
+    {
+        let mut now = facts.clone();
+        survival::follow(&mut now, grid);
+        if now.survival.as_ref().map(columns) != Some(columns(&s)) {
+            if facts.drawn.is_some() || facts.recorded {
+                facts.outdated = Some(super::words::OTHER_COLUMNS.into());
+            }
+            spec::follow(facts, &Grid::new(0, 0), grid);
+        }
     }
     // A result from before Sandhill kept its request went by these names.
     let used = match &facts.drawn {

@@ -124,6 +124,44 @@ near(r$survival$groups$median, l$median$estimate, 0, "lung one curve"); near(r$s
 writeLines(c("Weeks\t6-MP\tPlacebo", sprintf("%d\t%s\t%s", f$time, ifelse(f$group == "6-MP", f$event, ""), ifelse(f$group == "Placebo", f$event, ""))), "prism.tsv")
 r <- sandhill_compare$run(list(table = "prism.tsv", survival = list(layout = "prism", time_column = 0, event_value = "1")))
 near(r$survival$statistic, f$logrank$chisq, f$logrank$chisq_tolerance, "Prism's layout")
+# People who lack something (Juanjose, 2026-12-27): every one is named, in
+# both layouts, and nobody is dropped without a word. A time of 0 counts,
+# as R's own survival counts it.
+rows <- function(time, event, arm = f$group, ...) {
+  write.table(data.frame(who = paste("Patient", seq_along(time)), Weeks = time, Relapsed = event, Treatment = arm), "gaps.tsv",
+              sep = "\t", quote = FALSE, row.names = FALSE, na = "")
+  sandhill_compare$run(list(table = "gaps.tsv", survival = list(names_column = 0, time_column = 1, event_column = 2, group_column = 3, event_value = "1",
+                                                                                 event_name = "Relapsed"), ...))
+}
+two <- function(time, event) {
+  p <- f$group == "Placebo"; e <- ifelse(is.na(event), "", event)
+  writeLines(c("Weeks\t6-MP\tPlacebo", sprintf("%s\t%s\t%s", ifelse(is.na(time), "", time), ifelse(p, "", e), ifelse(p, e, ""))), "gaps2.tsv")
+  sandhill_compare$run(list(table = "gaps2.tsv", survival = list(layout = "prism", time_column = 0, event_value = "1")))
+}
+stops <- function(what, said) { got <- tryCatch({ what; "nothing" }, error = conditionMessage)
+  if (!identical(got, said)) stop(sprintf("said %s, not %s", got, said)) }
+put <- function(x, i, v) { x[i] <- v; x }
+stops(rows(put(f$time, 2L, NA), f$event), "Patient 2 has an event but no time. Type the time, or leave the row out with a reason.")
+stops(rows(put(f$time, c(2L, 5L, 9L), NA), f$event), "Patient 2, Patient 5 and Patient 9 have an event but no time. Type the time, or leave the rows out with a reason.")
+stops(rows(f$time, put(f$event, 2L, NA)), "Patient 2 has a time but no event. Type the event's value, or leave the row out with a reason.")
+stops(rows(put(f$time, 2L, -4), f$event), "Patient 2 has a time below 0. Type a time of 0 or more, or leave the row out with a reason.")
+stops(rows(put(f$time, 2L, "n.d."), f$event), "Patient 2 has a time that is not a number. Type a number, or leave the row out with a reason.")
+stops(rows(f$time, f$event, put(f$group, 2L, NA)), "Patient 2 has a time but no group. Type the group, or leave the row out with a reason.")
+stops(two(put(f$time, 2L, NA), f$event), "Row 2 has an event but no time. Type the time, or leave the row out with a reason.")
+stops(two(f$time, put(f$event, 2L, NA)), "Row 2 has a time but no event. Type the event's value, or leave the row out with a reason.")
+stops(two(put(f$time, 2L, -4), f$event), "Row 2 has a time below 0. Type a time of 0 or more, or leave the row out with a reason.")
+said <- function(r, kind) r$checks$text[r$checks$kind == kind]
+r <- rows(put(f$time, 2L, NA), put(f$event, 2L, NA))
+stopifnot(identical(said(r, "uncounted"), "Patient 2 has no time and nothing under Relapsed: not counted."), sum(r$survival$groups$n) == 41)
+want <- survival::survdiff(survival::Surv(f$time[-2], f$event[-2]) ~ f$group[-2])
+near(r$survival$statistic, want$chisq, 1e-9, "one person fewer")
+left <- rows(put(f$time, 2L, NA), f$event, left_out = list(list(at = list(line = 2, column = 1, text = ""), row = "Patient 2", reason = "unknown")))
+stopifnot(!length(said(left, "uncounted")), sum(left$survival$groups$n) == 41)
+near(left$survival$statistic, want$chisq, 1e-9, "the same person left out")
+r <- rows(put(f$time, 2L, 0), f$event)
+stopifnot(startsWith(said(r, "zero"), "A time of 0 counts (Patient 2): "), sum(r$survival$groups$n) == 42)
+want <- survival::survdiff(survival::Surv(put(f$time, 2L, 0), f$event) ~ f$group)
+near(r$survival$statistic, want$chisq, 1e-9, "a time of 0")
 # Counts.
 te <- k$tea; f1 <- stats::fisher.test(te$table, alternative = "greater"); o <- ct$odds_ratio(te$table, level = 0.90)
 near(f1$p.value, te$p, 0.00005, "tea"); near(o[["estimate"]], te$odds_ratio, 0.000005, "tea OR"); near(o[["low"]], te$low, 0.00000005, "tea low")

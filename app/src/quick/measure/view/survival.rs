@@ -209,7 +209,7 @@ pub(super) fn numbers_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View
 fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let s = facts(d);
     let w = model::event_words(&s.event_name);
-    let (waiting, missing, shape, rows, times, group_sizes, other) = ui.grid.with(|g| {
+    let (waiting, people, shape, rows, times, group_sizes, other) = ui.grid.with(|g| {
         let shape = model::shape(g, s.picked);
         let rows = model::data_rows(g);
         let times: Vec<f64> = shape
@@ -260,7 +260,15 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         });
         (
             spec::waiting(&d.facts, g),
-            shape.as_ref().map_or((0, 0), |sh| model::missing(g, sh)),
+            shape.as_ref().map(|sh| {
+                let event = sh.event.map(|e| model::heading(g, e));
+                (
+                    model::lacks(g, sh),
+                    words::uncounted(&model::uncounted(g, sh), event.as_deref()),
+                    words::at_zero(&model::at_zero(g, sh)),
+                    model::uncounted(g, sh).len(),
+                )
+            }),
             shape,
             rows.len(),
             times,
@@ -276,33 +284,30 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             ),
             true,
         )),
-        Some(w @ (Waiting::Marks(_) | Waiting::EventValues(_) | Waiting::Missing(..))) => {
+        Some(w @ (Waiting::Marks(_) | Waiting::EventValues(_))) => {
             warnings.push(check(words::waiting_footer(w), true))
         }
         _ => {}
     }
+    let (lacks, uncounted, at_zero, nobody) = people.unwrap_or_default();
+    let complete = lacks.is_none() && !matches!(waiting, Some(Waiting::Marks(_)));
+    warnings.extend(lacks.map(|l| check(words::lacks(&l, words::MOST_ROWS), true)));
+    warnings.extend(uncounted.map(|said| check(said, true)));
     let mut oks = Vec::new();
     oks.extend(ui.grid.with(|g| left::left_notes(&d.facts, g, a)));
-    if !matches!(waiting, Some(Waiting::Missing(..) | Waiting::Marks(_))) {
-        let has = |n: usize, what: &str| {
-            let said = words::plural(n, "has", "have");
-            (n > 0).then(|| format!("{said} no {what}"))
+    if complete {
+        let people = words::plural(rows - nobody, "person", "people");
+        let or_group = if group_sizes.len() > 1 {
+            " or a group"
+        } else {
+            ""
         };
-        let lacks: Vec<String> = [has(missing.0, "time"), has(missing.1, "group")]
-            .into_iter()
-            .flatten()
-            .collect();
         oks.push(check(
-            if !lacks.is_empty() {
-                format!("{rows} people: {}.", lacks.join(", "))
-            } else if group_sizes.len() > 1 {
-                format!("{rows} people, none missing a time or a group.")
-            } else {
-                format!("{rows} people, none missing a time.")
-            },
+            format!("{people}, none missing a time{or_group}."),
             false,
         ));
     }
+    oks.extend(at_zero.map(|said| check(said, false)));
     if let (Some(lo), Some(hi)) = (
         times.iter().cloned().reduce(f64::min),
         times.iter().cloned().reduce(f64::max),

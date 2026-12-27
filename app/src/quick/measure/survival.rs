@@ -152,17 +152,24 @@ fn column(grid: &Grid, rows: &[usize], col: FileCol) -> (Vec<String>, Vec<String
 /// time or an event, at least 4 rows (3 when the layout was picked); or
 /// Prism's layout, the times in the rows' names and a column for each
 /// group holding 1 or 0, one filled in each row.
+///
+/// A person who lacks something, or whose time is typed wrong or below 0,
+/// makes no other table of it (Juanjose, 2026-12-27): the page says who
+/// ([`lacks`]).
 pub fn shape(grid: &Grid, picked: bool) -> Option<Shape> {
     let rows = data_rows(grid);
     if rows.len() < if picked { 3 } else { 4 } {
         return None;
     }
     let cols = grid.cols();
+    // A few odd cells among the numbers: a typo, "n.d.", a time below 0.
+    let few = |odd: usize, filled: usize| odd <= 1.max(filled / 5);
     // Prism's layout: the times first (the rows' names, or the first
     // column when a paste left the names empty), then the groups.
     let time_col = |c: FileCol| {
-        rows.iter()
-            .all(|&r| number(&text(grid, c, r)).is_some_and(|v| v >= 0.0))
+        let (filled, _) = column(grid, &rows, c);
+        let numbers = filled.iter().filter(|t| number(t).is_some()).count();
+        numbers >= 3 && 2 * numbers >= rows.len() && few(filled.len() - numbers, filled.len())
     };
     let first = if time_col(0) {
         Some(0)
@@ -179,13 +186,12 @@ pub fn shape(grid: &Grid, picked: bool) -> Option<Shape> {
                     && rows.iter().any(|&r| !text(grid, c, r).is_empty())
             })
             .collect();
-        let one_each = rows.iter().all(|&r| {
-            group_cols
-                .iter()
-                .filter(|&&c| !text(grid, c, r).is_empty())
-                .count()
-                == 1
-        });
+        let marks: Vec<usize> = rows
+            .iter()
+            .map(|&r| marks_in(grid, &group_cols, r))
+            .collect();
+        let one_each = marks.iter().all(|&n| n <= 1)
+            && 2 * marks.iter().filter(|&&n| n == 1).count() >= rows.len();
         let zero_one = group_cols.iter().all(|&c| {
             rows.iter()
                 .map(|&r| text(grid, c, r))
@@ -212,8 +218,18 @@ pub fn shape(grid: &Grid, picked: bool) -> Option<Shape> {
             (c, filled, distinct)
         })
         .collect();
-    // A column of numbers of 0 or more; a few cells of text among them (a
-    // typo, "n.d.") wait to be fixed or left out (at most 1 in 5).
+    // The times: numbers, those above 0 or 0 and those that are not few or
+    // none, unless the heading says a time.
+    let times = |c: FileCol, filled: &[String]| {
+        let numbers: Vec<f64> = filled.iter().filter_map(|t| number(t)).collect();
+        let texts = filled.len() - numbers.len();
+        let below = numbers.iter().filter(|v| **v < 0.0).count();
+        numbers.len() >= 3
+            && few(texts, filled.len())
+            && (says(&heading(grid, c), &TIME_WORDS)
+                || 2 * filled.len() >= rows.len() && few(texts + below, filled.len()))
+    };
+    // A column of numbers of 0 or more, a few cells of text among them.
     let numeric = |filled: &[String]| {
         let numbers = filled.iter().filter(|t| number(t).is_some()).count();
         !filled.is_empty()
@@ -224,13 +240,18 @@ pub fn shape(grid: &Grid, picked: bool) -> Option<Shape> {
     };
     let time = info
         .iter()
-        .filter(|(_, f, d)| numeric(f) && d.len() > 2)
+        .filter(|(c, f, d)| times(*c, f) && d.len() > 2)
         .find(|(c, _, _)| says(&heading(grid, *c), &TIME_WORDS))
-        .or_else(|| info.iter().find(|(_, f, d)| numeric(f) && d.len() > 2))
+        .or_else(|| info.iter().find(|(c, f, d)| times(*c, f) && d.len() > 2))
         .map(|(c, _, _)| *c)?;
+    // Two values, or a third in one cell alone: that one is typed wrong.
+    let two = |f: &[String], d: &[String]| {
+        let once = |v: &String| f.iter().filter(|x| *x == v).count() == 1;
+        !f.is_empty() && (d.len() <= 2 || d.len() == 3 && f.len() >= 6 && d.iter().any(once))
+    };
     let event_said = info
         .iter()
-        .filter(|(c, f, d)| *c != time && !f.is_empty() && (1..=2).contains(&d.len()))
+        .filter(|(c, f, d)| *c != time && two(f, d))
         .find(|(c, _, _)| says(&heading(grid, *c), &EVENT_WORDS));
     let zero_one = |d: &[String]| d.iter().all(|v| v == "0" || v == "1");
     let event = event_said
@@ -271,6 +292,12 @@ pub fn shape(grid: &Grid, picked: bool) -> Option<Shape> {
         group,
         groups: Vec::new(),
     })
+}
+
+/// How many of Prism's groups have a value in row `r`.
+fn marks_in(grid: &Grid, groups: &[FileCol], r: usize) -> usize {
+    let filled = |c: &&FileCol| !text(grid, **c, r).is_empty();
+    groups.iter().filter(filled).count()
 }
 
 /// The event column's values (Prism's: 1 and 0).
@@ -519,18 +546,9 @@ fn unique_names(grid: &Grid) -> bool {
     names.len() == rows.len() && !names.contains("")
 }
 
-/// A row as the engine names it: its name when the time is in a column
+/// Every row as the engine names it: its name when the time is in a column
 /// of its own and the names don't repeat, else "Row 3" by its place among
 /// the rows with anything in them.
-pub fn row_label(grid: &Grid, shape: &Shape, r: usize) -> String {
-    if shape.time != 0 && unique_names(grid) {
-        return grid.names[r].trim().to_string();
-    }
-    let k = data_rows(grid).iter().position(|&x| x == r).unwrap_or(r);
-    format!("Row {}", k + 1)
-}
-
-/// Every row's name, as [`row_label`] gives each.
 pub(super) fn row_labels(grid: &Grid, shape: &Shape) -> Vec<String> {
     if shape.time != 0 && unique_names(grid) {
         return grid.names.iter().map(|n| n.trim().to_string()).collect();
@@ -553,37 +571,127 @@ fn names_column(grid: &Grid, shape: &Shape) -> bool {
         && unique_names(grid)
 }
 
-/// Times that are not numbers, in rows not left out.
-pub fn open_marks(grid: &Grid, facts: &MeasureFacts) -> usize {
-    let Some(s) = facts.survival.as_ref() else {
-        return 0;
-    };
-    let Some(shape) = shape(grid, s.picked) else {
-        return 0;
-    };
+/// Whether the time typed in row `r` is not a number.
+fn odd_time(grid: &Grid, shape: &Shape, r: usize) -> bool {
+    let t = text(grid, shape.time, r);
+    !t.is_empty() && number(&t).is_none()
+}
+
+/// The rows of the people not left out.
+fn kept_rows(grid: &Grid) -> impl Iterator<Item = usize> {
     data_rows(grid)
         .into_iter()
         .filter(|&r| !grid.row_left_out(r))
-        .filter(|&r| {
-            let t = text(grid, shape.time, r);
-            !t.is_empty() && number(&t).is_none_or(|v| v < 0.0)
-        })
-        .count()
 }
 
-/// The first time that is not a number (or below 0), in a row not left
-/// out: where Leave Out… points.
+/// Times that are not numbers, in rows not left out.
+pub fn open_marks(grid: &Grid, facts: &MeasureFacts) -> usize {
+    let shape = facts.survival.as_ref().and_then(|s| shape(grid, s.picked));
+    shape.map_or(0, |shape| {
+        kept_rows(grid)
+            .filter(|&r| odd_time(grid, &shape, r))
+            .count()
+    })
+}
+
+/// The first person who can't be counted as they are, by the time's cell:
+/// where Leave Out… points.
 pub fn open_time_cell(grid: &Grid, facts: &MeasureFacts) -> Option<Pos> {
     let s = facts.survival.as_ref()?;
     let shape = shape(grid, s.picked)?;
-    data_rows(grid)
-        .into_iter()
-        .filter(|&r| !grid.row_left_out(r))
-        .find(|&r| {
-            let t = text(grid, shape.time, r);
-            !t.is_empty() && number(&t).is_none_or(|v| v < 0.0)
-        })
+    let lacking = lacks(grid, &shape).map_or(Vec::new(), |l| l.rows);
+    kept_rows(grid)
+        .find(|r| odd_time(grid, &shape, *r) || lacking.contains(r))
         .map(|r| Pos::new(r + 1, shape.time))
+}
+
+/// The people who can't be counted for want of something, each by the name
+/// of their row.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Lacks {
+    /// The rows, from 0.
+    pub rows: Vec<usize>,
+    /// Whether the event happened is said, and no time.
+    pub time: Vec<String>,
+    /// A time below 0.
+    pub below: Vec<String>,
+    /// A time, and not whether the event happened.
+    pub event: Vec<String>,
+    /// A time, and no group.
+    pub group: Vec<String>,
+    /// The event's column; none in Prism's layout (a 1 or 0 in one of the
+    /// groups' own).
+    pub event_name: Option<String>,
+    pub group_name: String,
+}
+
+/// Whether row `r` says if the event happened.
+fn has_event(grid: &Grid, shape: &Shape, r: usize) -> bool {
+    match shape.event {
+        Some(e) => !text(grid, e, r).is_empty(),
+        None => marks_in(grid, &shape.groups, r) > 0,
+    }
+}
+
+fn has_time(grid: &Grid, shape: &Shape, r: usize) -> bool {
+    !text(grid, shape.time, r).is_empty()
+}
+
+/// The rows that the engine reads as a person: with a time or an event.
+pub(super) fn people(grid: &Grid, shape: &Shape) -> Vec<bool> {
+    (0..grid.rows())
+        .map(|r| has_time(grid, shape, r) || has_event(grid, shape, r))
+        .collect()
+}
+
+/// Who lacks what, among those not left out; none when nobody does.
+pub fn lacks(grid: &Grid, shape: &Shape) -> Option<Lacks> {
+    let names = row_labels(grid, shape);
+    let mut out = Lacks {
+        event_name: shape.event.map(|e| heading(grid, e)),
+        group_name: shape.group.map_or(String::new(), |g| heading(grid, g)),
+        ..Lacks::default()
+    };
+    for r in kept_rows(grid) {
+        let (timed, said) = (has_time(grid, shape, r), has_event(grid, shape, r));
+        let below = number(&text(grid, shape.time, r)).is_some_and(|v| v < 0.0);
+        let no_group = shape.group.is_some_and(|g| text(grid, g, r).is_empty());
+        let mut any = false;
+        for (lacking, of) in [
+            (said && !timed, &mut out.time),
+            (below, &mut out.below),
+            (timed && !said, &mut out.event),
+            (timed && no_group, &mut out.group),
+        ] {
+            if lacking {
+                of.push(names[r].clone());
+                any = true;
+            }
+        }
+        if any {
+            out.rows.push(r);
+        }
+    }
+    (!out.rows.is_empty()).then_some(out)
+}
+
+/// The rows with neither a time nor whether the event happened: nobody is
+/// counted there.
+pub fn uncounted(grid: &Grid, shape: &Shape) -> Vec<String> {
+    let (names, people) = (row_labels(grid, shape), people(grid, shape));
+    kept_rows(grid)
+        .filter(|&r| !people[r])
+        .map(|r| names[r].clone())
+        .collect()
+}
+
+/// The people with a time of 0.
+pub fn at_zero(grid: &Grid, shape: &Shape) -> Vec<String> {
+    let names = row_labels(grid, shape);
+    kept_rows(grid)
+        .filter(|&r| number(&text(grid, shape.time, r)) == Some(0.0))
+        .map(|r| names[r].clone())
+        .collect()
 }
 
 /// The told value of the event, if said.
@@ -617,37 +725,7 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
     {
         return Some(Waiting::EventValue(s.event_name.clone()));
     }
-    // A row with a time but no event, or no group.
-    let label = |r: usize| row_label(grid, &shape, r);
-    for r in data_rows(grid) {
-        if grid.row_left_out(r) || text(grid, shape.time, r).is_empty() {
-            continue;
-        }
-        if let Some(e) = shape.event
-            && text(grid, e, r).is_empty()
-        {
-            return Some(Waiting::Missing(label(r), s.event_name.clone()));
-        }
-        if let Some(g) = shape.group
-            && text(grid, g, r).is_empty()
-        {
-            return Some(Waiting::Missing(label(r), heading(grid, g)));
-        }
-    }
-    None
-}
-
-/// The people without a time, and those with one but no group.
-pub fn missing(grid: &Grid, shape: &Shape) -> (usize, usize) {
-    let rows = || {
-        data_rows(grid)
-            .into_iter()
-            .filter(|&r| !grid.row_left_out(r))
-    };
-    let timed = |r: &usize| !text(grid, shape.time, *r).is_empty();
-    let no_group = |r: &usize| shape.group.is_some_and(|g| text(grid, g, *r).is_empty());
-    let untimed = rows().filter(|r| !timed(r)).count();
-    (untimed, rows().filter(|r| timed(r) && no_group(r)).count())
+    lacks(grid, &shape).map(|l| Waiting::Lacks(Box::new(l)))
 }
 
 /// The counts the header and footer say: people, groups and events.
@@ -661,7 +739,8 @@ pub fn counts(grid: &Grid, facts: &MeasureFacts) -> Option<Counts> {
     let s = facts.survival.as_ref()?;
     let shape = shape(grid, s.picked)?;
     let value = s.event_value.as_ref().map(|k| k.value.clone())?;
-    let rows = data_rows(grid);
+    let timed = |r: &usize| has_time(grid, &shape, *r);
+    let rows: Vec<usize> = data_rows(grid).into_iter().filter(timed).collect();
     let (people, events) = match shape.layout {
         SurvivalLayout::Prism => {
             let cells: Vec<String> = rows
@@ -674,12 +753,8 @@ pub fn counts(grid: &Grid, facts: &MeasureFacts) -> Option<Counts> {
         }
         SurvivalLayout::Rows => {
             let e = shape.event.unwrap_or(0);
-            let timed: Vec<usize> = rows
-                .into_iter()
-                .filter(|&r| !text(grid, shape.time, r).is_empty())
-                .collect();
-            let events = timed.iter().filter(|&&r| text(grid, e, r) == value).count();
-            (timed.len(), events)
+            let events = rows.iter().filter(|&&r| text(grid, e, r) == value).count();
+            (rows.len(), events)
         }
     };
     Some(Counts {

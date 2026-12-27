@@ -51,20 +51,83 @@ pub fn read_and_missing(numbers: usize, missing: usize) -> String {
 /// Why a result of a standard curve that was none is out of date.
 pub const NO_SAMPLES: &str = "The result made before read this table as a standard curve, and each row with no number in its first column as a sample. That number is only missing.";
 
+/// Why a result of times to an event is out of date: a time below 0, or one
+/// missing, had made another column the time.
+pub const OTHER_COLUMNS: &str = "The result made before read the times, the events or the groups from the wrong columns, because of a time that was below 0 or missing.";
+
+/// How many rows a note beside a table names, as `stats.R` does.
+pub const MOST_ROWS: usize = 12;
+
+/// The rows by their names, `most` of them at most: "Patient 3, Patient 9
+/// and 4 more".
+pub fn rows_named(rows: &[String], most: usize) -> String {
+    if rows.len() <= most {
+        return list(rows);
+    }
+    let named = rows[..most - 1].join(", ");
+    format!("{named} and {} more", rows.len() - most + 1)
+}
+
+/// Who can't be counted in a table of times to an event, and why, `most`
+/// of each named.
+pub fn lacks(l: &super::survival::Lacks, most: usize) -> String {
+    let said = |rows: &[String], what: String| {
+        let has = if rows.len() == 1 { "has" } else { "have" };
+        (!rows.is_empty()).then(|| format!("{} {has} {what}.", rows_named(rows, most)))
+    };
+    let (event, no_event) = match &l.event_name {
+        Some(name) => (
+            format!("a value under {name}"),
+            format!("nothing under {name}"),
+        ),
+        None => ("a 1 or 0".into(), "no 1 or 0".to_string()),
+    };
+    let parts = [
+        said(&l.time, format!("{event} but no time")),
+        said(&l.below, "a time below 0".into()),
+        said(&l.event, format!("a time but {no_event}")),
+        said(
+            &l.group,
+            format!("a time but nothing under {}", l.group_name),
+        ),
+    ];
+    let parts: Vec<String> = parts.into_iter().flatten().collect();
+    let type_ = if l.below.len() == l.rows.len() {
+        "Correct"
+    } else {
+        "Type"
+    };
+    let (it, row) = if l.rows.len() == 1 {
+        ("it", "row")
+    } else {
+        ("them", "rows")
+    };
+    format!("{} {type_} {it}, or leave the {row} out.", parts.join(" "))
+}
+
+/// The rows with neither a time nor an event; none when there are none.
+pub fn uncounted(rows: &[String], event: Option<&str>) -> Option<String> {
+    let has = if rows.len() == 1 { "has" } else { "have" };
+    let nothing = event.map_or("no 1 or 0".into(), |e| format!("nothing under {e}"));
+    let who = rows_named(rows, MOST_ROWS);
+    (!rows.is_empty()).then(|| format!("{who} {has} no time and {nothing}: not counted."))
+}
+
+/// What a time of 0 does; none when nobody has one.
+pub fn at_zero(rows: &[String]) -> Option<String> {
+    let who = rows_named(rows, MOST_ROWS);
+    (!rows.is_empty()).then(|| {
+        format!("A time of 0 counts ({who}): an event then lowers the curve at its start, and a person last seen then is followed no further. Leave out any whose 0 stands for a time that is not known.")
+    })
+}
+
 /// The rows that have values and no X: their values count for nothing. A
 /// standard without one is read off as if it were a sample.
 pub fn no_x(rows: &[String], standards: bool) -> Option<String> {
-    let who = match rows {
-        [] => return None,
-        few if few.len() <= 4 => list(few),
-        many => format!(
-            "{} rows ({} to {})",
-            many.len(),
-            many[0],
-            many[many.len() - 1]
-        ),
-    };
-    let one = rows.len() == 1;
+    if rows.is_empty() {
+        return None;
+    }
+    let (who, one) = (rows_named(rows, MOST_ROWS), rows.len() == 1);
     Some(match (standards, one) {
         (false, true) => format!("{who} has no X: its values are not used."),
         (false, false) => format!("{who} have no X: their values are not used."),
@@ -653,9 +716,7 @@ pub fn waiting_footer(w: &Waiting) -> String {
         Waiting::EventValues(name) => format!(
             "{name} holds more than two values: it must say only whether the event happened (1 and 0, or two words)."
         ),
-        Waiting::Missing(row, what) => {
-            format!("{row} has a time but no {}: type it, or leave the row out.", what.to_lowercase())
-        }
+        Waiting::Lacks(l) => lacks(l, 4),
         Waiting::NoPairs => {
             "The pairs chosen are not in the table any more: choose others.".into()
         }

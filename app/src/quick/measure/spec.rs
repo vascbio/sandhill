@@ -252,9 +252,9 @@ pub enum Waiting {
     /// Time to an event: the event column (named) holds more than two
     /// values.
     EventValues(String),
-    /// Time to an event: a row (named) lacks its event or its group
-    /// (the column named).
-    Missing(String, String),
+    /// Time to an event: people who lack a time, whether the event
+    /// happened, or a group.
+    Lacks(Box<super::survival::Lacks>),
     /// Counts: what each count is has not been said (Q1197).
     EachCount,
     /// Counts: cells, fields or wells from a few samples, not tested as

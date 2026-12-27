@@ -10,7 +10,7 @@ use super::made_up::{
     CETUXIMAB, COLONIES, CRP, CYTOKINES, DOCETAXEL, ENZA_DOSE, HBA1C, IL6_ELISA, LUCIFERASE,
     MYC_ACTD, PSA, REMISSION, REMISSION_PAIRS, STAGES, VIABILITY4, VIABLE,
 };
-use super::{spec, xy};
+use super::{spec, survival, words, xy};
 
 /// The layout a table is read as, in a few words.
 fn layout(f: &MeasureFacts) -> String {
@@ -309,6 +309,129 @@ fn an_older_table_taken_for_a_standard_curve_is_read_again() {
     }
 }
 
+const DAYS: &str = "\tDays\tDied\tArm\tAge\nPatient 1\t310\t1\tA\t61\nPatient 2\t95\t1\tA\t58\nPatient 3\t420\t0\tB\t70\nPatient 4\t211\t1\tB\t49\nPatient 5\t388\t0\tB\t66\nPatient 6\t150\t1\tA\t73";
+const PRISM: &str = "Weeks\t6-MP\tPlacebo\n6\t1\t\n7\t1\t\n10\t0\t\n13\t1\t\n16\t1\t\n1\t\t1\n2\t\t1\n3\t\t1\n4\t\t0\n8\t\t1";
+
+/// A time below 0 made the ages the times, with nothing said; a time or a
+/// mark missing in Prism's layout made it another one.
+#[test]
+fn a_person_who_lacks_something_is_named_and_the_layout_stays() {
+    let prism = "survival Prism, time 1, event 0, by None";
+    let days = "survival Rows, time 1, event 2, by Some(3)";
+    for (text, from, to, read, wait) in [
+        (DAYS, "2\t95", "2\t95", days, None),
+        (DAYS, "2\t95", "2\t0", days, None),
+        (
+            DAYS,
+            "2\t95",
+            "2\t-95",
+            days,
+            Some("Patient 2 has a time below 0. Correct it, or leave the row out."),
+        ),
+        (
+            DAYS,
+            "2\t95",
+            "2\t",
+            days,
+            Some("Patient 2 has a value under Died but no time. Type it, or leave the row out."),
+        ),
+        (
+            DAYS,
+            "95\t1",
+            "95\t",
+            days,
+            Some("Patient 2 has a time but nothing under Died. Type it, or leave the row out."),
+        ),
+        (
+            DAYS,
+            "0\tB\t66",
+            "2\tB\t66",
+            days,
+            Some(
+                "Died holds more than two values: it must say only whether the event happened (1 and 0, or two words).",
+            ),
+        ),
+        (PRISM, "13", "13", prism, None),
+        (
+            PRISM,
+            "\n13\t",
+            "\n\t",
+            prism,
+            Some("Row 4 has a 1 or 0 but no time. Type it, or leave the row out."),
+        ),
+        (
+            PRISM,
+            "\n13\t1",
+            "\n13\t",
+            prism,
+            Some("Row 4 has a time but no 1 or 0. Type it, or leave the row out."),
+        ),
+        (
+            PRISM,
+            "\n13\t",
+            "\n-13\t",
+            prism,
+            Some("Row 4 has a time below 0. Correct it, or leave the row out."),
+        ),
+    ] {
+        assert!(text.contains(from), "{from:?}");
+        let (mut g, mut f) = pasted(&text.replacen(from, to, 1), false);
+        assert_eq!(layout(&f), read, "{to:?}");
+        f.survival.as_mut().unwrap().event_value = Some(Known::told("1".into()));
+        let waits =
+            |g: &Grid, f: &MeasureFacts| spec::waiting(f, g).map(|w| words::waiting_footer(&w));
+        assert_eq!(waits(&g, &f).as_deref(), wait, "{to:?}");
+        // The way out that the page names: the row is left out, the request
+        // says so, and the table still does when it is opened again.
+        let lacking = matches!(spec::waiting(&f, &g), Some(spec::Waiting::Lacks(_)));
+        let cell = super::survival::open_time_cell(&g, &f);
+        assert_eq!(cell.is_some(), lacking);
+        if let Some(cell) = cell {
+            assert!(super::kept::leave_out(
+                &mut f,
+                &mut g,
+                cell,
+                "unknown".into()
+            ));
+            super::kept::follow(&mut f, &g.clone(), &g);
+            // Now, and opened again from its file.
+            for again in [false, true] {
+                if again {
+                    g = pasted(&text.replacen(from, to, 1), false).0;
+                    super::kept::open(&mut f, &mut g);
+                }
+                assert_eq!(waits(&g, &f), None, "{to:?}");
+                let left = spec::compare_spec("t.tsv", &f, &g, "").unwrap().left_out;
+                assert_eq!((left.len(), &*left[0].reason), (1, "unknown"), "{to:?}");
+            }
+        }
+    }
+    // Every one is named, the first few at the foot of the page.
+    let rows: Vec<String> = (1..=14).map(|i| format!("Row {i}")).collect();
+    assert_eq!(
+        words::rows_named(&rows, 4),
+        "Row 1, Row 2, Row 3 and 11 more"
+    );
+    assert_eq!(
+        words::rows_named(&rows[..4], 4),
+        "Row 1, Row 2, Row 3 and Row 4"
+    );
+}
+
+/// A result of the ages, made before 27 December 2026.
+#[test]
+fn an_older_table_read_by_the_wrong_column_is_read_again() {
+    for (time, out) in [(4, Some(words::OTHER_COLUMNS)), (1, None)] {
+        let (mut g, mut f) = pasted(&DAYS.replace("2\t95", "2\t-95"), false);
+        f.survival.as_mut().unwrap().time_column = time;
+        f.drawn = super::made_up::answered(REMISSION, "t").1.drawn;
+        f.typed = true;
+        super::kept::open(&mut f, &mut g);
+        assert_eq!(layout(&f), "survival Rows, time 1, event 2, by Some(3)");
+        assert_eq!(f.outdated.as_deref(), out);
+    }
+}
+
 /// A table read as X and Y, for the rules: the text, and whether it was
 /// picked.
 #[derive(Debug, Clone)]
@@ -392,7 +515,78 @@ fn made() -> impl Strategy<Value = Made> {
         })
 }
 
+/// What a person lacks, for the rule.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Lack {
+    Nothing,
+    Time,
+    Event,
+    Below,
+    Both,
+}
+
 proptest! {
+    /// Any people who lack a time, an event or both, or whose time is below
+    /// 0, no more than there are without: the same columns, in either
+    /// layout, and the page names those people and no other.
+    #[test]
+    fn a_table_of_times_stays_one_and_names_who_lacks_what(
+        people in prop::collection::vec(
+            (1..400u32, any::<bool>(), any::<bool>(), 20..90u32, prop_oneof![
+                5 => Just(Lack::Nothing), 1 => Just(Lack::Time), 1 => Just(Lack::Event),
+                1 => Just(Lack::Below), 1 => Just(Lack::Both),
+            ]),
+            6..24,
+        ),
+        prism in any::<bool>(),
+    ) {
+        // Enough of each to read the table by: three times apart, and both
+        // values of the event.
+        let mut people = people;
+        for (i, p) in people.iter_mut().enumerate().take(4) {
+            *p = (10 + i as u32, i % 2 == 0, i < 2, 50, Lack::Nothing);
+        }
+        let lack = |i: usize| people[i].4;
+        let whole = people.iter().filter(|p| p.4 == Lack::Nothing).count();
+        prop_assume!(2 * whole >= people.len());
+        let line = |i: usize| {
+            let (time, event, arm, age, lack) = people[i];
+            let time = match lack {
+                Lack::Time | Lack::Both => String::new(),
+                Lack::Below => format!("-{time}"),
+                _ => time.to_string(),
+            };
+            let event = match lack {
+                Lack::Event | Lack::Both => "",
+                _ if event => "1",
+                _ => "0",
+            };
+            match (prism, arm) {
+                (true, true) => format!("{time}\t{event}\t"),
+                (true, false) => format!("{time}\t\t{event}"),
+                (false, _) => format!("Patient {}\t{time}\t{event}\t{}\t{age}", i + 1, if arm { "A" } else { "B" }),
+            }
+        };
+        let head = if prism { "Weeks\tA\tB" } else { "\tWeeks\tRelapsed\tArm\tAge" };
+        // A row with nothing in it is no row.
+        let rows: Vec<usize> = (0..people.len()).filter(|&i| !prism || lack(i) != Lack::Both).collect();
+        let text = std::iter::once(head.to_string()).chain(rows.iter().map(|&i| line(i))).collect::<Vec<_>>().join("\n");
+        let (g, f) = pasted(&text, false);
+        let read = if prism { "survival Prism, time 1, event 0, by None" } else { "survival Rows, time 1, event 2, by Some(3)" };
+        prop_assert_eq!(layout(&f), read);
+        let shape = survival::shape(&g, false).unwrap();
+        let named = |of: Lack| -> Vec<String> {
+            let rows = rows.iter().enumerate().filter(|(_, i)| lack(**i) == of);
+            rows.map(|(r, i)| if prism { format!("Row {}", r + 1) } else { format!("Patient {}", i + 1) }).collect()
+        };
+        let lacks = survival::lacks(&g, &shape).unwrap_or_default();
+        prop_assert_eq!(lacks.time, named(Lack::Time));
+        prop_assert_eq!(lacks.event, named(Lack::Event));
+        prop_assert_eq!(lacks.below, named(Lack::Below));
+        prop_assert_eq!(lacks.group, Vec::<String>::new());
+        prop_assert_eq!(survival::uncounted(&g, &shape), named(Lack::Both));
+    }
+
     /// Any X's but one emptied in the page, of any table read or picked as
     /// X and Y: the same kind, the same series and columns, and each one emptied
     /// is counted as missing.

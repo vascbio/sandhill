@@ -776,8 +776,8 @@ fn leaving(ui: MeasureUi, a: &Actions) -> Option<View> {
 /// The cell Leave Out… asks about: the picked one when it holds a value
 /// not left out, else the first cell that is not a number.
 pub fn leave_out_target(facts: &MeasureFacts, ui: MeasureUi) -> Option<Pos> {
-    // Time to an event: the first time that is not a number; its whole
-    // row is left out (phase 4).
+    // Time to an event: the first person who can't be counted as they are;
+    // their whole row is left out (phase 4).
     if facts.survival.is_some() {
         return ui
             .grid
@@ -1542,7 +1542,7 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let outcome = ui.outcome.get();
     if let Some(w) = waiting {
         let mut buttons = Vec::new();
-        if matches!(w, Waiting::Marks(_)) {
+        if matches!(w, Waiting::Marks(_) | Waiting::Lacks(_)) {
             let (ask, facts) = (ui, d.facts.clone());
             buttons.push(
                 small_button("Leave Out…", Kind::Plain, true, move || {

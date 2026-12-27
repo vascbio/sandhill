@@ -2588,3 +2588,11 @@ test chosen from the design, a figure with its marks).
   groups side by side, the first with fewer values, are groups. An older
   table that was taken for a standard curve is read again when it is
   opened, and its result says that it is out of date.
+- Times to an event name everyone who can't be counted, before anything is
+  calculated (Juanjose, 2026-12-27, "Do it"): an event but no time, a time
+  but no event or no group, a time below 0. Leave Out… goes to them one by
+  one. None of these, nor a mistyped cell, makes another column the time
+  or Prism's layout another one; an older result that read the wrong
+  columns says so and is out of date. A row with neither a time nor an
+  event is not counted, and the page and the result say which. A time of 0
+  counts, as R's survival counts it, and both say who has one.
