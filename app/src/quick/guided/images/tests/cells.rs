@@ -2256,6 +2256,25 @@ fn a_vessels_only_analysis_shows_the_cell_steps_skipped() {
         skipped(&a, GuidedStepId::FindCells),
         Some("Skipped: vessels only")
     );
+    // Areas alone, and both, say so.
+    for (vessels, line) in [
+        (&[false][..], "Skipped: areas only"),
+        (&[false, false], "Skipped: areas only"),
+        (&[true, false], "Skipped: no cells"),
+    ] {
+        let mut a = a.clone();
+        let markers = vessels.iter().enumerate();
+        let markers: Vec<_> = markers
+            .map(|(at, vessels)| json!({"channel": at + 1, "positive_area": true, "vessels": vessels}))
+            .collect();
+        step(&mut a, GuidedStepId::Channels).facts["area_markers"] = json!(markers);
+        assert_eq!(
+            skipped(&a, GuidedStepId::FindCells),
+            Some(line),
+            "{vessels:?}"
+        );
+        assert_eq!(skipped(&a, GuidedStepId::CheckCells), Some("Skipped"));
+    }
     assert!(!area_facts::qupath_export_defaults(&a).cells);
     for id in [
         GuidedStepId::FindCells,

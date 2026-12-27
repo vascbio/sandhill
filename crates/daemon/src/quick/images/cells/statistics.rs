@@ -923,6 +923,11 @@ pub(in super::super) fn compare(
         let area_figures = published_figures(&result["area_figures"], &area_files)?;
         save_figures(&mut analysis.steps[areas::STEP], area_figures, area_files);
     }
+    let area_pooling = if areas::ready(&analysis) {
+        areas::pooling_methods(&areas::choices(&analysis)?)
+    } else {
+        ""
+    };
     let step = &mut analysis.steps[COMPARE];
     let adjustment = match comparison.adjustment {
         ImageMeasureAdjustment::Holm => {
@@ -954,7 +959,7 @@ pub(in super::super) fn compare(
     step.checks = checks;
     step.facts = result;
     step.methods = Some(format!(
-        "One sample represented {unit}.{cell_pooling} {test} {adjustment} Samples below {floors} were flagged and retained whenever a value was available.{positive_floor} Area shares and vessel density pooled pixel areas across fields. Vessel sizes and ring coverage used medians over vessels. Named regions were compared within samples as pairs, or between groups when each group had the region. SuperPlots show fields and samples with the group means and their 95% confidence intervals, a bracket for each comparison. {versions}."
+        "One sample represented {unit}.{cell_pooling} {test} {adjustment} Samples below {floors} were flagged and retained whenever a value was available.{positive_floor}{area_pooling} Named regions were compared within samples as pairs, or between groups when each group had the region. SuperPlots show fields and samples with the group means and their 95% confidence intervals, a bracket for each comparison. {versions}."
     ));
     let state = super::super::analysis::imaging_mut(&mut analysis);
     state.compared = state.bench_samples();

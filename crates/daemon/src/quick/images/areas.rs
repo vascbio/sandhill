@@ -226,6 +226,43 @@ pub(super) fn planes(
         .collect()
 }
 
+/// How vessels were found and measured: nothing when none were asked for.
+fn vessel_methods(settings: &ImageAreaSettings, markers: &[ImageAreaMarker]) -> String {
+    if !markers.iter().any(|marker| marker.vessels) {
+        return String::new();
+    }
+    let coverage = if markers.iter().any(|m| m.vessels && m.coverage.is_some()) {
+        format!(
+            " Coverage counted positive pixels in the external {} µm ring and called a vessel covered at {}%.",
+            settings.ring_um,
+            settings.covered_fraction * 100.0
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        " Vessels closed gaps under {} µm, filled holes up to {} µm², and kept profiles of at least {} µm².{coverage} The counting frame included top and left contacts and excluded bottom and right contacts. Sizes used complete profiles.",
+        settings.close_gap_um, settings.fill_hole_um2, settings.min_vessel_um2
+    )
+}
+
+/// How a sample's areas and vessels were put together from its fields: only
+/// what was measured is named.
+pub(super) fn pooling_methods(markers: &[ImageAreaMarker]) -> &'static str {
+    let vessels = markers.iter().any(|m| m.vessels);
+    let coverage = markers.iter().any(|m| m.vessels && m.coverage.is_some());
+    match (markers.is_empty(), vessels, coverage) {
+        (true, ..) => "",
+        (_, false, _) => " Area shares pooled pixel areas across fields.",
+        (_, true, false) => {
+            " Area shares and vessel density pooled pixel areas across fields. Vessel sizes used medians over vessels."
+        }
+        (_, true, true) => {
+            " Area shares and vessel density pooled pixel areas across fields. Vessel sizes and ring coverage used medians over vessels."
+        }
+    }
+}
+
 pub(super) fn field_data(
     project: &Path,
     analysis: &GuidedAnalysis,
@@ -545,7 +582,7 @@ pub(super) fn measure(
         .filter_map(|key| saved[format!("{key}_table")].as_str().map(str::to_owned))
         .collect();
     step.methods = Some(format!(
-        "Areas were measured on {}. Each marker used one line for the experiment ({}). Group names were {} while setting the lines. Positive pixels used Gaussian smoothing (σ {} µm) and dropped pieces under {} µm². Vessels closed gaps under {} µm, filled holes up to {} µm², and kept profiles of at least {} µm². Coverage counted positive pixels in the external {} µm ring and called a vessel covered at {}%. The counting frame included top and left contacts and excluded bottom and right contacts. Sizes used complete profiles. Regions were measured separately in source coordinates. Overlapping regions were kept separate from whole-field sample pooling.",
+        "Areas were measured on {}. Each marker used one line for the experiment ({}). Group names were {} while setting the lines. Positive pixels used Gaussian smoothing (σ {} µm) and dropped pieces under {} µm².{} Regions were measured separately in source coordinates. Overlapping regions were kept separate from whole-field sample pooling.",
         if request.settings.whole_field {
             "the whole field except exclusions"
         } else {
@@ -573,11 +610,7 @@ pub(super) fn measure(
         },
         request.settings.smoothing_um,
         request.settings.min_positive_um2,
-        request.settings.close_gap_um,
-        request.settings.fill_hole_um2,
-        request.settings.min_vessel_um2,
-        request.settings.ring_um,
-        request.settings.covered_fraction * 100.0
+        vessel_methods(&request.settings, &markers)
     ));
     if let Some(caution) = saved["vessel_caution"].as_str()
         && let Some(methods) = &mut step.methods
@@ -698,4 +731,37 @@ fn render_overlay(
         temp.persist(&tile)?;
     }
     Ok((tile, width, height))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The methods tell of vessels only where some were measured, and of
+    /// their coverage only where a marker for it was chosen (Q1848).
+    #[test]
+    fn the_methods_name_only_what_was_measured() {
+        let marker = |vessels, coverage| ImageAreaMarker {
+            channel: 1,
+            vessels,
+            positive_area: true,
+            coverage,
+        };
+        let area = marker(false, None);
+        for (markers, vessels, coverage) in [
+            (vec![area.clone()], false, false),
+            (vec![area.clone(), marker(true, None)], true, false),
+            (vec![marker(true, Some(2)), area.clone()], true, true),
+        ] {
+            let said = vessel_methods(&ImageAreaSettings::default(), &markers);
+            let pooled = pooling_methods(&markers);
+            assert_eq!(said.contains("Vessels closed gaps"), vessels, "{said}");
+            assert_eq!(said.contains("counting frame"), vessels, "{said}");
+            assert_eq!(said.contains("ring and called"), coverage, "{said}");
+            assert_eq!(pooled.contains("vessel density"), vessels, "{pooled}");
+            assert_eq!(pooled.contains("ring coverage"), coverage, "{pooled}");
+            assert!(pooled.contains("Area shares"), "{pooled}");
+        }
+        assert_eq!(pooling_methods(&[]), "", "cells alone");
+    }
 }

@@ -2703,6 +2703,9 @@ pub(super) fn explanation(
         GuidedStepId::Quality if kind == GuidedKind::SingleCell => {
             "scop finds cells far from each sample's usual counts and genes, cells with a high share of mitochondrial reads, and doublets: two cells caught in one droplet. The violins also show hemoglobin and cytosolic ribosomal percentages. Only the cutoffs in use are drawn. The summary shows why cells were left out; a cell can fail more than one check."
         }
+        GuidedStepId::Samples if kind == GuidedKind::Immunofluorescence => {
+            "This step says what one sample is (a person, an animal, an independent experiment) and which group each belongs to; the first group is the one that the others are compared with. The tests use one value for each sample, never its images or its cells."
+        }
         GuidedStepId::Samples => {
             "This step reads the count table and says which group each sample belongs to. The groups are what the analysis compares: the first group of each factor is the reference, and fold changes say how much higher or lower a gene is in another group than in the reference."
         }
@@ -3482,6 +3485,24 @@ mod tests {
         .unwrap_err();
         assert!(err.to_string().contains("Choose a filtered Cell Ranger"));
         assert!(!dir.path().join("No project").exists());
+    }
+
+    /// The bench Guides' reports tell of no count table and no genes: the
+    /// images' "Your samples" had the RNA-seq one's text (Q1848).
+    #[test]
+    fn a_bench_report_never_speaks_of_a_count_table() {
+        for kind in [
+            GuidedKind::Immunofluorescence,
+            GuidedKind::Rtqpcr,
+            GuidedKind::WesternBlot,
+        ] {
+            let said = explanation(kind, GuidedLanguage::R, GuidedStepId::Samples);
+            assert!(said.contains("what one sample is"), "{kind:?}: {said}");
+            for id in kind.steps().iter().copied() {
+                let said = explanation(kind, GuidedLanguage::R, id);
+                assert!(!said.contains("count table"), "{kind:?} {id:?}: {said}");
+            }
+        }
     }
 
     #[test]

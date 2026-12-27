@@ -53,7 +53,7 @@ pub fn is_images(analysis: &GuidedAnalysis) -> bool {
     analysis.kind == GuidedKind::Immunofluorescence
 }
 
-/// A step skipped on purpose: the cell steps of a vessels-only analysis
+/// A step skipped on purpose: the cell steps of an analysis without cells
 /// (Measure counts no cells, and areas or vessels are measured), with the
 /// rail's line for it.
 pub fn skipped(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<&'static str> {
@@ -65,10 +65,12 @@ pub fn skipped(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<&'static s
     }
     let cells = facts::channels(analysis).positive_cells?;
     let areas = area_facts::area_markers(analysis)?;
-    (cells.is_empty() && !areas.is_empty()).then_some(if id == GuidedStepId::FindCells {
-        "Skipped: vessels only"
-    } else {
-        "Skipped"
+    let vessels = areas.iter().filter(|m| m.vessels).count();
+    (cells.is_empty() && !areas.is_empty()).then_some(match vessels {
+        _ if id != GuidedStepId::FindCells => "Skipped",
+        0 => "Skipped: areas only",
+        n if n == areas.len() => "Skipped: vessels only",
+        _ => "Skipped: no cells",
     })
 }
 
