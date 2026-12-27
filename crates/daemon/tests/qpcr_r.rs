@@ -587,7 +587,7 @@ invisible(q(list(action = "load", file = "even_two.tsv", name = "blot_even_two")
 e <- compare("blocked", "blot_even_two")
 stopifnot(row(e, "R1881")$test == "No test", is.na(row(e, "R1881")$p),
           any(startsWith(texts(e), "PSA: The ANOVA can't be worked out for these values. Every experiment changes in exactly the same way, so")),
-          identical(unlist(e$facts$r_words, use.names = FALSE), "essentially perfect fit: summary may be unreliable"))
+          grepl("^lm\\(value ~ group \\+ block\\): Residual standard error: [0-9.e-]+ on [0-9]+ degrees? of freedom", unlist(e$facts$r_words, use.names = FALSE)))
 "#
     );
     run_r(dir.path(), &code, "blots compare");

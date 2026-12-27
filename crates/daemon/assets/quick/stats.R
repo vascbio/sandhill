@@ -131,13 +131,22 @@ sandhill_stats <- local({
   # A model that leaves no scatter: R fits it all the same, or its mixed
   # model stops or not by the last digit, and the p-value is made of the
   # numbers' rounding. R's t-test stops here by itself.
-  no_scatter <- function(test, same) no_answer(no_test(test, same), "essentially perfect fit: summary may be unreliable")
+  need_scatter <- function(test, same, d, rhs) if (exact_fit(d, rhs)) no_answer(no_test(test, same), fit_said(d, rhs))
+  # What R itself says of such a fit: its scatter, and its warning if any.
+  fit_said <- function(d, rhs) {
+    form <- paste("value ~", rhs)
+    warned <- character()
+    s <- withCallingHandlers(summary(stats::lm(stats::as.formula(form), data = d)),
+                             warning = function(w) { warned <<- c(warned, conditionMessage(w)); invokeRestart("muffleWarning") })
+    scatter <- grep("^Residual standard error", utils::capture.output(print(s)), value = TRUE)
+    paste(c(sprintf("lm(%s): %s", form, trimws(scatter)), warned), collapse = "; ")
+  }
   # The words of a mixed model that R can't finish. `own`: what has its own
   # level in it; `next_step`: what one can do on the page.
   no_model <- function(own, next_step) paste("The mixed model could not be fitted to these values.",
     sprintf("R found no answer for how much the %s differ from each other.", own), NOTHING, next_step)
   need_mvtnorm <- function() no_answer(paste("Dunnett's test here needs the Statistics kit: get it in R and Python.", NOTHING,
-    "Every pair with every other needs only R."), "there is no package called ‘mvtnorm’", "sandhill_needs_mvtnorm")
+    "Every pair with every other needs only R."), tryCatch({ loadNamespace("mvtnorm"); "" }, error = conditionMessage), "sandhill_needs_mvtnorm")
 
   # Contrasts of groups from a model's coefficients in treatment coding
   # (`prefix` then the level; the first level is the baseline), with the
@@ -188,8 +197,9 @@ sandhill_stats <- local({
     d$block <- factor(d$block %||% d$sample)
     if (random == "nested") d$cell <- factor(paste(d$block, d$group, sep = "\r"))
     form <- switch(random, nested = list(block = ~1, cell = ~1), ~ 1 | block)
-    if (exact_fit(d, if (random == "sample") "group" else "group + block")) no_scatter("The mixed model",
-      if (random == "sample") "The values of each group are all the same" else "Every experiment changes in exactly the same way")
+    need_scatter("The mixed model",
+      if (random == "sample") "The values of each group are all the same" else "Every experiment changes in exactly the same way",
+      d, if (random == "sample") "group" else "group + block")
     fit <- tried(nlme::lme(value ~ group, random = form, data = d, method = "REML", na.action = stats::na.omit), function() {
       if (random == "nested") return(no_model("experiments and their cultures",
         "The suggested test in Change… averages each experiment's wells first, and needs no such model."))
@@ -272,7 +282,7 @@ sandhill_stats <- local({
     blocked <- !is.null(d$block)
     fit <- if (blocked) stats::lm(value ~ 0 + group + factor(block), data = d) else
       stats::lm(value ~ 0 + group, data = d)
-    if (exact_fit(d, if (blocked) "group + block" else "group")) no_scatter("The ANOVA", same_values(d))
+    need_scatter("The ANOVA", same_values(d), d, if (blocked) "group + block" else "group")
     coefs <- names(stats::coef(fit))
     K <- matrix(0, length(pairs), length(coefs))
     for (i in seq_along(pairs)) {
@@ -700,10 +710,10 @@ sandhill_stats <- local({
     # The model with each subject's own level.
     fit_lme <- function(form) tried(nlme::lme(form, random = ~ 1 | subject, data = d, method = "REML"), function() no_model(
       "subjects", "Look for a value typed in the wrong row or twice; with more subjects the model may find its answer."))
-    if (exact_fit(d, paste0(if (blocked) "block + " else if (subject) "subject + " else "", if (main_only) "a + b" else "cell"))) no_scatter(
-      if (subject) "The mixed model" else "The two-way ANOVA",
+    need_scatter(if (subject) "The mixed model" else "The two-way ANOVA",
       if (blocked) "Every experiment changes in exactly the same way" else
-        if (subject) "Every subject changes in exactly the same way" else "The values of each place are all the same")
+        if (subject) "Every subject changes in exactly the same way" else "The values of each place are all the same",
+      d, paste0(if (blocked) "block + " else if (subject) "subject + " else "", if (main_only) "a + b" else "cell"))
     if (subject) {
       fit <- fit_lme(if (main_only) value ~ a + b else value ~ a * b)
       an <- nlme::anova.lme(fit)
@@ -3136,9 +3146,12 @@ sandhill_survival <- local({
           # offered where it can be worked out.
           none <- c(a, b)[vapply(c(a, b), function(g) !any(u$event[u$group == g]), logical(1))]
           other <- if (identical(method, "cox")) hazard(u, b, a, "mantel_haenszel", by)
-          no_ratio[[length(no_ratio) + 1L]] <<- list(r = attr(hr, "said") %||% "", text = paste0(
-            sprintf("%s and %s have no hazard ratio: ", named(a), named(b)),
-            if (length(none)) sprintf("no one %s %s, so it has no upper limit", where(none[1L]), happened) else "Cox's model could not be fitted to their times",
+          why <- if (length(none) == 2L) sprintf("no one %s or %s %s", where(a), where(b), happened) else
+            if (!identical(method, "cox")) "these times leave nothing to compare" else
+              if (length(none)) sprintf("no one %s %s, and Cox's model needs %s in both", where(none), happened, events_word) else
+                "Cox's model could not be fitted to these times"
+          no_ratio[[length(no_ratio) + 1L]] <<- list(r = attr(hr, "said") %||% "", why = why, pair = paste(named(b), "against", named(a)), text = paste0(
+            sprintf("%s and %s have no hazard ratio: %s", named(a), named(b), why),
             sprintf(". The %s test does not need it", test_name),
             if (!is.null(other) && all(is.finite(other[c("estimate", "low", "high")]))) "; Mantel–Haenszel's ratio, in Change…, can be worked out here." else "."))
         }
@@ -3151,9 +3164,10 @@ sandhill_survival <- local({
     # Checks, warnings first (section 3).
     for (one in no_ratio) checks <- rbind(checks, check("hazard", "warn", one$text))
     if (length(no_ratio)) out$r_words <- paste(unique(vapply(no_ratio, `[[`, "", "r")), collapse = "; ")
+    rated <- k < 2L || (nrow(pairs) && any(is.finite(pairs$hazard_ratio)))
     if (total_events < 10L) checks <- rbind(checks, check("events", "warn", sprintf(
-      "Only %s in all: the test and the hazard ratio are rough with fewer than 10 events. Say the curves and the medians, and follow more %s.",
-      plural(total_events, "event", events_word), people)))
+      "Only %s in all: %s rough with fewer than 10 events. Say the curves and the medians, and follow more %s.",
+      plural(total_events, "event", events_word), if (rated) "the test and the hazard ratio are" else "the test is", people)))
     crossing <- NULL
     if (k >= 2L) for (j in seq_len(ncol(combos <- utils::combn(k, 2L)))) {
       a <- groups[combos[1L, j]]; b <- groups[combos[2L, j]]
@@ -3174,7 +3188,7 @@ sandhill_survival <- local({
       join_and(crossing))))
     if (k >= 2L) checks <- rbind(checks, check("events", "ok", sprintf("%s, %s: %s.", plural(total_events, sub("s$", "", events_word), events_word),
       join_and(sprintf("%d %s", tab$events, vapply(tab$group, where, ""))),
-      if (total_events >= 10L) "enough for the test and the hazard ratio (a warning under 10 in all)" else "too few for a sure answer")))
+      if (total_events >= 10L) sprintf("enough for the test%s (a warning under 10 in all)", if (rated) " and the hazard ratio" else "") else "too few for a sure answer")))
     else checks <- rbind(checks, check("events", "ok", sprintf("%s of %s.", plural(total_events, sub("s$", "", events_word), events_word),
       plural(nrow(used), person, people))))
     for (i in seq_len(nrow(tab))) if (tab$censored[i] > 0L) checks <- rbind(checks, check("ticks", "ok", sprintf(
@@ -3258,8 +3272,8 @@ sandhill_survival <- local({
           sprintf("The %d groups cannot be told apart", k), test_w, num(overall[["statistic"]]), k - 1L, pword(overall[["p"]]))
       differ <- if (nrow(pairs)) pairs[pairs$p_adjusted < 0.05, , drop = FALSE] else pairs
       tail_s <- if (!nrow(pairs)) "" else if (!nrow(differ)) " No pair differs after Holm’s." else if (nrow(differ) == 1L)
-        sprintf(" Of the pairs, only %s against %s differs (hazard ratio %s, %s after Holm’s).", named(differ$group), named(differ$against), sig2(differ$hazard_ratio),
-                pword(differ$p_adjusted)) else
+        sprintf(" Of the pairs, only %s against %s differs (%s%s after Holm’s).", named(differ$group), named(differ$against),
+                if (is.finite(differ$hazard_ratio)) sprintf("hazard ratio %s, ", sig2(differ$hazard_ratio)) else "", pword(differ$p_adjusted)) else
         sprintf(" %d of the %d pairs differ after Holm’s: %s.", nrow(differ), nrow(pairs),
                 join_and(sprintf("%s against %s (%s)", vapply(differ$group, named, ""), vapply(differ$against, named, ""), pword(differ$p_adjusted))))
       paste0(across, ".", tail_s)
@@ -3281,9 +3295,12 @@ sandhill_survival <- local({
       sprintf("%s were followed for %s to %s%s (%s). ", upper_first(plural(nrow(used), person, people)), num(min(used$time)), num(max(used$time)), tu,
               plural(total_events, sub("s$", "", events_word), events_word)),
       "Survival was estimated by the Kaplan–Meier method, with 95% intervals on the log scale and medians read from the curves",
-      if (k == 1L) "." else sprintf(", and compared %s by the %s test%s. Hazard ratios with 95%% intervals came from %s.",
+      if (k == 1L) "." else sprintf(", and compared %s by the %s test%s.",
         if (k > 2L) "across the groups" else "between the groups", test_w,
-        if (k > 2L && nrow(pairs)) ", then between each pair with Holm's adjustment" else "", hz),
+        if (k > 2L && nrow(pairs)) ", then between each pair with Holm's adjustment" else ""),
+      if (k > 1L && rated) sprintf(" Hazard ratios with 95%% intervals came from %s%s.", hz, if (length(no_ratio))
+        sprintf(", except for %s, which %s none", join_and(vapply(no_ratio, `[[`, "", "pair")), if (length(no_ratio) == 1L) "has" else "have") else "") else
+        if (length(no_ratio)) sprintf(" No hazard ratio is given: %s.", paste(unique(vapply(no_ratio, `[[`, "", "why")), collapse = "; ")),
       sub("^(.)", " \\1", sandhill_compare$left_out_words(long, none = "", one = person, many = people)),
       " Analysed with R's survival package (survfit, survdiff, coxph). ",
       paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")

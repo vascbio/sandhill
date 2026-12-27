@@ -589,6 +589,11 @@ pub(super) fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View 
                 .survival
                 .as_ref()
                 .map_or(0, |r| r.groups.len());
+            let rated = outcome
+                .result
+                .survival
+                .as_ref()
+                .is_some_and(|r| r.pairs.iter().any(|pair| pair.hazard_ratio.is_some()));
             Some(
                 column()
                     .gap(px(look::GAP_4))
@@ -617,6 +622,7 @@ pub(super) fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View 
                                 t(
                                     match (k < 2, sv.hazard, sv.test == SurvivalTest::Stratified) {
                                         (true, ..) => "the median from the curve".to_string(),
+                                        _ if !rated => "without a hazard ratio".to_string(),
                                         (_, HazardMethod::Cox, true) => format!(
                                             "the hazard ratio from Cox’s model by {}",
                                             sv.strata_name

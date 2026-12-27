@@ -277,7 +277,7 @@ r_says <- function(x) tryCatch({ x; "nothing" }, error = conditionMessage)
 # `r_own`: R's words when it is asked without Sandhill.
 case <- function(what, r, why, r_own) {
   if (!identical(r$can_test, FALSE) || !identical(r$why, why)) wrong <<- c(wrong, paste0(what, ":\n  ", r$why, r$sentence, "\n  ", why))
-  if (!identical(r$r_words, r_own)) wrong <<- c(wrong, paste0(what, ", R's words: ", r$r_words, " | ", r_own))
+  if (!(if (startsWith(r_own, "^")) grepl(r_own, r$r_words) else identical(r$r_words, r_own))) wrong <<- c(wrong, paste0(what, ", R's words: ", r$r_words, " | ", r_own))
   if (NROW(r$comparisons) || nzchar(r$methods) || length(r$figures)) wrong <<- c(wrong, paste0(what, ": something else is given"))
 }
 groups <- function(lines, ...) sandhill_compare$run(list(table = tab(lines), row_names = TRUE, ...))
@@ -285,15 +285,16 @@ groups <- function(lines, ...) sandhill_compare$run(list(table = tab(lines), row
 # Every experiment moves by the same amount: the mixed model stops, or ends
 # with p < 0.0001 made of rounding, by the last digit.
 additive <- "Every experiment changes in exactly the same way"
-perfect <- "essentially perfect fit: summary may be unreliable"
+# R's own words of a fit without scatter: how little it left, or its warning.
+perfect <- function(model, df) sprintf("^lm\\(value ~ %s\\): Residual standard error: [0-9.e-]+ on %d degrees of freedom(; essentially perfect fit: summary may be unreliable)?$", gsub("+", "\\+", model, fixed = TRUE), df)
 for (gap in list(c("\tA\tB\tC", "Exp 1\t5\t6\t7", "Exp 2\t6\t\t8", "Exp 3\t7\t8\t9"),
                  c("\tA\tB\tC", "Exp 1\t10.1\t10.4\t12", "Exp 2\t7.3\t\t9.2", "Exp 3\t8.9\t9.2\t10.8")))
   case("a gap", groups(gap, one_row_is = "experiment", compare = "every pair"),
-       flat("The mixed model can't be worked out for these values.", additive), perfect)
+       flat("The mixed model can't be worked out for these values.", additive), perfect("group + block", 3L))
 two <- c("\tVehicle\tVehicle\tVehicle\tDrug\tDrug\tDrug", "\t1\t2\t3\t1\t2\t3")
 subjects <- c(two, "WT\t1\t2\t3\t2\t3\t4", "KO\t3\t4\t5\t4\t5\t6")
 case("two things, a subject", groups(subjects, repeat_is = "subject"),
-     flat("The mixed model can't be worked out for these values.", "Every subject changes in exactly the same way"), perfect)
+     flat("The mixed model can't be worked out for these values.", "Every subject changes in exactly the same way"), perfect("subject + cell", 4L))
 
 # A model that R itself stops looking for, here after one step: what one can
 # do depends on the table.
@@ -323,13 +324,13 @@ case("Welch's", groups(c("\tA\tB", "\t5\t6", "\t5\t6", "\t5\t6")),
 case("paired", groups(c("\tA\tB", "Exp 1\t5\t6", "Exp 2\t6\t7", "Exp 3\t7\t8"), one_row_is = "experiment"),
      flat("The paired t-test can't be worked out for these values.", additive), r_says(t.test(c(1, 1, 1))))
 case("ANOVA", groups(c("\tA\tB\tC", "\t5\t6\t7", "\t5\t6\t7", "\t5\t6\t7")),
-     flat("The ANOVA can't be worked out for these values.", "The values of each group are all the same"), perfect)
+     flat("The ANOVA can't be worked out for these values.", "The values of each group are all the same"), perfect("group", 6L))
 case("ranks", groups(c("\tA\tB\tC", "\t5\t5\t5", "\t5\t5\t5", "\t5\t5\t5"), test = "kruskal"),
      flat("The Kruskal-Wallis test can't be worked out for these values.", "Every value is the same"), "p-value = NaN")
 case("a number", groups(c("\tA", "\t5", "\t5", "\t5"), compare = "number", number = 1),
      flat("The one-sample t-test can't be worked out for these values.", "Every value is the same"), r_says(t.test(c(5, 5, 5), mu = 1)))
 case("two things", groups(c(two, "WT\t1\t1\t1\t2\t2\t2", "KO\t3\t3\t3\t4\t4\t4"), repeat_is = "sample"),
-     flat("The two-way ANOVA can't be worked out for these values.", "The values of each place are all the same"), perfect)
+     flat("The two-way ANOVA can't be worked out for these values.", "The values of each place are all the same"), perfect("cell", 8L))
 # One flat group of two still has an answer.
 r <- groups(c("\tA\tB", "\t5\t6", "\t5\t7", "\t5\t8"))
 if (!isTRUE(r$can_test) || !is.null(r$r_words)) wrong <- c(wrong, paste("has an answer:", r$why))
@@ -344,6 +345,7 @@ case("a measure", sandhill_compare$run(list(table = "m.tsv", one_row_is = "exper
 # Dunnett's test without the kit that works it out: never Holm's under its name.
 at <- environment(sandhill_stats$dunnett_any)
 assign("requireNamespace", function(package, ...) if (package == "mvtnorm") FALSE else base::requireNamespace(package, ...), envir = at)
+assign("loadNamespace", function(package, ...) base::loadNamespace(if (package == "mvtnorm") "mvtnorm.missing" else package, ...), envir = at)
 # (Up to four groups never need it; these gaps in five do.)
 r <- groups(gap, one_row_is = "experiment", compare = "control", control = "A")
 if (!grepl("mixed model", r$test)) wrong <- c(wrong, paste("no mvtnorm, three groups:", r$why, r$test))
@@ -393,8 +395,25 @@ times <- function(time, event) sandhill_compare$run(list(table = tab(c("Months\t
 r <- times(c(3, 5, 8, 9, 10, 12, 14, 15), c(1, 1, 1, 0, 0, 0, 0, 0))
 own <- tryCatch(survival::coxph(survival::Surv(c(3, 5, 8, 9, 10, 12, 14, 15), c(1, 1, 1, 0, 0, 0, 0, 0)) ~ rep(c("A", "B"), each = 4)), warning = conditionMessage)
 said <- r$checks$text[r$checks$kind == "hazard"]
-if (!isTRUE(r$can_test) || length(said) != 1L || !grepl("have no hazard ratio: no one in b died, so it has no upper limit. The log-rank test does not need it; Mantel–Haenszel's ratio, in Change…, can be worked out here.", said, fixed = TRUE) ||
+if (!isTRUE(r$can_test) || length(said) != 1L || !grepl("A and B have no hazard ratio: no one in b died, and Cox's model needs events in both. The log-rank test does not need it; Mantel–Haenszel's ratio, in Change…, can be worked out here.", said, fixed = TRUE) ||
     !identical(trimws(r$r_words), trimws(own)) || any(grepl("one hazard ratio describes them", r$checks$text))) wrong <- c(wrong, paste("no event in B:", said, "|", r$r_words, "|", own))
+# Nothing on the page or in Methods claims a ratio that is not there, with
+# the group without an event first as well.
+no_claim <- function(what, r, why) {
+  if (!any(grepl("Only 3 events in all: the test is rough with fewer than 10 events.", r$checks$text, fixed = TRUE)) ||
+      !grepl(paste0("by the log-rank test. No hazard ratio is given: ", why, "."), r$methods, fixed = TRUE) || grepl("coxph, Efron|NA", r$methods))
+    wrong <<- c(wrong, paste0(what, ": ", paste(r$checks$text, collapse = " / "), " | ", r$methods))
+}
+no_claim("no event in B", r, "no one in b died, and Cox's model needs events in both")
+no_claim("no event in A", times(c(10, 12, 14, 15, 3, 5, 8, 9), c(0, 0, 0, 0, 1, 1, 1, 0)), "no one in a died, and Cox's model needs events in both")
+# Three groups: Methods except the pairs without a ratio, and no sentence
+# has an NA in it.
+three <- sandhill_compare$run(list(table = tab(c("Months\tDied\tArm", paste(c(1:6, 11:16, 21:26), rep(c(1, 1, 0), c(6, 6, 6)), rep(c("A", "B", "C"), each = 6), sep = "\t"))),
+  survival = list(time_column = 0, event_column = 1, group_column = 2, event_value = "1", event_word = "died")))
+without <- sum(!is.finite(three$survival$pairs$hazard_ratio))
+if (without != sum(three$checks$kind == "hazard") || without < 2L || grepl("ratio NA", three$sentence) ||
+    !(if (without == 3L) grepl("No hazard ratio is given: ", three$methods, fixed = TRUE) else grepl(", except for ", three$methods, fixed = TRUE)))
+  wrong <- c(wrong, paste("three groups:", without, three$sentence, three$methods))
 r <- times(rep(5, 8), rep(1, 8))
 if (!identical(r$can_test, FALSE) || !startsWith(r$why, "The log-rank test can't be worked out for these times. Each time someone died, everyone still followed did, or only one group was still followed, so there is nothing to compare. No p-value") || !nzchar(r$r_words))
   wrong <- c(wrong, paste("everyone at one time:", r$why, r$sentence))

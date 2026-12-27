@@ -629,12 +629,17 @@ fn a_result_without_a_curve_or_a_ratio_has_rs_words_under_the_pointer() {
             REMISSION,
             remission_reply(),
             "hazard",
-            "A and B have no hazard ratio: no one in B relapsed, so it has no upper limit.",
+            "A and B have no hazard ratio: no one in B relapsed, and Cox's model needs relapses in both.",
             "Loglik converged before variable 1; coefficient may be infinite.",
             "no hazard ratio",
         ),
     ] {
         let (grid, f) = super::made_up::answered(table, "table-1");
+        if kind == "hazard" {
+            for pair in reply.facts["survival"]["pairs"].as_array_mut().unwrap() {
+                pair["hazard_ratio"] = serde_json::Value::Null;
+            }
+        }
         reply.facts["checks"] = serde_json::json!([{"kind": kind, "level": "warn", "text": said}]);
         reply.facts["r_words"] = serde_json::json!(own);
         look_at(resulting(f, grid, &reply), |app| {
@@ -645,6 +650,13 @@ fn a_result_without_a_curve_or_a_ratio_has_rs_words_under_the_pointer() {
                     .any(|t| t.ends_with(&format!("1 warning: {footer}."))),
                 "{footer}: {texts:#?}"
             );
+            let (ratio, none) = (
+                "the hazard ratio from Cox’s model",
+                "without a hazard ratio",
+            );
+            assert!(!texts.contains(&ratio), "{texts:#?}");
+            assert_eq!(texts.contains(&none), kind == "hazard");
+            let said = super::words::typographic(said);
             under_the_pointer(app, &format!("text:{said}"), &format!("R says: {own}"));
         });
     }

@@ -2598,7 +2598,8 @@ test chosen from the design, a figure with its marks).
   counts, as R's survival counts it, and both say who has one.
 - What R can't work out is said in plain words (Juanjose, 2026-12-27, "Do
   it"): a mixed model that finds no answer, a curve that can't be fitted,
-  a test of values without any scatter, a hazard ratio without a limit.
+  a test of values without any scatter, a hazard ratio where a group has
+  no event (Methods then claims none).
   Over the numbers, or in a check where the rest has an answer: what
   happened, that nothing was calculated or put in its place, and what one
   can do, with R's own words under the pointer. Change… opens on what was
@@ -2624,5 +2625,6 @@ test chosen from the design, a figure with its marks).
   2026-12-27, "Do it"): a straight line has no "Compare: The IC50s", as R
   compares nothing of it; with "One curve through every value" the reasons
   say one fit, and no test between the curves. RT-qPCR's table names
-  Holm's only where it adjusted more than one p-value, and what it
-  counted: "p, 2 comparisons (Holm’s)", "p, 3 targets (Holm’s)".
+  Holm's only where it adjusted more than one p-value: one target's
+  comparisons, "p, 2 comparisons (Holm’s)", or all those of its targets,
+  "p, 3 targets (Holm’s)".
