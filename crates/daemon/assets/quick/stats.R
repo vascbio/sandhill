@@ -2197,7 +2197,15 @@ sandhill_xy <- local({
     } else if (identical(xy$repeat_is, "wells")) {
       checks <- rbind(checks, check("unit", "warn", "The repeats are wells of one experiment: averaged at each X, one curve. Its interval says how well the curve fits, not whether it comes back in another experiment."))
     }
-    if (nrow(cmp)) checks <- rbind(checks, check("compare", "ok", sprintf(
+    # One curve for each series gives a ratio, with nothing to test it by.
+    ratio_only <- nrow(cmp) > 0L && !any(is.finite(cmp$p))
+    if (ratio_only) checks <- rbind(checks, check("compare", "warn", sprintf(
+      "%s: the %s compared as %s alone, without an interval or a test. %s.",
+      if (identical(xy$repeat_is, "wells")) "The wells are of one experiment" else if (experiments > n_each)
+        "One curve through every value for each series" else "One experiment for each series",
+      if (dose) "IC50s are" else "values are", if (dose) "a ratio" else "ratios",
+      if (experiments > n_each) "A curve for each experiment gives both" else "Repeat it in other experiments for both")))
+    else if (nrow(cmp)) checks <- rbind(checks, check("compare", "ok", sprintf(
       "%s: the %s compared %s.", if (all(cmp$paired)) sprintf("%d experiments, each with every series", n_each) else "Separate experiments for each series",
       if (dose) "IC50s" else "values",
       if (all(cmp$paired)) "inside each experiment (a paired test on their logarithms), so a more sensitive day counts once" else
@@ -2212,8 +2220,9 @@ sandhill_xy <- local({
     sentence <- if (nrow(cmp) && dose) {
       c1 <- cmp[1L, ]
       a <- pv(c1$against, "ic50"); b <- pv(c1$series, "ic50")
-      paste0(sprintf("%s needs %s times %s's %s for half its effect (95%% interval %s to %s, %d experiments, %s): IC50 %s%s against %s%s.",
-        c1$series, sig2(c1$ratio), c1$against, lower_first(x_name), sig2(c1$low), sig2(c1$high), c1$n, pword(c1$p),
+      paste0(sprintf("%s needs %s times %s's %s for half its effect%s: IC50 %s%s against %s%s.",
+        c1$series, sig2(c1$ratio), c1$against, lower_first(x_name),
+        if (ratio_only) "" else sprintf(" (95%% interval %s to %s, %d experiments, %s)", sig2(c1$low), sig2(c1$high), c1$n, pword(c1$p)),
         sig2(b$estimate), xu, sig2(a$estimate), xu),
         if (length(guess_said)) sprintf(" %s: see the %s.", paste(unique(guess_said), collapse = "; "),
                                         if (length(guess_said) == 1L) "warning" else "warnings") else "")
@@ -2261,6 +2270,8 @@ sandhill_xy <- local({
               rise = "A one-phase rise to a plateau (start, plateau and half-life)", line = "A straight line")[[model]]
     logged <- c(dose4 = "the IC50", dose3 = "the IC50", dose5 = "the IC50", decay = "the half-life", rise = "the half-life",
                 saturating = "the half-maximal X")[model]
+    compared <- if (dose) c("IC50s", "IC50") else if (model %in% c("decay", "rise")) c("Half-lives", "half-life") else
+      c("Half-maximal X values", "half-maximal X")
     xs <- sort(unique(u$x))
     at <- if (model %in% c("dose4", "dose3", "dose5", "line_log")) sprintf("%d doses of %s, %s to %s%s,", length(xs), lower_first(x_name),
                                                                          num(xs[1L]), num(xs[length(xs)]), per_unit(x_unit))
@@ -2276,8 +2287,8 @@ sandhill_xy <- local({
       else paste0(if (experiments > n_each) " to every experiment's values at once", " with 95% intervals from the fit"), ".",
       if (!is.null(xy$fix_bottom)) sprintf(" The bottom was fixed at %s.", num(xy$fix_bottom)) else "",
       if (!is.null(xy$fix_top)) sprintf(" The %s was fixed at %s.", if (model == "decay") "start" else "top", num(xy$fix_top)) else "",
-      if (nrow(cmp)) sprintf(" IC50s were compared %s, as ratios with 95%% intervals%s.", if (all(cmp$paired)) "inside each experiment (paired t-test on log10 IC50)" else
-        "between separate experiments (Welch's t-test on log10 IC50)", if (nrow(cmp) > 1L) ", with Holm's adjustment" else "") else "",
+      if (ratio_only) sprintf(" %s were compared as ratios, without a test.", compared[1L]) else if (nrow(cmp)) sprintf(" %s were compared %s, as ratios with 95%% intervals%s.", compared[1L],
+        sprintf(if (all(cmp$paired)) "inside each experiment (paired t-test on log10 %s)" else "between separate experiments (Welch's t-test on log10 %s)", compared[2L]), if (nrow(cmp) > 1L) ", with Holm's adjustment" else "") else "",
       " ", left_words, paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
     if (!is.null(s$output)) {
       dir.create(s$output, recursive = TRUE, showWarnings = FALSE)
@@ -2336,7 +2347,8 @@ sandhill_xy <- local({
     n <- max(vapply(per, function(q) q$experiments, integer(1)))
     cap <- sprintf("Dots: %s at each %s. %s: %s. Dashed: %s.", if (identical(s$xy$repeat_is, "wells")) "every well" else plural(n, "experiment", "experiments"),
                    if (log_x) "dose" else "value", if (length(nms) > 1L) "Lines" else "Line",
-                   if (length(nms) > 1L) "each series' curve from its experiments" else "the curve from the experiments",
+                   paste(if (length(nms) > 1L) "each series' curve" else "the curve", if (identical(s$xy$repeat_is, "wells")) "through the wells' averages" else
+                     if (identical(s$xy$combine, "one")) "through every value" else if (length(nms) > 1L) "from its experiments" else "from the experiments"),
                    if (model %in% c("decay", "rise")) "the half-life" else "the IC50")
     p + ggplot2::labs(x = x_label(s), y = y_label(s), title = o$title, caption = if (isFALSE(o$caption)) NULL else wrap(s, cap)) +
       theme_of(o) + (if (length(nms) < 2L) ggplot2::theme(legend.position = "none") else NULL)

@@ -707,6 +707,8 @@ fn comparisons_table(outcome: &Outcome) -> Option<View> {
     }
     let first: &XyComparison = r.comparisons.first()?;
     let n = first.n.unwrap_or(0);
+    // One curve for each series gives a ratio and nothing to test it by.
+    let tested = r.comparisons.iter().any(|c| c.p.is_some());
     let rows = r
         .comparisons
         .iter()
@@ -719,14 +721,14 @@ fn comparisons_table(outcome: &Outcome) -> Option<View> {
             let ci = match (c.low, c.high, c.ratio.is_some()) {
                 (Some(lo), Some(hi), true) => format!("{} to {}", sig2(lo), sig2(hi)),
                 (Some(lo), Some(hi), false) => format!("{} to {}", num(lo), num(hi)),
-                _ => String::new(),
+                _ => "—".into(),
             };
             vec![
                 param_name(&c.parameter, outcome.spec.xy.as_ref().and_then(|s| s.model))
                     .to_string(),
                 est,
                 ci,
-                c.p.map_or(String::new(), words::p_value),
+                c.p.map_or("—".into(), words::p_value),
             ]
         })
         .collect();
@@ -735,11 +737,15 @@ fn comparisons_table(outcome: &Outcome) -> Option<View> {
             "Compared".into(),
             format!("{} against {}", first.series, first.against),
             "95% interval".into(),
-            format!(
-                "p ({}, {} experiments)",
-                if first.paired { "paired" } else { "separate" },
-                n
-            ),
+            if tested {
+                format!(
+                    "p ({}, {} experiments)",
+                    if first.paired { "paired" } else { "separate" },
+                    n
+                )
+            } else {
+                "p (no test)".into()
+            },
         ],
         rows,
         &[Names, Least(170.0), Least(140.0), Least(190.0)],
@@ -981,6 +987,14 @@ fn result_prose(outcome: &Outcome, x: &XyFacts) -> String {
                     words::number_word(n as usize)
                 ),
                 (_, 1) => format!("{what} through the values."),
+                _ if n <= 1 => format!(
+                    "{what} for each {}, through all of its values: one curve each, so nothing tests how they differ.",
+                    if x.series_name.is_empty() {
+                        "series".to_string()
+                    } else {
+                        x.series_name.to_lowercase()
+                    },
+                ),
                 _ => format!(
                     "{what} for each {} in each experiment, then each {}'s {} put together; the {} compared inside each experiment. One column is one experiment, so n is {n}.",
                     if x.series_name.is_empty() {
@@ -1230,6 +1244,7 @@ pub(super) fn result_footer(outcome: &Outcome, series_name: &str) -> String {
             "one" => "one row moves the line".into(),
             "unit" => "wells of one experiment".into(),
             "fit" => "a curve that did not fit".into(),
+            "compare" => "no test between the curves".into(),
             _ => continue,
         };
         if !why.contains(&said) {

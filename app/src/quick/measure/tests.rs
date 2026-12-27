@@ -1674,6 +1674,39 @@ fn an_x_and_y_table_reads_its_layout_and_asks_what_each_repeat_is() {
     }
 }
 
+/// One curve through every value for each series is compared as a ratio:
+/// the page speaks of no test and of no "1 experiments".
+#[test]
+fn one_curve_for_each_series_is_compared_without_a_test() {
+    use super::made_up as m;
+    let mut reply = m::docetaxel_reply();
+    let xy = &mut reply.facts["xy"];
+    xy["n"] = 1.into();
+    for key in ["low", "high", "p", "p_adjusted"] {
+        xy["comparisons"][0][key] = serde_json::Value::Null;
+    }
+    xy["comparisons"][0]["paired"] = false.into();
+    xy["comparisons"][0]["n"] = 1.into();
+    let why = "One curve through every value for each series: the IC50s are compared as a ratio alone, without an interval or a test.";
+    let checks = reply.facts["checks"].as_array_mut().unwrap();
+    checks.push(serde_json::json!({"kind": "compare", "level": "warn", "text": why}));
+    let texts = texts(xy_answered(m::DOCETAXEL, reply, ("Viability", "%")));
+    for want in [
+        "A curve for each cell line, through all of its values: one curve each, so nothing tests how they differ.",
+        "p (no test)",
+        "—",
+        "13 times",
+        why,
+        "2 cell lines, 1 curve each. 2 warnings: DU145’s bottom is not reached; no test between the curves.",
+    ] {
+        has(&texts, want);
+    }
+    assert!(
+        !texts.iter().any(|t| t.contains("1 experiment")),
+        "{texts:?}"
+    );
+}
+
 #[test]
 fn two_curves_show_their_numbers_their_comparison_and_the_guess() {
     use super::made_up as m;

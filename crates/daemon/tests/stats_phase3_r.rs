@@ -170,6 +170,18 @@ stopifnot(one$xy$n == 1L, grepl(", 3 experiments): the IC50.", one$sentence, fix
           grepl(" in 3 independent experiments. ", one$methods, fixed = TRUE),
           grepl("(R's nls) to every experiment's values at once with 95% intervals from the fit.", one$methods, fixed = TRUE),
           startsWith(ggplot2::ggplot_build(sandhill_compare$kept$plot)$plot$labels$caption, "Dots: 3 experiments at each dose."))
+# One for each series: their ratio, and no test to speak of.
+s$figure$format <- "object"
+said <- function(r) paste(c(r$sentence, r$checks$text, r$methods, ggplot2::ggplot_build(sandhill_compare$kept$plot)$plot$labels$caption), collapse = "\n")
+two <- sandhill_compare$run(s); words <- said(two)
+stopifnot(startsWith(two$sentence, "DU145 needs 13 times PC-3's docetaxel for half its effect: IC50 "), !anyNA(two$xy$comparisons$ratio),
+          grepl("One curve through every value for each series: the IC50s are compared as a ratio alone, without an interval or a test.", words, fixed = TRUE),
+          grepl("IC50s were compared as ratios, without a test.", words, fixed = TRUE), grepl("curve through every\\s+value", words),
+          !grepl("NA|Welch|separate experiments|1 experiment", words, ignore.case = FALSE))
+s$xy$combine <- NULL; s$xy$repeat_is <- "wells"
+words <- said(sandhill_compare$run(s))
+stopifnot(grepl("The wells are of one experiment: the IC50s are compared as a ratio alone", words, fixed = TRUE), !grepl("NA|Welch|separate experiments", words))
+s <- whole
 s$xy$combine <- NULL
 # Wells of one experiment: averaged at each dose, one curve, warned.
 s$xy$fix_bottom <- NULL; s$xy$repeat_is <- "wells"
