@@ -1530,6 +1530,9 @@ pub fn choices(
         } else {
             "One row is a separate sample, so the groups share nothing.".to_string()
         });
+        if matched && gap {
+            reasons.push("An experiment lacks a group: with the Statistics kit in R, a mixed model runs in the ANOVA’s place and keeps its other values.".to_string());
+        }
         reasons.push(if every {
             "Every pair: Tukey’s test (Tukey–Kramer when the groups differ in size), made for comparing every pair.".to_string()
         } else if chosen {

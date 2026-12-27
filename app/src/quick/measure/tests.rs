@@ -498,7 +498,29 @@ fn an_experiment_lacking_a_group_is_said_and_the_rest_tested() {
     ] {
         has(&texts, want);
     }
-    assert!(enabled(Drawn::new(data(f), grid), "measure-compare"));
+    assert!(enabled(
+        Drawn::new(data(f.clone()), grid.clone()),
+        "measure-compare"
+    ));
+    // Change… says what runs in the suggested test's place, here and only here.
+    let runs = "An experiment lacks a group: with the Statistics kit in R, a mixed model runs in the ANOVA’s place and keeps its other values.";
+    let (whole, whole_f, outcome) = answered();
+    for (grid, f, gap) in [(grid, f, true), (whole, whole_f, false)] {
+        let mut s = Drawn::new(data(f), grid);
+        s.outcome = Some(outcome.clone());
+        s.panel = Panel::Choose(ChooseDraft {
+            compare: sandhill_proto::CompareWith::Control,
+            compare_as: sandhill_proto::CompareAs::Differences,
+            test: None,
+            pairs: Vec::new(),
+            correction: None,
+            inside: None,
+            xy: None,
+            survival: None,
+            counts: None,
+        });
+        assert_eq!(super::tests::texts(s).iter().any(|t| t == runs), gap);
+    }
 }
 
 #[test]
