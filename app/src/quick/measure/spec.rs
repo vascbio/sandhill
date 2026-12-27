@@ -232,6 +232,9 @@ pub enum Waiting {
     XyPlates,
     /// Each group is one sample measured this many times.
     Repeats(usize),
+    /// Two values in this place have no name, so nobody knows whether they
+    /// are of one experiment (or subject, as said) and averaged (Q1849).
+    NoName(&'static str, String),
     /// Two experiments share a name.
     SameRow(String),
     /// Ratios need every value above zero: this row's value in this group is not.

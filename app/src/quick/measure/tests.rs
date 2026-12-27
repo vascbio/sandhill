@@ -1465,6 +1465,12 @@ fn several_measures_results_show_a_panel_each_and_one_table() {
         level: "ok".into(),
         text: gap.replace('’', "'"),
     });
+    let averaged = super::words::averaged("experiment", "group");
+    one.result.checks.push(sandhill_proto::GroupCheck {
+        kind: "averaged".into(),
+        level: "ok".into(),
+        text: averaged.clone(),
+    });
     one.result.test = "IL-6 and IL-1β: ANOVA with the experiment as a block, then Dunnett's test; TNF: a mixed model with each experiment's own level, then Dunnett's test; Holm's across the measures".into();
     let mut s = Drawn::new(read_in(f.clone()), grid.clone());
     s.outcome = Some(one);
@@ -1482,6 +1488,15 @@ fn several_measures_results_show_a_panel_each_and_one_table() {
         texts.into_iter().map(str::to_string).collect::<Vec<_>>()
     });
     has(&shown, gap);
+    has(&shown, &averaged);
+    // The question says it before, for an experiment twice in a group.
+    let (wells, facts) = pasted(&super::made_up::CYTOKINES.replace("Exp 4", "Exp 3"));
+    has(
+        &super::tests::texts(Drawn::new(data(facts), wells)),
+        &format!(
+            "The column Experiment says which: the test compares the groups inside each of the 3 experiments. {averaged}"
+        ),
+    );
     has(
         &shown,
         "3 measures, each compared on its own: as ratios, inside each of the 4 experiments.",
@@ -1601,7 +1616,7 @@ fn two_things_varied_say_how_many_repeats_were_used() {
             named(["Exp 1", "Exp 1", "Exp 2"]),
             RepeatIs::Experiment,
             false,
-            "2 experiments, each with every cell line and treatment: the test compares inside each experiment. An experiment has more than one value in a place: each of the 3 values there counts on its own.",
+            "2 experiments, each with every cell line and treatment: the test compares inside each experiment.",
         ),
         (
             named(["Exp 1", "Exp 2", "Exp 3"]),
@@ -1620,10 +1635,72 @@ fn two_things_varied_say_how_many_repeats_were_used() {
                 "a spill".into()
             ));
         }
-        has(
-            &texts(resulting(f, grid, &super::made_up::two_way_reply())),
-            want,
+        // Where the test took an experiment's mean, R's own words say so.
+        let averaged = each == RepeatIs::Experiment && super::two_way::counted(&grid).again;
+        let mut reply = super::made_up::two_way_reply();
+        let line = super::words::averaged("experiment", "place");
+        if averaged {
+            // The question says it before it is answered.
+            let (numbers, asked) = pasted(&text);
+            has(
+                &texts(Drawn::new(data(asked), numbers)),
+                &format!(
+                    "Exp 1 and Exp 2 say which: the test compares inside each of the 2 experiments (a block), so a good day and a bad day do not count as noise. {line}"
+                ),
+            );
+            reply.facts["checks"]
+                .as_array_mut()
+                .unwrap()
+                .push(serde_json::json!({"kind": "averaged", "level": "ok", "text": line}));
+        }
+        let shown = texts(resulting(f, grid, &reply));
+        has(&shown, want);
+        assert_eq!(shown.contains(&line), averaged, "{want}");
+    }
+}
+
+/// Several values in one place without a name: nobody knows what to average,
+/// so the page asks for the names beside the table and nothing is asked of R.
+#[test]
+fn values_without_an_experiments_name_ask_for_it() {
+    use sandhill_proto::RepeatIs;
+    let wells = super::made_up::VIABLE
+        .replace("Exp 3", "")
+        .replace("Exp 2", "");
+    let rows = super::made_up::CYTOKINES
+        .replace("Exp 3", "")
+        .replace("Exp 4", "");
+    for (table, each, place) in [
+        (
+            &wells,
+            Some((RepeatIs::Experiment, "experiment")),
+            "LNCaP · Vehicle",
+        ),
+        (
+            &wells,
+            Some((RepeatIs::Subject, "subject")),
+            "LNCaP · Vehicle",
+        ),
+        (&wells, Some((RepeatIs::Sample, "")), ""),
+        (&rows, None, "Vehicle (IL-6)"),
+    ] {
+        let (grid, mut f) = pasted(table);
+        if let Some(t) = &mut f.two_way {
+            t.repeat_is = each.map(|(is, _)| Known::told(is));
+        } else {
+            f.one_row_is = Some(Known::told(OneRowIs::Experiment));
+        }
+        let one = each.map_or("experiment", |(_, one)| one);
+        let line = format!(
+            "Two values in {place} have no name: name the {one} each is from. Those of one {one} are averaged first."
         );
+        let asks = !place.is_empty();
+        let spec = super::spec::compare_spec("tables/table-1.tsv", &f, &grid, "0.1.0");
+        assert_eq!(spec.is_none(), asks, "{one}");
+        let shown = texts(Drawn::new(data(f), grid));
+        // Beside the table and at the bottom.
+        let said = shown.iter().filter(|t| **t == line).count();
+        assert_eq!(said, if asks { 2 } else { 0 }, "{one}: {shown:?}");
     }
 }
 

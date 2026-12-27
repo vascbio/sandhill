@@ -115,7 +115,8 @@ for (case in fx$cases) {{
 /// keeps every value and its numbers are nlme's own; wells are averaged
 /// into their experiment, and the mixed model asked for groups each
 /// experiment's culture inside its experiment. Of several measures the
-/// Methods say it for the ones it was used on, whichever they are.
+/// Methods say it for the ones it was used on, whichever they are, and an
+/// experiment named twice in a group counts once.
 #[test]
 fn a_gap_takes_the_mixed_model_and_wells_are_averaged_first() {
     let Some(rscript) = rscript() else { return };
@@ -181,7 +182,9 @@ case <- function(what, gaps, test = NULL, repeated = FALSE) {
                                  compare_as = "ratios", test = test))
   add <- function(...) wrong <<- c(wrong, paste0(what, ": ", ..., "\n  ", r$test, "\n  ", r$methods))
   says <- function(words, there = TRUE) if (grepl(words, r$methods, fixed = TRUE) != there) add(if (there) "lacks " else "has ", words)
-  alone <- lapply(measures, function(m) sandhill_stats$compare_groups(list(value = d[[m]], group = d$Group, block = d$Experiment),
+  # An experiment twice in a group: its wells are averaged first (Q1849).
+  counts <- if (repeated) aggregate(d[measures], d[c("Group", "Experiment")], mean) else d
+  alone <- lapply(measures, function(m) sandhill_stats$compare_groups(list(value = counts[[m]], group = counts$Group, block = counts$Experiment),
     list(groups = groups, one_row_is = "experiment", compare = "control", compare_as = "ratios", test = test)))
   names(alone) <- measures
   for (m in measures) if (!isTRUE(all.equal(r$comparisons$p_adjusted[r$comparisons$measure == m], alone[[m]]$comparisons$p_adjusted))) add(m, "'s p")
@@ -189,6 +192,8 @@ case <- function(what, gaps, test = NULL, repeated = FALSE) {
   block <- setdiff(measures, mixed)
   how <- if (is.null(test)) c("a mixed model with each experiment's own level, then Dunnett's test", "ANOVA with the experiment as a block, then Dunnett's test") else
     rep("Friedman's test, then the rank sums within each experiment with Holm's adjustment", 2L)
+  if (repeated) how[2L] <- paste("the wells averaged, then", how[2L])
+  if (any(r$checks$kind == "averaged") != repeated) add("the check on what is averaged")
   both <- length(mixed) && length(block)
   if (length(mixed)) says(paste0(if (both) and(mixed) else "with Vehicle", " by ", how[1L]))
   if (length(block)) says(paste0(if (both) and(block) else "with Vehicle", " by ", how[2L]))
@@ -200,9 +205,9 @@ case <- function(what, gaps, test = NULL, repeated = FALSE) {
   for (m in gaps) says(if (length(mixed)) paste0(m, ": Exp 3 has no value for R1881") else sprintf("Exp 3 (%s) was left out of the test", m))
   n <- if (repeated) 3L else 4L
   whole <- setdiff(measures, gaps)
-  again <- if (repeated) ", 4 values in each group, each counted on its own" else ""
-  if (length(whole)) says(sprintf("%s %s measured in %d independent experiments, each with every group%s", and(whole),
-                                  if (length(whole) > 1L) "were" else "was", n, again))
+  each <- if (repeated) "12 wells in all, each experiment's wells averaged" else "each with every group"
+  if (length(whole)) says(sprintf("%s %s measured in %d independent experiments, %s", and(whole),
+                                  if (length(whole) > 1L) "were" else "was", n, each))
   if (length(gaps)) {
     counted <- sprintf("%s %s measured in %d independent experiments", and(gaps), if (length(gaps) > 1L) "were" else "was", n)
     says(counted)
@@ -216,6 +221,9 @@ case("a gap in two", c("KLK3", "FKBP5"))
 case("a gap in all", measures)
 case("a rank test and a gap", "TMPRSS2", "friedman")
 case("one experiment's name twice", character(), repeated = TRUE)
+full$Experiment <- sub("Exp [34]", "", full$Experiment)
+unnamed <- tryCatch({ case("no names", character()); "ran" }, error = conditionMessage)
+if (!grepl("KLK3, Vehicle: two values have no name. Name the experiment each is from.", unnamed, fixed = TRUE)) wrong <- c(wrong, paste("no names:", unnamed))
 if (length(wrong)) stop(paste(wrong, collapse = "\n"))
 "#,
     );
@@ -338,14 +346,23 @@ case <- function(what, reps, is, methods, dots, left = list()) {
   add <- function(...) wrong <<- c(wrong, paste0(what, ", ", is, ": ", ...))
   if (!grepl(paste0("groups, ", methods, ". Values were compared"), r$methods, fixed = TRUE)) add(r$methods)
   caption <- gsub("\n", " ", sandhill_compare$kept$plot$labels$caption)
-  if (!startsWith(caption, paste0("Dots: every ", dots, ". Line:"))) add(caption)
+  if (!startsWith(dots, "Faint")) dots <- paste("Dots: every", dots)
+  if (!startsWith(caption, paste0(dots, ". Line:"))) add(caption)
+  if (any(r$checks$kind == "averaged") != startsWith(dots, "Faint")) add("the check on what is averaged")
   # The first number said, against R's: a place's values, the blocks, or
   # the subjects (whose degrees of freedom are theirs less the groups).
   said <- as.integer(regmatches(methods, regexpr("[0-9]+", methods)))
   used <- switch(is, sample = min(r$groups$n), experiment = r$anova$df1[r$anova$term == "block"] + 1,
                  subject = (r$comparisons$df[1L] + length(groups)) / length(groups))
   if (!isTRUE(all.equal(said, used))) add(said, " said, ", used, " used")
+  r
 }
+# The interplay's F and degrees of freedom, against R's own model of the means.
+same <- function(what, r, own) if (!isTRUE(all.equal(unlist(r$anova[1L, c("statistic", "df1", "df2")], use.names = FALSE), own)))
+  wrong <<- c(wrong, paste0(what, ": the interplay is not that of the means"))
+twice <- rep(c("Exp 1", "Exp 1", "Exp 2", "Exp 2"), 3)
+means <- do.call(rbind, lapply(names(cells), function(n)
+  transform(aggregate(v ~ g + e, data.frame(v = cells[[n]], g = rep(groups, each = 4), e = twice), mean), r = n)))
 for (reps in list(exps, rep("Rep", 12), rep("", 12), paste("Patient", 1:12)))
   case(paste("named", reps[1L]), reps, "sample", "4 separate samples in each place", "value, 4 in each place")
 case("one left out", exps, "sample", "3 to 4 separate samples in each place", "value, 3 to 4 in each place", one)
@@ -355,14 +372,31 @@ case("one without a name", sub("Exp 4", "", exps), "experiment", "in 4 independe
 case("one left out", exps, "experiment", "in 4 independent experiments", "value of the 4 experiments, joined", one)
 case("a whole one left out", exps, "experiment", "in 3 independent experiments, each with every place", "value of the 3 experiments, joined",
      out_of(names(cells), "Exp 4"))
-case("twice in a place", rep(c("Exp 1", "Exp 1", "Exp 2", "Exp 2"), 3), "experiment",
-     "in 2 independent experiments, each with every place; 4 values in each place, each counted on its own",
-     "value of the 2 experiments, 4 in each place, joined")
+r <- case("twice in a place", twice, "experiment",
+          "in 2 independent experiments, each with every place; 24 values in all, those of one experiment in a place averaged first",
+          "Faint dots: every value. Dots: the 2 experiments' means, joined")
+own <- anova(lm(log2(v) ~ e + r * g, means))
+same("experiments", r, c(own["r:g", "F value"], own["r:g", "Df"], own["Residuals", "Df"]))
 if (requireNamespace("nlme", quietly = TRUE)) {
   for (reps in list(exps, paste("Patient", 1:12))) case(paste("named", reps[1L]), reps, "subject",
     "with 4 subjects in each group, each followed down the cell lines", "subject, 4 in each treatment, joined")
   case("a whole one left out", exps, "subject", "with 3 subjects in each group, each followed down the cell lines",
        "subject, 3 in each treatment, joined", out_of(names(cells), "Exp 4"))
+  r <- case("twice in a place", twice, "subject",
+            "with 2 subjects in each group, each followed down the cell lines; 24 values in all, those of one subject in a place averaged first",
+            "Faint dots: every value. Dots: each subject's mean, 2 in each treatment, joined")
+  own <- nlme::anova.lme(nlme::lme(log2(v) ~ r * g, random = ~ 1 | s, transform(means, s = paste(g, e))))
+  same("subjects", r, c(own["r:g", "F-value"], own["r:g", "numDF"], own["r:g", "denDF"]))
+}
+# Without names nothing says which values are of one experiment.
+unnamed <- tryCatch({ case("no names", rep(c("Exp 1", "Exp 1", "", ""), 3), "experiment", "", ""); "ran" }, error = conditionMessage)
+if (!grepl("two values have no name. Name the experiment each is from.", unnamed, fixed = TRUE)) wrong <- c(wrong, paste("no names:", unnamed))
+# One name for every repeat: nothing to compare inside, said in words.
+for (is in c("experiment", "subject")) {
+  values <- expand.grid(rep = "Rep", well = 1:2, group = groups, row = names(cells), stringsAsFactors = FALSE)
+  values$value <- seq_len(nrow(values))
+  r <- sandhill_stats$two_way(values, list(rows = names(cells), groups = groups, repeat_is = is))
+  if (isTRUE(r$can_test) || !grepl(paste("Name the", is), r$why, fixed = TRUE)) wrong <- c(wrong, paste("one name,", is))
 }
 if (length(wrong)) stop(paste(wrong, collapse = "\n"))
 "#;
@@ -472,7 +506,20 @@ wells$one_row_is <- "well"
 many <- list(table = "tables/measures.tsv", one_row_is = "experiment", block_column = "Experiment", group_column = "Group",
              measures = list("IL-6", "TNF", "IL-10"), groups = as.list(groups[1:3]), compare = "every pair",
              compare_as = "ratios", figure = list(width = 7.2, height = 4))
+# The wells of an experiment, one of them far above its mean.
+lines <- gsub("Exp 3", "Exp 2", readLines("tables/viable-cells.tsv"), fixed = TRUE)
+writeLines(sub("36.8", "900", lines, fixed = TRUE), "tables/viable-wells.tsv")
+two_wells <- two
+two_wells$table <- "tables/viable-wells.tsv"
+measured <- utils::read.delim("tables/measures.tsv", check.names = FALSE)
+again <- measured
+again$TNF[1L] <- 9000
+utils::write.table(rbind(measured, again), "tables/measures-wells.tsv", sep = "\t", row.names = FALSE, quote = FALSE)
+many_wells <- many
+many_wells$table <- "tables/measures-wells.tsv"
 for (size in c(6, 13, 20)) {
+  drawn("two things varied, wells of experiments", two_wells, size)
+  drawn("three measures, wells of experiments", many_wells, size)
   drawn("two things varied", two, size)
   drawn("one thing varied", one, size)
   drawn("wells of experiments", wells, size)

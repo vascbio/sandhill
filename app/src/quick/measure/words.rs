@@ -172,6 +172,29 @@ pub fn value_name(l: &LeftOut) -> String {
         .join(", ")
 }
 
+/// What the test does with several values of one experiment (or subject) in
+/// a group or a place, as `stats.R` says it beside the result.
+pub fn averaged(one: &str, place: &str) -> String {
+    format!(
+        "The values of one {one} in a {place} are averaged first, so each {one} counts once, not each value."
+    )
+}
+
+/// Why a result made before 27 December 2026 is out of date: it counted
+/// them each on its own (`kept::counted_each`).
+pub fn counted_each(one: &str) -> String {
+    format!(
+        "The result made before counted each value of one {one} on its own, so its p can be too small: they are averaged first now."
+    )
+}
+
+/// The same, for several values in a place without a name.
+pub fn counted_unnamed(one: &str) -> String {
+    format!(
+        "The result made before counted each value without a name on its own, so its p can be too small: name the {one} each is from."
+    )
+}
+
 /// Why a result made before is out of date: it was against `was`.
 pub fn other_control(was: &str, now: &str) -> String {
     format!("The result made before compared with {was}, not {now}.")
@@ -512,6 +535,9 @@ pub fn waiting_footer(w: &Waiting) -> String {
         Waiting::Repeats(n) => {
             format!("Can’t test: each group is one sample measured {n} times.")
         }
+        Waiting::NoName(one, place) => format!(
+            "Two values in {place} have no name: name the {one} each is from. Those of one {one} are averaged first."
+        ),
         Waiting::SameRow(name) => {
             format!("Two rows are named {name}: give each experiment its own name.")
         }

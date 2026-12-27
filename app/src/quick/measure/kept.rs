@@ -13,7 +13,7 @@
 //! person answers.
 
 use sandhill_proto::{
-    CompareSpec, Gone, Known, LeftOut, MeasureFacts, QuickFrom, SeveralMeasures, XyKind,
+    CompareSpec, Gone, Known, LeftOut, MeasureFacts, OneRowIs, QuickFrom, SeveralMeasures, XyKind,
 };
 
 use super::grid::{Grid, Pos};
@@ -494,7 +494,8 @@ fn find(l: &LeftOut, read: &Values, values: &Values) -> Option<Pos> {
 /// rows that were typed without a name have none again, and what is left
 /// out is in its cells. A result made before by names alone, when those
 /// weren't the values left out now, or against another control than the one
-/// picked, is out of date (`facts.outdated`).
+/// picked, is out of date (`facts.outdated`), and so is one that counted an
+/// experiment's values in one place each on its own.
 pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
     let older = facts.unnamed.is_none();
     let compared = older.then(|| compared_with(facts)).flatten();
@@ -534,6 +535,33 @@ pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
     follow(facts, &Grid::new(0, 0), grid);
     if older && facts.unnamed.is_some() && facts.outdated.is_none() {
         facts.outdated = compared.and_then(|was| other_control(facts, &was, grid));
+    }
+    if !facts.averaged && facts.outdated.is_none() {
+        facts.outdated = counted_each(facts, grid);
+    }
+}
+
+/// Why a result made before 27 December 2026 is out of date: it compared
+/// inside each experiment (or subject), as it still does, and counted each
+/// of several values of one in a place (Q1849).
+fn counted_each(facts: &MeasureFacts, grid: &Grid) -> Option<String> {
+    let drawn = facts.drawn.as_ref()?;
+    let (one, again, unnamed) = if let Some(each) = drawn.repeat_is {
+        let one = two_way::one_of(each).filter(|_| two_way::repeat_is(facts) == Some(each))?;
+        let n = two_way::counted(grid);
+        (one, n.again, n.unnamed.is_some())
+    } else {
+        let s = facts.several.as_ref()?;
+        if drawn.one_row_is != OneRowIs::Experiment || !several::inside(facts) {
+            return None;
+        }
+        let twice = |unnamed| several::twice(grid, s, unnamed).is_some();
+        ("experiment", twice(false), twice(true))
+    };
+    match (unnamed, again) {
+        (true, _) => Some(super::words::counted_unnamed(one)),
+        (false, true) => Some(super::words::counted_each(one)),
+        _ => None,
     }
 }
 

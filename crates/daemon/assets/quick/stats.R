@@ -617,6 +617,10 @@ sandhill_stats <- local({
     blocked <- repeat_is == "experiment"
     subject <- repeat_is == "subject"
     if (blocked) d$block <- factor(d$rep)
+    if (blocked && nlevels(d$block) < 2L)
+      return(nothing("Every value is of one experiment. Name the experiment each repeat is from; if it is one, more experiments are needed, not another test."))
+    if (subject && !any(tapply(d$rep, d$b, function(v) length(unique(v))) > 1L))
+      return(nothing("Each group has one subject. Name the subject each repeat is from; if it is one, more subjects are needed, not another test."))
     if (subject) {
       if (!requireNamespace("nlme", quietly = TRUE)) stop("Following one subject down a column needs nlme: get the Statistics kit in R and Python.")
       d$subject <- factor(paste(d$b, d$rep, sep = "\r"))
@@ -974,6 +978,25 @@ sandhill_compare <- local({
     read_cells_done(long)
   }
 
+  # An experiment (or a subject) with several values in one group or place:
+  # they are averaged first, so that it counts once (Juanjose, 2026-12-27,
+  # Q1849). The last of `by` names it: of values without a name nobody
+  # knows whether they are of one. NULL where each has one value.
+  averaged <- function(used, by, one = "experiment") {
+    again <- duplicated(used[by])
+    if (!any(again)) return(NULL)
+    unnamed <- which(again & !nzchar(used[[by[length(by)]]]))
+    if (length(unnamed)) stop(sprintf("%s: two values have no name. Name the %s each is from.",
+                                      paste(unlist(used[unnamed[1L], by[-length(by)]]), collapse = ", "), one))
+    out <- stats::aggregate(used["value"], used[by], mean)
+    key <- function(d) do.call(paste, c(d[by], sep = "\r"))
+    out <- out[order(match(key(out), key(used))), , drop = FALSE]
+    out$used <- TRUE
+    out
+  }
+  averaged_check <- function(one, place) data.frame(kind = "averaged", level = "ok", text = sprintf(
+    "The values of one %s in a %s are averaged first, so each %s counts once, not each value.", one, place, one), stringsAsFactors = FALSE)
+
   # Across several measures: Holm's, or Benjamini and Hochberg's from ten
   # measures (section 3, Q1130).
   across_method <- function(n) if (n >= 10L) "benjamini_hochberg" else "holm"
@@ -1035,12 +1058,8 @@ sandhill_compare <- local({
       gap <- isTRUE(per[[i]]$gap_mixed) || nrow(per[[i]]$left_out_blocks) > 0L
       if (identical(s$one_row_is, "well")) sprintf("in %d independent experiments, %d wells in all, each experiment's wells averaged",
                                                    length(unique(used$row)), nrow(used))
-      else if (identical(s$one_row_is, "experiment")) {
-        # An experiment twice in a group: each of its values counts.
-        by <- table(used$row, factor(used$group, levels = unique(long$group)))
-        sprintf("in %d independent experiments%s%s", nrow(by), if (gap) "" else ", each with every group",
-                if (any(by > 1L)) sprintf(", %s values in each group, each counted on its own", paste(unique(range(colSums(by))), collapse = " to ")) else "")
-      }
+      else if (identical(s$one_row_is, "experiment"))
+        sprintf("in %d independent experiments%s", length(unique(used$row)), if (gap) "" else ", each with every group")
       else if (identical(s$one_row_is, "repeat")) "as repeats of one sample in each group" else
       sprintf("in %s separate samples", paste(table(factor(used$group, levels = unique(long$group))), collapse = ", "))
     }, "")
@@ -1188,18 +1207,20 @@ sandhill_compare <- local({
     p_mark <- if (several) "p_across" else "p_adjusted"
     hidden <- 0L
     wells <- identical(s$one_row_is, "well")
-    faint <- NULL
     panel <- function(mm) {
       u <- if (several) used[used$measure == mm, , drop = FALSE] else used
+      faint <- NULL
       if (wells) {
         # Each well faint behind its experiment's mean (phase 2): the
         # experiments are what the test counted.
-        faint <<- u
+        faint <- u
         u <- stats::aggregate(value ~ row + group, data = u, FUN = mean)
         u$used <- TRUE
       }
       u$x <- match(u$group, groups)
       u$x <- u$x + stats::ave(seq_along(u$x), u$group, FUN = function(i) (seq_along(i) - (length(i) + 1) / 2) * 0.05)
+      if (wells) faint$x <- u$x[match(paste(faint$row, faint$group, sep = "\r"), paste(u$row, u$group, sep = "\r"))] +
+        stats::ave(seq_along(faint$value), faint$row, faint$group, FUN = function(i) (seq_along(i) - (length(i) + 1) / 2) * 0.012)
       stat <- do.call(rbind, lapply(seq_along(groups), function(i) {
         v <- tr(u$value[u$group == groups[i]])
         n <- length(v)
@@ -1237,13 +1258,14 @@ sandhill_compare <- local({
         if (several && !is.null(d) && nrow(d)) d$measure <- factor(mm, levels = measures)
         d
       }
-      list(used = tag(u), stat = tag(stat), br = tag(br))
+      list(used = tag(u), stat = tag(stat), br = tag(br), faint = tag(faint))
     }
     panels <- lapply(if (several) measures else NA_character_, panel)
     gather <- function(what) do.call(rbind, lapply(panels, `[[`, what))
     used <- gather("used")
     stat <- gather("stat")
     br <- gather("br")
+    faint <- gather("faint")
     p <- ggplot2::ggplot()
     if ((s$one_row_is %||% "sample") %in% c("experiment", "well") && !isFALSE(o$join))
       p <- p + ggplot2::geom_line(data = used, ggplot2::aes(x = x, y = value, group = row), colour = "grey62", linewidth = 0.3)
@@ -1259,8 +1281,6 @@ sandhill_compare <- local({
         ggplot2::scale_colour_manual(values = colours, guide = "none")
     }
     if (wells && !is.null(faint)) {
-      faint$x <- match(faint$group, groups) + (match(faint$row, unique(used$row)) - (length(unique(used$row)) + 1) / 2) * 0.05 +
-        stats::ave(seq_along(faint$value), faint$row, faint$group, FUN = function(i) (seq_along(i) - (length(i) + 1) / 2) * 0.012)
       p <- p + ggplot2::geom_point(data = faint, ggplot2::aes(x = x, y = value, colour = group), size = 1.1, alpha = 0.45) +
         ggplot2::scale_colour_manual(values = colours, guide = "none")
     }
@@ -1361,8 +1381,13 @@ sandhill_compare <- local({
     design <- list(groups = groups, compare = s[["compare"]] %||% "control", control = s$control %||% groups[1L],
                    pairs = s$pairs, one_row_is = s$one_row_is %||% "sample", compare_as = s$compare_as %||% "differences",
                    test = s$test, correction = s$correction)
+    counts <- long[long$used & long$group %in% groups, , drop = FALSE]
+    one <- if (identical(s$one_row_is, "experiment")) averaged(counts, c("measure", "group", "row"))
+    # Said and drawn as the wells of a table of one measure.
+    if (!is.null(one)) s$one_row_is <- "well"
     per <- lapply(measures, function(m) {
-      used <- long[long$used & long$measure == m, , drop = FALSE]
+      used <- one %||% counts
+      used <- used[used$measure == m, , drop = FALSE]
       sandhill_stats$compare_groups(list(value = used$value, group = used$group, block = used$row), design)
     })
     names(per) <- measures
@@ -1424,6 +1449,7 @@ sandhill_compare <- local({
       ck$text <- paste0(m, ": ", ck$text)
       ck
     })) %||% data.frame()
+    if (!is.null(one)) checks <- rbind(checks, averaged_check("experiment", "group"))
     tests <- vapply(per, function(r) the_test(s, k, r$mixed %||% ""), "")
     alike <- length(unique(tests)) == 1L
     methods_text <- paste0(methods(s, per, long, k, ratios, versions),
@@ -1482,15 +1508,18 @@ sandhill_compare <- local({
       paste0("then ", then, " inside each ", w$row, "; Holm's across the ", w$rows)))
   }
 
+  # The values of one experiment, or of one subject, in a place averaged.
+  averaged_places <- function(used, s) if (isTRUE(s$repeat_is %in% c("experiment", "subject"))) averaged(used, c("row", "group", "rep"), s$repeat_is)
+
   # How many there are, as the test counted them: the values in a place, the
   # experiments and the subjects of a column; whether every experiment is in
-  # every place, and whether one is in a place more than once.
+  # every place.
   counted <- function(used, s) {
     rows <- unlist(s$rows) %||% unique(used$row)
     groups <- unlist(s$groups) %||% unique(used$group)
     by <- table(used$rep, factor(paste(used$row, used$group, sep = "\r"), levels = outer(rows, groups, paste, sep = "\r")))
     said <- function(n) paste(unique(range(n)), collapse = " to ")
-    list(place = said(colSums(by)), experiments = nrow(by), whole = all(by > 0L), again = any(by > 1L),
+    list(place = said(colSums(by)), experiments = nrow(by), whole = all(by > 0L),
          subjects = said(vapply(groups, function(g) length(unique(used$rep[used$group == g])), 1L)))
   }
 
@@ -1501,6 +1530,9 @@ sandhill_compare <- local({
     rows <- unlist(s$rows) %||% unique(long$row)
     groups <- unlist(s$groups) %||% unique(long$group)
     used <- long[long$used, , drop = FALSE]
+    one <- averaged_places(used, s)
+    faint <- if (!is.null(one)) used
+    used <- one %||% used
     ratios <- isTRUE(res$ratios)
     scale <- o[["axis"]] %||% (if (ratios) "doubling" else "even")
     tr <- switch(scale, doubling = log2, tenfold = log10, identity)
@@ -1511,7 +1543,11 @@ sandhill_compare <- local({
     w <- 0.8 / nc
     pos <- function(r, g) match(r, rows) + (match(g, groups) - (nc + 1) / 2) * w
     reps <- unique(used$rep)
-    used$x <- pos(used$row, used$group) + (match(used$rep, reps) - (length(reps) + 1) / 2) * min(0.012, w / (2 * length(reps)))
+    x_of <- function(d) pos(d$row, d$group) + (match(d$rep, reps) - (length(reps) + 1) / 2) * min(0.012, w / (2 * length(reps)))
+    used$x <- x_of(used)
+    # Each value faint behind its experiment's or its subject's mean.
+    if (!is.null(faint)) faint$x <- x_of(faint) +
+      stats::ave(seq_along(faint$value), faint$row, faint$group, faint$rep, FUN = function(i) (seq_along(i) - (length(i) + 1) / 2) * 0.008)
     stat <- do.call(rbind, lapply(rows, function(r) do.call(rbind, lapply(groups, function(g) {
       v <- tr(used$value[used$row == r & used$group == g])
       if (!length(v)) return(NULL)
@@ -1531,18 +1567,18 @@ sandhill_compare <- local({
     said <- middle_words(m)
     n <- counted(used, s)
     each <- switch(s$repeat_is %||% "sample",
-                   experiment = sprintf("value of the %d experiments%s", n$experiments, if (n$again) sprintf(", %s in each place", n$place) else ""),
-                   subject = sprintf("%s, %s in each %s", if (n$again) "value of the subjects" else "subject", n$subjects, words$column),
-                   sprintf("value, %s in each place", n$place))
-    caption <- sprintf("Dots: every %s%s. Line: %s. Bar: %s.%s", each,
+                   experiment = sprintf(if (is.null(one)) "every value of the %d experiments" else "the %d experiments' means", n$experiments),
+                   subject = sprintf("%s, %s in each %s", if (is.null(one)) "every subject" else "each subject's mean", n$subjects, words$column),
+                   sprintf("every value, %s in each place", n$place))
+    caption <- sprintf("%sDots: %s%s. Line: %s. Bar: %s.%s", if (is.null(one)) "" else "Faint dots: every value. ", each,
                        if ((s$repeat_is %||% "sample") %in% c("experiment", "subject") && !isFALSE(o$join)) ", joined" else "", said[1L], said[2L],
                        if (marked) sprintf(" p: inside each %s, then Holm's across the %s.", words$row, words$rows) else "")
     caption <- caption_lines(caption, s, 6)
     br <- NULL
     if (marked) {
       # Over every place, so that its brackets stand level with the others'.
-      top <- tr(max(c(used$value, stat$high)))
-      bottom <- tr(min(c(used$value, stat$low)))
+      top <- tr(max(c(used$value, faint$value, stat$high)))
+      bottom <- tr(min(c(used$value, faint$value, stat$low)))
       ends <- cbind(pos(cmp$row, cmp$against), pos(cmp$row, cmp$group))
       br <- data.frame(x = pmin(ends[, 1L], ends[, 2L]) + 0.01, xend = pmax(ends[, 1L], ends[, 2L]) - 0.01,
                        label = if (marks == "stars") vapply(cmp[[p_mark]], stars, "") else vapply(cmp[[p_mark]], pword, ""))
@@ -1554,6 +1590,9 @@ sandhill_compare <- local({
       join <- if (identical(s$repeat_is, "subject")) paste(used$group, used$rep) else paste(used$row, used$rep)
       p <- p + ggplot2::geom_line(data = transform(used, j = join), ggplot2::aes(x = x, y = value, group = j), colour = "grey62", linewidth = 0.3)
     }
+    if (!is.null(faint))
+      p <- p + ggplot2::geom_point(data = faint, ggplot2::aes(x = x, y = value, colour = group), size = 1.1, alpha = 0.45) +
+        ggplot2::scale_colour_manual(values = colours, guide = "none")
     p <- p +
       ggplot2::geom_errorbar(data = stat, ggplot2::aes(x = x, ymin = low, ymax = high), width = w * 0.25, linewidth = 0.4) +
       ggplot2::geom_errorbar(data = stat, ggplot2::aes(x = x, ymin = mean, ymax = mean), width = w * 0.8, linewidth = 0.7) +
@@ -1589,7 +1628,10 @@ sandhill_compare <- local({
     design <- list(rows = rows, groups = groups, control = s$control %||% groups[1L], repeat_is = s$repeat_is %||% "sample",
                    inside = s$inside %||% "rows", compare = s[["compare"]] %||% "control", pairs = s$pairs, correction = s$correction,
                    compare_as = s$compare_as %||% "differences")
-    res <- sandhill_stats$two_way(list(value = used$value, row = used$row, group = used$group, rep = used$rep), design)
+    one <- averaged_places(used, s)
+    tested <- one %||% used
+    res <- sandhill_stats$two_way(list(value = tested$value, row = tested$row, group = tested$group, rep = tested$rep), design)
+    if (!is.null(one) && res$can_test) res$checks <- rbind(res$checks, averaged_check(s$repeat_is, "place"))
     ratios <- isTRUE(res$ratios)
     cmp <- res$comparisons
     words <- two_way_words(s)
@@ -1629,13 +1671,12 @@ sandhill_compare <- local({
     overall <- if (nrow(ov)) paste(vapply(seq_len(nrow(ov)), function(i) sprintf("%s %s", switch(ov$term[i],
       interplay = "Interplay", columns = s$column_name %||% "Columns", rows = s[["row_name"]] %||% "Rows", block = "Experiment"), f_words(i)), ""),
       collapse = "; ") else ""
-    n <- counted(used, s)
+    n <- counted(tested, s)
+    in_all <- if (is.null(one)) "" else sprintf("; %d values in all, those of one %s in a place averaged first", nrow(used), s$repeat_is)
     methods_text <- paste0(if (is.null(s$values_name)) "The values were" else paste(s$values_name, "was"), " measured in ",
       length(rows), " ", words$rows, " and ", length(groups), " ", words$column, " groups, ", switch(s$repeat_is %||% "sample",
-        experiment = sprintf("in %d independent experiments%s%s", n$experiments, if (n$whole) ", each with every place" else "",
-                             if (n$again) sprintf("; %s values in each place, each counted on its own", n$place) else ""),
-        subject = sprintf("with %s subjects in each group, each followed down the %s%s", n$subjects, words$rows,
-                          if (n$again) sprintf("; %s values in each place", n$place) else ""),
+        experiment = sprintf("in %d independent experiments%s%s", n$experiments, if (n$whole) ", each with every place" else "", in_all),
+        subject = sprintf("with %s subjects in each group, each followed down the %s%s", n$subjects, words$rows, in_all),
         sprintf("%s separate samples in each place", n$place)), ". Values were compared ", if (ratios) "as ratios (log2)" else "as measured",
       " by ", tolower(substr(two_way_test(s), 1L, 1L)), substr(two_way_test(s), 2L, 10000L), " (two-sided",
       if (isFALSE(res$exact)) "; Dunnett's p-values and intervals from the multivariate t, mvtnorm, with a fixed seed" else

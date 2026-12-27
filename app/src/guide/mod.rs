@@ -747,7 +747,7 @@ fn measure_header(q: &crate::quick::Quick, host: &str) -> Option<String> {
                         let n = two_way::counted(g).experiments.len();
                         w(n, "experiment", "experiments")
                     } else {
-                        two_way::repeats_words(g)
+                        two_way::repeats_words(g, two_way::repeat_is(m))
                     };
                     (two_way::rows(g).len(), reps)
                 })

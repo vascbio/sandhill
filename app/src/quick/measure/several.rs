@@ -224,6 +224,28 @@ pub fn blocks_used(grid: &Grid, s: &SeveralMeasures) -> usize {
         .len()
 }
 
+/// Whether the groups are compared inside each experiment: the one-way
+/// ANOVA picked instead takes the rows as separate samples.
+pub fn inside(facts: &MeasureFacts) -> bool {
+    let one_row = facts.one_row_is.as_ref().and_then(Known::usable);
+    one_row == Some(&OneRowIs::Experiment) && facts.test != Some(GroupTest::Anova)
+}
+
+/// A group in which one experiment has several values of a measure: the
+/// test takes their mean (Juanjose, 2026-12-27, Q1849). Or, `unnamed`, one
+/// with several values that have no experiment's name.
+pub fn twice(grid: &Grid, s: &SeveralMeasures, unnamed: bool) -> Option<String> {
+    let names = column(grid, s.block_column.as_ref()?);
+    s.measures.iter().find_map(|m| {
+        let mut seen = BTreeSet::new();
+        values(grid, s, m).into_iter().find_map(|(row, group, _)| {
+            let name = names.get(row).map(|n| n.trim()).unwrap_or_default();
+            let again = name.is_empty() == unnamed && !seen.insert((name, group.clone()));
+            again.then(|| format!("{group} ({m})"))
+        })
+    })
+}
+
 /// A row's place in words: its experiment and group ("Exp 1, LPS").
 pub fn row_words(grid: &Grid, s: &SeveralMeasures, row: usize) -> String {
     let group = column(grid, &s.group_column)
@@ -296,6 +318,11 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid, s: &SeveralMeasures) -> Option
     };
     if one_row == OneRowIs::Repeat {
         return Some(Waiting::Repeats(grid.rows()));
+    }
+    if inside(facts)
+        && let Some(place) = twice(grid, s, true)
+    {
+        return Some(Waiting::NoName("experiment", place));
     }
     for m in &s.measures {
         let v = values(grid, s, m);

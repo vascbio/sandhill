@@ -2491,6 +2491,16 @@ test chosen from the design, a figure with its marks).
   matched table with a gap then uses the mixed model and every value
   counts; without the kit it tests only the complete experiments, as
   Q1102 said, and offers the kit. Changed on 2026-12-09.
+- One experiment counts once (Juanjose, 2026-12-27, Q1849, "先平均再比较"): in
+  a table of two things varied, and in one of several measures, the
+  values of one experiment in a place or a group (its wells) are
+  averaged before they are compared, as in a table of one measure; so
+  are those of one subject. The figure shows them faint behind the mean,
+  and the page and the methods say it. Where two values in one place
+  have no name, the page asks for their names first. A result from
+  before, which counted each value on its own (so its p can be too
+  small), says that it is out of date and stays until the person has it
+  worked out again.
 - Phase 3's screens, X and Y (Juanjose, 2026-12-09, Q1173–Q1180, as drawn
   in `docs/design/ui/stats-graphs/p3-*.png`): a curve whose end is not
   reached is fitted anyway, with a warning saying how wide the guess is

@@ -88,8 +88,11 @@ pub struct Counted {
     pub experiments: Vec<String>,
     /// Every experiment is in every place.
     pub whole: bool,
-    /// An experiment is in a place more than once.
+    /// An experiment that has a name is in a place more than once.
     pub again: bool,
+    /// A place with several values without a name ("LNCaP · Vehicle"):
+    /// nobody knows whether they are of one experiment.
+    pub unnamed: Option<String>,
     /// An experiment is in more than one column's group.
     pub shared: bool,
     /// The subjects in a column's group, the fewest and the most.
@@ -121,11 +124,20 @@ pub fn counted(grid: &Grid) -> Counted {
             experiments.push(rep.clone());
         }
     }
+    let mut blank = BTreeSet::new();
     let distinct = |reps: &Vec<&str>| reps.iter().collect::<BTreeSet<_>>().len();
     Counted {
         place: fewest_and_most(places.values().map(Vec::len)),
         whole: places.values().all(|r| distinct(r) == experiments.len()),
-        again: places.values().any(|r| distinct(r) < r.len()),
+        again: places.values().any(|r| {
+            let named: Vec<&str> = r.iter().copied().filter(|n| !n.is_empty()).collect();
+            distinct(&named) < named.len()
+        }),
+        unnamed: read
+            .iter()
+            .filter(|(_, _, rep)| rep.is_empty())
+            .find(|(row, group, _)| !blank.insert((row, group)))
+            .map(|(row, group, _)| format!("{row} · {group}")),
         shared: groups_of.values().any(|g| g.len() > 1),
         subjects: fewest_and_most(subjects.values().map(BTreeSet::len)),
         experiments,
@@ -145,9 +157,14 @@ pub fn range_words((least, most): (usize, usize)) -> String {
     }
 }
 
-/// "3 repeats", or "2 to 3 repeats": in each place, as the test counts them.
-pub fn repeats_words(grid: &Grid) -> String {
-    let place = counted(grid).place;
+/// "3 repeats", or "2 to 3 repeats": in each place, or with the subjects
+/// named, theirs, as the test counts them.
+pub fn repeats_words(grid: &Grid, each: Option<RepeatIs>) -> String {
+    let n = counted(grid);
+    let place = match each {
+        Some(RepeatIs::Subject) if n.again => n.subjects,
+        _ => n.place,
+    };
     let word = if place.1 == 1 { "repeat" } else { "repeats" };
     format!("{} {word}", range_words(place))
 }
@@ -235,6 +252,9 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
     };
     if each == RepeatIs::Repeat {
         return Some(Waiting::Repeats(counted(grid).place.1));
+    }
+    if let (Some(one), Some(place)) = (one_of(each), counted(grid).unnamed) {
+        return Some(Waiting::NoName(one, place));
     }
     if facts.compare_as == CompareAs::Ratios
         && let Some((r, g, rep, x)) = v.iter().find(|(_, _, _, x)| *x <= 0.0)
@@ -393,13 +413,19 @@ pub fn repeat_words(answer: RepeatIs, t: &TwoWay, grid: &Grid) -> (&'static str,
             "One experiment, with every row and column in it",
             experiment_words(t, &counted(grid)),
         ),
-        RepeatIs::Subject => (
-            "The same person or culture in every row of its column",
-            format!(
+        RepeatIs::Subject => {
+            let mut said = format!(
                 "Each repeat follows one subject down the {}: compared inside each subject, a mixed model with the subject as a grouping.",
                 super::words::lower_plural(&t.row_name)
-            ),
-        ),
+            );
+            if counted(grid).again {
+                said += &format!(" {}", super::words::averaged("subject", "place"));
+            }
+            (
+                "The same person or culture in every row of its column",
+                said,
+            )
+        }
         RepeatIs::Repeat => (
             "Repeats of one culture",
             "Wells of the same culture: averaged first, and one culture in each place cannot be tested.".into(),
@@ -420,6 +446,7 @@ fn experiment_words(t: &TwoWay, n: &Counted) -> String {
         ([], _) => Some("The repeats have no names".to_string()),
         ([one], 1) => Some(format!("Every repeat is named {one}")),
         _ if !n.shared => Some(format!("Each name stands under one {column} only")),
+        _ if n.unnamed.is_some() => Some("Some repeats have no name".to_string()),
         _ => None,
     };
     if let Some(first) = first {
@@ -438,17 +465,19 @@ fn experiment_words(t: &TwoWay, n: &Counted) -> String {
         n.experiments.len()
     );
     if n.again {
-        said += &format!(" {}", again_words(n.place));
+        said += &format!(" {}", super::words::averaged("experiment", "place"));
     }
     said
 }
 
-/// Several values of one experiment in one place, as the test takes them.
-pub fn again_words(place: (usize, usize)) -> String {
-    format!(
-        "An experiment has more than one value in a place: each of the {} values there counts on its own.",
-        range_words(place)
-    )
+/// What a repeat's name names, where the test takes the mean of several
+/// values of one in a place (Juanjose, 2026-12-27, Q1849).
+pub fn one_of(each: RepeatIs) -> Option<&'static str> {
+    match each {
+        RepeatIs::Experiment => Some("experiment"),
+        RepeatIs::Subject => Some("subject"),
+        _ => None,
+    }
 }
 
 /// What is compared, said for Change….
@@ -560,7 +589,14 @@ PC-3\t197.7\t265.6\t164.7\t182.9\t270.2\t144.7\t166.7\t248.6\t147.4";
                 3,
                 format!("Each name stands under one treatment only. {first}"),
             ),
-            // One without a name, and an experiment twice in every place.
+            // Two without a name in a place, one, and an experiment twice
+            // in every place.
+            (
+                "Exp 1,,,Exp 1,,,Exp 1,,",
+                2,
+                2,
+                format!("Some repeats have no name. {first}"),
+            ),
             (
                 "Exp 1,Exp 2,,Exp 1,Exp 2,,Exp 1,Exp 2,",
                 3,
@@ -574,7 +610,7 @@ PC-3\t197.7\t265.6\t164.7\t182.9\t270.2\t144.7\t166.7\t248.6\t147.4";
                 2,
                 2,
                 format!(
-                    "Exp 1 and Exp 2 say which: the test compares inside each of the 2 experiments ({block} An experiment has more than one value in a place: each of the 3 values there counts on its own."
+                    "Exp 1 and Exp 2 say which: the test compares inside each of the 2 experiments ({block} The values of one experiment in a place are averaged first, so each experiment counts once, not each value."
                 ),
             ),
         ] {
@@ -583,7 +619,12 @@ PC-3\t197.7\t265.6\t164.7\t182.9\t270.2\t144.7\t166.7\t248.6\t147.4";
             assert_eq!(n.place, (3, 3), "{names}");
             assert_eq!(n.experiments.len(), experiments, "{names}");
             assert_eq!(n.subjects, (subjects, subjects), "{names}");
-            assert_eq!(repeats_words(&g), "3 repeats", "{names}");
+            assert_eq!(repeats_words(&g, None), "3 repeats", "{names}");
+            let followed = repeats_words(&g, Some(RepeatIs::Subject));
+            // Values without a name wait for one, and stay as they are.
+            let n = if names.contains(",,") { 3 } else { subjects };
+            let s = if n == 1 { "" } else { "s" };
+            assert_eq!(followed, format!("{n} repeat{s}"), "{names}");
             let (_, words) = repeat_words(RepeatIs::Experiment, &f, &g);
             assert_eq!(words, said);
         }
@@ -607,7 +648,7 @@ PC-3\t197.7\t265.6\t164.7\t182.9\t270.2\t144.7\t166.7\t248.6\t147.4";
                 bare.set(Pos::new(row, col), "");
             }
         }
-        assert_eq!(repeats_words(&bare), "3 repeats");
+        assert_eq!(repeats_words(&bare, None), "3 repeats");
     }
 
     #[test]

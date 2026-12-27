@@ -97,7 +97,7 @@ fn numbers_prose(tw: &TwoWay, grid: &Grid) -> String {
             &tw.column_name.to_lowercase(),
             &words::lower_plural(&tw.column_name)
         ),
-        model::repeats_words(grid),
+        model::repeats_words(grid, None),
     )
 }
 
@@ -209,7 +209,7 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             model::values(g).len(),
             model::rows(g).len(),
             model::groups(g).len(),
-            model::repeats_words(g),
+            model::repeats_words(g, None),
         )
     });
     let mut warnings = Vec::new();
@@ -218,6 +218,9 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             "What each repeat is decides the test, and only you know it. Answer it under the table.",
             true,
         ));
+    }
+    if let Some(w @ Waiting::NoName(..)) = &waiting {
+        warnings.push(check(words::waiting_footer(w), true));
     }
     let mut oks = vec![check(
         format!(
@@ -441,27 +444,17 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
     oks.push(check(
         match outcome.spec.repeat_is {
             Some(RepeatIs::Experiment) => format!(
-                "{} experiments{}: the test compares inside each experiment.{}",
+                "{} experiments{}: the test compares inside each experiment.",
                 n.experiments.len(),
                 if n.whole {
                     format!(", each with every {row} and {column}")
                 } else {
                     String::new()
-                },
-                if n.again {
-                    format!(" {}", model::again_words(place))
-                } else {
-                    String::new()
                 }
             ),
             Some(RepeatIs::Subject) => format!(
-                "{} subjects in each {column}{}, each followed down the {}: a mixed model with the subject as a grouping, worked out with nlme.",
+                "{} subjects in each {column}, each followed down the {}: a mixed model with the subject as a grouping, worked out with nlme.",
                 model::range_words(n.subjects),
-                if n.again {
-                    format!(" ({reps} values in each place)")
-                } else {
-                    String::new()
-                },
                 words::lower_plural(&tw.row_name)
             ),
             _ => format!("{reps} separate cultures in each place: the places share nothing."),
@@ -472,7 +465,7 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         .result
         .checks
         .iter()
-        .filter(|c| c.level == "ok" && c.kind == "interplay")
+        .filter(|c| c.level == "ok" && ["interplay", "averaged"].contains(&c.kind.as_str()))
     {
         oks.push(check(words::typographic(&c.text), false));
     }

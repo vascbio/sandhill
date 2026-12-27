@@ -6,8 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sandhill_proto::{
-    CompareSpec, CurveModel, Known, LeftOut, MeasureFacts, OKABE_ITO_GROUPS, OneRowIs, RepeatIs,
-    XyRepeat,
+    CompareSpec, CurveModel, GroupTest, Known, LeftOut, MeasureFacts, OKABE_ITO_GROUPS, OneRowIs,
+    RepeatIs, XyRepeat,
 };
 
 use super::grid::{Grid, Pos};
@@ -367,6 +367,104 @@ fn an_older_result_that_used_other_values_is_out_of_date() {
         };
         assert_eq!(facts.outdated, expected, "{}, opened: {opened}", case.name);
     }
+}
+
+/// An older Sandhill counted each value of an experiment in one place on its
+/// own in a table of two things varied or of several measures, so its p can
+/// be too small (Q1849): opened again, the result says so and is never
+/// exchanged by itself. One with nothing to average, one made since and one
+/// of another answer stay, and a table that could not be tested has none.
+#[test]
+fn an_older_result_that_counted_each_well_is_out_of_date() {
+    use crate::quick::measure::words::{counted_each, counted_unnamed};
+    type Change = fn(&mut MeasureFacts);
+    let experiment: Change = |f| said(f, RepeatIs::Experiment);
+    let subject: Change = |f| said(f, RepeatIs::Subject);
+    let sample: Change = |f| said(f, RepeatIs::Sample);
+    let rows: Change = |_| {};
+    let anova: Change = |f| f.test = Some(GroupTest::Anova);
+    let samples: Change = |f| f.one_row_is = Some(Known::told(OneRowIs::Sample));
+    let wells = made_up::VIABLE.replace("Exp 3", "Exp 2");
+    let lines = made_up::CYTOKINES.replace("Exp 4", "Exp 3");
+    let (no_wells, no_lines) = (wells.replace("Exp 2", ""), lines.replace("Exp 3", ""));
+    let each = |one| Some(counted_each(one));
+    let unnamed = |one| Some(counted_unnamed(one));
+    for (name, table, was, now, expected) in [
+        (
+            "experiments",
+            &*wells,
+            experiment,
+            experiment,
+            each("experiment"),
+        ),
+        ("subjects", &wells, subject, subject, each("subject")),
+        ("cultures", &wells, sample, sample, None),
+        ("cultures before", &wells, sample, experiment, None),
+        (
+            "one value each",
+            made_up::VIABLE,
+            experiment,
+            experiment,
+            None,
+        ),
+        (
+            "no names",
+            &no_wells,
+            experiment,
+            experiment,
+            unnamed("experiment"),
+        ),
+        (
+            "subjects, no names",
+            &no_wells,
+            subject,
+            subject,
+            unnamed("subject"),
+        ),
+        ("measures", &lines, rows, rows, each("experiment")),
+        (
+            "measures, no names",
+            &no_lines,
+            rows,
+            rows,
+            unnamed("experiment"),
+        ),
+        (
+            "measures, one value each",
+            made_up::CYTOKINES,
+            rows,
+            rows,
+            None,
+        ),
+        ("measures, the one-way ANOVA", &lines, anova, anova, None),
+        ("measures, samples", &lines, samples, samples, None),
+    ] {
+        let opened = |averaged: bool, made: bool| {
+            // Asked for with these names, which the request doesn't say.
+            let named = if table.contains("LNCaP") {
+                made_up::VIABLE
+            } else {
+                made_up::CYTOKINES
+            };
+            let (whole, mut before) = made_up::answered(named, "table-1");
+            was(&mut before);
+            let (mut grid, mut facts) = made_up::answered(table, "table-1");
+            now(&mut facts);
+            facts.drawn = made.then(|| Box::new(request(name, &before, &whole)));
+            facts.recorded = true;
+            facts.averaged = averaged;
+            kept::open(&mut facts, &mut grid);
+            facts.outdated
+        };
+        assert_eq!(opened(false, true), expected, "{name}");
+        assert_eq!(opened(true, true), None, "{name}, made since");
+        assert_eq!(opened(false, false), None, "{name}, not tested");
+    }
+}
+
+/// What each repeat is, answered.
+fn said(facts: &mut MeasureFacts, each: RepeatIs) {
+    facts.two_way.as_mut().unwrap().repeat_is = Some(Known::told(each));
 }
 
 /// Another control picked in an older table: that of counts was kept where R

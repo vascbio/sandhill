@@ -103,9 +103,10 @@ fn one_row_box(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         .as_ref()
         .is_some_and(|k| k.from == QuickFrom::Suggested);
     let picked = known.as_ref().map(|k| k.value);
-    let (rows, experiments) = ui
-        .grid
-        .with_untracked(|g| (g.used_rows().len(), blocks(g, &s).len()));
+    let (rows, experiments, averages) = ui.grid.with_untracked(|g| {
+        let averages = model::twice(g, &s, false).is_some();
+        (g.used_rows().len(), blocks(g, &s).len(), averages)
+    });
     let mut q = view()
         .gap(px(look::GAP_6))
         .p(px(look::GAP_8))
@@ -135,12 +136,16 @@ fn one_row_box(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         },
     )];
     if let Some(b) = &block {
+        let mut said = format!(
+            "The column {b} says which: the test compares the groups inside each of the {experiments} experiments."
+        );
+        if averages {
+            said += &format!(" {}", words::averaged("experiment", "group"));
+        }
         answers.push((
             OneRowIs::Experiment,
             "One sample of an experiment that has every group".into(),
-            format!(
-                "The column {b} says which: the test compares the groups inside each of the {experiments} experiments."
-            ),
+            said,
         ));
     }
     for (answer, title, detail) in answers {
@@ -273,7 +278,10 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         let at = cell_words(&grid, s, pos.row - 1, &grid.groups[pos.col - 1]);
         warnings.push(check(words::mark_note(&at, text, mark), true));
     }
-    if let Some(w @ (Waiting::NotPositive(..) | Waiting::Few(_) | Waiting::OneGroup)) = &waiting {
+    if let Some(
+        w @ (Waiting::NotPositive(..) | Waiting::Few(_) | Waiting::OneGroup | Waiting::NoName(..)),
+    ) = &waiting
+    {
         warnings.push(check(words::waiting_footer(w), true));
     }
     oks.extend(left::left_notes(facts, &grid, a));
@@ -557,6 +565,12 @@ fn result_notes(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> Option<View> {
         false,
     ));
     oks.extend(mixed);
+    let averaged = outcome
+        .result
+        .checks
+        .iter()
+        .filter(|c| c.kind == "averaged");
+    oks.extend(averaged.map(|c| check(words::typographic(&c.text), false)));
     let within = outcome
         .result
         .comparisons

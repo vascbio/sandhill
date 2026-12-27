@@ -390,6 +390,12 @@ pub struct MeasureFacts {
     /// until the person has it worked out again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outdated: Option<String>,
+    /// The result of a table of two things varied or of several measures
+    /// was made since 27 December 2026: it takes the mean of one
+    /// experiment's (or subject's) values in one place. One made before
+    /// counted each of them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub averaged: bool,
     #[serde(default)]
     pub options: GroupFigureOptions,
     /// Typed in Sandhill (`tables/<name>.tsv` in the session): it can be
@@ -450,6 +456,7 @@ impl MeasureFacts {
             left_out: Vec::new(),
             unnamed: Some(Vec::new()),
             outdated: None,
+            averaged: false,
             options: GroupFigureOptions::default(),
             typed,
             groups_picked: false,

@@ -1268,6 +1268,9 @@ impl Workbench {
                                                 .is_some_and(|m| {
                                                     m.drawn.as_deref() != Some(&drawn)
                                                         || m.outdated.is_some()
+                                                        || !m.averaged
+                                                            && (m.two_way.is_some()
+                                                                || m.several.is_some())
                                                 })
                                         })
                                         .unwrap_or(false);
@@ -1282,6 +1285,7 @@ impl Workbench {
                                         {
                                             m.drawn = Some(Box::new(drawn));
                                             m.outdated = None;
+                                            m.averaged = m.two_way.is_some() || m.several.is_some();
                                         }
                                     });
                                 }
