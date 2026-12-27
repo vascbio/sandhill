@@ -2615,3 +2615,8 @@ test chosen from the design, a figure with its marks).
   works that out as it draws, from the figure's real width and text size,
   so it holds on the screen, in a saved PDF or PNG, in the plot window and
   on a figure page.
+- Two things varied, Change…: every way to compare is whole at every
+  width down to the middle column's narrowest (Juanjose, 2026-12-27, "Do
+  it"). They stand in one track while they fit, else in as few under one
+  another as hold them, under the word Compare where the longest has no
+  room beside it; a way wider than the page has its words on lines.

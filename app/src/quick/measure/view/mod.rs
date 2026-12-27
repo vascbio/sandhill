@@ -40,7 +40,7 @@ use crate::icons::icon;
 use crate::look;
 use crate::quick::guided::reads::view::{SPINNER, footer_bar};
 use crate::quick::guided::view::{beside_notes, bold, column, row, t, with_r_words};
-use crate::quick::view::{field, gp, line, small_button};
+use crate::quick::view::{field, gp, line, pill, small_button};
 use crate::welcome::widgets::Kind;
 
 pub type Act = Rc<dyn Fn()>;
@@ -1791,4 +1791,82 @@ pub(super) fn number_text(v: f64) -> String {
 /// capsules), so it shows in light as in dark.
 pub(crate) fn track() -> View {
     look::capsule(look::tab_track()).gap(px(1.0)).flex_none()
+}
+
+/// Long ways to pick one of, after `head` in its row, every one whole at
+/// every width (Juanjose, 2026-12-27): one track while they fit the page's
+/// `room`, else as few under one another as hold them. Where the longest
+/// has no room beside `head` they go under it, and one that is wider than
+/// the page has its words on lines.
+pub(super) fn ways(head: &str, room: f32, options: Vec<(String, bool, Act)>) -> View {
+    const HEAD: f32 = 140.0;
+    // A track's own edges, and the gap between two of its choices.
+    const EDGES: f32 = 4.0;
+    const GAP: f32 = 1.0;
+    let beside = room - HEAD - look::GAP_6;
+    let longest = options
+        .iter()
+        .map(|(words, ..)| look::tab_width(words) + EDGES)
+        .fold(0.0, f32::max);
+    let under = longest > beside;
+    let room = if under { room } else { beside };
+    let mut rows = view().gap(px(look::GAP_4)).items_start().min_w(px(0.0));
+    let (mut row, mut used) = (track(), EDGES);
+    for (words, on, pick) in options {
+        let wide = look::tab_width(&words);
+        if wide + EDGES > room {
+            if used > EDGES {
+                rows = rows.child(std::mem::replace(&mut row, track()));
+                used = EDGES;
+            }
+            rows = rows.child(way_on_lines(words, on, pick));
+            continue;
+        }
+        if used + wide > room {
+            rows = rows.child(std::mem::replace(&mut row, track()));
+            used = EDGES;
+        }
+        row = row.child(pill(&words, on, move || pick()));
+        used += wide + GAP;
+    }
+    if used > EDGES {
+        rows = rows.child(row);
+    }
+    let head = line(head.to_string(), gp().muted).w(px(HEAD)).flex_none();
+    let both = view().gap(px(look::GAP_6)).child(head).child(rows);
+    if under {
+        both
+    } else {
+        both.flex_row().items_center()
+    }
+}
+
+/// A choice in a track of its own, its words on as many lines as they need.
+fn way_on_lines(words: String, on: bool, pick: Act) -> View {
+    let p = look::palette();
+    let round = look::tab_track() / 2.0;
+    let mut way = view()
+        .min_h(px(look::tab_h()))
+        .justify_center()
+        .px(px(look::TAB_PAD))
+        .py(px(look::GAP_2))
+        .rounded(px(round - 2.0))
+        .child(
+            text(words)
+                .text_size(move || px(look::label()))
+                .text_color(if on { p.text } else { p.muted }),
+        )
+        .focus_visible(look::focus_ring)
+        .on_press(move || pick());
+    way = if on {
+        look::raise(way.bg(p.cap_on))
+    } else {
+        way.hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+    };
+    view()
+        .max_w(percentage(1.0))
+        .p(px(2.0))
+        .rounded(px(round))
+        .bg(p.cap_bg)
+        .child(way)
 }

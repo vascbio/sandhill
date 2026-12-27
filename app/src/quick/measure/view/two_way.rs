@@ -546,6 +546,7 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
         tw.column_name.to_lowercase(),
         words::lower_plural(&tw.column_name),
     );
+    let room = d.middle;
     let results = view().child(dynamic(move || {
         let c = draft()?;
         let inside = c.inside.unwrap_or_default();
@@ -566,23 +567,17 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
         if !pairs.is_empty() {
             options.insert(2, (Inside::Rows, CompareWith::Pairs, format!("The chosen pairs inside each {row}")));
         }
-        let mut pills = Vec::new();
-        for (i, cw, words_) in options {
+        let compared = options.into_iter().map(|(i, cw, words_)| {
             let on = inside == i && (i != Inside::Rows || c.compare == cw);
-            pills.push(pill(&words_, on, move || {
+            let pick: super::Act = Rc::new(move || {
                 set(&|d: &mut ChooseDraft| {
                     d.inside = Some(i);
                     d.compare = cw;
                 })
-            }));
-        }
-        // Five in one line run past the page: those inside a row first.
-        let over = if pairs.is_empty() { Vec::new() } else { pills.split_off(3) };
-        let compared = view()
-            .gap(px(look::GAP_4))
-            .items_start()
-            .child(super::track().children(pills))
-            .children((!over.is_empty()).then(|| super::track().children(over)));
+            });
+            (words_, on, pick)
+        });
+        let compared = super::ways("Compare", room, compared.collect());
         let as_track = super::track()
             .child(pill("Differences, as measured", c.compare_as == CompareAs::Differences, move || {
                 set(&|d: &mut ChooseDraft| d.compare_as = CompareAs::Differences)
@@ -640,7 +635,7 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
         Some(
             column()
                 .gap(px(look::GAP_8))
-                .child(view().flex_row().items_center().gap(px(look::GAP_6)).child(label("Compare")).child(compared))
+                .child(compared)
                 .child(view().flex_row().items_center().gap(px(look::GAP_6)).child(label("As")).child(as_track))
                 .child(sug),
         )

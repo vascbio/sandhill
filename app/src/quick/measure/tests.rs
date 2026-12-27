@@ -2609,6 +2609,94 @@ fn two_things_varied_change_marks_what_is_compared() {
 }
 
 /// Two things varied, answered as drawn (`p2-two-way-results`).
+/// Every way to compare a table of two things varied is whole at every
+/// width down to the middle column's narrowest (360 points with its edges),
+/// with short and long names, and takes a press there (Juanjose,
+/// 2026-12-27: the fourth ran out of the page).
+#[test]
+fn every_way_to_compare_two_things_is_whole_at_every_width() {
+    use crate::look;
+    use sandhill_proto::CompareWith;
+    let long = super::made_up::VIABLE
+        .replace("Vehicle", "DMSO 0.1% and vehicle")
+        .replace("Enza", "Enzalutamide 10 µM for 5 days");
+    for (table, chosen) in [
+        (super::made_up::VIABLE, false),
+        (super::made_up::VIABLE, true),
+        (long.as_str(), true),
+    ] {
+        let mut sizes = std::collections::HashMap::new();
+        for middle in [
+            2400.0_f32, 336.0, 420.0, 560.0, 700.0, 880.0, 1000.0, 1200.0,
+        ] {
+            let (grid, mut f) = pasted(table);
+            f.two_way.as_mut().unwrap().repeat_is =
+                Some(Known::told(sandhill_proto::RepeatIs::Experiment));
+            let groups = f.groups.value.clone();
+            let mut s = resulting(f, grid, &super::made_up::two_way_reply());
+            (s.d.middle, s.d.beside) = (middle, false);
+            let pairs = if chosen {
+                vec![[groups[0].clone(), groups[1].clone()]]
+            } else {
+                Vec::new()
+            };
+            s.panel = Panel::Choose(ChooseDraft {
+                compare: CompareWith::Control,
+                compare_as: sandhill_proto::CompareAs::Ratios,
+                test: None,
+                pairs,
+                correction: None,
+                inside: Some(sandhill_proto::Inside::Rows),
+                xy: None,
+                survival: None,
+                counts: None,
+            });
+            look_at(s, |app| {
+                app.set_viewport(nsh_core::geometry::size(
+                    px(middle + 2.0 * look::PANE_PAD_X),
+                    px(1100.),
+                ))
+                .unwrap();
+                let shown: Vec<String> =
+                    app.screen().texts().iter().map(|t| t.to_string()).collect();
+                let ways: Vec<&String> = shown
+                    .iter()
+                    .filter(|t| {
+                        t.ends_with("inside each cell line")
+                            || *t == "Every place with every other"
+                            || t.ends_with(" over every cell line")
+                    })
+                    .collect();
+                assert_eq!(ways.len(), 4 + usize::from(chosen), "{shown:?}");
+                let page = frame(app, "id:measure-page");
+                let right = page.origin.x.0 + page.size.width.0 - look::PANE_PAD_X;
+                for way in &ways {
+                    let at = frame(app, &format!("text:{way}"));
+                    let end = at.origin.x.0 + at.size.width.0;
+                    assert!(
+                        end <= right + 0.5,
+                        "{middle}: {way:?} ends at {end}, the page at {right}"
+                    );
+                    // On one line as in a window with all the room, or on more.
+                    let whole = *sizes.entry(way.to_string()).or_insert(at.size);
+                    assert!(
+                        at.size.width.0 >= whole.width.0 - 0.5
+                            || at.size.height.0 > whole.height.0 * 1.5,
+                        "{middle}: {way:?} is cut: {at:?}, {whole:?} whole"
+                    );
+                }
+                let last = format!("text:{}", ways.last().unwrap());
+                app.press(&last).unwrap();
+                app.wait_for_within(
+                    "text:Two-way ANOVA with the experiment as a block without the interplay, then Dunnett’s test on the treatments",
+                    Duration::from_secs(5),
+                )
+                .unwrap();
+            });
+        }
+    }
+}
+
 fn viable() -> Drawn {
     let (grid, mut f) = pasted(super::made_up::VIABLE);
     f.two_way.as_mut().unwrap().repeat_is = Some(Known::told(sandhill_proto::RepeatIs::Experiment));
