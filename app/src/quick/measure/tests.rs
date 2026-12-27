@@ -1528,21 +1528,7 @@ fn two_things_varied_shows_its_table_and_asks_what_each_repeat_is() {
 
 #[test]
 fn two_things_varied_answers_with_the_interplay_first() {
-    let (grid, mut f) = pasted(super::made_up::VIABLE);
-    f.two_way.as_mut().unwrap().repeat_is = Some(Known::told(sandhill_proto::RepeatIs::Experiment));
-    f.compare_as = sandhill_proto::CompareAs::Ratios;
-    f.values_name = Some(Known::told("Viable cells after 5 days".into()));
-    let spec = spec::compare_spec("tables/viable-cells.tsv", &f, &grid, "0.1.0").unwrap();
-    let outcome = Outcome::from_reply(
-        spec,
-        (f.clone(), grid.clone()),
-        1,
-        &super::made_up::two_way_reply(),
-    )
-    .unwrap();
-    let mut s = Drawn::new(data(f), grid);
-    s.outcome = Some(outcome);
-    let texts = texts(s);
+    let texts = texts(viable());
     for want in [
         "Compare groups",
         "Each treatment with Vehicle inside each cell line, inside each experiment. Compared as ratios.",
@@ -1562,6 +1548,104 @@ fn two_things_varied_answers_with_the_interplay_first() {
         )),
         "{texts:?}"
     );
+}
+
+/// Two things varied, answered as drawn (`p2-two-way-results`).
+fn viable() -> Drawn {
+    let (grid, mut f) = pasted(super::made_up::VIABLE);
+    f.two_way.as_mut().unwrap().repeat_is = Some(Known::told(sandhill_proto::RepeatIs::Experiment));
+    f.compare_as = sandhill_proto::CompareAs::Ratios;
+    f.values_name = Some(Known::told("Viable cells after 5 days".into()));
+    resulting(f, grid, &super::made_up::two_way_reply())
+}
+
+/// The table with its result, from the request the app makes of it.
+fn resulting(f: MeasureFacts, grid: Grid, reply: &sandhill_proto::QuickResult) -> Drawn {
+    let spec = spec::compare_spec("tables/made-up.tsv", &f, &grid, "0.1.0").expect("nothing waits");
+    let outcome = Outcome::from_reply(spec, (f.clone(), grid.clone()), 1, reply).unwrap();
+    let mut s = Drawn::new(data(f), grid);
+    s.outcome = Some(outcome);
+    s
+}
+
+/// Every kind of table has its numbers on its result's page, once: they are
+/// changed there, since the page of the numbers alone is gone by then.
+#[test]
+fn every_results_page_has_the_numbers_it_was_made_from() {
+    use super::made_up as m;
+    let as_groups = |text: &str| {
+        let (grid, mut f) = pasted(text);
+        f.groups_picked = true;
+        spec::follow(&mut f, &grid, &grid);
+        f.one_row_is = Some(Known::told(f.one_row_is.unwrap().value));
+        resulting(f, grid, &psa_reply())
+    };
+    let large: String = std::iter::once("\tVehicle\tR1881\tR1881 + Enza\n".to_string())
+        .chain((1..=300).map(|n| format!("Sample {n}\t{n}.5\t{n}.7\t{n}.9\n")))
+        .collect();
+    let large = grid_of(&large);
+    let large_facts = facts(&large, Some((OneRowIs::Sample, true)));
+    let (psa, psa_facts, psa_outcome) = answered();
+    let mut groups = Drawn::new(data(psa_facts), psa);
+    groups.outcome = Some(psa_outcome);
+    let (cells, several) = cytokines(true);
+    let phase4 = |text, reply| p4_drawn(text, "tables/made-up.tsv", true, Some(reply));
+    for (kind, s) in [
+        ("groups side by side", groups),
+        ("a large table", resulting(large_facts, large, &psa_reply())),
+        ("two things varied", viable()),
+        (
+            "several measures",
+            resulting(several, cells, &m::cytokines_reply()),
+        ),
+        (
+            "a curve",
+            xy_answered(m::DOCETAXEL, m::docetaxel_reply(), ("Viability", "%")),
+        ),
+        ("each dose a group", as_groups(m::VIABILITY4)),
+        (
+            "time to an event",
+            phase4(m::REMISSION, m::remission_reply()),
+        ),
+        ("the times by group", as_groups(m::REMISSION)),
+        ("counts", phase4(m::CETUXIMAB, m::cetuximab_reply())),
+    ] {
+        let texts = texts(s);
+        let grids = texts.iter().filter(|t| *t == "typed in Sandhill").count();
+        assert_eq!(grids, 1, "{kind}: {texts:?}");
+        lacks(&texts, "Your numbers");
+    }
+}
+
+/// What was picked, left out and typed in the table on a result's page is
+/// still so after Script and Methods… and back.
+#[test]
+fn a_results_numbers_stay_as_they_were_through_another_page() {
+    let (cells, several) = cytokines(true);
+    let measures = resulting(several, cells, &super::made_up::cytokines_reply());
+    for (kind, mut s, left, picked) in [
+        (
+            "two things varied",
+            viable(),
+            Pos::new(2, 3),
+            Pos::new(3, 2),
+        ),
+        ("several measures", measures, Pos::new(2, 3), Pos::new(3, 4)),
+    ] {
+        s.grid.leave_out(left, "a bubble".into());
+        look_at(s, |app| {
+            press_cell(app, picked);
+            app.press("id:measure-methods").unwrap();
+            app.wait_for_within("text:Methods", Duration::from_secs(5))
+                .unwrap();
+            app.press("text:Done").unwrap();
+            app.wait_for_within("id:measure-grid", Duration::from_secs(5))
+                .unwrap();
+            let grid = now().0;
+            assert_eq!(grid.active, picked, "{kind}");
+            assert_eq!(grid.left_out(left), Some("a bubble"), "{kind}");
+        });
+    }
 }
 
 #[test]

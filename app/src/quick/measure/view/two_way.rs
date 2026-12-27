@@ -13,7 +13,7 @@ use sandhill_proto::{CompareAs, QuickFrom, RepeatIs, TwoWay};
 
 use super::table::{Width::*, full_table};
 use super::{
-    Actions, PageData, beside_notes, check, choice, dimmed, figure_cell_wide, grid_column, left,
+    Actions, PageData, beside_notes, check, choice, dimmed, figure_and_numbers, grid_column, left,
     notes, prose, tag, title,
 };
 use crate::guide::figures;
@@ -404,21 +404,17 @@ pub(super) fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View 
         .min(d.middle.max(figures::FIGURE_MAX_WIDTH * 0.75))
         .max(figures::FIGURE_MAX_WIDTH * 0.75);
     let td = d.clone();
-    let results = column()
-        .gap(px(look::GAP_8))
-        .pt(px(look::GAP_6))
-        .child(figure_cell_wide(d, a, ui, width))
-        .child(dynamic(move || {
-            let outcome = ui.outcome.get()?;
-            let tw = two_way(&td);
-            Some(
-                column()
-                    .gap(px(look::GAP_6))
-                    .opacity(if dimmed(ui) { 0.45 } else { 1.0 })
-                    .child(anova_table(&outcome, &tw))
-                    .child(comparisons_table(&outcome, &tw)),
-            )
-        }));
+    let results = figure_and_numbers(d, a, ui, width, move || {
+        let outcome = ui.outcome.get()?;
+        let tw = two_way(&td);
+        Some(
+            column()
+                .gap(px(look::GAP_6))
+                .opacity(if dimmed(ui) { 0.45 } else { 1.0 })
+                .child(anova_table(&outcome, &tw))
+                .child(comparisons_table(&outcome, &tw)),
+        )
+    });
     let nd = d.clone();
     let notes_view = view().child(dynamic(move || result_notes(&nd, ui)));
     beside_notes(d.beside, head, results, notes_view)

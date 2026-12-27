@@ -167,19 +167,6 @@ pub(super) fn first(d: &PageData, a: &Actions, ui: MeasureUi) -> Option<View> {
     })
 }
 
-/// The table under what `first` asks, on a result page that has none: the
-/// value to leave out again is picked in it.
-pub(super) fn table_to_pick_in(
-    l: Layout,
-    d: &Rc<PageData>,
-    a: &Actions,
-    ui: MeasureUi,
-) -> Option<View> {
-    let none = d.facts.two_way.is_some() || d.facts.several.is_some();
-    (l == Layout::Result && none && !kept::unsettled(&d.facts).is_empty())
-        .then(|| view().pb(px(look::GAP_12)).child(grid_column(d, a, ui)))
-}
-
 /// Which column is X, in a table that an older Sandhill wrote and opened
 /// again: the first column, or the rows' names.
 fn which_x(or_else: &kept::OrElse, rows: usize, a: &Actions) -> View {

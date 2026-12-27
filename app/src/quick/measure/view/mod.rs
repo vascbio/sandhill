@@ -666,11 +666,7 @@ pub fn page(d: PageData, a: Actions, ui: MeasureUi) -> View {
                         .child(dynamic(move || left::first(&sd, &sa, ui)))
                         .child(dynamic(move || {
                             let l = now.get();
-                            untracked(|| {
-                                view()
-                                    .children(left::table_to_pick_in(l, &bd, &ba, ui))
-                                    .child(body(l, &bd, &ba, ui))
-                            })
+                            untracked(|| body(l, &bd, &ba, ui))
                         })),
                 ),
         )
@@ -1082,12 +1078,8 @@ fn dimmed(ui: MeasureUi) -> bool {
     ui.typing() || ui.live.with(|l| l.behind())
 }
 
-/// The figure's box (`measure-figure`): the picture, or what it waits for.
-fn figure_cell(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
-    figure_cell_wide(d, a, ui, figures::FIGURE_MAX_WIDTH * 0.75)
-}
-
-/// [`figure_cell`] `width` points wide.
+/// The figure's box (`measure-figure`), `width` points wide: the picture,
+/// or what it waits for.
 fn figure_cell_wide(d: &Rc<PageData>, a: &Actions, ui: MeasureUi, width: f32) -> View {
     let p = gp();
     let open = a.open_figure.clone();
@@ -1205,6 +1197,50 @@ fn comparisons_table(outcome: &Outcome) -> View {
     full_table(head, rows, &widths, "measure-comparisons")
 }
 
+/// A result's figure, `width` points wide, its `tables` and the numbers it
+/// was made from. The grid stands beside the figure when both fit, the
+/// tables under them; else the tables straight under the figure and the
+/// grid after them, so the result shows without scrolling (Q1126). Made
+/// again only when that changes, not as a number is typed or a long name
+/// kept: a grid wider than its room scrolls there.
+fn figure_and_numbers(
+    d: &Rc<PageData>,
+    a: &Actions,
+    ui: MeasureUi,
+    width: f32,
+    tables: impl Fn() -> Option<View> + 'static,
+) -> View {
+    let middle = d.middle;
+    let fits = computed(move || {
+        let groups = ui.grid.with(|g| g.groups.len());
+        middle >= width + look::GAP_12 + grid::width(groups)
+    });
+    let tables = Rc::new(tables);
+    let (d, a) = (d.clone(), a.clone());
+    view().child(dynamic(move || {
+        let tables = tables.clone();
+        let tables = view().child(dynamic(move || tables()));
+        let col = column().gap(px(look::GAP_8)).pt(px(look::GAP_6));
+        Some(if fits.get() {
+            col.child(
+                view()
+                    .flex_row()
+                    .items_start()
+                    .gap(px(look::GAP_12))
+                    .child(figure_cell_wide(&d, &a, ui, width))
+                    .child(grid_column(&d, &a, ui)),
+            )
+            .child(tables)
+            .test_id("measure-results-beside")
+        } else {
+            col.child(figure_cell_wide(&d, &a, ui, width))
+                .child(tables)
+                .child(grid_column(&d, &a, ui))
+                .test_id("measure-results-under")
+        })
+    }))
+}
+
 fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let p = gp();
     let change = ui;
@@ -1277,50 +1313,18 @@ fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                 ),
             )
         }));
-    // The grid beside the figure when both fit, the comparisons under
-    // them; else the comparisons straight under the figure and the grid
-    // after them, so the result shows without scrolling (Q1126). Made
-    // again only when that changes, not as a number is typed or a long
-    // name kept: a grid wider than its room scrolls there.
-    let middle = d.middle;
-    let fits = computed(move || {
-        let groups = ui.grid.with(|g| g.groups.len());
-        middle >= figures::FIGURE_MAX_WIDTH * 0.75 + look::GAP_12 + grid::width(groups)
+    let width = figures::FIGURE_MAX_WIDTH * 0.75;
+    let results = figure_and_numbers(d, a, ui, width, move || {
+        let outcome = ui.outcome.get()?;
+        let dim = dimmed(ui);
+        Some(
+            column()
+                .gap(px(look::GAP_6))
+                .opacity(if dim { 0.45 } else { 1.0 })
+                .child(prose(words::overall(&outcome)))
+                .child(comparisons_table(&outcome)),
+        )
     });
-    let comparisons = move || {
-        view().child(dynamic(move || {
-            let outcome = ui.outcome.get()?;
-            let dim = dimmed(ui);
-            Some(
-                column()
-                    .gap(px(look::GAP_6))
-                    .opacity(if dim { 0.45 } else { 1.0 })
-                    .child(prose(words::overall(&outcome)))
-                    .child(comparisons_table(&outcome)),
-            )
-        }))
-    };
-    let (rd, ra) = (d.clone(), a.clone());
-    let results = view().child(dynamic(move || {
-        let col = column().gap(px(look::GAP_8)).pt(px(look::GAP_6));
-        Some(if fits.get() {
-            col.child(
-                view()
-                    .flex_row()
-                    .items_start()
-                    .gap(px(look::GAP_12))
-                    .child(figure_cell(&rd, &ra, ui))
-                    .child(grid_column(&rd, &ra, ui)),
-            )
-            .child(comparisons())
-            .test_id("measure-results-beside")
-        } else {
-            col.child(figure_cell(&rd, &ra, ui))
-                .child(comparisons())
-                .child(grid_column(&rd, &ra, ui))
-                .test_id("measure-results-under")
-        })
-    }));
     let na = a.clone();
     let notes_view = view().child(dynamic(move || result_notes(&na, ui)));
     beside_notes(d.beside, head, results, notes_view)
