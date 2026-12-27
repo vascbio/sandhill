@@ -1004,13 +1004,24 @@ sandhill_compare <- local({
   across_words <- function(n) if (n >= 10L) "Benjamini and Hochberg's" else "Holm's"
   join_and <- function(x) if (length(x) <= 1L) paste(x) else paste(paste(x[-length(x)], collapse = ", "), "and", x[length(x)])
 
+  # The chosen pairs' test in a test's name. One pair has nothing to
+  # adjust; Tukey's (a Guide's) counts every pair, however few are chosen.
+  adjusted_by <- function(s) switch(s$correction %||% "holm", bonferroni = "Bonferroni's", sidak = "Šidák's", "Holm's")
+  chosen_words <- function(s) {
+    pairs <- if (length(s$pairs) == 1L) "the chosen pair" else "the chosen pairs"
+    if (identical(s$correction, "tukey")) paste("Tukey's test of", pairs) else
+      if (length(s$pairs) == 1L) pairs else sprintf("%s with %s adjustment", pairs, adjusted_by(s))
+  }
+
   the_test <- function(s, k, mixed = "") {
     test <- s$test %||% "default"
     matched <- (s$one_row_is %||% "sample") %in% c("experiment", "well")
     compare <- s[["compare"]] %||% "control"
     then <- switch(compare, "every pair" = "Tukey's test (Tukey-Kramer when the groups differ in size)",
-                   pairs = sprintf("the chosen pairs with %s adjustment", switch(s$correction %||% "holm",
-                     bonferroni = "Bonferroni's", sidak = "Šidák's", "Holm's")), "Dunnett's test")
+                   pairs = chosen_words(s), "Dunnett's test")
+    # The rank sums of several comparisons are adjusted; one's are not.
+    several <- switch(compare, "every pair" = k > 2L, pairs = length(s$pairs) > 1L, k > 2L)
+    ranks <- function(words) if (several) sprintf("%s with %s adjustment", words, adjusted_by(s)) else words
     if (nzchar(mixed)) return(paste0(switch(mixed,
       nested = "every well, with each experiment's culture as a grouping (a mixed model)",
       sample = "every value, with each sample as a grouping (a mixed model)",
@@ -1018,15 +1029,12 @@ sandhill_compare <- local({
     if (identical(s$one_row_is, "well") && test == "default") return(paste0(
       "the wells averaged, then ", if (k == 2L) "the paired t-test" else paste0("ANOVA with the experiment as a block, then ", then)))
     switch(test,
-      kruskal = "Kruskal-Wallis test, then Dunn's test with Holm's adjustment",
-      friedman = "Friedman's test, then the rank sums within each experiment with Holm's adjustment",
+      kruskal = ranks("Kruskal-Wallis test, then Dunn's test"),
+      friedman = ranks("Friedman's test, then the rank sums within each experiment"),
       welch_anova = paste0("Welch's ANOVA, then ", if (compare == "every pair") "the Games-Howell test" else "Dunnett's T3 test"),
       mann_whitney = "Mann-Whitney test", wilcoxon = "Wilcoxon signed-rank test", student = "Student's t-test",
       if (k == 2L) (if (matched) "paired t-test" else "Welch's t-test") else paste0(
-        if (matched) "ANOVA with the experiment as a block" else "one-way ANOVA", ", then ",
-        switch(compare, "every pair" = "Tukey's test (Tukey-Kramer when the groups differ in size)",
-               pairs = sprintf("the chosen pairs with %s adjustment", switch(s$correction %||% "holm",
-                 bonferroni = "Bonferroni's", sidak = "Šidák's", "Holm's")), "Dunnett's test")))
+        if (matched) "ANOVA with the experiment as a block" else "one-way ANOVA", ", then ", then))
   }
 
   # One sentence for each comparison, in plain words.
@@ -1500,7 +1508,7 @@ sandhill_compare <- local({
   two_way_test <- function(s) {
     w <- two_way_words(s)
     compare <- s[["compare"]] %||% "control"
-    then <- if (compare == "every pair") "Tukey's test" else if (compare == "pairs") "the chosen pairs" else "Dunnett's test"
+    then <- if (compare == "every pair") "Tukey's test" else if (compare == "pairs") chosen_words(s) else "Dunnett's test"
     first <- switch(s$repeat_is %||% "sample", experiment = "Two-way ANOVA with the experiment as a block",
                     subject = "A mixed model of both, each subject followed down its column", "Two-way ANOVA")
     paste0(first, ", ", switch(s$inside %||% "rows",

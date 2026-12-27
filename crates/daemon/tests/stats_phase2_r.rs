@@ -221,6 +221,31 @@ case("a gap in two", c("KLK3", "FKBP5"))
 case("a gap in all", measures)
 case("a rank test and a gap", "TMPRSS2", "friedman")
 case("one experiment's name twice", character(), repeated = TRUE)
+
+# The adjustment that one measure's words name, against what was done with
+# each p: none with one chosen pair, a Guide's Tukey's for every pair.
+one <- full[c("Experiment", "Group", "KLK3")]
+wide <- stats::reshape(one, idvar = "Experiment", timevar = "Group", direction = "wide")
+names(wide) <- c("", groups)
+utils::write.table(wide, "one.tsv", sep = "\t", row.names = FALSE, quote = FALSE)
+pairs <- list(groups[1:2], groups[2:3])
+compared <- function(...) sandhill_compare$run(list(table = "one.tsv", row_names = TRUE, groups = as.list(groups), one_row_is = "experiment", ...))
+block <- "ANOVA with the experiment as a block, then "
+ranks <- "Friedman's test, then the rank sums within each experiment"
+tukey <- compared(compare = "every pair")$comparisons$p_adjusted
+for (q in list(
+  list("two pairs", compared(compare = "pairs", pairs = pairs), paste0(block, "the chosen pairs with Holm's adjustment"), function(p) p.adjust(p, "holm")),
+  list("one pair", compared(compare = "pairs", pairs = pairs[1L]), paste0(block, "the chosen pair"), identity),
+  list("two pairs, Bonferroni's", compared(compare = "pairs", pairs = pairs, correction = "bonferroni"),
+       paste0(block, "the chosen pairs with Bonferroni's adjustment"), function(p) p.adjust(p, "bonferroni")),
+  list("two pairs, Tukey's", compared(compare = "pairs", pairs = pairs, correction = "tukey"), paste0(block, "Tukey's test of the chosen pairs"), function(p) tukey[c(1L, 3L)]),
+  list("one pair, Tukey's", compared(compare = "pairs", pairs = pairs[1L], correction = "tukey"), paste0(block, "Tukey's test of the chosen pair"), function(p) tukey[1L]),
+  list("ranks", compared(compare = "control", control = "Vehicle", test = "friedman"), paste(ranks, "with Holm's adjustment"), function(p) p.adjust(p, "holm")),
+  list("one pair's ranks", compared(compare = "pairs", pairs = pairs[1L], test = "friedman"), ranks, identity))) {
+  r <- q[[2L]]
+  if (!identical(r$test, q[[3L]]) || !grepl(paste0(q[[3L]], " (two-sided)."), r$methods, fixed = TRUE)) wrong <- c(wrong, paste0(q[[1L]], ": ", r$test, "\n  ", r$methods))
+  if (!isTRUE(all.equal(r$comparisons$p_adjusted, q[[4L]](r$comparisons$p)))) wrong <- c(wrong, paste0(q[[1L]], ": another adjustment"))
+}
 full$Experiment <- sub("Exp [34]", "", full$Experiment)
 unnamed <- tryCatch({ case("no names", character()); "ran" }, error = conditionMessage)
 if (!grepl("KLK3, Vehicle: two values have no name. Name the experiment each is from.", unnamed, fixed = TRUE)) wrong <- c(wrong, paste("no names:", unnamed))
@@ -375,6 +400,15 @@ for (inside in c("rows", "cells", "main")) {
     repeat_is = "sample", compare = if (inside == "cells") "every pair" else "control", compare_as = "ratios", inside = inside))
   own <- any(grepl("each row is compared on its own", r$checks$text, fixed = TRUE))
   if (own != (inside == "rows")) wrong <- c(wrong, paste("inside", inside, ":", paste(r$checks$text, collapse = " ")))
+}
+# Chosen pairs inside each row: what adjusted them there, then Holm's.
+for (n in 1:2) {
+  r <- sandhill_compare$run(list(table = "counted.tsv", row_names = TRUE, groups = as.list(groups), rows = as.list(names(cells)), row_name = "Cell line",
+    repeat_is = "sample", compare = "pairs", pairs = list(groups[1:2], groups[2:3])[1:n], compare_as = "ratios"))
+  words <- c("the chosen pair", "the chosen pairs with Holm's adjustment")[n]
+  if (r$test != paste("Two-way ANOVA, then", words, "inside each cell line; Holm's across the cell lines")) wrong <- c(wrong, r$test)
+  first <- unlist(lapply(split(r$comparisons$p, factor(r$comparisons$row, names(cells))), p.adjust, "holm"), use.names = FALSE)
+  if (!isTRUE(all.equal(r$comparisons$p_adjusted, first)) || !isTRUE(all.equal(r$comparisons$p_across, p.adjust(first, "holm")))) wrong <- c(wrong, paste(n, "chosen: another adjustment"))
 }
 case("used again in another group", exps, "experiment", "in 4 independent experiments, each with every place", "value of the 4 experiments, joined")
 case("one without a name", sub("Exp 4", "", exps), "experiment", "in 4 independent experiments, each with every place",

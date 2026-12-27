@@ -54,6 +54,15 @@ pub fn psa_reply() -> QuickResult {
     }
 }
 
+/// [`PSA`] with two chosen pairs (`two`), with one (`one`), with one by the
+/// Tukey's test that a Guide brings (`tukey`), or each group with Vehicle by
+/// the ranks (`ranks`).
+pub fn psa_pairs_reply(which: &str) -> QuickResult {
+    let replies = include_str!("made_up_replies/psa-pairs.json");
+    let replies: serde_json::Value = serde_json::from_str(replies).expect("made-up replies");
+    reply_of(&replies[which])
+}
+
 /// The approved drawing's table of several measures (`p1b-measures-table`):
 /// IL-6, TNF and IL-1β in the medium of THP-1 cells, a human monocyte
 /// line, given vehicle, LPS, or LPS with dexamethasone, in four

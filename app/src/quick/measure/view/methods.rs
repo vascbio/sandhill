@@ -136,16 +136,6 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                 ),
         )
     }));
-    // Several measures cite the adjustment across them as well.
-    let across = match d.facts.several.as_ref().map(|s| s.measures.len()) {
-        Some(n) if n >= 10 => {
-            " Benjamini Y, Hochberg Y (1995), Controlling the false discovery rate: a practical and powerful approach to multiple testing, Journal of the Royal Statistical Society B 57:289–300."
-        }
-        Some(_) => {
-            " Holm S (1979), A simple sequentially rejective multiple test procedure, Scandinavian Journal of Statistics 6:65–70."
-        }
-        None => "",
-    };
     // X and Y (phase 3) cites what its fits use: R's nls for a curve,
     // Fisher's z for a line's correlation.
     let (needs, cited) = match d.facts.xy.as_ref().map(|x| x.kind) {
@@ -175,24 +165,17 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         ),
         None => (
             "R 4.6 or later. The tests use R alone; the figure needs ggplot2. It runs outside Sandhill and gives the same comparisons.tsv.".to_string(),
-            across.to_string(),
+            String::new(),
         ),
     };
-    // Dunnett's paper where R used that test, not beside another.
     let references = move || {
-        let dunnett = ui.outcome.with(|o| {
-            let made = o.iter().flat_map(|o| &o.result.comparisons);
-            made.into_iter().any(|c| c.correction == "dunnett")
-        });
-        let dunnett = if dunnett {
-            " Dunnett CW (1955), A multiple comparison procedure for comparing several treatments with a control, Journal of the American Statistical Association 50:1096–1121."
-        } else {
-            ""
-        };
+        let adjusted = ui
+            .outcome
+            .with(|o| o.as_ref().map(adjusted_by).unwrap_or_default());
         Some(note(
             "References",
             format!(
-                "R Core Team (2026), R: A Language and Environment for Statistical Computing.{dunnett}{cited} Wickham H (2016), ggplot2. Each package’s own citation follows when it is used."
+                "R Core Team (2026), R: A Language and Environment for Statistical Computing.{adjusted}{cited} Wickham H (2016), ggplot2. Each package’s own citation follows when it is used."
             ),
         ))
     };
@@ -201,6 +184,45 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         .child(note("What it needs", needs))
         .child(dynamic(references));
     beside_notes(d.beside, head, results, notes)
+}
+
+/// The papers of what adjusted the p-values in this result, each only where
+/// R used it: Dunnett's test, Holm's adjustment (of more than one p: inside
+/// a measure or a row, across them, or between curves, survival curves or
+/// rows of counts), or Benjamini and Hochberg's across ten measures or more.
+fn adjusted_by(outcome: &Outcome) -> String {
+    let r = &outcome.result;
+    let made = &r.comparisons;
+    let across = made.iter().filter(|c| c.p_across.is_some()).count() > 1;
+    let discoveries = across && outcome.spec.measures.len() >= 10;
+    let curves = r.xy.as_ref().map_or(0, |x| {
+        x.comparisons.iter().filter(|c| c.p.is_some()).count()
+    });
+    let survival = r.survival.as_ref().map_or(0, |s| s.pairs.len());
+    let counts = r.counts.as_ref().map_or(0, |c| c.pairs.len());
+    let holm = words::made_by(made) == Some("holm")
+        || (across && !discoveries)
+        || [curves, survival, counts].iter().any(|n| *n > 1);
+    let mut papers = String::new();
+    for (used, paper) in [
+        (
+            made.iter().any(|c| c.correction == "dunnett"),
+            " Dunnett CW (1955), A multiple comparison procedure for comparing several treatments with a control, Journal of the American Statistical Association 50:1096–1121.",
+        ),
+        (
+            holm,
+            " Holm S (1979), A simple sequentially rejective multiple test procedure, Scandinavian Journal of Statistics 6:65–70.",
+        ),
+        (
+            discoveries,
+            " Benjamini Y, Hochberg Y (1995), Controlling the false discovery rate: a practical and powerful approach to multiple testing, Journal of the Royal Statistical Society B 57:289–300.",
+        ),
+    ] {
+        if used {
+            papers.push_str(paper);
+        }
+    }
+    papers
 }
 
 pub(super) fn footer(ui: MeasureUi) -> View {

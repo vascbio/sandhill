@@ -40,7 +40,7 @@
     "facts": {
       "can_test": true,
       "why": "",
-      "test": "Two-way ANOVA with the experiment as a block, then the chosen pairs inside each cell line; Holm's across the cell lines",
+      "test": "Two-way ANOVA with the experiment as a block, then the chosen pair inside each cell line; Holm's across the cell lines",
       "overall": "Interplay F(2, 10) = 40.7, p < 0.0001; Treatment F(2, 10) = 35, p < 0.0001; Cell line F(1, 10) = 862, p < 0.0001; Experiment F(2, 10) = 64.2, p < 0.0001",
       "anova": [
         {"term": "interplay", "statistic": 40.7069583712, "df1": 2, "df2": 10, "p": 1.5665289091e-05},
@@ -64,7 +64,7 @@
         {"kind": "interplay", "level": "ok", "text": "The interplay first. It asks whether the columns differ alike in every row; here they do not, so each row is compared on its own."}
       ],
       "left_out": [],
-      "methods": "Viable cells after 5 days was measured in 2 cell lines and 3 treatment groups, in 3 independent experiments, each with every place. Values were compared as ratios (log2) by two-way ANOVA with the experiment as a block, then the chosen pairs inside each cell line; Holm's across the cell lines (two-sided). Figures show every value, the mean and its 95% confidence interval. No value was left out. R 4.6.2."
+      "methods": "Viable cells after 5 days was measured in 2 cell lines and 3 treatment groups, in 3 independent experiments, each with every place. Values were compared as ratios (log2) by two-way ANOVA with the experiment as a block, then the chosen pair inside each cell line; Holm's across the cell lines (two-sided). Figures show every value, the mean and its 95% confidence interval. No value was left out. R 4.6.2."
     }
   },
   "cells": {

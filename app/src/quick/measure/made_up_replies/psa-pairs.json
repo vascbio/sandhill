@@ -1,0 +1,92 @@
+{
+  "two": {
+    "sentence": "R1881 is 24.4 ng/mL above Vehicle (95% interval 18.8 to 30, p < 0.0001). R1881 + Enza is 18.6 ng/mL below R1881 (95% interval −24.2 to −12.9, p < 0.0001).",
+    "facts": {
+      "can_test": true,
+      "why": "",
+      "test": "ANOVA with the experiment as a block, then the chosen pairs with Holm's adjustment",
+      "overall": "Among the 3 groups: F(2, 8) = 54.6, p < 0.0001.",
+      "comparisons": [
+        {"comparison": "R1881 - Vehicle", "group": "R1881", "against": "Vehicle", "estimate": 24.38, "se": 2.4371704905, "ci_low": 18.7598747706, "ci_high": 30.0001252294, "statistic": 10.0034035758, "df": 8, "p": 8.4666427603e-06, "p_adjusted": 1.6933285521e-05, "test": "t", "correction": "holm", "sentence": "R1881 is 24.4 ng/mL above Vehicle (95% interval 18.8 to 30, p < 0.0001)."},
+        {"comparison": "R1881 + Enza - R1881", "group": "R1881 + Enza", "against": "R1881", "estimate": -18.56, "se": 2.4371704905, "ci_low": -24.1801252294, "ci_high": -12.9398747706, "statistic": -7.6153884482, "df": 8, "p": 6.2147584852e-05, "p_adjusted": 6.2147584852e-05, "test": "t", "correction": "holm", "sentence": "R1881 + Enza is 18.6 ng/mL below R1881 (95% interval −24.2 to −12.9, p < 0.0001)."}
+      ],
+      "groups": [
+        {"group": "Vehicle", "n": 5, "mean": 3.66, "sd": 1.141490254, "sem": 0.51048996072, "ci_low": 2.2426526473, "ci_high": 5.0773473527, "median": 3.3, "q1": 3.1, "q3": 4.4, "min": 2.3, "max": 5.2, "geometric_mean": 3.5173201333},
+        {"group": "R1881", "n": 5, "mean": 28.04, "sd": 8.0804084055, "sem": 3.6136684961, "ci_low": 18.0068477921, "ci_high": 38.0731522079, "median": 30.2, "q1": 22.9, "q3": 30.3, "min": 17.8, "max": 39, "geometric_mean": 27.0740940123},
+        {"group": "R1881 + Enza", "n": 5, "mean": 9.48, "sd": 2.357328997, "sem": 1.0542295765, "ci_low": 6.5529894525, "ci_high": 12.4070105475, "median": 10, "q1": 9, "q3": 10.1, "min": 5.9, "max": 12.4, "geometric_mean": 9.2165315904}
+      ],
+      "checks": [
+        {"kind": "spread", "level": "warn", "text": "The groups do not vary alike: R1881's values spread 7.1 times wider than Vehicle's (SD 8.1 against 1.1). 3 groups of 5 that truly vary alike spread more than 3.9 times apart only 1 time in 20, and this test assumes one spread for all."}
+      ],
+      "left_out": [],
+      "methods": "PSA in the medium was measured in 5 independent experiments, each with every group. Values were compared as measured. Groups were compared by ANOVA with the experiment as a block, then the chosen pairs with Holm's adjustment (two-sided). Figures show every value, the mean and its 95% confidence interval. No value was left out. R 4.6.2; ggplot2 4.0.5."
+    }
+  },
+  "one": {
+    "sentence": "R1881 is 24.4 ng/mL above Vehicle (95% interval 18.8 to 30, p < 0.0001).",
+    "facts": {
+      "can_test": true,
+      "why": "",
+      "test": "ANOVA with the experiment as a block, then the chosen pair",
+      "overall": "Among the 3 groups: F(2, 8) = 54.6, p < 0.0001.",
+      "comparisons": [
+        {"comparison": "R1881 - Vehicle", "group": "R1881", "against": "Vehicle", "estimate": 24.38, "se": 2.4371704905, "ci_low": 18.7598747706, "ci_high": 30.0001252294, "statistic": 10.0034035758, "df": 8, "p": 8.4666427603e-06, "p_adjusted": 8.4666427603e-06, "test": "t", "correction": "holm", "sentence": "R1881 is 24.4 ng/mL above Vehicle (95% interval 18.8 to 30, p < 0.0001)."}
+      ],
+      "groups": [
+        {"group": "Vehicle", "n": 5, "mean": 3.66, "sd": 1.141490254, "sem": 0.51048996072, "ci_low": 2.2426526473, "ci_high": 5.0773473527, "median": 3.3, "q1": 3.1, "q3": 4.4, "min": 2.3, "max": 5.2, "geometric_mean": 3.5173201333},
+        {"group": "R1881", "n": 5, "mean": 28.04, "sd": 8.0804084055, "sem": 3.6136684961, "ci_low": 18.0068477921, "ci_high": 38.0731522079, "median": 30.2, "q1": 22.9, "q3": 30.3, "min": 17.8, "max": 39, "geometric_mean": 27.0740940123},
+        {"group": "R1881 + Enza", "n": 5, "mean": 9.48, "sd": 2.357328997, "sem": 1.0542295765, "ci_low": 6.5529894525, "ci_high": 12.4070105475, "median": 10, "q1": 9, "q3": 10.1, "min": 5.9, "max": 12.4, "geometric_mean": 9.2165315904}
+      ],
+      "checks": [
+        {"kind": "spread", "level": "warn", "text": "The groups do not vary alike: R1881's values spread 7.1 times wider than Vehicle's (SD 8.1 against 1.1). 3 groups of 5 that truly vary alike spread more than 3.9 times apart only 1 time in 20, and this test assumes one spread for all."}
+      ],
+      "left_out": [],
+      "methods": "PSA in the medium was measured in 5 independent experiments, each with every group. Values were compared as measured. Groups were compared by ANOVA with the experiment as a block, then the chosen pair (two-sided). Figures show every value, the mean and its 95% confidence interval. No value was left out. R 4.6.2; ggplot2 4.0.5."
+    }
+  },
+  "tukey": {
+    "sentence": "R1881 is 24.4 ng/mL above Vehicle (95% interval 17.4 to 31.3, p < 0.0001).",
+    "facts": {
+      "can_test": true,
+      "why": "",
+      "test": "ANOVA with the experiment as a block, then Tukey's test of the chosen pair",
+      "overall": "Among the 3 groups: F(2, 8) = 54.6, p < 0.0001.",
+      "comparisons": [
+        {"comparison": "R1881 - Vehicle", "group": "R1881", "against": "Vehicle", "estimate": 24.38, "se": 2.4371704905, "ci_low": 17.4159210923, "ci_high": 31.3440789077, "statistic": 10.0034035758, "df": 8, "p": 8.4666427603e-06, "p_adjusted": 2.2169706984e-05, "test": "t", "correction": "tukey", "sentence": "R1881 is 24.4 ng/mL above Vehicle (95% interval 17.4 to 31.3, p < 0.0001)."}
+      ],
+      "groups": [
+        {"group": "Vehicle", "n": 5, "mean": 3.66, "sd": 1.141490254, "sem": 0.51048996072, "ci_low": 2.2426526473, "ci_high": 5.0773473527, "median": 3.3, "q1": 3.1, "q3": 4.4, "min": 2.3, "max": 5.2, "geometric_mean": 3.5173201333},
+        {"group": "R1881", "n": 5, "mean": 28.04, "sd": 8.0804084055, "sem": 3.6136684961, "ci_low": 18.0068477921, "ci_high": 38.0731522079, "median": 30.2, "q1": 22.9, "q3": 30.3, "min": 17.8, "max": 39, "geometric_mean": 27.0740940123},
+        {"group": "R1881 + Enza", "n": 5, "mean": 9.48, "sd": 2.357328997, "sem": 1.0542295765, "ci_low": 6.5529894525, "ci_high": 12.4070105475, "median": 10, "q1": 9, "q3": 10.1, "min": 5.9, "max": 12.4, "geometric_mean": 9.2165315904}
+      ],
+      "checks": [
+        {"kind": "spread", "level": "warn", "text": "The groups do not vary alike: R1881's values spread 7.1 times wider than Vehicle's (SD 8.1 against 1.1). 3 groups of 5 that truly vary alike spread more than 3.9 times apart only 1 time in 20, and this test assumes one spread for all."}
+      ],
+      "left_out": [],
+      "methods": "PSA in the medium was measured in 5 independent experiments, each with every group. Values were compared as measured. Groups were compared by ANOVA with the experiment as a block, then Tukey's test of the chosen pair (two-sided). Figures show every value, the mean and its 95% confidence interval. No value was left out. R 4.6.2; ggplot2 4.0.5."
+    }
+  },
+  "ranks": {
+    "sentence": "R1881 differs from Vehicle by 2 in mean rank (p = 0.003). R1881 + Enza differs from Vehicle by 1 in mean rank (p = 0.11): by this test it cannot be told from Vehicle.",
+    "facts": {
+      "can_test": true,
+      "why": "",
+      "test": "Friedman's test, then the rank sums within each experiment with Holm's adjustment",
+      "overall": "Among the 3 groups: Friedman chi-square(2) = 10, p = 0.007.",
+      "comparisons": [
+        {"comparison": "R1881 - Vehicle", "group": "R1881", "against": "Vehicle", "estimate": 2, "se": null, "ci_low": null, "ci_high": null, "statistic": 3.1622776602, "df": null, "p": 0.001565402258, "p_adjusted": 0.003130804516, "test": "rank sums within experiments", "correction": "holm", "sentence": "R1881 differs from Vehicle by 2 in mean rank (p = 0.003)."},
+        {"comparison": "R1881 + Enza - Vehicle", "group": "R1881 + Enza", "against": "Vehicle", "estimate": 1, "se": null, "ci_low": null, "ci_high": null, "statistic": 1.5811388301, "df": null, "p": 0.11384629801, "p_adjusted": 0.11384629801, "test": "rank sums within experiments", "correction": "holm", "sentence": "R1881 + Enza differs from Vehicle by 1 in mean rank (p = 0.11): by this test it cannot be told from Vehicle."}
+      ],
+      "groups": [
+        {"group": "Vehicle", "n": 5, "mean": 3.66, "sd": 1.141490254, "sem": 0.51048996072, "ci_low": 2.2426526473, "ci_high": 5.0773473527, "median": 3.3, "q1": 3.1, "q3": 4.4, "min": 2.3, "max": 5.2, "geometric_mean": 3.5173201333},
+        {"group": "R1881", "n": 5, "mean": 28.04, "sd": 8.0804084055, "sem": 3.6136684961, "ci_low": 18.0068477921, "ci_high": 38.0731522079, "median": 30.2, "q1": 22.9, "q3": 30.3, "min": 17.8, "max": 39, "geometric_mean": 27.0740940123},
+        {"group": "R1881 + Enza", "n": 5, "mean": 9.48, "sd": 2.357328997, "sem": 1.0542295765, "ci_low": 6.5529894525, "ci_high": 12.4070105475, "median": 10, "q1": 9, "q3": 10.1, "min": 5.9, "max": 12.4, "geometric_mean": 9.2165315904}
+      ],
+      "checks": [
+        {"kind": "spread", "level": "warn", "text": "The groups do not vary alike: R1881's values spread 7.1 times wider than Vehicle's (SD 8.1 against 1.1). 3 groups of 5 that truly vary alike spread more than 3.9 times apart only 1 time in 20, and this test assumes one spread for all."}
+      ],
+      "left_out": [],
+      "methods": "PSA in the medium was measured in 5 independent experiments, each with every group. Values were compared as measured. Groups were compared with Vehicle by Friedman's test, then the rank sums within each experiment with Holm's adjustment (two-sided). Figures show every value, the median and the quartiles. No value was left out. R 4.6.2; ggplot2 4.0.5."
+    }
+  }
+}

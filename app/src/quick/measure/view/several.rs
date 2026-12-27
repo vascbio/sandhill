@@ -584,26 +584,17 @@ fn result_notes(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> Option<View> {
         .iter()
         .filter(|c| c.kind == "averaged");
     oks.extend(averaged.map(|c| check(words::typographic(&c.text), false)));
-    let within = outcome
-        .result
-        .comparisons
-        .first()
-        .and_then(|c| match c.correction.as_str() {
-            "dunnett" => {
-                Some("Dunnett’s test keeps the chance of a false alarm at 5% inside a measure; ")
-            }
-            "tukey" => {
-                Some("Tukey’s test keeps the chance of a false alarm at 5% inside a measure; ")
-            }
-            _ => None,
-        })
-        .unwrap_or("");
+    let all = format!("the {n} measures");
+    let kept = words::kept_at_5(
+        &outcome.result.comparisons,
+        "a measure",
+        across_name(n),
+        &all,
+    );
     oks.push(check(
         format!(
-            "{m} comparisons, {} in each measure. {within}{} adjustment keeps it at 5% across the {} measures, as the RT-qPCR Guide does across its targets. From 10 measures it is Benjamini and Hochberg’s, which holds the share of false alarms instead.",
-            m / n.max(1),
-            across_name(n),
-            n
+            "{m} comparisons, {} in each measure. {kept}, as the RT-qPCR Guide does across its targets. From 10 measures it is Benjamini and Hochberg’s, which holds the share of false alarms instead.",
+            m / n.max(1)
         ),
         false,
     ));

@@ -496,18 +496,12 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         oks.push(check(words::typographic(&c.text), false));
     }
     // The test that R used inside a row, by its own word for it.
-    let within = outcome.result.comparisons.first();
-    let within = within.and_then(|c| words::correction_long(&c.correction));
-    if outcome.spec.inside.unwrap_or_default() == Inside::Rows
-        && rows > 0
-        && let Some(within) = within
-    {
+    if outcome.spec.inside.unwrap_or_default() == Inside::Rows && rows > 0 && m > 0 {
+        let made = &outcome.result.comparisons;
+        let place = sandhill_proto::with_article(&row);
+        let kept = words::kept_at_5(made, &place, "Holm’s", &format!("the {rows}"));
         oks.push(check(
-            format!(
-                "{m} comparisons, {} in each {row}. {within} keeps the chance of a false alarm at 5% inside {}; Holm’s adjustment keeps it at 5% across the {rows}.",
-                m / rows,
-                sandhill_proto::with_article(&row)
-            ),
+            format!("{m} comparisons, {} in each {row}. {kept}.", m / rows),
             false,
         ));
     }

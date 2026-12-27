@@ -839,11 +839,13 @@ pub fn correction_short(correction: &str) -> Option<&'static str> {
     })
 }
 
-/// The chosen pairs' test in a test's name: one pair has nothing to adjust.
+/// The chosen pairs' test in a test's name. One pair has nothing to adjust;
+/// Tukey's (a Guide's) counts every pair, however few are chosen.
 pub fn chosen_pairs_test(pairs: usize, correction: Option<&str>) -> String {
     match correction.unwrap_or("holm") {
-        _ if pairs == 1 => "the chosen pair".into(),
+        "tukey" if pairs == 1 => "Tukey’s test of the chosen pair".into(),
         "tukey" => "Tukey’s test of the chosen pairs".into(),
+        _ if pairs == 1 => "the chosen pair".into(),
         other => format!(
             "the chosen pairs with {} adjustment",
             correction_short(other).unwrap_or("Holm’s")
@@ -865,6 +867,37 @@ pub fn correction_long(correction: &str) -> Option<&'static str> {
     })
 }
 
+/// Whether R adjusted p-values together: more than one in a measure, or in a
+/// row of two things varied.
+pub fn several_together(made: &[GroupComparison]) -> bool {
+    made.iter().enumerate().any(|(i, c)| {
+        let with = |d: &GroupComparison| d.measure == c.measure && d.row == c.row && d.p.is_some();
+        c.p.is_some() && made[..i].iter().any(with)
+    })
+}
+
+/// The test or the adjustment that made the comparisons' p: none when an
+/// adjustment had one p to work on, which it leaves as it is.
+pub fn made_by(made: &[GroupComparison]) -> Option<&str> {
+    let by = made.first()?.correction.as_str();
+    let adjusts = matches!(by, "holm" | "bonferroni" | "sidak");
+    (!adjusts || several_together(made)).then_some(by)
+}
+
+/// "Tukey’s test keeps the chance of a false alarm at 5% inside a measure;
+/// Holm’s adjustment keeps it at 5% across the 3 measures": what keeps it
+/// inside each `place`, when anything does, then `across` them all.
+pub fn kept_at_5(made: &[GroupComparison], place: &str, across: &str, all: &str) -> String {
+    match made_by(made).and_then(correction_long) {
+        Some(within) => format!(
+            "{within} keeps the chance of a false alarm at 5% inside {place}; {across} adjustment keeps it at 5% across {all}"
+        ),
+        None => {
+            format!("{across} adjustment keeps the chance of a false alarm at 5% across {all}")
+        }
+    }
+}
+
 /// The comparisons table's headers.
 pub fn comparison_headers(spec: &CompareSpec, outcome: &Outcome) -> [String; 4] {
     let ranks = outcome
@@ -882,11 +915,8 @@ pub fn comparison_headers(spec: &CompareSpec, outcome: &Outcome) -> [String; 4] 
             None => "Difference".to_string(),
         }
     };
-    let p = outcome
-        .result
-        .comparisons
-        .first()
-        .and_then(|c| correction_short(&c.correction))
+    let p = made_by(&outcome.result.comparisons)
+        .and_then(correction_short)
         .map_or("p".to_string(), |c| format!("p ({c})"));
     ["Comparison".into(), estimate, "95% interval".into(), p]
 }
@@ -1097,14 +1127,16 @@ pub fn result_ok_lines(spec: &CompareSpec, outcome: &Outcome, left_out: &[String
         .first()
         .and_then(|c| correction_long(&c.correction));
     match (m, correction) {
-        (1, _) => lines.push(format!(
-            "1 comparison: {}, so no correction is needed.",
-            outcome
-                .result
-                .comparisons
-                .first()
-                .map_or(String::new(), |c| format!("{} with {}", c.group, c.against))
-        )),
+        (1, _) => lines.extend(outcome.result.comparisons.first().map(|c| {
+            let pair = format!("{} with {}", c.group, c.against);
+            // A Guide's Tukey's counts every pair, however few are chosen.
+            if c.correction == "tukey" {
+                let k = number_word(outcome.groups.len());
+                format!("1 comparison: {pair}. Tukey’s test, made for every pair of the {k} groups, keeps the chance of any false alarm at 5%.")
+            } else {
+                format!("1 comparison: {pair}, so no correction is needed.")
+            }
+        })),
         (m, Some(correction)) if m > 1 => {
             let whom = match spec.compare {
                 CompareWith::Control => format!(
@@ -1367,12 +1399,13 @@ pub fn choices(
             "One row is a separate sample, so the two groups share nothing. Welch’s t-test does not assume they spread alike.".to_string()
         });
     } else {
+        let chosen_pairs = chosen_pairs_test(pairs, None);
         suggested = format!(
             "{first}, then {}",
             if every {
                 "Tukey’s test"
             } else if chosen {
-                "the chosen pairs with Holm’s adjustment"
+                chosen_pairs.as_str()
             } else {
                 "Dunnett’s test"
             }

@@ -2512,6 +2512,12 @@ test chosen from the design, a figure with its marks).
   other has no column for Holm's adjustment, which it did not get. Empty
   cells are counted in every kind of table before any page says that none
   is missing.
+- An adjustment is named, and its paper is listed, only where R used it
+  (Juanjose, 2026-12-27, "Do it"): Holm's (1979) where more than one p was
+  adjusted by it (across measures or rows, between curves, survival curves
+  or rows of counts), as Dunnett's (1955) only beside Dunnett's test. One
+  chosen pair has nothing to adjust, so no adjustment is named; pairs that
+  a Guide compared by Tukey's test say Tukey's.
 - Phase 3's screens, X and Y (Juanjose, 2026-12-09, Q1173–Q1180, as drawn
   in `docs/design/ui/stats-graphs/p3-*.png`): a curve whose end is not
   reached is fitted anyway, with a warning saying how wide the guess is

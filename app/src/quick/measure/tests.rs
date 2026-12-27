@@ -2027,7 +2027,7 @@ fn two_things_varied_say_what_was_compared_and_by_which_test() {
             m::two_way_pairs_reply("chosen"),
             "Only the pairs you chose are compared: R1881 + Enza with R1881.",
             "The chosen pairs of treatments inside each cell line, inside each experiment. Compared as ratios.",
-            "2 comparisons, 1 in each cell line. Holm’s adjustment keeps the chance of a false alarm at 5% inside a cell line; Holm’s adjustment keeps it at 5% across the 2.",
+            "2 comparisons, 1 in each cell line. Holm’s adjustment keeps the chance of a false alarm at 5% across the 2.",
             "2 comparisons: the chosen pairs, 1 in each cell line.",
             apart,
         ),
@@ -2115,6 +2115,191 @@ fn several_measures_name_no_control_where_none_is() {
     }
 }
 
+/// The page and its Methods name the adjustment that R made of several p,
+/// and none for one; Holm's paper is cited where Holm's was used, only there.
+#[test]
+fn holms_is_named_and_cited_only_where_it_was_used() {
+    use super::made_up as m;
+    use sandhill_proto::{CompareWith, GroupTest, Inside, RepeatIs};
+    let pair = |a: &str, b: &str| [a.to_string(), b.to_string()];
+    let ends = |shown: &[String], end: &str| {
+        assert!(shown.iter().any(|t| t.ends_with(end)), "{end}: {shown:?}");
+    };
+    let mut cases: Vec<(&str, Drawn, bool)> = Vec::new();
+    // One measure, with the head of its p and what the notes say of it.
+    let two = [pair("Vehicle", "R1881"), pair("R1881", "R1881 + Enza")];
+    for (kind, chosen, reply, test, head, note, holm) in [
+        (
+            "two chosen pairs",
+            2,
+            "two",
+            "ANOVA with the experiment as a block, then the chosen pairs with Holm’s adjustment",
+            "p (Holm’s)",
+            "2 comparisons, the chosen pairs. Holm’s adjustment keeps the chance of any false alarm at 5% across the two.",
+            true,
+        ),
+        (
+            "one chosen pair",
+            1,
+            "one",
+            "ANOVA with the experiment as a block, then the chosen pair",
+            "p",
+            "1 comparison: R1881 with Vehicle, so no correction is needed.",
+            false,
+        ),
+        (
+            "a Guide's Tukey's",
+            1,
+            "tukey",
+            "ANOVA with the experiment as a block, then Tukey’s test of the chosen pair",
+            "p (Tukey’s)",
+            "1 comparison: R1881 with Vehicle. Tukey’s test, made for every pair of the three groups, keeps the chance of any false alarm at 5%.",
+            false,
+        ),
+        (
+            "by the ranks",
+            0,
+            "ranks",
+            "Friedman’s test, then the rank sums within each experiment with Holm’s adjustment",
+            "p (Holm’s)",
+            "2 comparisons, both with Vehicle. Holm’s adjustment keeps the chance of any false alarm at 5% across the two.",
+            true,
+        ),
+    ] {
+        let (grid, mut f, _) = answered();
+        f.pairs = two[..chosen].to_vec();
+        if chosen > 0 {
+            f.compare = CompareWith::Pairs;
+        } else {
+            f.test = Some(GroupTest::Friedman);
+        }
+        f.correction = (reply == "tukey").then(|| reply.to_string());
+        let s = resulting(f, grid, &m::psa_pairs_reply(reply));
+        let shown = texts(s.clone());
+        for want in [test, head, note] {
+            has(&shown, want);
+        }
+        cases.push((kind, s, holm));
+    }
+    let (cells, several) = cytokines(true);
+    let mut chosen = several.clone();
+    chosen.compare = CompareWith::Pairs;
+    chosen.pairs = vec![pair("LPS", "LPS + Dex")];
+    let chosen = resulting(chosen, cells.clone(), &m::cytokines_pairs_reply("chosen"));
+    let shown = texts(chosen.clone());
+    has(&shown, "p");
+    let kept = "Holm’s adjustment keeps the chance of a false alarm at 5% across the 3 measures, as the RT-qPCR Guide does across its targets.";
+    let whole = " From 10 measures it is Benjamini and Hochberg’s, which holds the share of false alarms instead.";
+    ends(
+        &shown,
+        &format!("3 comparisons, 1 in each measure. {kept}{whole}"),
+    );
+    let two_way = |compare, inside, reply: &sandhill_proto::QuickResult| {
+        let (grid, mut f) = pasted(m::VIABLE);
+        let x = f.two_way.as_mut().unwrap();
+        x.repeat_is = Some(Known::told(RepeatIs::Experiment));
+        x.inside = inside;
+        f.compare_as = sandhill_proto::CompareAs::Ratios;
+        f.compare = compare;
+        f.pairs = vec![pair("R1881", "R1881 + Enza")];
+        resulting(f, grid, reply)
+    };
+    let curve = |text: &str, reply| xy_answered(text, reply, ("Viability", "% of untreated"));
+    let p4 = |text: &str, reply| p4_drawn(text, "tables/made-up.tsv", true, Some(reply));
+    let mut three_arms = p4(m::REMISSION, m::remission_reply());
+    let arms = three_arms
+        .outcome
+        .as_mut()
+        .unwrap()
+        .result
+        .survival
+        .as_mut();
+    arms.unwrap().pairs = vec![Default::default(); 3];
+    let (every, rows) = (CompareWith::EveryPair, Inside::Rows);
+    cases.extend([
+        (
+            "each group with the control",
+            {
+                let (g, f, _) = answered();
+                resulting(f, g, &psa_reply())
+            },
+            false,
+        ),
+        (
+            "several measures",
+            resulting(several, cells, &m::cytokines_reply()),
+            true,
+        ),
+        ("one pair of several measures", chosen, true),
+        ("two things varied", viable(), true),
+        (
+            "every pair in each row",
+            two_way(every, rows, &m::two_way_pairs_reply("every")),
+            true,
+        ),
+        (
+            "one pair in each row",
+            two_way(CompareWith::Pairs, rows, &m::two_way_pairs_reply("chosen")),
+            true,
+        ),
+        (
+            "every place",
+            two_way(every, Inside::Cells, &m::two_way_pairs_reply("cells")),
+            false,
+        ),
+        (
+            "over every row",
+            two_way(
+                CompareWith::Control,
+                Inside::Main,
+                &m::two_way_pairs_reply("main"),
+            ),
+            false,
+        ),
+        (
+            "two curves",
+            curve(m::DOCETAXEL, m::docetaxel_reply()),
+            false,
+        ),
+        (
+            "three curves",
+            curve(&m::three_lines(), m::curves_reply("three")),
+            true,
+        ),
+        (
+            "every number of two curves",
+            curve(m::DOCETAXEL, m::curves_reply("every")),
+            true,
+        ),
+        (
+            "a line",
+            xy_answered(m::HBA1C, m::hba1c_reply(), ("HbA1c", "%")),
+            false,
+        ),
+        ("two arms", p4(m::REMISSION, m::remission_reply()), false),
+        ("three arms", three_arms, true),
+        (
+            "two rows of counts",
+            p4(m::CETUXIMAB, m::cetuximab_reply()),
+            false,
+        ),
+        (
+            "three rows of counts",
+            p4(m::STAGES, m::stages_reply()),
+            true,
+        ),
+    ]);
+    for (kind, mut s, holm) in cases {
+        s.panel = Panel::Methods;
+        let said = s.outcome.as_ref().unwrap().result.methods.contains("Holm");
+        let shown = texts(s);
+        let cited = shown.iter().any(|t| t.contains("Holm S (1979)"));
+        assert_eq!(cited, holm, "{kind}: {shown:?}");
+        // As the Methods say, which R wrote (the third arm is only made up).
+        assert_eq!(said, holm && kind != "three arms", "{kind}: {shown:?}");
+    }
+}
+
 /// Change… for two things varied marks what is compared now, chosen pairs
 /// too, and names the test that they get.
 #[test]
@@ -2154,6 +2339,13 @@ fn two_things_varied_change_marks_what_is_compared() {
             None,
             "the chosen pairs with Holm’s adjustment",
             "R1881 with Vehicle and R1881 + Enza with R1881",
+        ),
+        (
+            CompareWith::Pairs,
+            &one,
+            Some("tukey"),
+            "Tukey’s test of the chosen pair",
+            "R1881 + Enza with R1881",
         ),
         (
             CompareWith::Pairs,
