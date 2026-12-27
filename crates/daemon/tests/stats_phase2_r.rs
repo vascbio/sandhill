@@ -390,8 +390,8 @@ if (!startsWith(standard$why, "The standard curve could not be fitted to these s
   wrong <- c(wrong, paste("standards:", standard$why))
 
 # Times: a ratio without a limit is said, and everyone at one time.
-times <- function(time, event) sandhill_compare$run(list(table = tab(c("Months\tDied\tArm", paste(time, event, rep(c("A", "B"), each = 4), sep = "\t"))),
-  survival = list(time_column = 0, event_column = 1, group_column = 2, event_value = "1", event_word = "died")))
+times <- function(time, event, ...) sandhill_compare$run(list(table = tab(c("Months\tDied\tArm", paste(time, event, rep(c("A", "B"), each = 4), sep = "\t"))),
+  survival = list(time_column = 0, event_column = 1, group_column = 2, event_value = "1", event_word = "died", ...)))
 r <- times(c(3, 5, 8, 9, 10, 12, 14, 15), c(1, 1, 1, 0, 0, 0, 0, 0))
 own <- tryCatch(survival::coxph(survival::Surv(c(3, 5, 8, 9, 10, 12, 14, 15), c(1, 1, 1, 0, 0, 0, 0, 0)) ~ rep(c("A", "B"), each = 4)), warning = conditionMessage)
 said <- r$checks$text[r$checks$kind == "hazard"]
@@ -401,17 +401,24 @@ if (!isTRUE(r$can_test) || length(said) != 1L || !grepl("A and B have no hazard 
 # the group without an event first as well.
 no_claim <- function(what, r, why) {
   if (!any(grepl("Only 3 events in all: the test is rough with fewer than 10 events.", r$checks$text, fixed = TRUE)) ||
-      !grepl(paste0("by the log-rank test. No hazard ratio is given: ", why, "."), r$methods, fixed = TRUE) || grepl("coxph, Efron|NA", r$methods))
+      !grepl(paste0("by the log-rank test. No hazard ratio is given: ", why, "."), r$methods, fixed = TRUE) || grepl("coxph|NA", r$methods))
     wrong <<- c(wrong, paste0(what, ": ", paste(r$checks$text, collapse = " / "), " | ", r$methods))
 }
 no_claim("no event in B", r, "no one in b died, and Cox's model needs events in both")
 no_claim("no event in A", times(c(10, 12, 14, 15, 3, 5, 8, 9), c(0, 0, 0, 0, 1, 1, 1, 0)), "no one in a died, and Cox's model needs events in both")
+# Cox's model is named where one of its ratios is in the result, beside
+# Mantel–Haenszel's too, and nowhere else.
+for (method in c("cox", "mantel_haenszel")) for (died in list(c(1, 1, 1, 0, 1, 1, 0, 0), c(1, 1, 1, 0, 0, 0, 0, 0))) {
+  r <- times(c(3, 5, 8, 9, 6, 12, 14, 15), died, hazard = method)
+  if (is.finite(r$survival$pairs$cox) != (sum(died) == 5) || grepl("survfit, survdiff, coxph)", r$methods, fixed = TRUE) != (sum(died) == 5))
+    wrong <- c(wrong, paste("Cox named,", method, sum(died), "deaths:", r$survival$pairs$cox, r$methods))
+}
 # Three groups: Methods except the pairs without a ratio, and no sentence
 # has an NA in it.
 three <- sandhill_compare$run(list(table = tab(c("Months\tDied\tArm", paste(c(1:6, 11:16, 21:26), rep(c(1, 1, 0), c(6, 6, 6)), rep(c("A", "B", "C"), each = 6), sep = "\t"))),
   survival = list(time_column = 0, event_column = 1, group_column = 2, event_value = "1", event_word = "died")))
 without <- sum(!is.finite(three$survival$pairs$hazard_ratio))
-if (without != sum(three$checks$kind == "hazard") || without < 2L || grepl("ratio NA", three$sentence) ||
+if (without != sum(three$checks$kind == "hazard") || without < 2L || grepl("coxph", three$methods) != (without < 3L) || grepl("ratio NA", three$sentence) ||
     !(if (without == 3L) grepl("No hazard ratio is given: ", three$methods, fixed = TRUE) else grepl(", except for ", three$methods, fixed = TRUE)))
   wrong <- c(wrong, paste("three groups:", without, three$sentence, three$methods))
 r <- times(rep(5, 8), rep(1, 8))

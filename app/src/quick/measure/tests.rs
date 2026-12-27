@@ -2466,7 +2466,12 @@ fn holms_is_named_and_cited_only_where_it_was_used() {
         .result
         .survival
         .as_mut();
-    arms.unwrap().pairs = vec![Default::default(); 3];
+    let arms = arms.unwrap();
+    arms.pairs = vec![arms.pairs[0].clone(); 3];
+    let mut no_cox = p4(m::REMISSION, m::remission_reply());
+    let arms = no_cox.outcome.as_mut().unwrap().result.survival.as_mut();
+    let pair_of_arms = &mut arms.unwrap().pairs[0];
+    (pair_of_arms.hazard_ratio, pair_of_arms.cox) = (None, None);
     let (every, rows) = (CompareWith::EveryPair, Inside::Rows);
     cases.extend([
         (
@@ -2530,6 +2535,7 @@ fn holms_is_named_and_cited_only_where_it_was_used() {
         ),
         ("two arms", p4(m::REMISSION, m::remission_reply()), false),
         ("three arms", three_arms, true),
+        ("two arms without a Cox ratio", no_cox, false),
         (
             "two rows of counts",
             p4(m::CETUXIMAB, m::cetuximab_reply()),
@@ -2547,6 +2553,9 @@ fn holms_is_named_and_cited_only_where_it_was_used() {
         let shown = texts(s);
         let cited = shown.iter().any(|t| t.contains("Holm S (1979)"));
         assert_eq!(cited, holm, "{kind}: {shown:?}");
+        // Cox's where a ratio of its model is in the result.
+        let cox = shown.iter().any(|t| t.contains("Cox DR (1972)"));
+        assert_eq!(cox, kind.ends_with("arms"), "{kind}: {shown:?}");
         // As the Methods say, which R wrote (the third arm is only made up).
         assert_eq!(said, holm && kind != "three arms", "{kind}: {shown:?}");
     }

@@ -3302,7 +3302,8 @@ sandhill_survival <- local({
         sprintf(", except for %s, which %s none", join_and(vapply(no_ratio, `[[`, "", "pair")), if (length(no_ratio) == 1L) "has" else "have") else "") else
         if (length(no_ratio)) sprintf(" No hazard ratio is given: %s.", paste(unique(vapply(no_ratio, `[[`, "", "why")), collapse = "; ")),
       sub("^(.)", " \\1", sandhill_compare$left_out_words(long, none = "", one = person, many = people)),
-      " Analysed with R's survival package (survfit, survdiff, coxph). ",
+      # Cox's model by name only where the result holds a ratio of it.
+      sprintf(" Analysed with R's survival package (survfit, survdiff%s). ", if (nrow(pairs) && any(is.finite(pairs$cox))) ", coxph" else ""),
       paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
     if (!is.null(s$output)) {
       dir.create(s$output, recursive = TRUE, showWarnings = FALSE)

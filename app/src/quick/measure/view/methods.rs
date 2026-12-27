@@ -157,7 +157,7 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         // Time to an event and counts (phase 4).
         None if d.facts.survival.is_some() => (
             "R 4.6 or later with its survival package (in the Statistics kit); the figure needs ggplot2. It runs outside Sandhill and gives the same groups.tsv.".to_string(),
-            " Kaplan EL, Meier P (1958), Nonparametric estimation from incomplete observations, Journal of the American Statistical Association 53:457–481. Mantel N (1966), Evaluation of survival data and two new rank order statistics arising in its consideration, Cancer Chemotherapy Reports 50:163–170. Cox DR (1972), Regression models and life-tables, Journal of the Royal Statistical Society B 34:187–220. Therneau T (2024), A Package for Survival Analysis in R.".to_string(),
+            " Kaplan EL, Meier P (1958), Nonparametric estimation from incomplete observations, Journal of the American Statistical Association 53:457–481. Mantel N (1966), Evaluation of survival data and two new rank order statistics arising in its consideration, Cancer Chemotherapy Reports 50:163–170. Therneau T (2024), A Package for Survival Analysis in R.".to_string(),
         ),
         None if d.facts.counts.is_some() => (
             "R 4.6 or later. The tests use R alone; the figure needs ggplot2. It runs outside Sandhill and gives the same counts.tsv.".to_string(),
@@ -169,13 +169,13 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         ),
     };
     let references = move || {
-        let adjusted = ui
+        let papers = ui
             .outcome
-            .with(|o| o.as_ref().map(adjusted_by).unwrap_or_default());
+            .with(|o| o.as_ref().map(papers_of).unwrap_or_default());
         Some(note(
             "References",
             format!(
-                "R Core Team (2026), R: A Language and Environment for Statistical Computing.{adjusted}{cited} Wickham H (2016), ggplot2. Each package’s own citation follows when it is used."
+                "R Core Team (2026), R: A Language and Environment for Statistical Computing.{papers}{cited} Wickham H (2016), ggplot2. Each package’s own citation follows when it is used."
             ),
         ))
     };
@@ -186,11 +186,12 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     beside_notes(d.beside, head, results, notes)
 }
 
-/// The papers of what adjusted the p-values in this result, each only where
-/// R used it: Dunnett's test, Holm's adjustment (of more than one p: inside
-/// a measure or a row, across them, or between curves, survival curves or
-/// rows of counts), or Benjamini and Hochberg's across ten measures or more.
-fn adjusted_by(outcome: &Outcome) -> String {
+/// The papers of what only some results use, each only where R used it:
+/// Dunnett's test, Holm's adjustment (of more than one p: inside a measure
+/// or a row, across them, or between curves, survival curves or rows of
+/// counts), Benjamini and Hochberg's across ten measures or more, or Cox's
+/// model, where the result holds a hazard ratio of it.
+fn papers_of(outcome: &Outcome) -> String {
     let r = &outcome.result;
     let made = &r.comparisons;
     let across = made.iter().filter(|c| c.p_across.is_some()).count() > 1;
@@ -216,6 +217,12 @@ fn adjusted_by(outcome: &Outcome) -> String {
         (
             discoveries,
             " Benjamini Y, Hochberg Y (1995), Controlling the false discovery rate: a practical and powerful approach to multiple testing, Journal of the Royal Statistical Society B 57:289–300.",
+        ),
+        (
+            r.survival
+                .as_ref()
+                .is_some_and(|s| s.pairs.iter().any(|p| p.cox.is_some())),
+            " Cox DR (1972), Regression models and life-tables, Journal of the Royal Statistical Society B 34:187–220.",
         ),
     ] {
         if used {

@@ -2599,7 +2599,8 @@ test chosen from the design, a figure with its marks).
 - What R can't work out is said in plain words (Juanjose, 2026-12-27, "Do
   it"): a mixed model that finds no answer, a curve that can't be fitted,
   a test of values without any scatter, a hazard ratio where a group has
-  no event (Methods then claims none).
+  no event (Methods then claims none, and names Cox's model and its paper
+  only where the result holds a ratio of it).
   Over the numbers, or in a check where the rest has an answer: what
   happened, that nothing was calculated or put in its place, and what one
   can do, with R's own words under the pointer. Change… opens on what was
