@@ -1246,9 +1246,7 @@ pub fn lanes_footer(page: &Page, d: &Do) -> View {
             Kind::Primary,
             all && !page.g.sending,
             "guided-continue",
-            d.act(|wb| {
-                wb.update_quick(|q| q.step_open = Some(sandhill_proto::GuidedStepId::Samples))
-            }),
+            d.act(|wb| wb.blots_continue_lanes()),
         )],
     )
 }

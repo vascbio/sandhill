@@ -11,6 +11,7 @@ use sandhill_proto::{
 };
 
 use super::{AntibodyRow, Asking, BlotsGuide, Drag, LaneRow, SampleRow};
+use crate::quick::guided::{finished, step};
 use crate::workbench::Workbench;
 
 impl Workbench {
@@ -509,7 +510,43 @@ impl Workbench {
 
     // ---- Lanes ----------------------------------------------------------------
 
+    /// Another membrane, once the names typed for this one's lanes are
+    /// saved.
     pub fn blots_show_membrane(&self, membrane: u32) {
+        self.blots_keep_names(move |wb| wb.blots_membrane_shown(membrane));
+    }
+
+    /// `then`, once the names typed for the lanes shown are saved: they wait
+    /// for Confirm, also on a membrane that was confirmed before.
+    fn blots_keep_names(&self, then: impl FnOnce(&Self) + 'static) {
+        if !self.guide.blots.with_untracked(BlotsGuide::names_typed) {
+            return then(self);
+        }
+        let (lanes, sizes) = (self.blots_lanes(), self.blots_marker_sizes());
+        self.blots_send_after(self.blots_lanes_call(lanes, sizes, false), None, Some(then));
+    }
+
+    /// Lanes is left for another step: the names typed stay with it.
+    pub(crate) fn blots_leave_lanes(&self) {
+        self.blots_keep_names(|_| {});
+    }
+
+    /// Continue with every membrane confirmed: names typed since, or lanes
+    /// that are out of date, are confirmed as they stand first.
+    pub fn blots_continue_lanes(&self) {
+        let typed = self.guide.blots.with_untracked(BlotsGuide::names_typed);
+        let lanes = self.guided_analysis();
+        let lanes = lanes.as_ref().and_then(|a| step(a, GuidedStepId::Lanes));
+        if !typed && lanes.is_some_and(|s| finished(s.status)) {
+            self.update_quick(|q| q.step_open = Some(GuidedStepId::Samples));
+            return;
+        }
+        let (lanes, sizes) = (self.blots_lanes(), self.blots_marker_sizes());
+        let call = self.blots_lanes_call(lanes, sizes, true);
+        self.blots_send(call, Some(GuidedStepId::Samples));
+    }
+
+    fn blots_membrane_shown(&self, membrane: u32) {
         // The name fields are the window's, not the pressed pill's, which
         // goes as the page is drawn with them.
         let rows = self.in_window(|| {
@@ -618,18 +655,25 @@ impl Workbench {
     }
 
     pub fn blots_save_lanes(&self, lanes: Vec<BlotLane>, sizes: Vec<f64>, confirm: bool) {
+        self.blots_send(self.blots_lanes_call(lanes, sizes, confirm), None);
+    }
+
+    /// The shown membrane's lanes saved.
+    fn blots_lanes_call(
+        &self,
+        lanes: Vec<BlotLane>,
+        sizes: Vec<f64>,
+        confirm: bool,
+    ) -> impl FnOnce(String, u64) -> Call + use<> {
         let membrane = self.guide.blots.with_untracked(|g| g.membrane);
-        self.blots_send(
-            move |project, revision| Call::SaveBlotLanes {
-                project,
-                revision,
-                membrane,
-                lanes,
-                marker_sizes: sizes,
-                confirm,
-            },
-            None,
-        );
+        move |project, revision| Call::SaveBlotLanes {
+            project,
+            revision,
+            membrane,
+            lanes,
+            marker_sizes: sizes,
+            confirm,
+        }
     }
 
     pub fn blots_confirm_lanes(&self) {
@@ -735,17 +779,19 @@ impl Workbench {
         let lanes = self.blots_lanes();
         let ends = count.and_then(|_| Some((lanes.first()?.left, lanes.last()?.right)));
         self.blots_update(|g| g.asking = None);
-        self.blots_send(
-            move |project, revision| Call::FindBlotLanes {
-                project,
-                revision,
-                membrane,
-                count,
-                ends,
-                turn,
-            },
-            None,
-        );
+        self.blots_keep_names(move |wb| {
+            wb.blots_send(
+                move |project, revision| Call::FindBlotLanes {
+                    project,
+                    revision,
+                    membrane,
+                    count,
+                    ends,
+                    turn,
+                },
+                None,
+            );
+        });
     }
 
     /// A question under the blot view, opened with its field, or closed.

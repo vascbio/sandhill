@@ -273,6 +273,18 @@ impl BlotsGuide {
         self.blots.as_ref().map(|b| b.revision)
     }
 
+    /// Whether a name typed for a lane of the membrane shown isn't saved
+    /// yet.
+    pub fn names_typed(&self) -> bool {
+        let membranes = self.blots.iter().flat_map(|b| &b.membranes);
+        let shown = membranes.filter(|m| m.membrane == self.membrane);
+        let mut lanes = shown.flat_map(|m| self.lanes.iter().zip(&m.lanes));
+        lanes.any(|(typed, saved)| {
+            let name = typed.sample.get_untracked();
+            typed.holds == BlotLaneHolds::Sample && name.trim() != saved.sample.trim()
+        })
+    }
+
     /// The typed protein field of `picture`.
     pub fn protein(&self, picture: &str) -> Option<Signal<String>> {
         self.proteins

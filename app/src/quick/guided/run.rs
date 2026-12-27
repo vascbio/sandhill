@@ -299,6 +299,10 @@ impl Workbench {
 
     /// Opens a step in the Guide.
     pub fn guided_open(&self, id: GuidedStepId) {
+        let from = self.with_quick_untracked(|q| q.step_open).flatten();
+        if from == Some(GuidedStepId::Lanes) && id != GuidedStepId::Lanes {
+            self.blots_leave_lanes();
+        }
         self.update_quick(|q| {
             q.step_open = Some(id);
             q.guide_choices = None;

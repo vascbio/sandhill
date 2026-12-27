@@ -579,3 +579,69 @@ fn an_older_analysis_with_two_controls_opens_out_of_date() {
     runs_with(&mut app, &w, "R1881");
     close(app, w);
 }
+
+/// Names typed on membranes that were confirmed long ago are saved on every
+/// way out: another membrane, another step and Continue. What was worked out
+/// with the names before is out of date, and a page says why when that is
+/// known (Juanjose, 2026-12-26).
+#[test]
+fn a_lane_named_on_a_confirmed_membrane_is_saved() {
+    let Some(w) = blots_measured_world("codex") else {
+        return;
+    };
+    let lanes = GuidedStepId::Lanes;
+    let saved_again = "blot1_PSA.tif was saved again since this was worked out.";
+    let mut now = record(&w.project);
+    let normalise = now.steps.iter_mut().find(|s| s.id == NORMALISE).unwrap();
+    normalise.status = GuidedStatus::OutOfDate;
+    normalise.why = Some(saved_again.into());
+    let file = Path::new(&w.project).join(GUIDED_RECORD);
+    std::fs::write(file, serde_json::to_vec(&now).unwrap()).unwrap();
+    let mut app = open(&w);
+    open_step(&mut app, &w.project, lanes, "id:blots-sample-1");
+    let name = |now: &GuidedAnalysis, membrane: usize| {
+        let membrane = &now.blots.as_ref().unwrap().membranes[membrane];
+        (membrane.lanes[0].sample.clone(), membrane.confirmed)
+    };
+    let typed = |app: &mut Headless, name: &str| {
+        app.type_text("id:blots-sample-1", name).unwrap();
+        wait_for(app, "id:blots-sample-1");
+    };
+    typed(&mut app, "DMSO_1");
+    app.press("text:Membrane 2").unwrap();
+    wait_for(&mut app, "text:/found on blot2_StainFree/");
+    wait_record(&mut app, &w, "membrane 1 named", |now| {
+        name(now, 0).0.contains("DMSO_1") && !name(now, 0).1
+    });
+    typed(&mut app, "DMSO_2");
+    let why = format!("id:out-of-date-why >> text:{saved_again}");
+    open_step(&mut app, &w.project, NORMALISE, &why);
+    wait_record(&mut app, &w, "membrane 2 named", |now| {
+        name(now, 1).0.contains("DMSO_2") && !name(now, 1).1
+    });
+    let now = record(&w.project);
+    for id in [lanes, GuidedStepId::Bands, NORMALISE] {
+        assert_eq!(step(&now, id).status, GuidedStatus::OutOfDate, "{id:?}");
+    }
+
+    // Both confirmed; another name for the third, and Continue.
+    open_step(&mut app, &w.project, lanes, "id:blots-sample-1");
+    for membrane in ["Membrane 1", "Membrane 2"] {
+        app.press(&format!("text:{membrane}")).unwrap();
+        let on = membrane.replace("Membrane ", "blot");
+        wait_for(&mut app, &format!("text:/found on {on}_StainFree/"));
+        press_once_on(&mut app, "id:blots-confirm-lanes");
+        wait_for(&mut app, "text:Confirmed");
+    }
+    app.press("text:Membrane 3").unwrap();
+    wait_for(&mut app, "text:/found on blot3_StainFree/");
+    typed(&mut app, "DMSO_3");
+    press_once_on(&mut app, "id:guided-continue");
+    wait_for(&mut app, "id:blots-group-0");
+    let now = record(&w.project);
+    assert!(name(&now, 2).0.contains("DMSO_3") && name(&now, 2).1);
+    assert!(finished(step(&now, lanes).status));
+    let samples = &now.blots.as_ref().unwrap().samples.rows;
+    assert!(samples.iter().any(|row| row.sample.contains("DMSO_3")));
+    close(app, w);
+}
