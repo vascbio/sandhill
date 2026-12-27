@@ -55,6 +55,19 @@ def tag_pixel(page, ij):
     return pixel, "resolution"
 
 
+def shades(page):
+    """A colour table that only draws one channel in shades of a colour.
+
+    The numbers in the file are the channel's own, as in a grey TIFF. Any
+    other table may number the colours of a finished picture.
+    """
+    table = page.tags.valueof("ColorMap")
+    if table is None or page.samplesperpixel != 1:
+        return False
+    table = np.asarray(table, dtype=np.int64).reshape(3, -1)
+    return bool((np.diff(table, axis=1) >= 0).all() and (table[:, 0] == 0).all() and table[:, -1].any())
+
+
 def attr(element, name):
     return element.get(name) if element is not None else None
 
@@ -239,7 +252,8 @@ def tiff(path, stack):
         if pixel[2] is None and ij.get("spacing") is not None:
             pixel[2] = spacing(ij["spacing"], ij.get("unit", "µm"))
         rgb = sizes.get("S", 1) in (3, 4)
-        display = (rgb and page.bitspersample <= 8) or int(page.compression) in (6, 7, 33007, 34892) or int(page.photometric) == 3
+        colours = int(page.photometric) == 3 and not shades(page)
+        display = (rgb and page.bitspersample <= 8) or int(page.compression) in (6, 7, 33007, 34892) or colours
         # Use memory mapping for contiguous TIFFs. Compressed tiles or
         # strips stay with tifffile's windowed Zarr interface.
         opened = {}

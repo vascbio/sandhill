@@ -639,9 +639,10 @@ pub(super) fn read_inputs(record: &Path, project: &Path) -> Result<()> {
     let mut single = Vec::new();
     for field in fields {
         let (stem, channel) = &stems[&field.id];
-        if channel.is_some() && !field.display_only && field.channels.len() == 1 {
+        if channel.is_some() && field.channels.len() == 1 {
+            let series = field.planes[0].series;
             groups
-                .entry(format!("{stem}/{}", field.planes[0].series))
+                .entry(format!("{stem}/{series}/{}", field.display_only))
                 .or_default()
                 .push(field);
         } else {
@@ -1175,10 +1176,9 @@ pub(crate) fn save_images(
         .iter()
         .filter(|f| f.exclusion.is_none() && f.role == ImageRole::Sample)
         .collect();
+    let only_display = in_use.iter().all(|f| f.display_only);
     ensure!(
-        in_use.is_empty()
-            || !in_use.iter().all(|f| f.display_only)
-            || state.settings.without_brightness,
+        in_use.is_empty() || !only_display || state.settings.without_brightness,
         "These are pictures saved for display only. Choose the microscope files, or go on without brightness."
     );
     let after = (
@@ -1191,6 +1191,8 @@ pub(crate) fn save_images(
         pixels(state),
         state.settings.without_brightness,
     );
+    // Said of other files, before these were read.
+    state.settings.without_brightness &= only_display;
     let without = state.settings.without_brightness;
     recompute(state, &samples_data(project)?);
     if !(confirmed && before == after) {

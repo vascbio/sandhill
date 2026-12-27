@@ -881,6 +881,14 @@ pub fn only_display(imaging: &GuidedImaging) -> bool {
     !samples.is_empty() && samples.iter().all(|f| f.display_only)
 }
 
+/// All its channels are in one file.
+fn one_file(field: &ImageField) -> bool {
+    field
+        .planes
+        .windows(2)
+        .all(|two| two[0].file == two[1].file)
+}
+
 /// Display pictures with no microscope file beside them.
 pub fn display_only(imaging: &GuidedImaging) -> Option<String> {
     if !only_display(imaging) {
@@ -894,8 +902,13 @@ pub fn display_only(imaging: &GuidedImaging) -> Option<String> {
         .into_iter()
         .collect();
     formats.sort();
+    let merged = if fields.iter().any(|f| f.channels.len() > 1 && one_file(f)) {
+        ", the channels merged"
+    } else {
+        ""
+    };
     Some(format!(
-        "These {} look saved for display (8-bit colour {}, the channels merged), and no microscope file is beside them.",
+        "These {} look saved for display (8-bit colour {}{merged}), and no microscope file is beside them.",
         n(fields.len(), "picture", "pictures"),
         listed(&formats)
     ))
@@ -1679,7 +1692,7 @@ pub fn signed(value: f64, places: usize) -> String {
 }
 
 /// A size a file gives as 0 (or less) is unknown, never 0.
-pub fn known(value: Option<f64>) -> Option<f64> {
+fn known(value: Option<f64>) -> Option<f64> {
     value.filter(|v| *v > 0.0)
 }
 

@@ -1807,6 +1807,64 @@ for field in ['fieldA', 'fieldB']:
     assert!(twice.is_err());
 }
 
+/// 8-bit TIFFs with a colour table (Juanjose, 2026-12-26, Q1848): a table
+/// that only draws one channel in shades of a colour leaves a microscope's
+/// channel, beside a grey one too. Other tables stay pictures for display,
+/// and their channel files join all the same.
+#[tokio::test]
+async fn channel_files_with_a_colour_table_join() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    if !readers(&python) {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let write = r#"
+import sys
+from pathlib import Path
+import numpy as np
+import tifffile
+ramp, none = np.arange(256) * 256, np.zeros(256, int)
+grey, green = np.stack([ramp] * 3), np.stack([none, ramp, none])
+fire = np.stack([ramp, ramp, np.roll(ramp, 128)])
+rng = np.random.default_rng(6)
+def save(folder, name, table):
+    pixels = rng.integers(0, 256, size=(26, 34), dtype=np.uint8)
+    options = {} if table is None else dict(photometric='palette', colormap=table.astype(np.uint16))
+    tifffile.imwrite(Path(sys.argv[1]) / folder / name, pixels, metadata=None, **options)
+for folder, tables in {'shades': (grey, green), 'beside': (None, green), 'fire': (fire, fire)}.items():
+    (Path(sys.argv[1]) / folder).mkdir()
+    for field in ['P01', 'P02']:
+        save(folder, f'{field}f00d0.tif', tables[0])
+        save(folder, f'{field}f00d2.tif', tables[1])
+"#;
+    let made = common::python_command(&python)
+        .args(["-c", write])
+        .arg(&root)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&made.stderr);
+    assert!(made.status.success(), "{said}");
+    let (client, _daemon) = daemon(&root, true).await;
+    for (folder, display) in [("shades", false), ("beside", false), ("fire", true)] {
+        let name = format!("{folder} analysis");
+        let endings = Some(vec!["d0".into(), "d2".into()]);
+        let files = root.join(folder);
+        let (_, analysis) = create_and_read(&client, &root, &name, &files, endings).await;
+        let imaging = analysis.imaging.unwrap();
+        assert_eq!(imaging.fields.len(), 2, "{folder}: {:?}", imaging.aside);
+        assert_eq!(imaging.aside, [], "{folder}");
+        for field in &imaging.fields {
+            let names = field.channels.iter().map(|c| c.name.as_deref());
+            let names: Vec<_> = names.collect();
+            assert_eq!(names, [Some("d0"), Some("d2")], "{folder}");
+            assert_eq!(field.display_only, display, "{folder}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn display_copies_alone_go_on_without_brightness() {
     let Some(python) = common::python() else {

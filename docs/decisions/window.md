@@ -2184,6 +2184,11 @@ Phase 3 screen answers (Juanjose, 2026-12-02, Q532–Q543 and Q548).
   the size comes from; one typed under Type Another… wins for every image.
   An older analysis made with a print resolution is out of date and says
   why, and its numbers stay until its steps are run again.
+- A TIFF with one channel in 8 bits and a colour table that only draws it in
+  shades of one colour, grey included, is a microscope's channel as a grey
+  TIFF is: its numbers are the channel's own. It joins the others by the
+  file names' endings, and brightness can be measured (Q1848). Other colour
+  tables stay pictures for display (question 481), and join too.
 
 ### RT-qPCR
 

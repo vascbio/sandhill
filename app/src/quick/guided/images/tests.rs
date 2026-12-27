@@ -914,6 +914,17 @@ fn display_pictures_alone_ask_for_the_microscope_files_or_go_on() {
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
+    let said = |i: &GuidedImaging| words::display_only(i).unwrap();
+    let merged = "(8-bit colour PNG, the channels merged)";
+    assert!(said(&i).contains(merged), "{}", said(&i));
+    let mut apart = i.clone();
+    for f in &mut apart.fields {
+        for (ix, plane) in f.planes.iter_mut().enumerate() {
+            plane.file = format!("{ix}-{}", plane.file);
+        }
+    }
+    let said = said(&apart);
+    assert!(said.contains("(8-bit colour PNG), and"), "{said}");
     i.settings.without_brightness = true;
     let texts = draw(i.clone(), analysis(&i, true), GuidedStepId::Images);
     assert!(texts.iter().any(|t| t == words::WITHOUT_BRIGHTNESS));
