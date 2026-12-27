@@ -38,6 +38,23 @@ pub fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+/// The numbers a table holds and its empty cells: "18 numbers read, 2
+/// missing", "18 numbers read, none missing".
+pub fn read_and_missing(numbers: usize, missing: usize) -> String {
+    let read = plural(numbers, "number", "numbers");
+    match missing {
+        0 => format!("{read} read, none missing"),
+        n => format!("{read} read, {n} missing"),
+    }
+}
+
+/// The same where every cell was looked at for a date or text.
+pub fn read_as_numbers(numbers: usize, missing: usize) -> String {
+    let and = if missing == 0 { "," } else { ";" };
+    let read = read_and_missing(numbers, missing);
+    format!("{read}{and} none turned into a date or text.")
+}
+
 /// A number as the Guides write it: three significant digits, a real
 /// minus, thousands marked (`24.4`, `−0.7`, `1,250`).
 pub fn num(x: f64) -> String {

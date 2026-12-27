@@ -543,6 +543,16 @@ pub fn open_marks(grid: &Grid) -> usize {
         .count()
 }
 
+/// The empty cells where a row has a place for a number: under each repeat,
+/// and X of two measures (a standard curve's samples have none).
+pub fn missing(grid: &Grid, shape: &Shape) -> usize {
+    let x = (shape.kind == XyKind::Line).then_some(0);
+    let y = shape.series.iter().flat_map(|s| s.cols.iter().copied());
+    let places: Vec<usize> = x.into_iter().chain(y).collect();
+    let empty = |r: usize| places.iter().filter(move |&&c| grid.cells[r][c].is_empty());
+    data_rows(grid).into_iter().map(|r| empty(r).count()).sum()
+}
+
 /// The values the request reads: (row, X if any, series, repeat, Y).
 pub fn values(
     grid: &Grid,

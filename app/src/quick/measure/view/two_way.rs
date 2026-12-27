@@ -231,15 +231,7 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         warnings.push(check(words::waiting_footer(w), true));
     }
     let mut oks = vec![check(
-        format!(
-            "{} read, {} missing.",
-            words::plural(values, "number", "numbers"),
-            if missing == 0 {
-                "none".to_string()
-            } else {
-                missing.to_string()
-            }
-        ),
+        format!("{}.", words::read_and_missing(values, missing)),
         false,
     )];
     oks.push(check(

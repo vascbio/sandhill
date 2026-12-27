@@ -209,7 +209,7 @@ pub(super) fn numbers_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View
 fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let s = facts(d);
     let w = model::event_words(&s.event_name);
-    let (waiting, shape, rows, times, group_sizes, other) = ui.grid.with(|g| {
+    let (waiting, missing, shape, rows, times, group_sizes, other) = ui.grid.with(|g| {
         let shape = model::shape(g, s.picked);
         let rows = model::data_rows(g);
         let times: Vec<f64> = shape
@@ -260,6 +260,7 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         });
         (
             spec::waiting(&d.facts, g),
+            shape.as_ref().map_or((0, 0), |sh| model::missing(g, sh)),
             shape,
             rows.len(),
             times,
@@ -283,15 +284,22 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let mut oks = Vec::new();
     oks.extend(ui.grid.with(|g| left::left_notes(&d.facts, g, a)));
     if !matches!(waiting, Some(Waiting::Missing(..) | Waiting::Marks(_))) {
+        let has = |n: usize, what: &str| {
+            let said = words::plural(n, "has", "have");
+            (n > 0).then(|| format!("{said} no {what}"))
+        };
+        let lacks: Vec<String> = [has(missing.0, "time"), has(missing.1, "group")]
+            .into_iter()
+            .flatten()
+            .collect();
         oks.push(check(
-            format!(
-                "{rows} people, none missing a time{}.",
-                if group_sizes.len() > 1 {
-                    " or a group"
-                } else {
-                    ""
-                }
-            ),
+            if !lacks.is_empty() {
+                format!("{rows} people: {}.", lacks.join(", "))
+            } else if group_sizes.len() > 1 {
+                format!("{rows} people, none missing a time or a group.")
+            } else {
+                format!("{rows} people, none missing a time.")
+            },
             false,
         ));
     }

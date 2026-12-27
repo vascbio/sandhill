@@ -286,6 +286,21 @@ pub fn values(grid: &Grid, s: &SeveralMeasures, measure: &str) -> Vec<(usize, St
         .collect()
 }
 
+/// The empty cells in the measures' columns, and the rows that hold
+/// something but not their group's name: no test sees their numbers.
+pub fn missing(grid: &Grid, s: &SeveralMeasures) -> (usize, usize) {
+    let rows = grid.used_rows();
+    let cols = s.measures.iter().filter_map(|m| grid_col(grid, m));
+    let empty = |c: usize| {
+        rows.iter()
+            .filter(move |&&r| grid.cells[r][c - 1].is_empty())
+    };
+    let cells = cols.filter(|c| *c > 0).map(|c| empty(c).count()).sum();
+    let groups = column(grid, &s.group_column);
+    let unnamed = rows.iter().filter(|&&r| groups[r].trim().is_empty());
+    (cells, unnamed.count())
+}
+
 /// Cells in the measures' columns that aren't numbers and aren't left
 /// out (Q1101).
 pub fn open_marks(grid: &Grid, s: &SeveralMeasures) -> usize {

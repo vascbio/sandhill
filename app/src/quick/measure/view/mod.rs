@@ -1038,20 +1038,7 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                     .count()
             })
             .sum::<usize>();
-        oks.push(check(
-            if missing == 0 {
-                format!(
-                    "{} read, none missing, none turned into a date or text.",
-                    words::plural(numbers, "number", "numbers")
-                )
-            } else {
-                format!(
-                    "{} read, {missing} missing; none turned into a date or text.",
-                    words::plural(numbers, "number", "numbers")
-                )
-            },
-            false,
-        ));
+        oks.push(check(words::read_as_numbers(numbers, missing), false));
         if used.groups.len() >= 2 {
             oks.push(check(
                 format!(

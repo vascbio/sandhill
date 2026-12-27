@@ -637,6 +637,19 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
     None
 }
 
+/// The people without a time, and those with one but no group.
+pub fn missing(grid: &Grid, shape: &Shape) -> (usize, usize) {
+    let rows = || {
+        data_rows(grid)
+            .into_iter()
+            .filter(|&r| !grid.row_left_out(r))
+    };
+    let timed = |r: &usize| !text(grid, shape.time, *r).is_empty();
+    let no_group = |r: &usize| shape.group.is_some_and(|g| text(grid, g, *r).is_empty());
+    let untimed = rows().filter(|r| !timed(r)).count();
+    (untimed, rows().filter(|r| timed(r) && no_group(r)).count())
+}
+
 /// The counts the header and footer say: people, groups and events.
 pub struct Counts {
     pub people: usize,

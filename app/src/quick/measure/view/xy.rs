@@ -383,11 +383,12 @@ pub(super) fn numbers_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View
 
 fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let x = xy(d);
-    let (waiting, values, xs, kind) = ui.grid.with(|g| {
+    let (waiting, values, missing, xs, kind) = ui.grid.with(|g| {
         let shape = model::shape(g, x.picked);
         (
             spec::waiting(&d.facts, g),
             model::values(g, &d.facts).len(),
+            shape.as_ref().map_or(0, |s| model::missing(g, s)),
             shape
                 .as_ref()
                 .map(|s| model::x_values(g, s))
@@ -415,10 +416,7 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         _ => {}
     }
     let mut oks = vec![check(
-        format!(
-            "{} read, none missing.",
-            words::plural(values, "number", "numbers")
-        ),
+        format!("{}.", words::read_and_missing(values, missing)),
         false,
     )];
     let lo = xs.iter().cloned().fold(f64::INFINITY, f64::min);

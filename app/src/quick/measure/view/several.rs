@@ -284,15 +284,24 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     {
         warnings.push(check(words::waiting_footer(w), true));
     }
+    let (missing, unnamed) = model::missing(&grid, s);
+    if unnamed > 0 {
+        warnings.push(check(
+            format!(
+                "{} in the column {}: {} numbers are compared with nothing until you type one.",
+                words::plural(unnamed, "row has no name", "rows have no name"),
+                s.group_column,
+                if unnamed == 1 { "its" } else { "their" }
+            ),
+            true,
+        ));
+    }
     oks.extend(left::left_notes(facts, &grid, a));
     let (numbers, _) = counts(&grid, s);
     let m = s.measures.len();
     oks.push(check(
         if open.is_empty() {
-            format!(
-                "{} read, none missing, none turned into a date or text.",
-                words::plural(numbers, "number", "numbers")
-            )
+            words::read_as_numbers(numbers, missing)
         } else {
             format!("The other {numbers} read as numbers.")
         },
@@ -305,13 +314,13 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         false,
     ));
     let gs = groups(&grid, s);
-    let per: Vec<usize> = gs
+    let per: Vec<usize> = s
+        .measures
         .iter()
-        .map(|g| {
-            model::values(&grid, s, &s.measures[0])
-                .iter()
-                .filter(|(_, vg, _)| vg == g)
-                .count()
+        .flat_map(|m| {
+            let values = model::values(&grid, s, m);
+            let of = |g: &String| values.iter().filter(|(_, vg, _)| vg == g).count();
+            gs.iter().map(of).collect::<Vec<_>>()
         })
         .collect();
     if let Some(&n) = per.first()

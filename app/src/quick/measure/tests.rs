@@ -1637,6 +1637,113 @@ fn two_things_varied_count_their_empty_cells() {
     }
 }
 
+/// So do the pages of X and Y, of several measures and of time to an event:
+/// none is said to be missing where a cell is empty.
+#[test]
+fn the_other_tables_count_their_empty_cells_too() {
+    use super::made_up as m;
+    let read = "none missing, none turned into a date or text.";
+    let whole = "Every group has 4 values in each measure, one in each experiment.";
+    for (table, cells, typed, wants) in [
+        (
+            m::DOCETAXEL,
+            "",
+            "",
+            &["48 numbers read, none missing."][..],
+        ),
+        (
+            m::DOCETAXEL,
+            "\t53.5\t",
+            "\t\t",
+            &["47 numbers read, 1 missing."],
+        ),
+        (
+            m::DOCETAXEL,
+            "\t53.5\t",
+            "\tn.d.\t",
+            &["47 numbers read, none missing."],
+        ),
+        // A dose with nothing measured yet.
+        (
+            m::ENZA_DOSE,
+            "\t26.2\t27.8\t29.5",
+            "\t\t\t",
+            &["24 numbers read, 3 missing."],
+        ),
+        // Two measures of the same people: one with neither yet.
+        (
+            m::HBA1C,
+            "\t5.2\t5.5",
+            "\t\t",
+            &["23 numbers read, 2 missing."],
+        ),
+        // A standard curve's samples have no X, and miss nothing.
+        (m::IL6_ELISA, "", "", &["34 numbers read, none missing."]),
+        (
+            m::IL6_ELISA,
+            "\t1.215",
+            "\t",
+            &["33 numbers read, 1 missing."],
+        ),
+        (m::CYTOKINES, "", "", &["36 numbers read, ", read, whole]),
+        (
+            m::CYTOKINES,
+            "\t19.4\t",
+            "\t\t",
+            &["35 numbers read, 1 missing; none turned into a date or text."],
+        ),
+        (
+            m::CYTOKINES,
+            "Exp 2\tVehicle\t",
+            "Exp 2\t\t",
+            &[
+                "36 numbers read, ",
+                read,
+                "1 row has no name in the column Group: its numbers are compared with nothing until you type one.",
+            ],
+        ),
+        (
+            m::REMISSION,
+            "",
+            "",
+            &["42 people, none missing a time or a group."],
+        ),
+        (
+            m::REMISSION,
+            "Patient 2\t1\t",
+            "Patient 2\t\t",
+            &["42 people: 1 has no time."],
+        ),
+        (
+            &m::REMISSION
+                .replace("Patient 2\t1\t", "Patient 2\t\t")
+                .replace("\t3\t1\tPlacebo", "\t3\t1\t"),
+            "Patient 1\t6\t1\t6-MP",
+            "Patient 1\t6\t1\t",
+            &["42 people: 1 has no time, 2 have no group."],
+        ),
+    ] {
+        assert!(table.contains(cells), "{cells}");
+        let (mut grid, mut f) = pasted(&table.replacen(cells, typed, 1));
+        if table == m::HBA1C {
+            f.xy = Some(super::xy::picked());
+            spec::follow(&mut f, &Grid::new(3, 5), &grid);
+        }
+        grid.pasted = false;
+        let shown = texts(Drawn::new(data(f), grid));
+        let said = shown.join("\n");
+        for want in wants {
+            assert!(
+                said.contains(want),
+                "{cells:?} as {typed:?}: {want}\n{said}"
+            );
+        }
+        assert_eq!(said.contains(whole), wants.contains(&whole), "{said}");
+        let none = wants.iter().any(|w| w.contains("none missing"));
+        assert_eq!(said.contains("none missing"), none, "{said}");
+    }
+}
+
 /// What the comparison waits for is said beside the table too, not only at
 /// the bottom, and says how many values a place needs.
 #[test]
