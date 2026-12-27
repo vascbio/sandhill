@@ -1887,7 +1887,7 @@ sandhill_xy <- local({
       v <- vapply(fits, function(f) f$p[[k]], numeric(1))
       p[[k]] <- mean(v)
     }
-    list(fits = fits, params = rows, curve = p, n = length(fits))
+    list(fits = fits, params = rows, curve = p, n = length(fits), experiments = if (identical(xy$repeat_is, "wells")) 1L else length(unique(u$rep)))
   }
 
   # Two curves or more: each against the first, from the experiments
@@ -2184,7 +2184,10 @@ sandhill_xy <- local({
       "%s flat at both ends inside your doses, so %s top and bottom are measured, not guessed.",
       if (length(flat) == 1L && length(per) > 1L) paste0(flat, "'s curve is") else if (length(flat) == 1L) "The curve is" else
         paste(paste(flat, collapse = " and "), "are"), if (length(flat) == 1L) "its" else "their")))
+    # The curves, and the experiments behind them: one curve may be fitted
+    # to several experiments' values at once.
     n_each <- max(vapply(per, function(p) p$n, integer(1)))
+    experiments <- max(vapply(per, function(p) p$experiments, integer(1)))
     each_word <- if (identical(xy$repeat_is, "wells")) "wells of one experiment" else "experiments"
     if (identical(xy$combine %||% "each", "each") && !identical(xy$repeat_is, "wells") && n_each > 1L) {
       checks <- rbind(checks, check("unit", "ok", sprintf(
@@ -2218,13 +2221,13 @@ sandhill_xy <- local({
       nm <- names(per)[1L]
       ic <- pv(nm, "ic50"); tp <- pv(nm, "top"); bt <- pv(nm, "bottom")
       sprintf("Half of %s's effect is reached at %s%s (95%% interval %s to %s, %s): the IC50. %s %s from %s%s to %s%s.",
-        lower_first(x_name), sig2(ic$estimate), xu, sig2(ic$low), sig2(ic$high), plural(per[[nm]]$n, "experiment", "experiments"),
+        lower_first(x_name), sig2(ic$estimate), xu, sig2(ic$low), sig2(ic$high), plural(per[[nm]]$experiments, "experiment", "experiments"),
         y_name, if (tp$estimate > bt$estimate) "falls" else "rises", sig2(tp$estimate), unit_after(y_unit), sig2(bt$estimate), unit_after(y_unit))
     } else if (model %in% c("decay", "rise")) {
       nm <- names(per)[1L]
       hl <- pv(nm, "half_life"); fl <- pv(nm, if (model == "decay") "bottom" else "top")
       sprintf("%s %s every %s%s (95%% interval %s to %s, %s), %s %s of %s.", y_name, if (model == "decay") "halves" else
-        "goes halfway to its plateau", sig2(hl$estimate), xu, sig2(hl$low), sig2(hl$high), plural(per[[nm]]$n, "experiment", "experiments"),
+        "goes halfway to its plateau", sig2(hl$estimate), xu, sig2(hl$low), sig2(hl$high), plural(per[[nm]]$experiments, "experiment", "experiments"),
         if (model == "decay") "falling to" else "rising to",
         if (model == "decay") "a floor" else "a plateau", paste0(sig2(fl$estimate), unit_after(y_unit)))
     } else if (model == "saturating") {
@@ -2264,13 +2267,13 @@ sandhill_xy <- local({
       else if (model %in% c("decay", "rise")) sprintf("%d times (%s, %s to %s)", length(xs), lower_first(x_name), num(xs[1L]), num(xs[length(xs)]))
       else sprintf("%d values of %s, %s to %s%s,", length(xs), lower_first(x_name), num(xs[1L]), num(xs[length(xs)]), per_unit(x_unit))
     out$methods <- paste0(y_name, " was measured at ", at, " in ",
-      if (identical(xy$repeat_is, "wells")) "wells of one experiment, averaged at each value" else sprintf("%d independent experiments", n_each),
+      if (identical(xy$repeat_is, "wells")) "wells of one experiment, averaged at each value" else plural(experiments, "independent experiment", "independent experiments"),
       if (length(per) > 1L) sprintf(", for each of %s", paste(names(per), collapse = " and ")) else "", ". ",
       said, " was fitted by least squares (R's nls)",
       if (identical(xy$combine %||% "each", "each") && !identical(xy$repeat_is, "wells") && n_each > 1L)
         paste0(" to each experiment, and each number put together across the experiments as a mean with its 95% interval",
                if (!is.na(logged)) sprintf(" (%s on the log scale)", logged) else "")
-      else " with 95% intervals from the fit", ".",
+      else paste0(if (experiments > n_each) " to every experiment's values at once", " with 95% intervals from the fit"), ".",
       if (!is.null(xy$fix_bottom)) sprintf(" The bottom was fixed at %s.", num(xy$fix_bottom)) else "",
       if (!is.null(xy$fix_top)) sprintf(" The %s was fixed at %s.", if (model == "decay") "start" else "top", num(xy$fix_top)) else "",
       if (nrow(cmp)) sprintf(" IC50s were compared %s, as ratios with 95%% intervals%s.", if (all(cmp$paired)) "inside each experiment (paired t-test on log10 IC50)" else
@@ -2330,7 +2333,7 @@ sandhill_xy <- local({
       ggplot2::geom_text(data = marks, ggplot2::aes(x = x, y = -Inf, label = label), hjust = -0.05, vjust = -0.6,
                          size = (o$text_size %||% 13) * 0.65 / ggplot2::.pt)
     if (log_x) p <- p + ggplot2::scale_x_log10(labels = function(v) format(v, scientific = FALSE, drop0trailing = TRUE, trim = TRUE))
-    n <- max(vapply(per, function(q) q$n, integer(1)))
+    n <- max(vapply(per, function(q) q$experiments, integer(1)))
     cap <- sprintf("Dots: %s at each %s. %s: %s. Dashed: %s.", if (identical(s$xy$repeat_is, "wells")) "every well" else plural(n, "experiment", "experiments"),
                    if (log_x) "dose" else "value", if (length(nms) > 1L) "Lines" else "Line",
                    if (length(nms) > 1L) "each series' curve from its experiments" else "the curve from the experiments",

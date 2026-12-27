@@ -161,6 +161,16 @@ stopifnot(setequal(ra$xy$comparisons$parameter, c("ic50", "top", "bottom", "slop
           abs(ra$xy$comparisons$p_adjusted[1L] - min(1, 4 * ra$xy$comparisons$p[1L])) < 1e-12 ||
             ra$xy$comparisons$p[1L] != min(ra$xy$comparisons$p))
 s$xy$compare <- NULL
+# One curve through every value: still three experiments behind it.
+s$xy$fix_bottom <- NULL; s$xy$combine <- "one"
+whole <- s; s$xy$series <- s$xy$series[1L]; s$figure$format <- "object"
+one <- sandhill_compare$run(s)
+s <- whole
+stopifnot(one$xy$n == 1L, grepl(", 3 experiments): the IC50.", one$sentence, fixed = TRUE),
+          grepl(" in 3 independent experiments. ", one$methods, fixed = TRUE),
+          grepl("(R's nls) to every experiment's values at once with 95% intervals from the fit.", one$methods, fixed = TRUE),
+          startsWith(ggplot2::ggplot_build(sandhill_compare$kept$plot)$plot$labels$caption, "Dots: 3 experiments at each dose."))
+s$xy$combine <- NULL
 # Wells of one experiment: averaged at each dose, one curve, warned.
 s$xy$fix_bottom <- NULL; s$xy$repeat_is <- "wells"
 rw <- sandhill_compare$run(s)
