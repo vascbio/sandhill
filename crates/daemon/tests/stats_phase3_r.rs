@@ -201,6 +201,14 @@ for (i in which(names(ps) != "ic50")) {
   stopifnot(grepl(it, text, fixed = TRUE) == (i %in% rest))
 }
 named(t3, names(number))
+# "Cannot be told" stands for the IC50s alone where p says so.
+stopifnot(lengths(regmatches(text, gregexpr("By this test it cannot be told from PC-3's.", text, fixed = TRUE))) == sum(adj[c(1L, 5L)] >= 0.05), any(adj[c(1L, 5L)] >= 0.05))
+# Nothing compared: every curve's own IC50 by its name, and no other's words.
+s3$xy$compare <- "none"; t0 <- sandhill_compare$run(s3)
+ics <- t0$xy$params[t0$xy$params$parameter == "ic50", ]
+stopifnot(!nrow(t0$xy$comparisons), nrow(ics) == 3L, grepl("the IC50s. They are not compared.", t0$sentence, fixed = TRUE), !grepl("compared", t0$methods))
+for (i in 1:3) stopifnot(grepl(sprintf("%s nM for %s (95%% interval %s to %s", format(signif(ics$estimate[i], 2), nsmall = if (ics$estimate[i] < 10) 1L else 0L), ics$series[i],
+                                       format(signif(ics$low[i], 2), nsmall = if (ics$low[i] < 10) 1L else 0L), ""), t0$sentence, fixed = TRUE))
 # Five: the rest of the IC50s are counted, those that differ named.
 s3$xy$compare <- NULL
 s3$xy$series <- c(s3$xy$series, list(list(name = "LNCaP", columns = 4:6, reps = c("Exp 1", "Exp 2", "Exp 3")), list(name = "C4-2", columns = 7:9, reps = c("Exp 1", "Exp 2", "Exp 3"))))
@@ -302,6 +310,11 @@ stopifnot(abs(said(rl) - mean(apply(y, 2, function(v) coef(lm(v ~ x))[[2L]]))) <
 rg <- line("line_log", "nM")
 stopifnot(abs(said(rg) - mean(apply(y, 2, function(v) coef(lm(v ~ log10(x)))[[2L]]))) < 1e-5,
           grepl(" for each tenfold of Dose (", rg$sentence, fixed = TRUE))
+# Two lines: each one's own slope by its name, and none is compared.
+writeLines(c(paste(c("Dose", rep(c("Exp 1", "Exp 2", "Exp 3"), 2)), collapse = "\t"), apply(cbind(x, y, 2 * y), 1, paste, collapse = "\t")), "lines.tsv")
+r2 <- sandhill_compare$run(list(table = "lines.tsv", values_name = "Uptake", xy = list(kind = "curve", x_column = 0L, model = "line", repeat_is = "experiment", x_name = "Dose", x_unit = "nM",
+  series = list(list(name = "LNCaP", columns = 1:3, reps = c("Exp 1", "Exp 2", "Exp 3")), list(name = "PC-3", columns = 4:6, reps = c("Exp 1", "Exp 2", "Exp 3"))))))
+stopifnot(startsWith(r2$sentence, "For each 1 nM of Dose, Uptake changes 1.99 for LNCaP ("), grepl(" and 3.98 for PC-3 (", r2$sentence, fixed = TRUE), endsWith(r2$sentence, "They are not compared."))
 "#;
     r_code(&rscript, dir.path(), code);
 }

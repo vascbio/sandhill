@@ -1516,6 +1516,10 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
         let (fit, misfit) = curves_for(xi, kind);
         let sug = fit.first().map(|(m, _)| *m).or(suggested);
         let sug_on = dr.curve.is_none() || dr.curve == suggested;
+        let theirs = match dr.compare.as_str() {
+            "all" => "all their numbers",
+            _ => "their IC50s",
+        };
         let reasons: Vec<String> = match (kind, xi) {
             (XyKind::Line, _) => vec![
                 "Two measures of the same rows: a straight line says how much one changes with the other.".into(),
@@ -1539,9 +1543,10 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
                 },
                 match (series > 1, repeat) {
                     (false, _) => "One series: its IC50 with its interval from the experiments.".into(),
-                    (true, Some(XyRepeat::Experiment)) => "Every series in each experiment, so their IC50s are compared inside each experiment.".into(),
-                    (true, Some(XyRepeat::Wells)) => "One curve for each series, from one experiment, so their IC50s are compared as a ratio, without a test.".into(),
-                    (true, _) => "The series' experiments are separate, so their IC50s are compared as separate experiments.".into(),
+                    (true, _) if dr.compare == "none" => "Nothing is compared: each series gives its own IC50 with its interval.".into(),
+                    (true, Some(XyRepeat::Experiment)) => format!("Every series in each experiment, so {theirs} are compared inside each experiment."),
+                    (true, Some(XyRepeat::Wells)) => format!("One curve for each series, from one experiment, so {theirs} are compared without a test."),
+                    (true, _) => format!("The series' experiments are separate, so {theirs} are compared as separate experiments."),
                 },
             ],
             (_, XIs::Time) => vec![

@@ -2771,7 +2771,7 @@ fn every_curve_and_every_number_compared_is_named() {
         (
             &*three,
             "three",
-            "DU145 needs 13 times PC-3’s docetaxel for half its effect (95% interval 6.4 to 25, 3 experiments, p = 0.008 after Holm’s): IC50 36 nM against 2.9 nM. 22Rv1 needs 1.5 times PC-3’s (95% interval 0.77 to 3.0, 3 experiments, p = 0.12 after Holm’s): IC50 4.4 nM.",
+            "DU145 needs 13 times PC-3’s docetaxel for half its effect (95% interval 6.4 to 25, 3 experiments, p = 0.008 after Holm’s): IC50 36 nM against 2.9 nM. 22Rv1 needs 1.5 times PC-3’s (95% interval 0.77 to 3.0, 3 experiments, p = 0.12 after Holm’s): IC50 4.4 nM. By this test it cannot be told from PC-3’s.",
             "IC50s compared inside each experiment (a paired test on their logarithms),",
             [
                 "for each of PC-3, DU145 and 22Rv1. ",
@@ -2781,7 +2781,7 @@ fn every_curve_and_every_number_compared_is_named() {
         (
             m::DOCETAXEL,
             "every",
-            "DU145 needs 13 times PC-3’s docetaxel for half its effect (95% interval 6.4 to 25, 3 experiments, p = 0.02 after Holm’s): IC50 36 nM against 2.9 nM. Of DU145’s top, bottom and slope, none differs from PC-3’s after Holm’s.",
+            "DU145 needs 13 times PC-3’s docetaxel for half its effect (95% interval 6.4 to 25, 3 experiments, p = 0.02 after Holm’s): IC50 36 nM against 2.9 nM. Of DU145’s top, bottom and slope, none can be told from PC-3’s after Holm’s.",
             "IC50s, tops, bottoms and slopes compared inside each experiment (a paired test, the IC50s on their logarithms),",
             [
                 "for each of PC-3 and DU145. ",
@@ -2804,6 +2804,16 @@ fn every_curve_and_every_number_compared_is_named() {
             assert!(shown.iter().any(|t| t.contains(want)), "{want}: {shown:?}");
         }
     }
+    // Nothing compared: each curve's own IC50, and no word of a comparison.
+    let named = ("Viability", "% of untreated");
+    let mut s = xy_answered(&three, m::curves_reply("none"), named);
+    let outcome = s.outcome.as_mut().unwrap();
+    outcome.spec.xy.as_mut().unwrap().compare = Some("none".into());
+    let shown = texts(s);
+    let own = "Half of docetaxel’s effect is reached at 2.9 nM for PC-3 (95% interval 1.7 to 4.9, 3 experiments), 36 nM for DU145 (95% interval 23 to 58) and 4.4 nM for 22Rv1 (95% interval 2.4 to 8.0): the IC50s. They are not compared.";
+    has(&shown, &format!("{own} {guess}"));
+    let compared = |t: &&String| t.contains("compared") && !t.starts_with("Half of");
+    assert_eq!(shown.iter().find(compared), None);
 }
 
 /// Several comparisons of curves: each named in its row, its p as tested
@@ -3002,6 +3012,27 @@ fn change_offers_the_curves_that_fit_and_says_why_others_do_not() {
         survival: None,
         counts: None,
     });
+    // The reasons follow what is compared.
+    for (compare, why) in [
+        (
+            "ic50",
+            "• Every series in each experiment, so their IC50s are compared inside each experiment.",
+        ),
+        (
+            "all",
+            "• Every series in each experiment, so all their numbers are compared inside each experiment.",
+        ),
+        (
+            "none",
+            "• Nothing is compared: each series gives its own IC50 with its interval.",
+        ),
+    ] {
+        let mut s = s.clone();
+        if let Panel::Choose(d) = &mut s.panel {
+            d.xy.as_mut().unwrap().compare = compare.into();
+        }
+        has(&texts(s), why);
+    }
     let texts = texts(s);
     for want in [
         "Fit a curve: the curve",

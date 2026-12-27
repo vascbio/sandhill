@@ -2530,7 +2530,10 @@ test chosen from the design, a figure with its marks).
   four curves it gives the first and counts and names those of the rest
   that differ. With Every number it then names which other numbers differ
   after Holm's. The Methods and the notes name every number that was
-  compared, and none that was fixed (Juanjose, 2026-12-27, "Do it").
+  compared, and none that was fixed (Juanjose, 2026-12-27, "Do it"). A
+  curve whose p is 0.05 or more is said not to be told from the first by
+  this test, as for groups. Where nothing is compared (Nothing in Change…,
+  or straight lines) each curve's own number is given by its name.
 - Phase 3's screens, X and Y (Juanjose, 2026-12-09, Q1173–Q1180, as drawn
   in `docs/design/ui/stats-graphs/p3-*.png`): a curve whose end is not
   reached is fitted anyway, with a warning saying how wide the guess is

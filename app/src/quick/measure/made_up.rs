@@ -275,8 +275,9 @@ pub fn docetaxel_reply() -> QuickResult {
     engine_reply(include_str!("made_up_replies/p3-docetaxel.json"))
 }
 
-/// The same, with a third cell line (`three`), or with every number of the
-/// two curves compared (`every`).
+/// The same, with a third cell line (`three`), that one with nothing
+/// compared (`none`), or with every number of the two curves compared
+/// (`every`).
 pub fn curves_reply(which: &str) -> QuickResult {
     let replies = include_str!("made_up_replies/p3-lines.json");
     let replies: serde_json::Value = serde_json::from_str(replies).expect("made-up replies");
