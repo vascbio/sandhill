@@ -207,9 +207,64 @@ fn two_way_spec(table: &str) -> CompareSpec {
     }
 }
 
+/// `brackets_wrong(plot, width, height, places)`: what is wrong with how a
+/// figure's brackets stand, by where each part is drawn, in points; with
+/// `places`, each place along the x axis has the same brackets.
+const BRACKETS_WRONG: &str = r#"
+brackets_wrong <- function(plot, width, height, places) {
+  grDevices::pdf(NULL, width, height)
+  on.exit(grDevices::dev.off())
+  built <- ggplot2::ggplot_build(plot)
+  parts <- ggplot2::ggplot_gtable(built)
+  free <- function(sizes, all, axis) {
+    panel <- grid::unitType(sizes) == "null"
+    (all * 72 - sum(grid::convertUnit(sizes[!panel], "points", axis, "dimension", valueOnly = TRUE))) / sum(panel)
+  }
+  wide <- free(parts$widths, width, "x")
+  high <- free(parts$heights, height, "y")
+  kinds <- vapply(plot$layers, function(l) class(l$geom)[1L], "")
+  lines <- built$data[kinds == "GeomSegment"]
+  said <- character()
+  add <- function(wrong, what) if (any(wrong)) said <<- unique(c(said, what))
+  for (panel in unique(lines[[1L]]$PANEL)) {
+    ranges <- built$layout$panel_params[[as.integer(panel)]]
+    x <- function(v) (v - ranges$x.range[1L]) / diff(ranges$x.range) * wide
+    y <- function(v) (v - ranges$y.range[1L]) / diff(ranges$y.range) * high
+    own <- function(layer) layer[layer$PANEL == panel, , drop = FALSE]
+    # Each p's words, in the box they fill (vjust -0.4).
+    w <- own(built$data[[which(kinds == "GeomText")]])
+    grobs <- lapply(seq_len(nrow(w)), function(i) grid::textGrob(w$label[i], gp = grid::gpar(fontsize = w$size[i] * ggplot2::.pt)))
+    half <- vapply(grobs, function(g) grid::convertWidth(grid::grobWidth(g), "points", TRUE), 1) / 2
+    tall <- vapply(grobs, function(g) grid::convertHeight(grid::grobHeight(g), "points", TRUE), 1)
+    left <- x(w$x) - half; right <- x(w$x) + half
+    low <- y(w$y) + 0.4 * tall; top <- y(w$y) + 1.4 * tall
+    add(left < 0 | right > wide | top > high, "a p is cut off")
+    for (i in seq_len(nrow(w))[-1L]) for (j in seq_len(i - 1L))
+      add(left[i] < right[j] && right[i] > left[j] && low[i] < top[j] && top[i] > low[j], "a p over another p")
+    for (part in lapply(lines, own)) for (i in seq_len(nrow(part))) {
+      across <- x(c(part$x[i], part$xend[i])); up <- range(y(c(part$y[i], part$yend[i])))
+      add(across[1L] < right & across[2L] > left & up[1L] < top & up[2L] > low, "a line through a p")
+    }
+    b <- own(lines[[1L]])
+    heights <- sort(unique(round(b$y, 6)))
+    add(length(heights) > 2L && diff(range(diff(heights))) > 1e-4, "uneven steps")
+    for (i in seq_len(nrow(b))) for (j in seq_len(nrow(b))) if (i != j && b$x[i] < b$xend[j] && b$xend[i] > b$x[j]) {
+      add(abs(b$y[i] - b$y[j]) < 1e-6, "one bracket on another")
+      add(b$y[i] > b$y[j] && b$xend[i] - b$x[i] < b$xend[j] - b$x[j] - 1e-6, "a shorter bracket over a longer one")
+    }
+    by_place <- split(round(b$y, 6), floor((b$x + b$xend) / 2 + 0.5))
+    add(places && length(unique(lapply(unname(by_place), sort))) > 1L, "places unalike")
+    dots <- unlist(lapply(built$data[kinds %in% c("GeomPoint", "GeomErrorbar")], function(d) { d <- own(d); c(d$y, d$ymax) }))
+    add(max(dots) >= min(own(lines[[2L]])$yend), "a line through a dot")
+  }
+  said
+}
+"#;
+
 /// The drawing's two things varied through the request the app sends:
 /// the interplay, Dunnett's inside each cell line, Holm's across them, a
 /// figure, and the script outside Sandhill writing the same comparisons.
+/// Every pair's brackets stand in even steps, clear of the words and dots.
 #[test]
 fn two_things_varied_runs_as_a_request_and_as_its_script() {
     let Some(rscript) = rscript() else { return };
@@ -224,6 +279,28 @@ fn two_things_varied_runs_as_a_request_and_as_its_script() {
          PC-3\t197.7\t265.6\t164.7\t182.9\t270.2\t144.7\t166.7\t248.6\t147.4\n",
     )
     .unwrap();
+    std::fs::write(
+        folder.join("tables/psa.tsv"),
+        "\tVehicle\tR1881\tR1881 + Enza\tEnza\nExp 1\t5.2\t39.0\t12.4\t4.9\n\
+         Exp 2\t2.3\t17.8\t5.9\t2.6\nExp 3\t3.3\t30.3\t9.0\t3.1\nExp 4\t3.1\t22.9\t10.0\t3.6\n",
+    )
+    .unwrap();
+    // One well far above the experiments' means.
+    std::fs::write(
+        folder.join("tables/wells.tsv"),
+        "\tVehicle\tR1881\tR1881 + Enza\tEnza\nExp 1\t4.2\t9.0\t6.4\t4.9\nExp 1\t5.1\t8.1\t7.7\t3.7\n\
+         Exp 2\t3.3\t7.8\t80\t2.6\nExp 2\t2.7\t8.8\t5.2\t3.1\nExp 3\t3.3\t10.3\t6.0\t3.1\nExp 3\t4.0\t9.1\t7.1\t4.4\n",
+    )
+    .unwrap();
+    std::fs::write(
+        folder.join("tables/measures.tsv"),
+        "Experiment\tGroup\tIL-6\tTNF\tIL-10\nExp 1\tVehicle\t27.6\t5.2\t5.2\nExp 1\tR1881\t2189.7\t389.5\t6.1\n\
+         Exp 1\tR1881 + Enza\t25.2\t148.4\t4.8\nExp 2\tVehicle\t16.6\t19.4\t3.5\nExp 2\tR1881\t3137.8\t1282.2\t4.4\n\
+         Exp 2\tR1881 + Enza\t28\t251.1\t3.9\nExp 3\tVehicle\t36.4\t23.3\t5.2\nExp 3\tR1881\t4188.6\t781.2\t4.9\n\
+         Exp 3\tR1881 + Enza\t45.7\t677.1\t6.3\n",
+    )
+    .unwrap();
+    std::fs::write(folder.join("brackets.R"), BRACKETS_WRONG).unwrap();
     let spec = two_way_spec("tables/viable-cells.tsv");
     std::fs::write(folder.join("quick.R"), sandhill_daemon::quick::run::SCRIPT).unwrap();
     let request = QuickRequest::CompareGroups {
@@ -255,22 +332,35 @@ axis <- ggplot2::ggplot_build(sandhill_compare$kept$plot)$layout$panel_params[[1
 # ggplot2 before 3.5.0 keeps it as `trans`.
 transform <- if (is.null(axis$scale$get_transformation)) axis$scale$trans else axis$scale$get_transformation()
 stopifnot(identical(transform$name, "log-2"))
-# The highest p stands whole under the axis's top, with small and large words.
-for (size in c(6, 13, 20)) {
-  r <- requests[[2L]]
-  r$spec$options$text_size <- size
-  sandhill_quick(r)
-  grDevices::pdf(NULL, r$spec$figure$width, r$spec$figure$height)
-  built <- ggplot2::ggplot_build(sandhill_compare$kept$plot)
-  heights <- ggplot2::ggplot_gtable(built)$heights
-  axis <- r$spec$figure$height - sum(grid::convertHeight(heights[grid::unitType(heights) != "null"], "inches", TRUE))
-  words <- Filter(function(layer) "label" %in% names(layer), built$data)[[1L]]
-  tall <- grid::convertHeight(grid::grobHeight(grid::textGrob("p = 0.01", gp = grid::gpar(fontsize = words$size[1L] * ggplot2::.pt))), "inches", TRUE)
-  range <- built$layout$panel_params[[1L]]$y.range
-  top <- (max(words$y) - range[1L]) / diff(range) * axis + 1.4 * tall
-  grDevices::dev.off()
-  if (top > axis) stop(sprintf("with words of %g points the highest p is cut off: %.2f of %.2f inches", size, top, axis))
+# Every pair's brackets, with small and large words: the figure of two things
+# varied (alike in each cell line), of one, its wells, and of three measures.
+source("brackets.R")
+drawn <- function(what, spec, size, marks = "p") {
+  spec$options <- list(text_size = size, marks = marks)
+  spec$figure$format <- "object"
+  spec$output <- NULL
+  if (!isTRUE(sandhill_compare$run(spec)$can_test)) stop(what, " could not be compared")
+  said <- brackets_wrong(sandhill_compare$kept$plot, spec$figure$width, spec$figure$height, !is.null(spec$rows))
+  if (length(said)) stop(sprintf("%s, words of %g points: %s", what, size, paste(said, collapse = "; ")))
 }
+two <- requests[[2L]]$spec
+two$compare <- "every pair"
+groups <- c("Vehicle", "R1881", "R1881 + Enza", "Enza")
+one <- list(table = "tables/psa.tsv", row_names = TRUE, groups = as.list(groups), one_row_is = "experiment",
+            compare = "every pair", compare_as = "ratios", figure = list(width = 5, height = 4))
+wells <- one
+wells$table <- "tables/wells.tsv"
+wells$one_row_is <- "well"
+many <- list(table = "tables/measures.tsv", one_row_is = "experiment", block_column = "Experiment", group_column = "Group",
+             measures = list("IL-6", "TNF", "IL-10"), groups = as.list(groups[1:3]), compare = "every pair",
+             compare_as = "ratios", figure = list(width = 7.2, height = 4))
+for (size in c(6, 13, 20)) {
+  drawn("two things varied", two, size)
+  drawn("one thing varied", one, size)
+  drawn("wells of experiments", wells, size)
+  drawn("three measures", many, size)
+}
+drawn("two things varied, in stars", two, 13, "stars")
 writeLines(as.character(jsonlite::toJSON(out, auto_unbox = TRUE, null = "null", na = "null", digits = NA)), "replies.json")
 "#,
     )
