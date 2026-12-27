@@ -1062,6 +1062,28 @@ sandhill_compare <- local({
   middle_words <- function(m) if (m$line == "median") c("the median", "the quartiles") else
     c("the mean", switch(m$bar, sd = "the SD", sem = "the SEM", "its 95% interval"))
 
+  # A caption's words, wrapped to the figure's width, so none runs past its
+  # edges; `width`: the figure's own, in inches.
+  caption_lines <- function(caption, s, width) {
+    per_line <- floor((s$figure$width %||% width) * 72 / ((s$options$text_size %||% 13) * 0.75 * 0.55))
+    strwrap(caption, width = max(per_line, 30L))
+  }
+
+  # The brackets' distance from each other, and the room for the words over
+  # the highest, on an axis that spans `span` without them. The words are
+  # as tall in every figure, so in a low one, or at a large size, they take
+  # more of its axis. `caption`: its lines; `around`: the other lines of
+  # words over and under the axis.
+  bracket_steps <- function(span, levels, least, s, caption, around) {
+    o <- s$options %||% list()
+    size <- o$text_size %||% 13
+    lines <- around + 0.9 * (if (isFALSE(o$caption)) 0 else caption) + (if (is.null(o$title)) 0 else 1.7)
+    axis <- max((s$figure$height %||% 4) * 72 - size * lines, 3 * size)
+    label <- min(0.95 * size / axis, 0.7 / (levels + 1))
+    tall <- label * span / (1 - label * (levels + 1))
+    list(step = max(least * span, tall, 1e-9), room = max(0.75 * least * span, tall))
+  }
+
   # The figure: every value, the line and the bar the options say, one
   # bracket for each comparison with its p (or stars), the project's
   # colours, plain text (no bold, 2026-12-07). The groups' order and names
@@ -1130,8 +1152,6 @@ sandhill_compare <- local({
       if (nrow(cmp) && marks != "none") {
         top <- tr(max(c(u$value, stat$high)))
         bottom <- tr(min(c(u$value, stat$low)))
-        # Panels side by side are shorter: their brackets further apart.
-        step <- max((if (several) 0.2 else 0.12) * (top - bottom), 1e-9)
         lab <- if (marks == "stars") vapply(cmp[[p_mark]], stars, "") else vapply(cmp[[p_mark]], pword, "")
         ends <- cbind(match(cmp$against, groups), match(cmp$group, groups))
         br <- data.frame(x = pmin(ends[, 1L], ends[, 2L]) + 0.04, xend = pmax(ends[, 1L], ends[, 2L]) - 0.04, label = lab)
@@ -1143,10 +1163,12 @@ sandhill_compare <- local({
           taken <- level[seq_len(i - 1L)][br$x[seq_len(i - 1L)] < br$xend[i] & br$xend[seq_len(i - 1L)] > br$x[i]]
           level[i] <- if (length(taken)) max(taken) + 1L else 1L
         }
-        br$y <- back(top + step * level)
-        br$tick <- back(top + step * level - step * 0.2)
-        # Room above the highest words.
-        blank <- data.frame(x = 1, y = back(top + step * (max(level) + 0.75)))
+        # Panels side by side are shorter: their brackets further apart.
+        up <- bracket_steps(top - bottom, max(level), if (several) 0.2 else 0.12, s,
+                            length(caption_lines(strrep("nine words ", 16L), s, 5)), if (several) 4.2 else 2.7)
+        br$y <- back(top + up$step * level)
+        br$tick <- back(top + up$step * level - up$step * 0.2)
+        blank <- data.frame(x = 1, y = back(top + up$step * max(level) + up$room))
       }
       tag <- function(d) {
         if (several && !is.null(d) && nrow(d)) d$measure <- factor(mm, levels = measures)
@@ -1211,9 +1233,7 @@ sandhill_compare <- local({
                        if (several && marks != "none") sprintf(" p: adjusted across the %d measures with %s.", length(measures),
                                                                across_words(length(measures))) else "",
                        if (hidden > 0L && marks != "none") " Marked: the comparisons below p = 0.05." else "")
-    # Wrapped to the figure's width, so no word runs past its edges.
-    per_line <- floor((s$figure$width %||% 5) * 72 / ((o$text_size %||% 13) * 0.75 * 0.55))
-    caption <- paste(strwrap(caption, width = max(per_line, 30L)), collapse = "\n")
+    caption <- paste(caption_lines(caption, s, 5), collapse = "\n")
     p <- p + ggplot2::scale_x_continuous(breaks = seq_along(groups), labels = shown, expand = ggplot2::expansion(add = 0.5)) +
       ggplot2::labs(x = NULL, y = o$axis_name %||% paste0(s$values_name %||% "Value", if (nzchar(s$unit %||% "")) paste0(" (", s$unit, ")") else ""),
                     title = o$title, caption = if (isFALSE(o$caption)) NULL else caption) +
@@ -1436,11 +1456,19 @@ sandhill_compare <- local({
     cmp <- res$comparisons
     marks <- o$marks %||% "p"
     p_mark <- if (!is.null(cmp$p_across)) "p_across" else "p_adjusted"
+    marked <- nrow(cmp) > 0L && marks != "none" && all(nzchar(cmp$row))
+    words <- two_way_words(s)
+    said <- middle_words(m)
+    each <- switch(s$repeat_is %||% "sample", experiment = "experiment", subject = "subject", "value")
+    caption <- sprintf("Dots: every %s%s. Line: %s. Bar: %s.%s", each,
+                       if (each != "value" && !isFALSE(o$join)) ", joined" else "", said[1L], said[2L],
+                       if (marked) sprintf(" p: inside each %s, then Holm's across the %s.", words$row, words$rows) else "")
+    caption <- caption_lines(caption, s, 6)
     br <- NULL
-    if (nrow(cmp) && marks != "none" && all(nzchar(cmp$row))) {
+    if (marked) {
       top_all <- tr(max(c(used$value, stat$high)))
       bottom <- tr(min(c(used$value, stat$low)))
-      step <- max(0.12 * (top_all - bottom), 1e-9)
+      up <- bracket_steps(top_all - bottom, max(table(cmp$row)), 0.12, s, length(caption), 4.7)
       br <- do.call(rbind, lapply(rows, function(r) {
         c_r <- cmp[cmp$row == r, , drop = FALSE]
         if (!nrow(c_r)) return(NULL)
@@ -1449,8 +1477,10 @@ sandhill_compare <- local({
                         label = if (marks == "stars") vapply(c_r[[p_mark]], stars, "") else vapply(c_r[[p_mark]], pword, ""))
         b[c("x", "xend")] <- t(apply(b[c("x", "xend")], 1L, sort))
         b <- b[order(b$xend - b$x), , drop = FALSE]
-        b$y <- back(top + step * seq_len(nrow(b)))
-        b$tick <- back(top + step * seq_len(nrow(b)) - step * 0.2)
+        level <- top + up$step * seq_len(nrow(b))
+        b$y <- back(level)
+        b$tick <- back(level - up$step * 0.2)
+        b$room <- back(level + up$room)
         b
       }))
     }
@@ -1466,23 +1496,16 @@ sandhill_compare <- local({
                           size = switch(o$dot_size %||% "medium", small = 1.8, large = 3.6, 2.6), stroke = 0.4) +
       ggplot2::scale_fill_manual(values = colours, breaks = groups, labels = unname(shown_names(o, groups)), name = NULL)
     if (!is.null(br) && nrow(br)) {
-      p <- p + ggplot2::geom_segment(data = br, ggplot2::aes(x = x, xend = xend, y = y, yend = y), linewidth = 0.3) +
+      p <- p + ggplot2::geom_blank(data = br, ggplot2::aes(x = x, y = room)) +
+        ggplot2::geom_segment(data = br, ggplot2::aes(x = x, xend = xend, y = y, yend = y), linewidth = 0.3) +
         ggplot2::geom_segment(data = br, ggplot2::aes(x = x, xend = x, y = y, yend = tick), linewidth = 0.3) +
         ggplot2::geom_segment(data = br, ggplot2::aes(x = xend, xend = xend, y = y, yend = tick), linewidth = 0.3) +
         ggplot2::geom_text(data = br, ggplot2::aes(x = (x + xend) / 2, y = y, label = label), vjust = -0.4,
                            size = (o$text_size %||% 13) * 0.8 / ggplot2::.pt)
     }
-    words <- two_way_words(s)
-    said <- middle_words(m)
-    each <- switch(s$repeat_is %||% "sample", experiment = "experiment", subject = "subject", "value")
-    caption <- sprintf("Dots: every %s%s. Line: %s. Bar: %s.%s", each,
-                       if (each != "value" && !isFALSE(o$join)) ", joined" else "", said[1L], said[2L],
-                       if (!is.null(br) && nrow(br)) sprintf(" p: inside each %s, then Holm's across the %s.", words$row, words$rows) else "")
-    per_line <- floor((s$figure$width %||% 6) * 72 / ((o$text_size %||% 13) * 0.75 * 0.55))
-    caption <- paste(strwrap(caption, width = max(per_line, 30L)), collapse = "\n")
     p <- p + ggplot2::scale_x_continuous(breaks = seq_along(rows), labels = rows, expand = ggplot2::expansion(add = 0.5)) +
       ggplot2::labs(x = NULL, y = o$axis_name %||% paste0(s$values_name %||% "Value", if (nzchar(s$unit %||% "")) paste0(" (", s$unit, ")") else ""),
-                    title = o$title, caption = if (isFALSE(o$caption)) NULL else caption) +
+                    title = o$title, caption = if (isFALSE(o$caption)) NULL else paste(caption, collapse = "\n")) +
       ggplot2::theme_classic(base_size = o$text_size %||% 13) +
       ggplot2::theme(text = ggplot2::element_text(face = "plain"), plot.title = ggplot2::element_text(face = "plain"),
                      plot.caption = ggplot2::element_text(hjust = 0.5, size = ggplot2::rel(0.75)), legend.position = "top")

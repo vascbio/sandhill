@@ -255,6 +255,22 @@ axis <- ggplot2::ggplot_build(sandhill_compare$kept$plot)$layout$panel_params[[1
 # ggplot2 before 3.5.0 keeps it as `trans`.
 transform <- if (is.null(axis$scale$get_transformation)) axis$scale$trans else axis$scale$get_transformation()
 stopifnot(identical(transform$name, "log-2"))
+# The highest p stands whole under the axis's top, with small and large words.
+for (size in c(6, 13, 20)) {
+  r <- requests[[2L]]
+  r$spec$options$text_size <- size
+  sandhill_quick(r)
+  grDevices::pdf(NULL, r$spec$figure$width, r$spec$figure$height)
+  built <- ggplot2::ggplot_build(sandhill_compare$kept$plot)
+  heights <- ggplot2::ggplot_gtable(built)$heights
+  axis <- r$spec$figure$height - sum(grid::convertHeight(heights[grid::unitType(heights) != "null"], "inches", TRUE))
+  words <- Filter(function(layer) "label" %in% names(layer), built$data)[[1L]]
+  tall <- grid::convertHeight(grid::grobHeight(grid::textGrob("p = 0.01", gp = grid::gpar(fontsize = words$size[1L] * ggplot2::.pt))), "inches", TRUE)
+  range <- built$layout$panel_params[[1L]]$y.range
+  top <- (max(words$y) - range[1L]) / diff(range) * axis + 1.4 * tall
+  grDevices::dev.off()
+  if (top > axis) stop(sprintf("with words of %g points the highest p is cut off: %.2f of %.2f inches", size, top, axis))
+}
 writeLines(as.character(jsonlite::toJSON(out, auto_unbox = TRUE, null = "null", na = "null", digits = NA)), "replies.json")
 "#,
     )
