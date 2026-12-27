@@ -1694,6 +1694,43 @@ The Linux install times in the reviews are estimates. The archive sizes
 come from the pinned package records and each archive's file inventory.
 The public image and QuPath hand gates remain in section 13.
 
+## What is taken as tissue (2026-12-27)
+
+The approved drawing of Positive areas says the tissue is smoothed by
+10 µm, that holes over 1,000 µm² are not tissue and that a vessel's lumen
+is, and lists the two numbers as proposals for the build to confirm or
+change. The measurement never did either, and nothing said why. It takes
+a pixel as tissue where any channel in use, smoothed by 1 µm, is above
+its background in that field (its 10th percentile plus 3% of the way to
+the 99th). A pixel dark in every channel is left out, whatever the size
+of the dark place, a dark lumen included. The page and the methods now
+say so. Methods written before keep their old words: "tissue estimated
+from nuclei and overall signal, with holes and exclusions removed", also
+where no nuclei channel was chosen.
+
+What that does, on CD31 and DAPI of a public human tissue array
+(S-BIAD2132, one slide, 8 bits), the middle 0.75 mm of 55 cores:
+
+- Where the nuclei lie close, today's tissue is right to its edge.
+- Where they lie apart, it is little more than the nuclei:
+  the dim tissue between them is left out. In the worst core it holds
+  24% of a field that is tissue nearly all over, so the CD31 share comes
+  out almost four times too high.
+- The rule as drawn (taking 10 µm as the Gaussian's σ, holes up to
+  1,000 µm² filled, lumens over that not brought back) finds 90% of that
+  field. It gives 17% more tissue and a CD31 share 14% lower in the
+  median core, and at least half as much tissue again in 10 of the 55.
+  It also moves the tissue's outer edge out by more than 10 µm.
+- Filling the small holes alone, with 1 µm of smoothing, doesn't mend it:
+  5% more tissue in the median core and none in the worst one, because
+  the dark places between its nuclei join up.
+
+These numbers come from a copy of the rule written for the comparison,
+not yet checked against `areas.py`. The calculation stays as it is until
+Juanjose decides (Q1853). Nothing in the app changes the smoothing or
+the whole-field setting; what a person can set is which channels are in
+use, the regions left out and the fields left out.
+
 ## Juanjose's answers on the phase 3 screens (2026-12-02)
 
 Questions 532 to 548, on
