@@ -61,7 +61,7 @@ impl<'a> Values<'a> {
         } else if let Some(s) = &facts.survival {
             people(s.picked, &|shape| survival::row_labels(grid, shape))
         } else if let Some(x) = &facts.xy {
-            xy::shape(grid, x.picked).map_or(Layout::None, Layout::Xy)
+            xy::read(grid, x).map_or(Layout::None, Layout::Xy)
         } else if let Some(s) = &facts.several {
             Layout::Several(s, several::group_column(grid, s))
         } else if facts.two_way.is_some() {
@@ -510,6 +510,17 @@ pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
         facts.unnamed = Some(Vec::new());
     }
     let was = std::mem::take(&mut facts.left_out);
+    // Until 27 December 2026 a row without an X made any table a standard
+    // curve, its row a sample.
+    let standard = |kind: XyKind| kind == XyKind::Standard;
+    if facts.xy.as_ref().is_some_and(|x| {
+        standard(x.kind) && !xy::read(grid, x).is_some_and(|shape| standard(shape.kind))
+    }) {
+        if facts.drawn.is_some() || facts.recorded {
+            facts.outdated = Some(super::words::NO_SAMPLES.into());
+        }
+        spec::follow(facts, &Grid::new(0, 0), grid);
+    }
     // A result from before Sandhill kept its request went by these names.
     let used = match &facts.drawn {
         Some(drawn) => Some(drawn.left_out.clone()),
@@ -758,7 +769,7 @@ fn used_others(facts: &MeasureFacts, used: &[LeftOut], read: &Grid, grid: &Grid)
     }
     let x_column = drawn.and_then(|d| Some(d.xy.as_ref()?.x_column));
     if let (true, Some(0), Some(now)) = (facts.typed, x_column, &facts.xy)
-        && !xy::shape(grid, now.picked)?.x_in_names
+        && !xy::read(grid, now)?.x_in_names
     {
         return Some(X_WAS_NUMBERS.to_string());
     }

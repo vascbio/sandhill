@@ -197,7 +197,7 @@ impl Title {
         // X and Y (`p3-xy-table`): a series' name and colour over its first
         // repeat only; none over X or over the repeats of one unnamed series.
         let xy = facts.xy.as_ref().map(|x| {
-            let shape = xy::shape(g, x.picked).filter(|s| s.two_lines && s.series.len() > 1)?;
+            let shape = xy::read(g, x).filter(|s| s.two_lines && s.series.len() > 1)?;
             let mut series = shape.series.iter().enumerate();
             let (ix, series) = series.find(|(_, s)| s.cols.contains(&(col - 1)))?;
             Some((series.name.clone(), series.cols[0] == col - 1, ix))

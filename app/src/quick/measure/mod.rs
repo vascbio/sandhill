@@ -55,6 +55,8 @@ pub fn running_words(facts: &sandhill_proto::MeasureFacts) -> &'static str {
 #[cfg(test)]
 mod explored_tests;
 #[cfg(test)]
+mod gaps_tests;
+#[cfg(test)]
 mod kept_tests;
 #[cfg(test)]
 mod named_tests;

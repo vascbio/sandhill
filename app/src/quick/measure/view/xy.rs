@@ -80,11 +80,11 @@ fn sig2(v: f64) -> String {
 /// Your numbers' first line: "48 numbers: 8 doses in the first column,
 /// then 2 cell lines, each with 3 repeats side by side."
 fn numbers_prose(x: &XyFacts, grid: &Grid, facts: &sandhill_proto::MeasureFacts) -> String {
-    let Some(shape) = model::shape(grid, x.picked) else {
+    let Some(shape) = model::read(grid, x) else {
         return "Type or paste X in the first column, then each series' values beside it.".into();
     };
     let values = model::values(grid, facts).len();
-    let rows = model::data_rows(grid).len();
+    let rows = model::x_values(grid, &shape).len();
     let (one, many) = x_words(x);
     match shape.kind {
         XyKind::Line => format!(
@@ -145,7 +145,7 @@ fn question_box(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
     let p = gp();
     let x = xy(d);
     let grid = ui.grid.get_untracked();
-    let shape = model::shape(&grid, x.picked)?;
+    let shape = model::read(&grid, &x)?;
     let mut q = view()
         .gap(px(look::GAP_6))
         .p(px(look::GAP_8))
@@ -383,12 +383,13 @@ pub(super) fn numbers_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View
 
 fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let x = xy(d);
-    let (waiting, values, missing, xs, kind) = ui.grid.with(|g| {
-        let shape = model::shape(g, x.picked);
+    let (waiting, values, missing, no_x, xs, kind) = ui.grid.with(|g| {
+        let shape = model::read(g, &x);
         (
             spec::waiting(&d.facts, g),
             model::values(g, &d.facts).len(),
             shape.as_ref().map_or(0, |s| model::missing(g, s)),
+            shape.as_ref().and_then(|s| model::no_x(g, s)),
             shape
                 .as_ref()
                 .map(|s| model::x_values(g, s))
@@ -414,6 +415,15 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             warnings.push(check(words::waiting_footer(w), true))
         }
         _ => {}
+    }
+    if let Some(said) = no_x {
+        let samples = match kind {
+            XyKind::Line => {
+                " Samples to read off a standard curve have none: Change… has that curve."
+            }
+            _ => "",
+        };
+        warnings.push(check(format!("{said}{samples}"), true));
     }
     let mut oks = vec![check(
         format!("{}.", words::read_and_missing(values, missing)),
@@ -1310,7 +1320,9 @@ type Why = (&'static str, &'static str);
 
 /// The curves for what X is: the one suggested first, then the others
 /// that fit, each with when to use it; then those that do not, with why.
-fn curves_for(x_is: XIs, kind: XyKind) -> (Vec<(CurveModel, &'static str)>, Vec<Why>) {
+/// Rows without an X may be a standard curve's samples or lack it: the one
+/// that Sandhill didn't read is among the others (Juanjose, 2026-12-27).
+fn curves_for(x_is: XIs, kind: XyKind, no_x: bool) -> (Vec<(CurveModel, &'static str)>, Vec<Why>) {
     match (kind, x_is) {
         (XyKind::Standard, _) => (
             vec![
@@ -1322,6 +1334,10 @@ fn curves_for(x_is: XIs, kind: XyKind) -> (Vec<(CurveModel, &'static str)>, Vec<
                     CurveModel::StandardLine,
                     "For standards that lie on a straight line, as a BCA's or a Bradford's do.",
                 ),
+                (
+                    CurveModel::Line,
+                    "For two measures of the same rows, with their correlation: a row without X is then missing it, not a sample.",
+                ),
             ],
             vec![(
                 "Dose and response",
@@ -1329,7 +1345,16 @@ fn curves_for(x_is: XIs, kind: XyKind) -> (Vec<(CurveModel, &'static str)>, Vec<
             )],
         ),
         (XyKind::Line, _) => (
-            vec![(CurveModel::Line, "For two measures of the same rows.")],
+            [
+                Some((CurveModel::Line, "For two measures of the same rows.")),
+                no_x.then_some((
+                    CurveModel::Standard4,
+                    "For standards with a concentration in X: the rows without one are samples, read off their curve.",
+                )),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
             vec![(
                 "A curve",
                 "For a dose or a time in X; here X is another measure of the same rows.",
@@ -1411,7 +1436,11 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
     let xi = x_is(&x);
     let suggested = ui
         .grid
-        .with_untracked(|g| model::shape(g, x.picked).map(|s| model::suggest(g, &s, xi)));
+        .with_untracked(|g| model::read(g, &x).map(|s| model::suggest(g, &s, xi)));
+    let no_x = ui.grid.with_untracked(|g| {
+        let shape = model::read(g, &x);
+        shape.is_some_and(|s| model::x_values(g, &s).len() < model::data_rows(g).len())
+    });
     let repeat = model::repeat_is(&d.facts);
     let head = column()
         .gap(px(look::GAP_4))
@@ -1513,7 +1542,7 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
                     .child(line("times: each sample's value read off is multiplied by it.", p.muted)),
             );
         }
-        let (fit, misfit) = curves_for(xi, kind);
+        let (fit, misfit) = curves_for(xi, kind, no_x);
         let sug = fit.first().map(|(m, _)| *m).or(suggested);
         let sug_on = dr.curve.is_none() || dr.curve == suggested;
         let theirs = match dr.compare.as_str() {

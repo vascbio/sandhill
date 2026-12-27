@@ -127,7 +127,7 @@ impl Naming {
             });
         }
         if let Some(x) = &facts.xy {
-            let shape = xy::shape(grid, x.picked)?;
+            let shape = xy::read(grid, x)?;
             return (shape.two_lines).then(|| Self::levels(grid, usize::from(!shape.x_in_names)));
         }
         if let Some(s) = &facts.several {
@@ -641,6 +641,7 @@ impl Followed {
     /// changed.
     pub fn follow(&mut self, facts: &mut MeasureFacts, grid: &Grid) -> bool {
         let start = facts.clone();
+        xy::stay(facts, &self.grid, grid);
         self.learn(facts, grid);
         self.rename(facts, grid);
         self.match_by(facts, grid);
@@ -676,6 +677,7 @@ impl Followed {
     /// guessed from the text as far as it goes: the first digits of a
     /// number could make the table one of another kind.
     pub fn follow_names(mut self, facts: &mut MeasureFacts, grid: &Grid) {
+        xy::stay(facts, &self.grid, grid);
         self.learn(facts, grid);
         self.rename(facts, grid);
         kept::follow(facts, &self.grid, grid);

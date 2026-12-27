@@ -1,0 +1,465 @@
+//! Tables with a cell or two empty: the layout that was read or picked
+//! stays, and what is missing is said (Juanjose, 2026-12-27).
+
+use proptest::prelude::*;
+use proptest::sample::subsequence;
+use sandhill_proto::{Known, MeasureFacts, OneRowIs, XyKind};
+
+use super::grid::{Grid, Pos};
+use super::made_up::{
+    CETUXIMAB, COLONIES, CRP, CYTOKINES, DOCETAXEL, ENZA_DOSE, HBA1C, IL6_ELISA, LUCIFERASE,
+    MYC_ACTD, PSA, REMISSION, REMISSION_PAIRS, STAGES, VIABILITY4, VIABLE,
+};
+use super::{spec, xy};
+
+/// The layout a table is read as, in a few words.
+fn layout(f: &MeasureFacts) -> String {
+    if let Some(s) = &f.survival {
+        return format!(
+            "survival {:?}, time {}, event {}, by {:?}",
+            s.layout, s.time_column, s.event_column, s.group_column
+        );
+    }
+    if let Some(x) = &f.xy {
+        let place = if x.x_in_names { "names" } else { "column 1" };
+        return format!("x and y {:?}, X in the {place}", x.kind);
+    }
+    if f.counts.is_some() {
+        return "counts".into();
+    }
+    if f.several.is_some() {
+        return "several measures".into();
+    }
+    if f.two_way.is_some() {
+        return "two things varied".into();
+    }
+    format!("groups {:?}", f.groups.value)
+}
+
+/// The table pasted, X and Y picked for it first or not.
+fn pasted(text: &str, picked: bool) -> (Grid, MeasureFacts) {
+    let mut g = Grid::new(3, 5);
+    g.paste(text);
+    let mut f = MeasureFacts::new(Vec::new(), true, true);
+    f.xy = picked.then(xy::picked);
+    spec::follow(&mut f, &Grid::new(3, 5), &g);
+    (g, f)
+}
+
+/// `text` with the first cell of the rows `gone` (from 1, under the
+/// heading) emptied, or its second when the rows are named.
+fn without(text: &str, gone: &[usize], col: usize) -> String {
+    text.lines()
+        .enumerate()
+        .map(|(r, line)| {
+            let mut cells: Vec<&str> = line.split('\t').collect();
+            if gone.contains(&r) {
+                cells[col] = "";
+            }
+            cells.join("\t")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Every drawing's table as it is read, so that a rule loosened for a gap
+/// takes none of them from its layout.
+#[test]
+fn every_drawings_table_keeps_its_layout() {
+    for (name, text, read) in [
+        ("PSA", PSA, r#"groups ["Vehicle", "R1881", "R1881 + Enza"]"#),
+        ("CYTOKINES", CYTOKINES, "several measures"),
+        ("VIABLE", VIABLE, "two things varied"),
+        (
+            "LUCIFERASE",
+            LUCIFERASE,
+            r#"groups ["Vehicle", "R1881", "R1881 + Enza"]"#,
+        ),
+        ("CRP", CRP, r#"groups ["Before", "Day 2", "Day 7"]"#),
+        ("DOCETAXEL", DOCETAXEL, "x and y Curve, X in the column 1"),
+        ("ENZA_DOSE", ENZA_DOSE, "x and y Curve, X in the column 1"),
+        (
+            "HBA1C",
+            HBA1C,
+            r#"groups ["Mean glucose (mmol/L)", "HbA1c (%)"]"#,
+        ),
+        (
+            "IL6_ELISA",
+            IL6_ELISA,
+            "x and y Standard, X in the column 1",
+        ),
+        ("MYC_ACTD", MYC_ACTD, "x and y Curve, X in the column 1"),
+        (
+            "REMISSION",
+            REMISSION,
+            "survival Rows, time 1, event 2, by Some(3)",
+        ),
+        (
+            "REMISSION_PAIRS",
+            REMISSION_PAIRS,
+            "survival Rows, time 2, event 3, by Some(4)",
+        ),
+        ("CETUXIMAB", CETUXIMAB, "counts"),
+        ("STAGES", STAGES, "counts"),
+        (
+            "COLONIES",
+            COLONIES,
+            r#"groups ["siCtrl", "siKRAS", "siKRAS + Cetuximab"]"#,
+        ),
+        ("VIABILITY4", VIABILITY4, "x and y Curve, X in the column 1"),
+    ] {
+        let (_, f) = pasted(text, false);
+        assert_eq!(layout(&f), read, "{name}");
+    }
+    assert_eq!(
+        layout(&pasted(HBA1C, true).1),
+        "x and y Line, X in the column 1"
+    );
+}
+
+/// A file with an empty X, opened as it is.
+#[test]
+fn an_empty_x_is_missing_and_not_a_sample() {
+    // Two measures of the same people, X and Y picked: any one X empty.
+    for person in 1..=24 {
+        let (g, f) = pasted(&without(HBA1C, &[person], 1), true);
+        assert_eq!(
+            layout(&f),
+            "x and y Line, X in the column 1",
+            "person {person}"
+        );
+        assert_eq!(missing(&g, &f), 1, "person {person}");
+        assert_eq!(xy::values(&g, &f).len(), 23, "person {person}");
+        // Nobody picked it: groups side by side, as with every number.
+        let (_, f) = pasted(&without(HBA1C, &[person], 1), false);
+        assert!(f.xy.is_none(), "person {person}: {}", layout(&f));
+    }
+    // Found by the rule under this: weights going up, the last one empty.
+    let up = "\tWeight\tHbA1c\nPerson 1\t30.1\t0.1\nPerson 2\t43.2\t0.1\nPerson 3\t59.2\t0.1\nPerson 4\t82.6\t0.1\nPerson 5\t\t0.1";
+    let (_, f) = pasted(up, true);
+    assert_eq!(layout(&f), "x and y Line, X in the column 1");
+    // Doses, and two series of them; times. The first row of DOCETAXEL
+    // names the repeats.
+    for (text, rows) in [
+        (ENZA_DOSE, 1..=9),
+        (VIABILITY4, 1..=4),
+        (MYC_ACTD, 1..=7),
+        (DOCETAXEL, 2..=9),
+    ] {
+        for row in rows {
+            let (g, f) = pasted(&without(text, &[row], 0), false);
+            assert_eq!(
+                layout(&f),
+                "x and y Curve, X in the column 1",
+                "row {row} of {text}"
+            );
+            assert_eq!(missing(&g, &f), 1, "row {row} of {text}");
+        }
+    }
+    // Groups side by side with fewer values in the first one.
+    let (_, f) = pasted(
+        "\tVehicle\tR1881\nRow 1\t9.1\t20.5\nRow 2\t7.4\t31.2\nRow 3\t8.8\t27.7\nRow 4\t10.2\t25.1\nRow 5\t\t29.9\nRow 6\t\t30.3",
+        false,
+    );
+    assert_eq!(layout(&f), r#"groups ["Vehicle", "R1881"]"#);
+    let (_, f) = pasted(
+        "Vehicle\tR1881\n7.4\t20.5\n8.8\t31.2\n9.1\t27.7\n10.2\t25.1\n\t29.9\n\t30.3",
+        false,
+    );
+    assert_eq!(layout(&f), r#"groups ["Vehicle", "R1881"]"#);
+}
+
+fn said(g: &Grid, f: &MeasureFacts) -> Option<String> {
+    let x = f.xy.as_ref().expect("X and Y");
+    xy::no_x(g, &xy::read(g, x).expect("its layout"))
+}
+
+fn missing(g: &Grid, f: &MeasureFacts) -> usize {
+    let x = f.xy.as_ref().expect("X and Y");
+    xy::missing(g, &xy::read(g, x).expect("its layout"))
+}
+
+/// A standard curve is one still: its samples have no X, by the
+/// standards' names or by their steps.
+#[test]
+fn a_standard_curves_samples_have_no_x() {
+    let standard = "x and y Standard, X in the column 1";
+    // The rows' names say it, whatever the concentrations are.
+    let odd = "Sample\tProtein (mg/mL)\tWell 1\nBlank\t0\t0.05\nStandard 1\t0.13\t0.11\nStandard 2\t0.27\t0.2\nStandard 3\t0.55\t0.41\nStandard 4\t1.4\t0.9\nLysate 1\t\t0.35\nLysate 2\t\t0.5";
+    // Or their steps: a BCA's, a Bradford's, threefold with rounding; the
+    // samples under the standards, or over them.
+    let bca = "\tBSA (µg/mL)\tWell 1\tWell 2\nA\t2000\t2.1\t2.2\nB\t1500\t1.7\t1.6\nC\t1000\t1.2\t1.2\nD\t750\t1.0\t0.9\nE\t500\t0.7\t0.7\nF\t250\t0.4\t0.4\nG\t125\t0.3\t0.3\nH\t25\t0.1\t0.1\nI\t0\t0.1\t0.1\nLysate 1\t\t0.8\t0.8";
+    let bradford = "\tBSA (mg/mL)\tA595\nLysate 1\t\t0.41\nLysate 2\t\t0.52\nS1\t0\t0.05\nS2\t0.125\t0.1\nS3\t0.25\t0.2\nS4\t0.5\t0.35\nS5\t0.75\t0.5\nS6\t1\t0.62\nS7\t1.5\t0.8\nS8\t2\t0.95";
+    let threefold = "\tIL-6 (pg/mL)\tOD\nA1\t1000\t2.2\nA2\t333\t1.6\nA3\t111\t0.9\nA4\t37\t0.4\nA5\t12.3\t0.2\nA6\t4.1\t0.1\nP1\t\t0.6";
+    let unnamed = "IL-6 (pg/mL)\tWell 1\tWell 2\n400\t2.169\t2.140\n200\t1.527\t1.629\n100\t1.049\t1.051\n50\t0.623\t0.651\n25\t0.4\t0.4\n\t0.8\t0.8\n\t1.2\t1.3";
+    for text in [IL6_ELISA, odd, bca, bradford, threefold, unnamed] {
+        let (g, f) = pasted(text, false);
+        assert_eq!(layout(&f), standard, "{text}");
+        assert_eq!(missing(&g, &f), 0, "{text}");
+        assert_eq!(layout(&pasted(text, true).1), standard, "{text}, picked");
+    }
+    // Typed row by row, X and Y picked first: a line until a sample is
+    // there, then a standard curve.
+    let mut g = Grid::new(4, 6);
+    let mut f = MeasureFacts::new(Vec::new(), true, true);
+    f.xy = Some(xy::picked());
+    let lines: Vec<Vec<&str>> = IL6_ELISA.lines().map(|l| l.split('\t').collect()).collect();
+    for (r, line) in lines.iter().enumerate() {
+        for (c, text) in line.iter().enumerate().filter(|(_, t)| !t.is_empty()) {
+            let was = g.clone();
+            g.set(Pos::new(r, c), text);
+            spec::follow(&mut f, &was, &g);
+        }
+    }
+    assert_eq!(layout(&f), standard);
+}
+
+/// An X emptied in the page: what the table was read as, it still is.
+fn empty_x(g: &mut Grid, f: &mut MeasureFacts, rows: &[usize]) {
+    let was = g.clone();
+    let x = f.xy.as_ref().expect("X and Y");
+    let col = usize::from(!x.x_in_names);
+    let first = xy::data_rows(g)[0];
+    for r in rows {
+        g.set(Pos::new(first + r + 1, col), "");
+    }
+    spec::follow(f, &was, g);
+}
+
+#[test]
+fn a_page_says_which_rows_have_no_x() {
+    let (mut g, mut f) = pasted(HBA1C, true);
+    f.one_row_is = Some(Known::told(OneRowIs::Sample));
+    empty_x(&mut g, &mut f, &[4]);
+    assert_eq!(layout(&f), "x and y Line, X in the column 1");
+    assert_eq!(spec::waiting(&f, &g), None);
+    assert_eq!(
+        said(&g, &f).as_deref(),
+        Some("Person 5 has no X: its values are not used.")
+    );
+    // Typed again, or undone: as it was.
+    assert!(g.undo());
+    let was = g.clone();
+    spec::follow(&mut f, &was, &g);
+    assert!(!f.xy.as_ref().unwrap().stays);
+    assert_eq!(said(&g, &f), None);
+}
+
+/// What the table can't show, the person says in Change…: a line for a
+/// standard curve, a standard curve for a line. It stays said.
+#[test]
+fn a_row_without_x_is_a_sample_or_not_as_the_person_says() {
+    use sandhill_proto::CurveModel;
+    let steps = "\tScore\tHbA1c (%)\nA\t1\t5.1\nB\t2\t5.3\nC\t3\t5.9\nD\t4\t6.4\nE\t\t6.6";
+    let uneven =
+        "\tProtein\tA595\nA\t1.3\t0.1\nB\t3.1\t0.3\nC\t4.7\t0.5\nD\t9.2\t0.9\nLysate\t\t0.6";
+    for (text, read, curve, said) in [
+        (steps, XyKind::Standard, CurveModel::Line, XyKind::Line),
+        (
+            uneven,
+            XyKind::Line,
+            CurveModel::StandardLine,
+            XyKind::Standard,
+        ),
+    ] {
+        let (mut g, mut f) = pasted(text, true);
+        assert_eq!(f.xy.as_ref().unwrap().kind, read, "{text}");
+        xy::picks_curve(f.xy.as_mut().unwrap(), curve);
+        spec::follow(&mut f, &g.clone(), &g);
+        let was = g.clone();
+        g.set(Pos::new(2, 2), "5.5");
+        spec::follow(&mut f, &was, &g);
+        let x = f.xy.as_ref().unwrap();
+        assert_eq!(x.kind, said, "{text}");
+        assert_eq!(x.curve, Some(Known::told(curve)), "{text}");
+    }
+}
+
+/// Until 27 December 2026 a row with no number in its first column made any
+/// table a standard curve, two groups of different sizes too. Opened again,
+/// it is read as it is, and its result said to be out of date.
+#[test]
+fn an_older_table_taken_for_a_standard_curve_is_read_again() {
+    let (_, elisa) = pasted(IL6_ELISA, false);
+    let (_, drawn) = super::made_up::answered(DOCETAXEL, "table-1");
+    let groups =
+        "\tVehicle\tR1881\nA\t9.1\t20.5\nB\t7.4\t31.2\nC\t8.8\t27.7\nD\t10.2\t25.1\nE\t\t29.9";
+    let one_less = without(HBA1C, &[4], 1);
+    for (text, picked, kept, read) in [
+        (groups, false, false, r#"groups ["Vehicle", "R1881"]"#),
+        (&*one_less, true, false, "x and y Line, X in the column 1"),
+        (
+            IL6_ELISA,
+            false,
+            true,
+            "x and y Standard, X in the column 1",
+        ),
+    ] {
+        let (mut g, mut f) = pasted(text, picked);
+        // As an older Sandhill left it.
+        f.xy = elisa.xy.clone();
+        f.xy.as_mut().unwrap().picked = picked;
+        f.typed = true;
+        (f.averaged, f.adjusted) = (true, true);
+        f.drawn = drawn.drawn.clone();
+        super::kept::open(&mut f, &mut g);
+        assert_eq!(layout(&f), read);
+        let out = (!kept).then_some(super::words::NO_SAMPLES);
+        assert_eq!(f.outdated.as_deref(), out, "{text}");
+    }
+}
+
+/// A table read as X and Y, for the rules: the text, and whether it was
+/// picked.
+#[derive(Debug, Clone)]
+struct Made {
+    text: String,
+    rows: usize,
+    picked: bool,
+}
+
+/// Any X: a dilution's steps, times, whole numbers in a row, measures.
+fn any_x() -> impl Strategy<Value = Vec<String>> {
+    let steps = (4..10usize, 2..=10u32, any::<bool>()).prop_map(|(n, by, down)| {
+        let mut out: Vec<String> = (0..n)
+            .map(|i| format!("{}", f64::from(by).powi(i as i32) / 100.0))
+            .collect();
+        if down {
+            out.reverse();
+        }
+        out
+    });
+    let even = (4..12usize, 0..3u32, 1..20u32).prop_map(|(n, from, by)| {
+        (0..n as u32)
+            .map(|i| (from + i * by).to_string())
+            .collect::<Vec<_>>()
+    });
+    let measures = prop::collection::vec(1..5000u32, 4..16).prop_map(|v| {
+        v.iter()
+            .map(|x| format!("{}", f64::from(*x) / 10.0))
+            .collect::<Vec<_>>()
+    });
+    prop_oneof![steps, even, measures]
+}
+
+fn made() -> impl Strategy<Value = Made> {
+    (
+        any_x(),
+        1..4usize,
+        prop_oneof![Just("Person"), Just("Standard"), Just("S"), Just("")],
+        any::<bool>(),
+        0..4usize,
+        any::<bool>(),
+        1..900u32,
+    )
+        .prop_map(|(xs, reps, named, two, samples, picked, seed)| {
+            let y =
+                |r: usize, c: usize| f64::from((seed * 7 + (r * 31 + c * 17) as u32) % 997) / 7.0;
+            let mut lines = Vec::new();
+            let name = |r: usize| {
+                if named.is_empty() {
+                    None
+                } else {
+                    Some(format!("{named} {}", r + 1))
+                }
+            };
+            let columns = if two { reps * 2 } else { reps };
+            let mut head: Vec<String> = Vec::new();
+            head.extend((!named.is_empty()).then(String::new));
+            // The series over their repeats, or the repeats alone.
+            if two && named.is_empty() {
+                let mut over = vec!["Cell line".to_string()];
+                over.extend((0..columns).map(|c| ["LNCaP", "PC-3"][c / reps].to_string()));
+                lines.push(over.join("\t"));
+            }
+            head.push("Glucose (mM)".into());
+            head.extend(
+                (0..columns).map(|c| format!("Exp {}", if two { c % reps + 1 } else { c + 1 })),
+            );
+            lines.push(head.join("\t"));
+            let samples = if two { 0 } else { samples };
+            for r in 0..xs.len() + samples {
+                let mut line: Vec<String> = name(r).into_iter().collect();
+                line.push(xs.get(r).cloned().unwrap_or_default());
+                line.extend((0..columns).map(|c| format!("{:.2}", y(r, c))));
+                lines.push(line.join("\t"));
+            }
+            Made {
+                text: lines.join("\n"),
+                rows: xs.len(),
+                picked,
+            }
+        })
+}
+
+proptest! {
+    /// Any X's but one emptied in the page, of any table read or picked as
+    /// X and Y: the same kind, the same series and columns, and each one emptied
+    /// is counted as missing.
+    #[test]
+    fn an_x_emptied_never_changes_the_layout(
+        made in made(),
+        // With none left the numbers are read afresh: always one fewer.
+        pick in subsequence((0..15usize).collect::<Vec<_>>(), 1..6),
+        kept in 0..16usize,
+        one_by_one in any::<bool>(),
+    ) {
+        let (mut g, mut f) = pasted(&made.text, made.picked);
+        if f.xy.is_none() {
+            (g, f) = pasted(&made.text, true);
+        }
+        let kept = kept % made.rows;
+        let gone: Vec<usize> = pick.into_iter().map(|r| (kept + 1 + r % (made.rows - 1)) % made.rows).collect();
+        let gone: std::collections::BTreeSet<usize> = gone.into_iter().collect();
+        let gone: Vec<usize> = gone.into_iter().collect();
+        let before = xy::read(&g, f.xy.as_ref().expect("read or picked"));
+        prop_assert!(before.is_some());
+        let (read, lacked) = (layout(&f), missing(&g, &f));
+        if one_by_one {
+            for r in &gone {
+                empty_x(&mut g, &mut f, &[*r]);
+            }
+        } else {
+            empty_x(&mut g, &mut f, &gone);
+        }
+        prop_assert_eq!(layout(&f), read.clone());
+        prop_assert_eq!(xy::read(&g, f.xy.as_ref().unwrap()), before);
+        prop_assert_eq!(missing(&g, &f), lacked + gone.len());
+        // Undone, one after another: as it was.
+        while missing(&g, &f) > lacked {
+            let was = g.clone();
+            prop_assert!(g.undo());
+            spec::follow(&mut f, &was, &g);
+            prop_assert_eq!(layout(&f), read.clone());
+        }
+    }
+
+    /// Measures of the same rows in any order but a standard curve's (one
+    /// way, those without an X all at one end), any of them empty in the
+    /// file: picked as X and Y they are a line, and not picked never X and
+    /// Y.
+    #[test]
+    fn a_file_of_two_measures_is_never_a_standard_curve(
+        rows in prop::collection::vec((300..999u32, 1..900u32, prop::bool::weighted(0.2)), 5..30),
+    ) {
+        let there = rows.iter().filter(|r| !r.2).count();
+        prop_assume!(there >= 3);
+        let xs: Vec<u32> = rows.iter().filter(|r| !r.2).map(|r| r.0).collect();
+        let one_way = xs.is_sorted() || xs.iter().rev().is_sorted();
+        let ends = rows.iter().skip_while(|r| r.2).skip_while(|r| !r.2).all(|r| r.2);
+        prop_assume!(!(one_way && (ends || rows[0].2)));
+        let text = std::iter::once("\tGlucose\tHbA1c".to_string())
+            .chain(rows.iter().enumerate().map(|(i, (x, y, gone))| {
+                let x = if *gone { String::new() } else { format!("{:.1}", f64::from(*x) / 10.0) };
+                format!("Person {}\t{x}\t{:.1}", i + 1, f64::from(*y) / 10.0)
+            }))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let (g, f) = pasted(&text, true);
+        let x = f.xy.as_ref().unwrap();
+        prop_assert_eq!(x.kind, XyKind::Line);
+        prop_assert_eq!(missing(&g, &f), rows.len() - there);
+        let (_, f) = pasted(&text, false);
+        prop_assert!(f.xy.is_none(), "{}", layout(&f));
+    }
+}

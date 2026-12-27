@@ -725,10 +725,12 @@ pub(super) fn follow_layout(facts: &mut MeasureFacts, grid: &Grid) -> bool {
     // Time to an event (phase 4): picked, or a time and an event found in
     // the table, before X and Y (whose first column of numbers it shares).
     let picked = facts.survival.as_ref().is_some_and(|s| s.picked);
+    // X and Y picked, or read before an X was emptied, stays.
+    let is_xy = facts.xy.as_ref().is_some_and(|x| x.picked || x.stays);
     if super::survival::shape(grid, picked).is_some()
         && facts.two_way.is_none()
         && facts.counts.as_ref().is_none_or(|c| !c.picked)
-        && facts.xy.as_ref().is_none_or(|x| !x.picked)
+        && !is_xy
     {
         return super::survival::follow(facts, grid);
     }
@@ -742,7 +744,7 @@ pub(super) fn follow_layout(facts: &mut MeasureFacts, grid: &Grid) -> bool {
     let mut measurements = false;
     if super::counts::shape(grid, picked).is_some()
         && facts.two_way.is_none()
-        && facts.xy.as_ref().is_none_or(|x| !x.picked)
+        && !is_xy
         && facts.survival.is_none()
     {
         if !picked {
@@ -784,8 +786,11 @@ pub(super) fn follow_layout(facts: &mut MeasureFacts, grid: &Grid) -> bool {
     }
     // X and Y (phase 3): picked, or X found in the rows' names (going one
     // way) or a standard curve's samples without an X.
-    let picked = facts.xy.as_ref().is_some_and(|x| x.picked);
-    if super::xy::shape(grid, picked).is_some() && (facts.xy.is_some() || facts.two_way.is_none()) {
+    let found = match &facts.xy {
+        Some(x) => super::xy::read(grid, x),
+        None => super::xy::shape(grid, false).filter(|_| facts.two_way.is_none()),
+    };
+    if found.is_some() {
         return super::xy::follow(facts, grid);
     }
     if facts.xy.as_ref().is_some_and(|x| !x.picked) {

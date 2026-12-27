@@ -2578,3 +2578,13 @@ test chosen from the design, a figure with its marks).
   comparison's own. A result from before gave the p unadjusted: it says
   that it is out of date and stays until the person has it worked out
   again (Juanjose, 2026-12-27, "Do it").
+- An empty X is a missing value (Juanjose, 2026-12-27, "Do it"): it is
+  counted as one, the page and the result say which rows aren't used for
+  want of it, and the layout that was read or picked stays. Rows without
+  an X are a standard curve's samples only where the rows with one are
+  named as standards (Standard, Std, Blank, Calibrator), or their X's go
+  one way in a dilution's or in even steps with the samples all under or
+  over them; Change… has the other reading where that is wrong. Two
+  groups side by side, the first with fewer values, are groups. An older
+  table that was taken for a standard curve is read again when it is
+  opened, and its result says that it is out of date.

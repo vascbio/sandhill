@@ -25,7 +25,7 @@ pub fn names(facts: &MeasureFacts, grid: &Grid) -> Vec<String> {
         return counts::names(grid, &shape).1;
     }
     let xy = facts.xy.as_ref();
-    if let Some(shape) = xy.and_then(|x| xy::shape(grid, x.picked)) {
+    if let Some(shape) = xy.and_then(|x| xy::read(grid, x)) {
         return shape.series.iter().map(xy::series_name).collect();
     }
     spec::group_names(facts, grid)

@@ -1751,8 +1751,38 @@ fn the_other_tables_count_their_empty_cells_too() {
             "\t\t",
             &["23 numbers read, 2 missing."],
         ),
+        // One without a glucose: a value missing, not a sample to read off.
+        (
+            m::HBA1C,
+            "\t5.2\t5.5",
+            "\t\t5.5",
+            &[
+                "23 numbers read, 1 missing.",
+                "46 numbers: 23 rows, each with mean glucose and Y.",
+                "Person 1 has no X: its values are not used. Samples to read off a standard curve have none: Change… has that curve.",
+            ],
+        ),
+        // Doses without one: their values can't be drawn.
+        (
+            m::ENZA_DOSE,
+            "0.1\t99.3",
+            "\t99.3",
+            &[
+                "24 numbers read, 1 missing.",
+                "Row 3 has no X: its values are not used.",
+            ],
+        ),
         // A standard curve's samples have no X, and miss nothing.
         (m::IL6_ELISA, "", "", &["34 numbers read, none missing."]),
+        (
+            m::IL6_ELISA,
+            "Standard 3\t100",
+            "Standard 3\t",
+            &[
+                "34 numbers read, 1 missing.",
+                "Standard 3 has no X: it is read off as a sample, not used as a standard.",
+            ],
+        ),
         (
             m::IL6_ELISA,
             "\t1.215",

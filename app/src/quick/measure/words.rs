@@ -48,6 +48,35 @@ pub fn read_and_missing(numbers: usize, missing: usize) -> String {
     }
 }
 
+/// Why a result of a standard curve that was none is out of date.
+pub const NO_SAMPLES: &str = "The result made before read this table as a standard curve, and each row with no number in its first column as a sample. That number is only missing.";
+
+/// The rows that have values and no X: their values count for nothing. A
+/// standard without one is read off as if it were a sample.
+pub fn no_x(rows: &[String], standards: bool) -> Option<String> {
+    let who = match rows {
+        [] => return None,
+        few if few.len() <= 4 => list(few),
+        many => format!(
+            "{} rows ({} to {})",
+            many.len(),
+            many[0],
+            many[many.len() - 1]
+        ),
+    };
+    let one = rows.len() == 1;
+    Some(match (standards, one) {
+        (false, true) => format!("{who} has no X: its values are not used."),
+        (false, false) => format!("{who} have no X: their values are not used."),
+        (true, true) => {
+            format!("{who} has no X: it is read off as a sample, not used as a standard.")
+        }
+        (true, false) => {
+            format!("{who} have no X: they are read off as samples, not used as standards.")
+        }
+    })
+}
+
 /// The same where every cell was looked at for a date or text.
 pub fn read_as_numbers(numbers: usize, missing: usize) -> String {
     let and = if missing == 0 { "," } else { ";" };

@@ -1467,7 +1467,7 @@ impl Workbench {
             // X and Y (phase 3): the curve and its choices (Q1174–Q1177).
             if let (Some(d), Some(x)) = (draft.xy.as_ref(), m.xy.as_mut()) {
                 if let Some(curve) = d.curve {
-                    x.curve = Some(Known::told(curve));
+                    super::xy::picks_curve(x, curve);
                 }
                 let number = |s: &str| s.trim().replace(',', ".").parse::<f64>().ok();
                 x.fix_bottom = number(&d.bottom);
@@ -1479,6 +1479,9 @@ impl Workbench {
                 x.dilution = number(&d.dilution).filter(|v| *v > 0.0);
             }
         });
+        // A standard curve picked for a line, or the other way round, is
+        // another reading of the table.
+        self.measure_changed();
         self.measure_run(false, None);
     }
 

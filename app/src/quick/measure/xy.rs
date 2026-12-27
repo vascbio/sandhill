@@ -125,132 +125,326 @@ pub fn row_label(grid: &Grid, shape: &Shape, r: usize) -> String {
 /// The table read as X and Y, if it is one. X going one way down the
 /// rows' names, or down the first column of numbers when the rows have
 /// no names (as a paste puts it), at least 4 of them unless the layout
-/// was picked: a curve. Rows named in words, X in the first column of
-/// numbers and some rows without one: a standard curve. Two measures of
-/// the same rows are X and Y only when picked.
+/// was picked: a curve. X in the first column of numbers, the rows named
+/// or not, and rows without one that are a standard curve's samples
+/// (`samples_lack_x`): a standard curve. Two measures of the same rows
+/// are X and Y only when picked.
+///
+/// An X that is empty is a missing value (Juanjose, 2026-12-27): it makes
+/// no table another one than it is with the X typed. What the table can't
+/// show, [`XyFacts::stays`] says; so [`read`] is the one to ask of a table
+/// that is X and Y already.
 pub fn shape(grid: &Grid, picked: bool) -> Option<Shape> {
     if grid.cols() < 1 || grid.no_values() {
         return None;
     }
-    let two = two_lines(grid);
     let rows = data_rows(grid);
-    if rows.is_empty() {
-        return None;
-    }
-    let names_x: Vec<f64> = rows
-        .iter()
-        .filter_map(|&r| number(&grid.names[r]))
-        .collect();
     let unnamed = rows.iter().all(|&r| grid.names[r].trim().is_empty());
-    let col0_x: Vec<f64> = rows
-        .iter()
-        .filter_map(|&r| grid.cells[r].first().and_then(|c| c.number()))
-        .collect();
-    let x_in_names = names_x.len() == rows.len() && names_x.len() >= 3;
-    let x_in_col0 = !x_in_names
-        && unnamed
-        && grid.cols() >= 2
-        && col0_x.len() == rows.len()
-        && col0_x.len() >= 3;
-    if x_in_names || x_in_col0 {
-        let xs = if x_in_names { &names_x } else { &col0_x };
-        let up = xs.windows(2).all(|w| w[1] > w[0]);
-        let down = xs.windows(2).all(|w| w[1] < w[0]);
-        if !picked && (!(up || down) || xs.len() < 4) {
-            return None;
-        }
-        let from = usize::from(x_in_col0);
-        let used: Vec<usize> = (from..grid.cols())
-            .filter(|&c| {
-                rows.iter()
-                    .any(|&r| !grid.cells[r][c].text.trim().is_empty())
+    // X, or none, down a place where nothing but numbers is.
+    let down = |cell: &dyn Fn(usize) -> String| -> Option<Vec<Option<f64>>> {
+        let xs: Vec<Option<f64>> = rows
+            .iter()
+            .map(|&r| match cell(r).trim() {
+                "" => Some(None),
+                t => number(t).map(Some),
             })
-            .collect();
-        let series = if two {
-            let names = carried(grid, from);
-            let mut out: Vec<Series> = Vec::new();
-            for &c in &used {
-                let name = names[c].clone();
-                let rep = grid.cells[0][c].text.trim().to_string();
-                match out.iter_mut().find(|s| s.name == name) {
-                    Some(s) => {
-                        s.cols.push(c);
-                        s.reps.push(rep);
-                    }
-                    None => out.push(Series {
-                        name,
-                        cols: vec![c],
-                        reps: vec![rep],
-                    }),
-                }
-            }
-            out
-        } else {
-            vec![Series {
-                name: String::new(),
-                cols: used.clone(),
-                reps: used
-                    .iter()
-                    .map(|&c| grid.groups[c].trim().to_string())
-                    .collect(),
-            }]
-        };
-        let x_heading = match (two, x_in_names) {
-            (true, true) => grid.names[0].trim().to_string(),
-            (true, false) => grid.cells[0][0].text.trim().to_string(),
-            (false, true) => grid.names_head.trim().to_string(),
-            (false, false) => grid.groups[0].trim().to_string(),
-        };
-        return Some(Shape {
-            two_lines: two,
-            x_in_names,
-            x_heading,
-            series,
-            kind: XyKind::Curve,
-        });
+            .collect::<Option<_>>()?;
+        (xs.iter().flatten().count() >= 3).then_some(xs)
+    };
+    let names_x = down(&|r| grid.names[r].clone());
+    let col0_x = (names_x.is_none() && unnamed && grid.cols() >= 2)
+        .then(|| down(&|r| x_text(grid, false, r)))
+        .flatten();
+    if let Some(xs) = names_x.as_ref().or(col0_x.as_ref()) {
+        let curve = built(grid, names_x.is_some(), XyKind::Curve);
+        let there: Vec<f64> = xs.iter().flatten().copied().collect();
+        if there.len() == xs.len() {
+            let enough = xs.len() >= 4 && one_way(&there, false);
+            return (picked || enough).then_some(curve);
+        }
+        if col0_x.is_some() && samples_lack_x(grid) {
+            return Some(built(grid, false, XyKind::Standard));
+        }
+        // Read from the numbers alone, doses or times with one missing: at
+        // the end of a first column that says no more, it is as well the
+        // shorter of two groups.
+        let inside =
+            xs.first().is_some_and(Option::is_some) && xs.last().is_some_and(Option::is_some);
+        let said = names_x.is_some() || curve.two_lines || says_curve(&curve);
+        let stepped = guess_x(grid, &curve) != XIs::Measure;
+        let enough = xs.len() >= 4 && one_way(&there, false) && stepped && (inside || said);
+        return (picked || enough).then_some(curve);
     }
-    if grid.cols() < 2 || two {
+    if grid.cols() < 2 || two_lines(grid) {
         return None;
     }
-    let with_x = rows
-        .iter()
-        .filter(|&&r| grid.cells[r][0].number().is_some())
-        .count();
-    let without_x = rows
-        .iter()
-        .filter(|&&r| {
-            grid.cells[r][0].text.trim().is_empty()
-                && grid.cells[r][1..].iter().any(|c| !c.text.trim().is_empty())
-        })
-        .count();
-    let standard = with_x >= 4 && without_x >= 1;
-    if !picked && !standard {
-        return None;
+    if samples_lack_x(grid) {
+        return Some(built(grid, false, XyKind::Standard));
     }
-    let used: Vec<usize> = (1..grid.cols())
+    picked.then(|| built(grid, false, XyKind::Line))
+}
+
+/// An X and Y table as it is read: by its numbers, or as What we know has
+/// it while rows lack an X ([`XyFacts::stays`]).
+pub fn read(grid: &Grid, x: &XyFacts) -> Option<Shape> {
+    if x.stays && !grid.no_values() && grid.cols() > usize::from(!x.x_in_names) {
+        return Some(built(grid, x.x_in_names, x.kind));
+    }
+    shape(grid, x.picked)
+}
+
+/// The table laid out with X in the rows' names or the first column of
+/// numbers.
+fn built(grid: &Grid, x_in_names: bool, kind: XyKind) -> Shape {
+    let two = kind == XyKind::Curve && two_lines(grid);
+    let rows = data_rows(grid);
+    let from = usize::from(!x_in_names);
+    let used: Vec<usize> = (from..grid.cols())
         .filter(|&c| {
             rows.iter()
                 .any(|&r| !grid.cells[r][c].text.trim().is_empty())
         })
         .collect();
-    Some(Shape {
-        two_lines: false,
-        x_in_names: false,
-        x_heading: grid.groups[0].trim().to_string(),
-        series: vec![Series {
+    let mut series: Vec<Series> = Vec::new();
+    if two {
+        let names = carried(grid, from);
+        for &c in &used {
+            let name = names[c].clone();
+            let rep = grid.cells[0][c].text.trim().to_string();
+            match series.iter_mut().find(|s| s.name == name) {
+                Some(s) => {
+                    s.cols.push(c);
+                    s.reps.push(rep);
+                }
+                None => series.push(Series {
+                    name,
+                    cols: vec![c],
+                    reps: vec![rep],
+                }),
+            }
+        }
+    } else {
+        series.push(Series {
             name: String::new(),
-            cols: used.clone(),
             reps: used
                 .iter()
                 .map(|&c| grid.groups[c].trim().to_string())
                 .collect(),
-        }],
-        kind: if standard {
-            XyKind::Standard
-        } else {
-            XyKind::Line
-        },
-    })
+            cols: used,
+        });
+    }
+    let x_heading = match (two, x_in_names) {
+        (true, true) => &grid.names[0],
+        (true, false) => &grid.cells[0][0].text,
+        (false, true) => &grid.names_head,
+        (false, false) => &grid.groups[0],
+    };
+    Shape {
+        two_lines: two,
+        x_in_names,
+        x_heading: x_heading.trim().to_string(),
+        series,
+        kind,
+    }
+}
+
+/// Whether the numbers go one way: each above the one before, or each
+/// below (`ties`: or the same).
+fn one_way(xs: &[f64], ties: bool) -> bool {
+    let goes = |up: bool| {
+        xs.windows(2)
+            .all(|w| (ties && w[0] == w[1]) || (w[1] > w[0]) == up && w[0] != w[1])
+    };
+    goes(true) || goes(false)
+}
+
+/// Words that a standard's name begins with.
+const STANDARD_WORDS: [&str; 8] = [
+    "standard",
+    "standards",
+    "std",
+    "stds",
+    "blank",
+    "calibrator",
+    "calibrators",
+    "cal",
+];
+
+fn named_standard(grid: &Grid, r: usize) -> bool {
+    STANDARD_WORDS.contains(&guess::first_word(&grid.names[r]).as_str())
+}
+
+/// Whether the rows without an X, in a table with X in its first column of
+/// numbers, are the samples that a standard curve reads off: the rows with
+/// one are named as standards; or their X's go one way in the steps that
+/// standards are made in, and the samples are all under them (or over
+/// them). An X missing among two measures of the same rows is neither.
+fn samples_lack_x(grid: &Grid) -> bool {
+    let rows = data_rows(grid);
+    let x = |r: usize| grid.cells[r][0].number();
+    let with: Vec<usize> = (0..rows.len()).filter(|&i| x(rows[i]).is_some()).collect();
+    let lack: Vec<usize> = (0..rows.len())
+        .filter(|&i| {
+            grid.cells[rows[i]][0].is_empty()
+                && grid.cells[rows[i]][1..].iter().any(|c| !c.is_empty())
+        })
+        .collect();
+    if two_lines(grid) || with.len() < 4 || lack.is_empty() {
+        return false;
+    }
+    if with
+        .iter()
+        .filter(|&&i| named_standard(grid, rows[i]))
+        .count()
+        >= 3
+    {
+        return true;
+    }
+    let curve = built(grid, false, XyKind::Standard);
+    let (first, last) = (with[0], with[with.len() - 1]);
+    let apart = lack.iter().all(|i| *i > last) || lack.iter().all(|i| *i < first);
+    let xs: Vec<f64> = with
+        .iter()
+        .filter_map(|&i| x(rows[i]))
+        .filter(|x| *x > 0.0)
+        .collect();
+    apart && one_way(&xs, true) && stepped(&xs) && !says_curve(&curve)
+}
+
+/// Whether the headings say a dose or a time and its experiments, which a
+/// standard curve's wells are not.
+fn says_curve(shape: &Shape) -> bool {
+    is_time(&heading(&shape.x_heading).1)
+        || guess::one_row(&shape.series[0].reps) == OneRowIs::Experiment
+}
+
+/// Whether the numbers, above 0 and in order, are in the steps that
+/// standards are made in: each as many times the one before (1000, 333,
+/// 111, 37), or each a multiple of the smallest or of its half (25, 125,
+/// 250, 500, 750).
+fn stepped(xs: &[f64]) -> bool {
+    let mut xs = xs.to_vec();
+    xs.sort_by(f64::total_cmp);
+    xs.dedup();
+    if xs.len() < 3 {
+        return false;
+    }
+    // Half-log steps are written 1, 3, 10, 30: 3 and 3.33 times.
+    let mean = (xs[xs.len() - 1] / xs[0]).powf(1.0 / (xs.len() - 1) as f64);
+    let even = mean >= 1.5
+        && xs
+            .windows(2)
+            .all(|w| (w[1] / w[0] / mean - 1.0).abs() <= 0.06);
+    let whole = |v: f64| (v - v.round()).abs() <= (0.005 * v).min(0.1);
+    even || xs.iter().all(|x| whole(2.0 * x / xs[0]))
+}
+
+/// A row's X as it is typed.
+fn x_text(grid: &Grid, x_in_names: bool, r: usize) -> String {
+    match x_in_names {
+        true => grid.names[r].trim().to_string(),
+        false => grid.cells[r]
+            .first()
+            .map_or(String::new(), |c| c.text.trim().to_string()),
+    }
+}
+
+/// What a row holds but its X, to know it by.
+fn but_x(grid: &Grid, x_in_names: bool, r: usize) -> Vec<String> {
+    if r >= grid.rows() {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = grid.cells[r]
+        .iter()
+        .map(|c| c.text.trim().to_string())
+        .collect();
+    match x_in_names {
+        true => out.insert(0, String::new()),
+        false => out[0] = grid.names[r].trim().to_string(),
+    }
+    while out.last().is_some_and(String::is_empty) {
+        out.pop();
+    }
+    out
+}
+
+/// The rows (from 0) with values and no X.
+fn lacks_x(grid: &Grid, x_in_names: bool) -> Vec<usize> {
+    data_rows(grid)
+        .into_iter()
+        .filter(|&r| {
+            let y = &grid.cells[r][usize::from(!x_in_names)..];
+            number(&x_text(grid, x_in_names, r)).is_none() && y.iter().any(|c| !c.is_empty())
+        })
+        .collect()
+}
+
+/// Keeps an X and Y table what it is when an X in it is emptied (or typed
+/// wrong), and until no row lacks one or another table is in its place.
+/// Before the table is read again: `was` is the grid before the change.
+pub fn stay(facts: &mut MeasureFacts, was: &Grid, now: &Grid) {
+    let Some(x) = facts.xy.as_mut() else {
+        return;
+    };
+    // With no X left at all, the numbers are read afresh.
+    let any = |at: bool| {
+        data_rows(now)
+            .iter()
+            .any(|&r| number(&x_text(now, at, r)).is_some())
+    };
+    let lacks = any(x.x_in_names) && !lacks_x(now, x.x_in_names).is_empty();
+    if x.stays {
+        x.stays = lacks && (was.no_values() || same_table(was, now, x.x_in_names));
+        return;
+    }
+    if !lacks || was.no_values() {
+        return;
+    }
+    let Some(shape) = shape(was, x.picked) else {
+        return;
+    };
+    let at = shape.x_in_names;
+    let x_of = |g: &Grid, r: usize| (r < g.rows()).then(|| number(&x_text(g, at, r))).flatten();
+    let rows = 0..was.rows().max(now.rows());
+    let emptied = rows
+        .clone()
+        .any(|r| x_of(was, r).is_some() && x_of(now, r).is_none());
+    if emptied && rows.clone().all(|r| but_x(was, at, r) == but_x(now, at, r)) {
+        (x.x_in_names, x.kind, x.stays) = (at, shape.kind, true);
+    }
+}
+
+/// A curve picked in Change…. A line for a standard curve, or the other
+/// way round, says what the rows without an X are, whatever they look like.
+pub fn picks_curve(x: &mut XyFacts, curve: CurveModel) {
+    let kind = match curve {
+        CurveModel::Standard4 | CurveModel::StandardLine => XyKind::Standard,
+        CurveModel::Line => XyKind::Line,
+        _ => x.kind,
+    };
+    if x.kind != XyKind::Curve && x.kind != kind {
+        (x.kind, x.stays) = (kind, true);
+        (x.x_is, x.repeat_is) = (None, None);
+    }
+    x.curve = Some(Known::told(curve));
+}
+
+/// Whether half of the rows or more are those there were: known by their
+/// name or by their values.
+fn same_table(was: &Grid, now: &Grid, x_in_names: bool) -> bool {
+    let rows = data_rows(now);
+    let before: Vec<Vec<String>> = data_rows(was)
+        .into_iter()
+        .map(|r| but_x(was, x_in_names, r))
+        .collect();
+    let same = |r: usize| {
+        let row = but_x(now, x_in_names, r);
+        before.iter().any(|b| {
+            let named = |row: &[String]| row.first().filter(|n| !n.is_empty()).cloned();
+            *b == row || named(b).is_some_and(|n| named(&row) == Some(n))
+        })
+    };
+    2 * rows.iter().filter(|&&r| same(r)).count() >= rows.len()
 }
 
 /// X's name and unit from its heading: "Docetaxel (nM)" is Docetaxel in
@@ -283,6 +477,10 @@ pub fn x_values(grid: &Grid, shape: &Shape) -> Vec<f64> {
         .collect()
 }
 
+fn is_time(unit: &str) -> bool {
+    ["min", "h", "days", "s", "sec", "hours", "minutes"].contains(&unit)
+}
+
 /// What X is: a standard curve's standards; a time when its heading says
 /// so or it starts at 0 in even steps; a dose when it goes up in steps of
 /// at least twice over 30-fold or more; else another measure.
@@ -292,8 +490,7 @@ pub fn guess_x(grid: &Grid, shape: &Shape) -> XIs {
         XyKind::Line => return XIs::Measure,
         XyKind::Curve => {}
     }
-    let (_, unit) = heading(&shape.x_heading);
-    if ["min", "h", "days", "s", "sec", "hours", "minutes"].contains(&unit.as_str()) {
+    if is_time(&heading(&shape.x_heading).1) {
         return XIs::Time;
     }
     let mut xs = x_values(grid, shape);
@@ -436,7 +633,7 @@ pub fn curve(facts: &MeasureFacts) -> Option<CurveModel> {
 pub fn follow(facts: &mut MeasureFacts, grid: &Grid) -> bool {
     let was = facts.clone();
     let mut x = facts.xy.clone().unwrap_or_default();
-    let Some(shape) = shape(grid, x.picked) else {
+    let Some(shape) = read(grid, &x) else {
         return false;
     };
     let (name, unit) = heading(&shape.x_heading);
@@ -544,13 +741,51 @@ pub fn open_marks(grid: &Grid) -> usize {
 }
 
 /// The empty cells where a row has a place for a number: under each repeat,
-/// and X of two measures (a standard curve's samples have none).
+/// and X, which a standard curve's samples have none of.
 pub fn missing(grid: &Grid, shape: &Shape) -> usize {
-    let x = (shape.kind == XyKind::Line).then_some(0);
-    let y = shape.series.iter().flat_map(|s| s.cols.iter().copied());
-    let places: Vec<usize> = x.into_iter().chain(y).collect();
-    let empty = |r: usize| places.iter().filter(move |&&c| grid.cells[r][c].is_empty());
-    data_rows(grid).into_iter().map(|r| empty(r).count()).sum()
+    let empty = |r: usize| {
+        let y = shape.series.iter().flat_map(|s| s.cols.iter().copied());
+        y.filter(move |&c| grid.cells[r][c].is_empty()).count()
+            + usize::from(
+                !shape.x_in_names
+                    && x_text(grid, false, r).is_empty()
+                    && !is_sample(grid, shape, r),
+            )
+    };
+    let rows = data_rows(grid).into_iter().map(empty).sum::<usize>();
+    // A row's name that is no X is empty, or it is another kind of row.
+    let names = || {
+        lacks_x(grid, true)
+            .into_iter()
+            .filter(|&r| x_text(grid, true, r).is_empty())
+    };
+    rows + if shape.x_in_names { names().count() } else { 0 }
+}
+
+/// Whether a row without an X is a standard curve's sample: no standard by
+/// its name, and not among the standards.
+fn is_sample(grid: &Grid, shape: &Shape, r: usize) -> bool {
+    let among = || {
+        let with = |r: &usize| grid.cells[*r][0].number().is_some();
+        let rows = data_rows(grid);
+        rows.iter().take_while(|x| **x < r).any(with)
+            && rows.iter().skip_while(|x| **x <= r).any(with)
+    };
+    shape.kind == XyKind::Standard && !named_standard(grid, r) && !among()
+}
+
+/// The rows whose values are not used as they should be for want of an X,
+/// said; none when every row has one, or is a standard curve's sample.
+pub fn no_x(grid: &Grid, shape: &Shape) -> Option<String> {
+    let rows: Vec<String> = lacks_x(grid, shape.x_in_names)
+        .into_iter()
+        .filter(|&r| !is_sample(grid, shape, r) && x_text(grid, shape.x_in_names, r).is_empty())
+        .map(|r| match grid.names[r].trim() {
+            "" => format!("Row {}", r + 1),
+            name => name.to_string(),
+        })
+        .collect();
+    super::words::no_x(&rows, shape.kind == XyKind::Standard)
 }
 
 /// The values the request reads: (row, X if any, series, repeat, Y).
@@ -558,12 +793,16 @@ pub fn values(
     grid: &Grid,
     facts: &MeasureFacts,
 ) -> Vec<(String, Option<f64>, String, String, f64)> {
-    let Some(shape) = shape(grid, facts.xy.as_ref().is_some_and(|x| x.picked)) else {
+    let Some(shape) = facts.xy.as_ref().and_then(|x| read(grid, x)) else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for r in data_rows(grid) {
         let x = x_at(grid, &shape, r);
+        // A sample's values are read; a missing X's can't be.
+        if x.is_none() && shape.kind != XyKind::Standard {
+            continue;
+        }
         for s in &shape.series {
             for (i, &c) in s.cols.iter().enumerate() {
                 if grid.left_out(Pos::new(r + 1, c + 1)).is_some() {
@@ -587,7 +826,7 @@ pub fn values(
 /// Why the fit can't run yet on an X and Y table.
 pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
     let x = facts.xy.as_ref()?;
-    let Some(shape) = shape(grid, x.picked) else {
+    let Some(shape) = read(grid, x) else {
         return Some(Waiting::Empty);
     };
     let v = values(grid, facts);
@@ -665,7 +904,7 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
 /// Whether a decay's start is each experiment's own 100: X starts at 0
 /// and every repeat reads 100 there. Then the start is fixed, not fitted.
 pub fn start_is_100(grid: &Grid, facts: &MeasureFacts) -> bool {
-    let Some(shape) = shape(grid, facts.xy.as_ref().is_some_and(|x| x.picked)) else {
+    let Some(shape) = facts.xy.as_ref().and_then(|x| read(grid, x)) else {
         return false;
     };
     let Some(&first) = data_rows(grid).first() else {
@@ -712,7 +951,7 @@ pub struct Counts {
 
 pub fn counts(grid: &Grid, facts: &MeasureFacts) -> Option<Counts> {
     let x = facts.xy.as_ref()?;
-    let shape = shape(grid, x.picked)?;
+    let shape = read(grid, x)?;
     let all_x = x_values(grid, &shape);
     let rows = data_rows(grid).len();
     // A standard curve's blank (X = 0) is not one of its standards.
@@ -806,7 +1045,7 @@ pub fn compare_spec(
         return None;
     }
     let x = facts.xy.as_ref()?;
-    let shape = shape(grid, x.picked)?;
+    let shape = read(grid, x)?;
     let model = curve(facts);
     let fix_top = x.fix_top.or_else(|| {
         (model == Some(CurveModel::Decay) && start_is_100(grid, facts)).then_some(100.0)

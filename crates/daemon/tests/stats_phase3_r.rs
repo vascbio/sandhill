@@ -339,6 +339,28 @@ stopifnot(abs(l$slope - coef(f)[[2L]]) < 1e-12, abs(l$r - unname(ct$estimate)) <
 stopifnot(startsWith(r$sentence, "HbA1c rises"), grepl("percentage points", r$sentence, fixed = TRUE), grepl("24 people", r$sentence, fixed = TRUE))
 stopifnot(any(grepl("No one person moves the line", r$checks$text, fixed = TRUE)), any(grepl("Spearman", r$checks$text, fixed = TRUE)),
           any(r$checks$text == "The dots follow the line: what is left over shows no bend, and spreads alike along it."))
+# One person without a glucose (Juanjose, 2026-12-27): the line is the others',
+# and the row that isn't used is said, in the file too.
+t <- readLines("hb.tsv"); t[6L] <- sub("5.9", "", t[6L], fixed = TRUE); writeLines(t, "hb-gap.tsv")
+rg <- sandhill_compare$run(list(table = "hb-gap.tsv", values_name = "HbA1c", unit = "%", output = "out",
+  xy = list(kind = "line", x_column = 1L, names_column = 0L, x_name = "Mean glucose", x_unit = "mmol/L", row_word = "person", rows_word = "people",
+            series = list(list(name = "HbA1c", columns = 2L, reps = "HbA1c (%)")))))
+stopifnot(rg$xy$line$n == 23L, abs(rg$xy$line$slope - coef(lm(a[-5L] ~ g[-5L]))[[2L]]) < 1e-12,
+          rg$checks$text[1L] == "Person 5 has no X: its values are not used.", rg$checks$level[1L] == "warn", !any(r$checks$kind == "no_x"))
+v <- read.delim("out/values.tsv")
+stopifnot(identical(v$row[!v$used], "Person 5"), v$reason[!v$used] == "no X")
+# Doses with one empty: the curves are the other doses'.
+dose <- 10^seq(-1, 2.5, length.out = 8L)
+y <- function(e) round(10 + 90 / (1 + dose / 5) + sin(seq_along(dose) * e), 2)
+rows <- sprintf("%s\t%s\t%s\t%s", signif(dose, 3), y(1), y(2), y(3))
+fit <- function(rows, file) {
+  writeLines(c("Dose (nM)\tExp 1\tExp 2\tExp 3", rows), file)
+  sandhill_compare$run(list(table = file, values_name = "Viability", xy = list(kind = "curve", x_column = 0L, model = "dose4",
+    series = list(list(name = "Y", columns = 1:3, reps = paste("Exp", 1:3))))))
+}
+gap <- fit(replace(rows, 4L, sub("^[^\t]*", "", rows[4L])), "dose-gap.tsv"); less <- fit(rows[-4L], "dose-less.tsv")
+stopifnot(identical(gap$xy$params$estimate, less$xy$params$estimate), gap$checks$text[1L] == "Row 4 has no X: its values are not used.",
+          !any(less$checks$kind == "no_x"))
 # What is left over growing along the line is said (a spread that fans out).
 set.seed(7); fx <- seq(1, 40, length.out = 30); fy <- 2 * fx + rnorm(30, sd = fx * 0.4)
 writeLines(c("Sample\tX\tY", sprintf("S%d\t%s\t%s", seq_along(fx), signif(fx, 4), signif(fy, 4))), "fan.tsv")

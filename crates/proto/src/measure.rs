@@ -739,6 +739,10 @@ pub struct XyFacts {
     /// Picked in New Table… or the layout cards: the layout stays X and Y
     /// whatever the table's shape.
     pub picked: bool,
+    /// Some rows have no X, and `kind` and `x_in_names` stay as they are
+    /// all the same: the table was read so before an X was emptied, or the
+    /// person said so in Change….
+    pub stays: bool,
 }
 
 /// What an X and Y table is asked for (phase 3, Q1173–Q1180).

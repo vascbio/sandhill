@@ -30,7 +30,7 @@ const REPEAT_WORDS: [&str; 6] = ["well", "field", "rep", "replicate", "repeat", 
 
 /// The letters a name starts with, lower case: "exp" for "Exp 1" and
 /// "Exp1", "well" for "Well A".
-fn first_word(name: &str) -> String {
+pub(super) fn first_word(name: &str) -> String {
     name.trim()
         .chars()
         .take_while(|c| c.is_alphabetic())
