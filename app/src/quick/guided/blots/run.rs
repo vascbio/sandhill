@@ -531,6 +531,25 @@ impl Workbench {
         self.blots_keep_names(|_| {});
     }
 
+    /// The project closes on Lanes: the names typed are on their way to the
+    /// background program before it is told so.
+    pub(crate) fn blots_closing(&self) {
+        let lanes = self.with_quick_untracked(|q| q.step_open == Some(GuidedStepId::Lanes));
+        let (Some(true), Some(daemon), Some(project), Some(revision)) = (
+            lanes,
+            self.daemon(),
+            self.project_path(),
+            self.guide.blots.with_untracked(BlotsGuide::revision),
+        ) else {
+            return;
+        };
+        if self.guide.blots.with_untracked(BlotsGuide::names_typed) {
+            let (lanes, sizes) = (self.blots_lanes(), self.blots_marker_sizes());
+            let call = self.blots_lanes_call(lanes, sizes, false)(project, revision);
+            drop(daemon.call_in_order::<GuidedBlots>(call));
+        }
+    }
+
     /// Continue with every membrane confirmed: names typed since, or lanes
     /// that are out of date, are confirmed as they stand first.
     pub fn blots_continue_lanes(&self) {

@@ -2253,6 +2253,7 @@ impl Workbench {
     /// being kept is the record. That is on its way to the background
     /// program when this returns; an agent's card stays there.
     pub(crate) fn quick_leave(&self) {
+        self.blots_closing();
         self.update_quick(|quick| quick.closing = true);
         self.guided_leave();
         super::guided::ai_work::leaves(self);

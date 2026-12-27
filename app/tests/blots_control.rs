@@ -643,5 +643,17 @@ fn a_lane_named_on_a_confirmed_membrane_is_saved() {
     assert!(finished(step(&now, lanes).status));
     let samples = &now.blots.as_ref().unwrap().samples.rows;
     assert!(samples.iter().any(|row| row.sample.contains("DMSO_3")));
+
+    // Another, and the project closed on it.
+    open_step(&mut app, &w.project, lanes, "id:blots-sample-1");
+    typed(&mut app, "DMSO_4");
+    let asked = answers(&mut app, "Close");
+    press_close(&mut app, &w);
+    welcome_back(&mut app, LONG);
+    drop(asked);
+    wait_outside(&mut app, "the last name saved", LONG, || {
+        let now = record(&w.project);
+        (0..3).any(|membrane| name(&now, membrane).0.contains("DMSO_4"))
+    });
     close(app, w);
 }
