@@ -1728,6 +1728,54 @@ fn two_things_varied_answers_with_the_interplay_first() {
     );
 }
 
+/// The page names what was compared and the test that R used for it: with
+/// the control Dunnett's, for every pair Tukey's, for chosen pairs theirs.
+#[test]
+fn two_things_varied_say_what_was_compared_and_by_which_test() {
+    use super::made_up as m;
+    use sandhill_proto::CompareWith;
+    let control = "Vehicle is taken as the treatment the others are compared with: it is named so.";
+    for (compare, reply, first, note, footer) in [
+        (
+            CompareWith::Control,
+            m::two_way_reply(),
+            "Each treatment with Vehicle inside each cell line, inside each experiment. Compared as ratios.",
+            "4 comparisons, 2 in each cell line. Dunnett’s test keeps the chance of a false alarm at 5% inside a cell line; Holm’s adjustment keeps it at 5% across the 2.",
+            "4 comparisons with Vehicle, 2 in each cell line.",
+        ),
+        (
+            CompareWith::EveryPair,
+            m::two_way_pairs_reply("every"),
+            "Every pair of treatments inside each cell line, inside each experiment. Compared as ratios.",
+            "6 comparisons, 3 in each cell line. Tukey’s test keeps the chance of a false alarm at 5% inside a cell line; Holm’s adjustment keeps it at 5% across the 2.",
+            "6 comparisons: every pair, 3 in each cell line.",
+        ),
+        (
+            CompareWith::Pairs,
+            m::two_way_pairs_reply("chosen"),
+            "The chosen pairs of treatments inside each cell line, inside each experiment. Compared as ratios.",
+            "2 comparisons, 1 in each cell line. Holm’s adjustment keeps the chance of a false alarm at 5% inside a cell line; Holm’s adjustment keeps it at 5% across the 2.",
+            "2 comparisons: the chosen pairs, 1 in each cell line.",
+        ),
+    ] {
+        let (grid, mut f) = pasted(m::VIABLE);
+        f.two_way.as_mut().unwrap().repeat_is =
+            Some(Known::told(sandhill_proto::RepeatIs::Experiment));
+        f.compare_as = sandhill_proto::CompareAs::Ratios;
+        f.compare = compare;
+        f.pairs = vec![["R1881".into(), "R1881 + Enza".into()]];
+        let before = texts(Drawn::new(data(f.clone()), grid.clone()));
+        let with_control = compare == CompareWith::Control;
+        assert_eq!(before.iter().any(|t| t == control), with_control);
+        let shown = texts(resulting(f, grid, &reply));
+        for want in [first, note, footer] {
+            has(&shown, want);
+        }
+        let dunnett = shown.iter().any(|t| t.contains("Dunnett"));
+        assert_eq!(dunnett, with_control, "{shown:?}");
+    }
+}
+
 /// Two things varied, answered as drawn (`p2-two-way-results`).
 fn viable() -> Drawn {
     let (grid, mut f) = pasted(super::made_up::VIABLE);

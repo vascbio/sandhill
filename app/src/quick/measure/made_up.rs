@@ -201,7 +201,10 @@ pub const CRP: &str = "\tBefore\tDay 2\tDay 7\nPerson 1\t1.9\t97.2\t20.4\nPerson
 /// A reply as `stats.R` gave it (`made_up_replies/`, worked out by the
 /// engine in R 4.6.2 from the tables above; no figure).
 fn engine_reply(json: &str) -> QuickResult {
-    let v: serde_json::Value = serde_json::from_str(json).expect("a made-up reply");
+    reply_of(&serde_json::from_str(json).expect("a made-up reply"))
+}
+
+fn reply_of(v: &serde_json::Value) -> QuickResult {
     QuickResult {
         sentence: v["sentence"].as_str().map(String::from),
         facts: v["facts"].clone(),
@@ -211,6 +214,14 @@ fn engine_reply(json: &str) -> QuickResult {
 
 pub fn two_way_reply() -> QuickResult {
     engine_reply(include_str!("made_up_replies/two-way.json"))
+}
+
+/// The same table with every pair compared (`every`), or one chosen pair,
+/// R1881 with R1881 + Enza (`chosen`).
+pub fn two_way_pairs_reply(which: &str) -> QuickResult {
+    let replies = include_str!("made_up_replies/two-way-pairs.json");
+    let replies: serde_json::Value = serde_json::from_str(replies).expect("made-up replies");
+    reply_of(&replies[which])
 }
 
 pub fn wells_reply() -> QuickResult {

@@ -9,7 +9,7 @@
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
-use sandhill_proto::{CompareAs, QuickFrom, RepeatIs, TwoWay};
+use sandhill_proto::{CompareAs, CompareWith, Inside, QuickFrom, RepeatIs, TwoWay};
 
 use super::table::{Width::*, full_table};
 use super::{
@@ -242,7 +242,9 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         ),
         false,
     ));
-    if let Some((control, from)) = words::control_is(&d.facts, &d.facts.groups.value) {
+    if d.facts.compare == CompareWith::Control
+        && let Some((control, from)) = words::control_is(&d.facts, &d.facts.groups.value)
+    {
         let named = crate::quick::measure::guess::says_control(&control);
         oks.push(check(
             format!(
@@ -339,16 +341,18 @@ fn comparisons_table(outcome: &Outcome, tw: &TwoWay) -> View {
 fn result_prose(outcome: &Outcome, tw: &TwoWay) -> String {
     let column = tw.column_name.to_lowercase();
     let row = tw.row_name.to_lowercase();
+    let columns = words::lower_plural(&tw.column_name);
     let what = match outcome.spec.inside.unwrap_or_default() {
-        sandhill_proto::Inside::Rows => format!(
-            "Each {column} with {} inside each {row}",
-            outcome.spec.control.as_deref().unwrap_or("the control")
-        ),
-        sandhill_proto::Inside::Cells => "Every place with every other".into(),
-        sandhill_proto::Inside::Main => format!(
-            "The {} over every {row}",
-            words::lower_plural(&tw.column_name)
-        ),
+        Inside::Rows => match outcome.spec.compare {
+            CompareWith::Control => format!(
+                "Each {column} with {} inside each {row}",
+                outcome.spec.control.as_deref().unwrap_or("the control")
+            ),
+            CompareWith::EveryPair => format!("Every pair of {columns} inside each {row}"),
+            CompareWith::Pairs => format!("The chosen pairs of {columns} inside each {row}"),
+        },
+        Inside::Cells => "Every place with every other".into(),
+        Inside::Main => format!("The {columns} over every {row}"),
     };
     let inside = match outcome.spec.repeat_is {
         Some(RepeatIs::Experiment) => ", inside each experiment",
@@ -469,11 +473,17 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
     {
         oks.push(check(words::typographic(&c.text), false));
     }
-    if outcome.spec.inside.unwrap_or_default() == sandhill_proto::Inside::Rows && rows > 0 {
+    // The test that R used inside a row, by its own word for it.
+    let within = outcome.result.comparisons.first();
+    let within = within.and_then(|c| words::correction_long(&c.correction));
+    if outcome.spec.inside.unwrap_or_default() == Inside::Rows
+        && rows > 0
+        && let Some(within) = within
+    {
         oks.push(check(
             format!(
-                "{m} comparisons, {} in each {row}. Dunnett’s test keeps the chance of a false alarm at 5% inside {}; Holm’s adjustment keeps it at 5% across the {rows}.",
-                m / rows.max(1),
+                "{m} comparisons, {} in each {row}. {within} keeps the chance of a false alarm at 5% inside {}; Holm’s adjustment keeps it at 5% across the {rows}.",
+                m / rows,
                 sandhill_proto::with_article(&row)
             ),
             false,
@@ -497,20 +507,24 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
 }
 
 /// The footer's words for the result: "4 comparisons with Vehicle, 2 in
-/// each cell line."
+/// each cell line.", "6 comparisons: every pair, 3 in each cell line."
 pub(super) fn result_footer(outcome: &Outcome, tw: &TwoWay) -> String {
     let m = outcome.result.comparisons.len();
     let rows = outcome.spec.rows.len().max(1);
-    match outcome.spec.inside.unwrap_or_default() {
-        sandhill_proto::Inside::Rows => format!(
-            "{} with {}, {} in each {}.",
-            words::plural(m, "comparison", "comparisons"),
-            outcome.spec.control.as_deref().unwrap_or("the control"),
-            m / rows,
-            tw.row_name.to_lowercase()
-        ),
-        _ => format!("{}.", words::plural(m, "comparison", "comparisons")),
+    let said = words::plural(m, "comparison", "comparisons");
+    if outcome.spec.inside.unwrap_or_default() != Inside::Rows {
+        return format!("{said}.");
     }
+    let whom = match outcome.spec.compare {
+        CompareWith::Control => format!(
+            " with {}",
+            outcome.spec.control.as_deref().unwrap_or("the control")
+        ),
+        CompareWith::EveryPair => ": every pair".into(),
+        CompareWith::Pairs => ": the chosen pairs".into(),
+    };
+    let row = tw.row_name.to_lowercase();
+    format!("{said}{whom}, {} in each {row}.", m / rows)
 }
 
 /// Change… for two things varied: what is compared (Q1151: inside each
@@ -519,7 +533,6 @@ pub(super) fn result_footer(outcome: &Outcome, tw: &TwoWay) -> String {
 pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View {
     use crate::quick::measure::{ChooseDraft, Panel};
     use crate::quick::view::pill;
-    use sandhill_proto::{CompareWith, Inside};
     let p = gp();
     let tw = two_way(d);
     let draft = move || {

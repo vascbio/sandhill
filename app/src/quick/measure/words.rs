@@ -779,7 +779,7 @@ pub fn correction_short(correction: &str) -> Option<&'static str> {
 }
 
 /// A correction's name starting a sentence.
-fn correction_long(correction: &str) -> Option<&'static str> {
+pub fn correction_long(correction: &str) -> Option<&'static str> {
     Some(match correction {
         "dunnett" => "Dunnett’s test",
         "tukey" => "Tukey’s test",
