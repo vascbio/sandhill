@@ -13,9 +13,9 @@ use crate::quick::{guided, step_kept};
 /// An analysis of two plates, KLK3 and GAPDH, each with the same samples in
 /// the same wells: A1 and B1 the first, A2 and B2 the second.
 pub(super) struct Bench {
-    _dir: tempfile::TempDir,
-    project: PathBuf,
-    edits: QpcrEdits,
+    dir: tempfile::TempDir,
+    pub(super) project: PathBuf,
+    pub(super) edits: QpcrEdits,
 }
 
 impl Bench {
@@ -38,7 +38,7 @@ impl Bench {
         let parent = dir.path().to_str().unwrap();
         let project = super::record::create(parent, "bench", &folder).unwrap();
         let mut bench = Self {
-            _dir: dir,
+            dir,
             project,
             edits: QpcrEdits::default(),
         };
@@ -56,13 +56,25 @@ impl Bench {
         *self.analysis().qpcr.unwrap()
     }
 
-    fn plates(&mut self, confirm: bool) {
+    /// A plate's export, as the machine's software writes it.
+    pub(super) fn export(&self, gene: &str) -> PathBuf {
+        let name = format!("exports/{gene} -  Quantification Cq Results.csv");
+        self.dir.path().join(name)
+    }
+
+    /// What the steps are, from Your plates on.
+    pub(super) fn step(&self, id: GuidedStepId) -> GuidedStep {
+        let steps = self.analysis().steps;
+        steps.into_iter().find(|s| s.id == id).unwrap()
+    }
+
+    pub(super) fn plates(&mut self, confirm: bool) {
         let revision = self.qpcr().revision;
         save_plates(&self.project, revision, self.edits.clone(), confirm).unwrap();
     }
 
     /// The wells of these columns named on every plate, or on one.
-    fn name(&mut self, plate: Option<usize>, column: usize, sample: &str) {
+    pub(super) fn name(&mut self, plate: Option<usize>, column: usize, sample: &str) {
         for (i, id) in self.ids().into_iter().enumerate() {
             if plate.is_none_or(|p| p == i) {
                 self.edits.wells.push(QpcrWellEdit {

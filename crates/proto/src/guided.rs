@@ -1160,6 +1160,11 @@ pub struct GuidedStep {
     /// and in analyses from before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undrawn: Option<Box<GuidedUndrawn>>,
+    /// Why it is out of date, in a sentence for its page, when what it was
+    /// made from was read again and is another now (Juanjose, 2026-12-26).
+    /// None once it has run again, and in analyses from before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
 }
 
 /// The run that made a step's tables and ended before all of their figures
@@ -1226,6 +1231,7 @@ impl GuidedStep {
             written: None,
             untried: None,
             undrawn: None,
+            why: None,
         }
     }
 

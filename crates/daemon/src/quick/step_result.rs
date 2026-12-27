@@ -56,6 +56,18 @@ pub fn outdate_after(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
     analysis.steps[at + 1..].iter_mut().for_each(outdate);
 }
 
+/// What the steps from `at` on were made from was read again and is another
+/// now: those that ran are out of date, and `why` stands on their pages until
+/// they have run again (Juanjose, 2026-12-26).
+pub fn outdate_reread(analysis: &mut GuidedAnalysis, at: usize, why: &str) {
+    for step in &mut analysis.steps[at..] {
+        outdate(step);
+        if step.status == GuidedStatus::OutOfDate {
+            step.why = Some(why.into());
+        }
+    }
+}
+
 /// What a finished `id` ran with changed: it and the steps after it are out
 /// of date.
 pub fn outdate_run(analysis: &mut GuidedAnalysis, id: GuidedStepId) {

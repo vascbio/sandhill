@@ -1944,13 +1944,26 @@ fn with_missing_r(s: &Shown, id: GuidedStepId, page: View) -> View {
     )
 }
 
-/// A step's page with what an agent's request says of it above, in the
-/// Guides whose pages are their own.
+/// A step's page with what an agent's request says of it above, and why it
+/// is out of date when that is known, in the Guides whose pages are their
+/// own.
 fn with_run_card(s: &Shown, step: &GuidedStep, page: View) -> View {
-    match super::ai_work::above(&s.wb, step) {
-        Some(above) => column().child(above).child(page),
-        None => page,
+    let above = super::ai_work::above(&s.wb, step);
+    let why = out_of_date_why(step);
+    if above.is_none() && why.is_none() {
+        return page;
     }
+    let page = column().children(why).gap(px(look::GAP_12)).child(page);
+    column().children(above).child(page)
+}
+
+/// Why a step is out of date, above its page: what it was worked out from
+/// was read again and is another now (Juanjose, 2026-12-26).
+fn out_of_date_why(step: &GuidedStep) -> Option<View> {
+    use super::images::view::{Mark, mark_line};
+    let why = step.why.as_ref();
+    let why = why.filter(|_| step.status == GuidedStatus::OutOfDate)?;
+    Some(mark_line(Mark::Again, why.clone(), false).test_id("out-of-date-why"))
 }
 
 /// The open step: what it is for, its choices, Run, and what it found.
@@ -2182,6 +2195,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     }
     // Not while a run is at them.
     if q.work.as_ref().is_none_or(|work| !work.stoppable()) {
+        body = body.children(out_of_date_why(step));
         body = body.children(after_stop(s, step));
         body = body.children(super::undrawn::on_page(s, step));
     }

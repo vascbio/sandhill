@@ -14,6 +14,7 @@ use sandhill_proto::*;
 
 use super::super::{bench_samples, guided};
 use super::checks::{self, MELT, median, plate_name};
+use super::reread::out_of_date;
 use super::{calibrate, plan, read, standards};
 
 /// Folders below the chosen one that are looked through.
@@ -1361,7 +1362,28 @@ pub(crate) fn read_project(project: &Path) -> Result<GuidedQpcr> {
     if other_samples && let Ok(at) = index(&analysis, GuidedStepId::Samples) {
         downstream(&mut analysis, at - 1);
     }
+    // They hold another Cq, or anything else than was worked with.
+    out_of_date(project, &mut analysis);
+    inputs_now(project, &mut analysis.inputs);
     advance(project, analysis)
+}
+
+/// Each export as it is now, and whether any is another file than before.
+fn inputs_now(project: &Path, inputs: &mut [GuidedInput]) -> bool {
+    let mut another = false;
+    for input in inputs {
+        let file = project.join(&input.file);
+        // Reading the plates says when one can't be read.
+        if input.role == GuidedInputRole::PcrExport
+            && let Ok(sha256) = guided::file_sha256(&file)
+            && sha256 != input.sha256
+        {
+            another = true;
+            input.sha256 = sha256;
+            input.bytes = fs::metadata(&file).ok().map(|m| m.len());
+        }
+    }
+    another
 }
 
 /// A CFX export without its curves: its Amplification Results, when they
@@ -1417,6 +1439,13 @@ pub(crate) fn save_plates(
     let mut analysis = read_analysis(project)?;
     revision(&analysis, expected)?;
     let at = index(&analysis, GuidedStepId::Plates)?;
+    // An export changed since it was last read is taken in here too, and
+    // says so as Read Again does: with the changes there were, so that only
+    // the file's own are counted.
+    if inputs_now(project, &mut analysis.inputs) {
+        rebuild(&data(project), qpcr_mut(&mut analysis))?;
+        out_of_date(project, &mut analysis);
+    }
     let qpcr = qpcr_mut(&mut analysis);
     for edit in &edits.wells {
         ensure!(!edit.wells.is_empty(), "Choose the wells to change.");
@@ -1808,7 +1837,7 @@ pub(crate) fn save_wells(
 
 // ---- Tables written for the person -------------------------------------
 
-fn tsv(value: &str) -> String {
+pub(super) fn tsv(value: &str) -> String {
     value
         .chars()
         .map(|c| {
@@ -2087,8 +2116,36 @@ fn rdes_checks(qpcr: &GuidedQpcr) -> Vec<GuidedCheck> {
     out
 }
 
+/// `wells.tsv`: every well as it was last worked with, which Read Again
+/// compares the exports with (`reread`).
+pub(super) const WELLS_COLUMNS: [&str; 16] = [
+    "plate",
+    "file",
+    "sheet",
+    "well",
+    "sample",
+    "target",
+    "holds",
+    "quantity",
+    "cq",
+    "no_cq",
+    "machine_flags",
+    "melt_peaks",
+    "experiment",
+    "changed_by_hand",
+    "left_out",
+    "why",
+];
+/// Why a well the machine omitted is left out.
+pub(super) const OMITTED: &str = "omitted on the machine";
+
 fn write_wells(project: &Path, qpcr: &GuidedQpcr, changed: &Changed) -> Result<()> {
     write_calibration(project, qpcr)?;
+    let rows = wells_rows(qpcr, changed);
+    write_table(project, QPCR_WELLS, &WELLS_COLUMNS, rows)
+}
+
+pub(super) fn wells_rows(qpcr: &GuidedQpcr, changed: &Changed) -> Vec<Vec<String>> {
     let out: HashMap<(&str, &str), &str> = qpcr
         .left_out
         .iter()
@@ -2098,7 +2155,7 @@ fn write_wells(project: &Path, qpcr: &GuidedQpcr, changed: &Changed) -> Result<(
     for (i, plate) in qpcr.plates.iter().enumerate() {
         for w in &plate.wells {
             let reason = if w.omitted {
-                "omitted on the machine".to_string()
+                OMITTED.to_string()
             } else {
                 out.get(&(plate.id.as_str(), w.well.as_str()))
                     .map(|r| r.to_string())
@@ -2133,29 +2190,7 @@ fn write_wells(project: &Path, qpcr: &GuidedQpcr, changed: &Changed) -> Result<(
             ]);
         }
     }
-    write_table(
-        project,
-        QPCR_WELLS,
-        &[
-            "plate",
-            "file",
-            "sheet",
-            "well",
-            "sample",
-            "target",
-            "holds",
-            "quantity",
-            "cq",
-            "no_cq",
-            "machine_flags",
-            "melt_peaks",
-            "experiment",
-            "changed_by_hand",
-            "left_out",
-            "why",
-        ],
-        rows,
-    )
+    rows
 }
 
 fn write_sample_groups(project: &Path, qpcr: &mut GuidedQpcr) -> Result<()> {

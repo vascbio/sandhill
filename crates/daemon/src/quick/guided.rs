@@ -737,6 +737,7 @@ pub fn read(project: &Path) -> Result<GuidedAnalysis> {
     analysis.steps.retain(|step| seen.insert(step.id));
     super::blots::one_control(&mut analysis);
     super::bench_samples::left_out_before(&mut analysis);
+    super::qpcr::out_of_date(project, &mut analysis);
     if analysis.kind == GuidedKind::Immunofluorescence
         && let Some(step) = analysis
             .steps
@@ -2960,9 +2961,17 @@ pub(super) fn save_record(project: &Path, analysis: &GuidedAnalysis) -> Result<(
         "{}",
         project.display()
     );
+    // A step that has run again is out of date for no reason of before.
+    let settled = |step: &GuidedStep| step.why.is_some() && step.status != GuidedStatus::OutOfDate;
+    let mut analysis = std::borrow::Cow::Borrowed(analysis);
+    if analysis.steps.iter().any(settled) {
+        for step in analysis.to_mut().steps.iter_mut().filter(|s| settled(s)) {
+            step.why = None;
+        }
+    }
     write_atomic(
         &project.join(GUIDED_RECORD),
-        &serde_json::to_vec_pretty(analysis)?,
+        &serde_json::to_vec_pretty(&*analysis)?,
     )
     .context("cannot save the analysis")
 }

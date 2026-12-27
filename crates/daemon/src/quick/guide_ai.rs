@@ -64,12 +64,15 @@ pub fn takes_suggestions(analysis: &GuidedAnalysis, step: GuidedStepId) -> bool 
         )
 }
 
-fn status_words(status: GuidedStatus) -> &'static str {
-    match status {
-        GuidedStatus::NotRun => "not run",
-        GuidedStatus::Done => "done",
-        GuidedStatus::Warning => "done, with a warning",
-        GuidedStatus::OutOfDate => "out of date: it needs to run again",
+fn status_words(step: &GuidedStep) -> String {
+    match step.status {
+        GuidedStatus::NotRun => "not run".into(),
+        GuidedStatus::Done => "done".into(),
+        GuidedStatus::Warning => "done, with a warning".into(),
+        GuidedStatus::OutOfDate => {
+            let why = step.why.as_ref().map(|why| format!(". {why}"));
+            "out of date: it needs to run again".to_string() + &why.unwrap_or_default()
+        }
     }
 }
 
@@ -232,7 +235,7 @@ pub fn state(
                 "number": index + 1,
                 "step": step.id,
                 "name": step.id.label_in(analysis.kind),
-                "status": status_words(step.status),
+                "status": status_words(step),
                 "result": step.sentence,
                 "warnings": warnings,
                 "suggestions_waiting": waiting(step.id),
@@ -265,7 +268,7 @@ fn step_json(
     let mut detail = json!({
         "step": step.id,
         "name": step.id.label_in(analysis.kind),
-        "status": status_words(step.status),
+        "status": status_words(step),
         "what_it_is_for": guided::explanation_for(analysis, step.id),
         "result": step.sentence,
         "checks": step.checks.iter().map(|check| json!({"outcome": outcome_words(check.outcome), "text": check.text})).collect::<Vec<_>>(),

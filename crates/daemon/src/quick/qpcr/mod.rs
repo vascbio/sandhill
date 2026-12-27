@@ -15,6 +15,7 @@ mod read;
 mod record;
 mod reference;
 pub(crate) mod report;
+mod reread;
 mod standards;
 
 pub(crate) use read::cells as table_cells;
@@ -22,6 +23,7 @@ pub(crate) use record::{
     add_exports, create, find, read_project, save_plates, save_samples, save_targets, save_wells,
 };
 pub(crate) use reference::{control_guess, save_references};
+pub(crate) use reread::out_of_date;
 
 #[cfg(test)]
 mod named_tests;
