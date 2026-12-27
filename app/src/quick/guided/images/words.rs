@@ -156,13 +156,14 @@ pub fn tissue_found(
     settings: &sandhill_proto::ImageAreaSettings,
 ) -> String {
     format!(
-        "Tissue: where {}any channel in use is above its background, after {} µm of smoothing. Places dark in every channel are left out: tears{} tissue with no signal between the cells.",
+        "Tissue: where {}any channel in use is above its background, smoothed by {} µm so that the dim tissue between the cells counts. Dark gaps up to {} µm wide count too, wider holes such as tears don’t. {}",
         if nuclei { "there are nuclei or " } else { "" },
-        number(settings.smoothing_um, 1),
-        if m.only_areas() {
-            " and"
+        number(settings.tissue_smoothing_um, 1),
+        number(settings.tissue_gap_um, 0),
+        if m.vessels {
+            "A vessel’s lumen counts whatever its size: it is added when the vessels are measured."
         } else {
-            ", a vessel’s open lumen and"
+            "A wide open lumen is left out as well, as no vessels are measured."
         }
     )
 }

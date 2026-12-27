@@ -2197,6 +2197,24 @@ Phase 3 screen answers (Juanjose, 2026-12-02, Q532–Q543 and Q548).
 - Explanations and hints name only what Channels' Measure chose (Juanjose,
   2026-12-27): no vessels where only areas are measured, no cells where none
   are counted. The pages where that is chosen still explain every choice.
+- The tissue that areas and vessel densities are a share of (Juanjose,
+  2026-12-27, Q1853, as the approved drawing of Positive areas says; the
+  measures are in `docs/design/immunostaining-plan.md`):
+  - It is where the channels in use, smoothed by 10 µm, are above their
+    background, so that the dim tissue between nuclei counts. Near the edge
+    the picture smoothed by 1 µm says where the tissue ends: the edge
+    doesn't move out onto the glass.
+  - Dark gaps and holes up to 50 µm wide are tissue (a round hole of up to
+    about 2,000 µm²). Wider ones, such as tears, are not. The drawing's
+    1,000 µm² was a proposal, counted on the smoothed picture, where a hole
+    looks smaller than it is.
+  - A vessel's lumen is tissue whatever its size: a dark place that one
+    vessel's profile closes round. It is added when the vessels are
+    measured. Without a vessel marker a wide open lumen can't be told from a
+    tear, and is left out.
+  - Areas measured by the older rule, and the comparisons and report made
+    from them, are out of date with one line that says why. Their numbers
+    stay until they are measured again.
 
 ### RT-qPCR
 

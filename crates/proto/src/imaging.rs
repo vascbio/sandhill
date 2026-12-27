@@ -445,6 +445,12 @@ fn area_selected() -> bool {
 pub struct ImageAreaSettings {
     pub whole_field: bool,
     pub smoothing_um: f64,
+    /// The large smoothing that says where there is tissue, so that the dim
+    /// tissue between nuclei counts, and how wide a dark gap in it may be.
+    /// A record without them was measured by the rule before
+    /// 2026-12-27 (`tissue_before` in the daemon; Juanjose, Q1853).
+    pub tissue_smoothing_um: f64,
+    pub tissue_gap_um: f64,
     pub min_positive_um2: f64,
     pub close_gap_um: f64,
     pub fill_hole_um2: f64,
@@ -458,6 +464,8 @@ impl Default for ImageAreaSettings {
         Self {
             whole_field: false,
             smoothing_um: 1.0,
+            tissue_smoothing_um: 10.0,
+            tissue_gap_um: 50.0,
             min_positive_um2: 5.0,
             close_gap_um: 1.0,
             fill_hole_um2: 5.0,

@@ -17,6 +17,7 @@ use super::analysis::{
 };
 use super::{cells, run, view};
 use crate::quick::guided::record_lock;
+use crate::quick::step_result;
 
 pub(super) const STEP: usize = 7;
 
@@ -186,6 +187,8 @@ fn validate(
     ensure!(
         [
             settings.smoothing_um,
+            settings.tissue_smoothing_um,
+            settings.tissue_gap_um,
             settings.close_gap_um,
             settings.ring_um
         ]
@@ -235,8 +238,13 @@ fn what_is_measured(markers: &[ImageAreaMarker]) -> &'static str {
     }
 }
 
-/// What the areas are a share of, as `areas.py` takes it.
-fn tissue_methods(settings: &ImageAreaSettings, channels: &[ImageMarker]) -> String {
+/// What the areas are a share of, as `tissue.py` finds it and `areas.py`
+/// adds the vessels' lumens.
+fn tissue_methods(
+    settings: &ImageAreaSettings,
+    channels: &[ImageMarker],
+    markers: &[ImageAreaMarker],
+) -> String {
     if settings.whole_field {
         return "the whole field except exclusions".into();
     }
@@ -245,10 +253,17 @@ fn tissue_methods(settings: &ImageAreaSettings, channels: &[ImageMarker]) -> Str
         .filter(|c| c.use_as != ImageChannelUse::NotUsed)
         .map(|c| c.marker.trim())
         .collect();
+    let (fine, large) = (settings.smoothing_um, settings.tissue_smoothing_um);
+    let lumens = if markers.iter().any(|m| m.vessels) {
+        ". Lumens that one vessel's profile closed round were tissue, whatever their size"
+    } else {
+        ""
+    };
     format!(
-        "tissue, taken in each field as the pixels where at least one channel in use ({}) was above its background after Gaussian smoothing (σ {} µm): the channel's 10th percentile plus 3% of the way from it to the 99th. Exclusions and pixels dark in every channel were left out: tears, open vessel lumens and tissue with no signal between the cells",
+        "tissue, found in each field from the channels in use ({}). A place was above the background where at least one channel was above its 10th percentile plus 3% of the way from it to the 99th. Tissue was where the picture was above the background after Gaussian smoothing (σ {large} µm), or where over 70% of the places around (σ {large} µm) were so after smoothing of σ {fine} µm. Within {} µm of its edge it was where most places (σ 3 µm) were above the background after smoothing of σ {fine} µm, with dark gaps and holes up to {} µm wide between them closed{lumens}. Wider holes, such as tears, and exclusions were left out",
         used.join(", "),
-        settings.smoothing_um
+        2.0 * large,
+        settings.tissue_gap_um,
     )
 }
 
@@ -317,9 +332,84 @@ pub(super) fn channel_indices(
         .collect())
 }
 
+/// Where a field's tissue is kept, beside its display copies: the preview,
+/// the lines, the outlines and the measurement read one mask, made by the
+/// first that needs it. Its name holds all that it was made from.
+fn tissue_file(project: &Path, field: &Value, settings: &ImageAreaSettings) -> Result<PathBuf> {
+    let planes = field["planes"]
+        .as_array()
+        .context("Missing image planes.")?;
+    let planes = planes
+        .iter()
+        .map(|plane| {
+            let path = plane["path"].as_str().context("Missing image path.")?;
+            Ok(json!([
+                view::file_identity(Path::new(path))?,
+                plane["series"],
+                plane["channel"]
+            ]))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let read: Vec<&Value> = [
+        "id",
+        "width",
+        "height",
+        "slices",
+        "sharpest",
+        "sum_first",
+        "sum_count",
+        "projection",
+        "spacing",
+        "channels",
+        "correction",
+    ]
+    .iter()
+    .map(|key| &field[*key])
+    .collect();
+    let key = view::key(&(
+        "tissue, 2026-12-27",
+        planes,
+        read,
+        settings.smoothing_um.to_bits(),
+        settings.tissue_smoothing_um.to_bits(),
+        settings.tissue_gap_um.to_bits(),
+    ))?;
+    let folder = view::display_folder(project)?;
+    super::temp_files(&folder)?;
+    Ok(folder.join(format!("tissue-{key}.tif")))
+}
+
+/// An older Sandhill took as tissue only what a channel lit up by itself, so
+/// the dim tissue between nuclei was left out: what it measured is out of
+/// date and says so, with its numbers kept, and its preview is found again
+/// (Juanjose, 2026-12-27, Q1853).
+pub(crate) fn tissue_before(analysis: &mut GuidedAnalysis) {
+    if analysis.kind != GuidedKind::Immunofluorescence || analysis.steps.len() <= STEP {
+        return;
+    }
+    let older = |settings: &Value| {
+        settings["smoothing_um"].is_number()
+            && settings["whole_field"] != true
+            && settings["tissue_smoothing_um"].is_null()
+    };
+    let facts = &mut analysis.steps[STEP].facts;
+    let measured = older(&facts["settings"]);
+    if older(&facts["tissue_preview"]["settings"])
+        && let Some(facts) = facts.as_object_mut()
+    {
+        facts.remove("tissue_preview");
+    }
+    if measured {
+        step_result::outdate_reread(analysis, STEP, OLDER_TISSUE);
+    }
+}
+
+const OLDER_TISSUE: &str = "Sandhill finds the tissue in another way now: dim tissue between the nuclei counts, and specks on the glass don’t. Measure again before comparing these areas and vessel densities with new ones.";
+
 fn field_jobs(
     project: &Path,
     analysis: &GuidedAnalysis,
+    settings: &ImageAreaSettings,
     markers: &[ImageAreaMarker],
     include_controls: bool,
     selected: &[String],
@@ -391,6 +481,9 @@ fn field_jobs(
         field["regions"] = json!(incl);
         field["exclusions"] = json!(excl);
         field["correction"] = super::calibration::for_field(analysis, f)?;
+        if !settings.whole_field {
+            field["tissue"] = json!(tissue_file(project, &field, settings)?);
+        }
         fields.push(field);
     }
     ensure!(
@@ -418,7 +511,7 @@ fn suggestions(
     request: &AreaRequest,
     markers: &[ImageAreaMarker],
 ) -> Result<Vec<Value>> {
-    let fields = field_jobs(project, analysis, markers, true, &[])?;
+    let fields = field_jobs(project, analysis, &request.settings, markers, true, &[])?;
     run(
         record,
         project,
@@ -491,7 +584,7 @@ pub(super) fn measure(
             )));
         }
     }
-    let fields = field_jobs(project, &analysis, &markers, false, &[])?;
+    let fields = field_jobs(project, &analysis, &request.settings, &markers, false, &[])?;
     let output = cells::bundle(project, "areas", "area-")?;
     let mut places = BTreeMap::new();
     let mut partials = Vec::new();
@@ -507,9 +600,9 @@ pub(super) fn measure(
         );
         let folder = output.path().join(id);
         super::temp_files(&folder)?;
-        // Do not resume masks made with cutoffs sampled on raw pixels.
+        // Do not resume masks made with an older rule for the tissue.
         let fingerprint = view::key(&(
-            "smoothed-tissue",
+            "tissue, 2026-12-27",
             &field,
             &markers,
             &request.settings,
@@ -583,7 +676,7 @@ pub(super) fn measure(
             &output.path().join(format!("{key}.csv"))
         )?);
     }
-    let tissue = tissue_methods(&request.settings, &imaging(&analysis).channel_map);
+    let tissue = tissue_methods(&request.settings, &imaging(&analysis).channel_map, &markers);
     let _guard = record_lock(project)?;
     revision(&read(project)?, expected)?;
     let step = &mut analysis.steps[STEP];
@@ -789,8 +882,8 @@ mod tests {
         assert_eq!(pooling_methods(&[]), "", "cells alone");
     }
 
-    /// The methods say how `areas.py` takes the tissue, with the channels
-    /// and the smoothing it used (Juanjose, 2026-12-27).
+    /// The methods say how `tissue.py` finds the tissue, with the channels
+    /// and the settings it used (Juanjose, 2026-12-27).
     #[test]
     fn the_methods_say_what_was_taken_as_tissue() {
         let channel = |marker: &str, use_as| ImageMarker {
@@ -805,23 +898,90 @@ mod tests {
             channel("aSMA", ImageChannelUse::NotUsed),
         ];
         let mut settings = ImageAreaSettings::default();
-        let said = tissue_methods(&settings, &channels);
-        assert!(said.contains("in use (DAPI, CD31) was"), "{said}");
-        assert!(said.contains("(σ 1 µm)"), "{said}");
-        assert!(
-            said.contains("10th percentile plus 3% of the way"),
-            "{said}"
-        );
-        let program = include_str!("../../../assets/quick/images/areas.py");
-        assert!(program.contains("np.quantile(values, [.1, .99])"));
-        assert!(program.contains("lo + .03*(hi-lo)"));
+        let area = ImageAreaMarker {
+            channel: 1,
+            positive_area: true,
+            vessels: false,
+            coverage: None,
+        };
+        let vessels = ImageAreaMarker {
+            vessels: true,
+            ..area.clone()
+        };
+        let said = tissue_methods(&settings, &channels, std::slice::from_ref(&vessels));
+        for part in [
+            "in use (DAPI, CD31).",
+            "10th percentile plus 3% of the way",
+            "after Gaussian smoothing (σ 10 µm)",
+            "over 70% of the places around",
+            "Within 20 µm of its edge",
+            "most places (σ 3 µm)",
+            "smoothing of σ 1 µm, with dark gaps and holes up to 50 µm wide",
+            "closed. Lumens that one vessel's profile closed round were tissue",
+        ] {
+            assert!(said.contains(part), "{part}: {said}");
+        }
+        let program = include_str!("../../../assets/quick/images/tissue.py");
+        for part in [
+            "np.quantile(values, [.1, .99])",
+            "lo + .03*(hi-lo)",
+            "TISSUE_EDGE_UM = 3\n",
+            "TISSUE_REACH = 2\n",
+            "TISSUE_SOLID = .7\n",
+        ] {
+            assert!(program.contains(part), "{part}");
+        }
         channels[0].use_as = ImageChannelUse::NotUsed;
         settings.smoothing_um = 2.5;
-        let said = tissue_methods(&settings, &channels);
-        assert!(said.contains("in use (CD31) was"), "{said}");
-        assert!(said.contains("(σ 2.5 µm)"), "{said}");
+        settings.tissue_smoothing_um = 8.0;
+        settings.tissue_gap_um = 40.0;
+        let said = tissue_methods(&settings, &channels, std::slice::from_ref(&area));
+        for part in [
+            "in use (CD31).",
+            "(σ 8 µm)",
+            "Within 16 µm",
+            "σ 2.5 µm, with dark gaps and holes up to 40 µm wide",
+            "closed. Wider holes",
+        ] {
+            assert!(said.contains(part), "{part}: {said}");
+        }
         settings.whole_field = true;
-        let said = tissue_methods(&settings, &channels);
+        let said = tissue_methods(&settings, &channels, &[area]);
         assert_eq!(said, "the whole field except exclusions");
+    }
+
+    /// What was measured by the rule before 2026-12-27 is out of date and
+    /// says so, with its numbers kept; the whole field, and what was
+    /// measured since, stand (Q1853).
+    #[test]
+    fn an_older_tissue_puts_areas_and_what_follows_out_of_date() {
+        let new = json!(ImageAreaSettings::default());
+        let mut old = new.clone();
+        for key in ["tissue_smoothing_um", "tissue_gap_um"] {
+            old.as_object_mut().unwrap().remove(key);
+        }
+        let mut whole = old.clone();
+        whole["whole_field"] = json!(true);
+        for (name, settings, stands) in [
+            ("before", &old, false),
+            ("since", &new, true),
+            ("whole field", &whole, true),
+            ("not measured", &Value::Null, true),
+        ] {
+            let mut analysis = super::super::analysis::tests::compared(&[], json!({}));
+            let facts = json!({"settings": settings, "areas_table": "areas.csv",
+                "tissue_preview": {"revision": 3, "settings": settings, "fields": {}}});
+            analysis.steps[STEP].facts = facts.clone();
+            tissue_before(&mut analysis);
+            for (at, step) in analysis.steps.iter().enumerate() {
+                let kept = stands || at < STEP;
+                let status = [GuidedStatus::OutOfDate, GuidedStatus::Done][usize::from(kept)];
+                assert_eq!(step.status, status, "{name}: {:?}", step.id);
+                assert_eq!(step.why.is_none(), kept, "{name}: {:?}", step.id);
+            }
+            let facts_now = &analysis.steps[STEP].facts;
+            assert_eq!(facts_now["areas_table"], "areas.csv", "{name}");
+            assert_eq!(facts_now["tissue_preview"].is_null(), !stands, "{name}");
+        }
     }
 }

@@ -24,59 +24,11 @@ def included_pixels(region, regions, window):
     return ~polygon_pixels([p for other in regions for p in region_polys(other)], window)
 
 
-def tissue_sample_windows(length):
-    # Sample native-resolution patches evenly across the axis. Small fields
-    # use every pixel, while a large field needs at most eight patches per axis.
-    edges = np.linspace(0, length, min(8, ceil(length / 32)) + 1, dtype=int)
-    for start, stop in zip(edges[:-1], edges[1:], strict=True):
-        width = min(32, stop - start)
-        centre = (start + stop - width) // 2
-        yield slice(centre, centre + width)
-
-
-def tissue_values(field, entries, whole_field, sigma):
-    if whole_field:
-        return {}
-    channels = field['channels']
-    samples = {c: [] for c in channels}
-    xs = list(tissue_sample_windows(field['width']))
-    for y in tissue_sample_windows(field['height']):
-        for x in xs:
-            values = prepared_field(field, entries, (y, x), channels, sigma)
-            for c, pixels in values.items():
-                samples[c].append(pixels.ravel())
-    result = {}
-    for c, patches in samples.items():
-        values = np.concatenate(patches)
-        lo, hi = np.quantile(values, [.1, .99])
-        if lo == hi:
-            hi = np.max(values)
-        # A uniform positive offset has no spatial evidence of tissue.
-        if hi > lo:
-            result[c] = float(lo + .03*(hi-lo))
-    return result
-
-
-def tissue_support(window, values, levels, whole):
-    y, x = window
-    shape = y.stop-y.start, x.stop-x.start
-    if whole:
-        return np.ones(shape, bool)
-    mask = np.zeros(shape, bool)
-    for c, level in levels.items():
-        mask |= values[c] > level
-    return mask
-
-
-def eligible_window(field, window, values):
-    mask = np.ones(next(iter(values.values())).shape, bool)
+def eligible_window(field, window):
+    mask = np.ones([s.stop-s.start for s in window], bool)
     for excluded in field['exclusions']:
         mask &= ~polygon_pixels(region_polys(excluded), window)
     return mask
-
-
-def tissue_window(field, window, values, levels, whole):
-    return tissue_support(window, values, levels, whole) & eligible_window(field, window, values)
 
 
 def area_sigma(field, microns):
@@ -94,7 +46,7 @@ def area_suggestions(params):
         with ExitStack() as stack:
             entries = get_entries(field['planes'], stack)
             sigma = area_sigma(field, params['settings']['smoothing_um'])
-            levels = tissue_values(field, entries, params['settings']['whole_field'], sigma)
+            mask = Tissue(field, params['settings'], entries, stack)
             # Sample all active channels in the same window, retaining the
             # region exclusions used by the full-resolution measurement.
             shape = field['height'], field['width']
@@ -105,9 +57,9 @@ def area_suggestions(params):
                 ix = xs[(xs >= x.start) & (xs < x.stop)]
                 if not len(iy) or not len(ix):
                     continue
-                values = prepared_field(field, entries, (y,x), field['channels'], sigma)
+                values = prepared_field(field, entries, (y,x), sorted(set(field['measured'].values())), sigma)
                 grid = np.ix_(iy-y.start, ix-x.start)
-                tissue = tissue_window(field, (y,x), values, levels, params['settings']['whole_field'])[grid]
+                tissue = (mask.read((y,x)) & eligible_window(field, (y,x)))[grid]
                 for channel, source in field['measured'].items():
                     if np.any(tissue):
                         points = np.column_stack([np.broadcast_to(ix, tissue.shape)[tissue],
@@ -167,7 +119,8 @@ def area_suggestions(params):
     return answers
 
 
-def vessel_profiles(folder, signal, domain, eligibility, coverage, spacing, settings, labels_out, rings_out):
+def vessel_profiles(folder, signal, domain, eligibility, coverage, spacing, settings, labels_out, rings_out,
+                    lumens_out=None):
     shape = signal.shape
     pixel = np.prod(spacing)
     if max(settings['close_gap_um']/2, settings['ring_um'])/min(spacing) > 64:
@@ -264,9 +217,14 @@ def vessel_profiles(folder, signal, domain, eligibility, coverage, spacing, sett
                 current = rings_out[window]
                 current[band & (current == 0)] = i
     lumens = defaultdict(float)
+    lumen = np.zeros(len(holes.sizes), bool)
     for hole, neighbours_in_hole in neighbours.items():
         if len(neighbours_in_hole) == 1:
             lumens[next(iter(neighbours_in_hole))] += float(holes.sizes[hole]*pixel)
+            lumen[hole] = True
+    if lumens_out is not None:
+        for window in area_windows(shape):
+            lumens_out[window] |= lumen[holes.read(window)]
     holes.close()
     touches = defaultdict(list)
     for edge, strip in [('top', labels_out[0]), ('left', labels_out[:,0]),
@@ -323,28 +281,29 @@ def prepare_area_blocks(params, shape, lines, folder):
             entries = get_entries(field['planes'], stack)
             sigma = area_sigma(field, settings['smoothing_um'])
             context = tuple(max(ceil(4*s),ceil(32/d)) for s,d in zip(sigma,reversed(field['spacing'])))
-            estimated_bytes = math.prod(512+2*p for p in context) * 24 * len(field['channels'])
+            sources = sorted({field['measured'][c] for c in lines})
+            estimated_bytes = math.prod(512+2*p for p in context) * 24 * len(sources)
             if max(context) > 1024 or estimated_bytes > 2 * 1024**3:
                 raise ValueError('The physical overlap is too large for this pixel size.')
-            thresholds = tissue_values(field, entries, settings['whole_field'], sigma)
+            mask = Tissue(field, settings, entries, stack)
             for y,x in blocks[resumed:]:
                 active = 0
                 for part in area_windows((y.stop-y.start,x.stop-x.start), 512):
                     window = tuple(slice(w.start+offset.start,w.stop+offset.start)
                                    for w,offset in zip(part,(y,x),strict=True))
-                    values = prepared_field(field,entries,window,field['channels'],sigma,context)
-                    data['eligible'][window] = eligible_window(field,window,values)
-                    tissue = tissue_support(window,values,thresholds,settings['whole_field']) & data['eligible'][window]
+                    data['eligible'][window] = eligible_window(field,window)
+                    tissue = mask.read(window) & data['eligible'][window]
                     data['tissue'][window] = tissue
                     active += int(np.count_nonzero(tissue))
                     if not np.any(tissue):
                         for c in lines:
                             data['positive-'+c][window] = False
                         continue
+                    values = prepared_field(field,entries,window,sources,sigma,context)
                     for c,line in lines.items():
                         data['positive-'+c][window] = (values[field['measured'][c]] > line) & tissue
-                for mask in data.values():
-                    mask.flush()
+                for prepared in data.values():
+                    prepared.flush()
                 completed.append(dict(x=x.start,y=y.start,width=x.stop-x.start,height=y.stop-y.start,tissue_pixels=active))
                 publish('preparing')
     # Components use all the prepared blocks. Work copies spare the
@@ -376,27 +335,9 @@ def measure_field(params):
     eligible = np.load(folder/'eligible.npy',mmap_mode='r+',allow_pickle=False)
     signals = {c:np.load(folder/('positive-'+c+'.npy'),mmap_mode='r+',allow_pickle=False) for c in lines}
     fields, vessels = [], []
-    for region in field['regions'] + [None]:
-        for c, mask in signals.items():
-            if region is not None:
-                mask = area_mask(folder, 'region-positive-'+c, shape)
-                for window in area_windows(shape):
-                    mask[window] = signals[c][window] & included_pixels(region, field['regions'], window)
-        if region is None:
-            domain, positive, allowed = tissue, signals, eligible
-        else:
-            domain = area_mask(folder, 'region-tissue', shape)
-            allowed = area_mask(folder, 'region-eligible', shape)
-            for window in area_windows(shape):
-                selected = included_pixels(region, field['regions'], window)
-                domain[window] = tissue[window] & selected
-                allowed[window] = eligible[window] & selected
-            positive = {c: np.load(folder / ('region-positive-'+c+'.npy'), mmap_mode='r+') for c in lines}
-        # The phase 3 vessel floor applies to closed profiles independently
-        # of the positive-area speck floor. Compute profiles first.
-        area = float(sum(np.count_nonzero(domain[w]) for w in area_windows(shape)) * pixel)
-        common = dict(field=field['id'], sample=field['sample'], region=region['id'] if region else None,
-                      region_name=region['name'] if region else None)
+
+    def profiles(region, domain, positive, allowed, lumens=None):
+        rows = []
         for m in choices:
             if not m['vessels']:
                 continue
@@ -406,13 +347,50 @@ def measure_field(params):
                 masks = folder if region is None else Path(scratch)
                 labels = area_mask(masks, 'vessels-'+c, shape, '<u4')
                 rings = area_mask(masks, 'rings-'+c, shape, '<u4') if coverage is not None else None
-                rows = vessel_profiles(Path(scratch), positive[c], domain, allowed, coverage, spacing, settings, labels, rings)
+                found = vessel_profiles(Path(scratch), positive[c], domain, allowed, coverage, spacing, settings,
+                                        labels, rings, lumens)
                 if region is None:
                     save_area_layer(folder, 'vessels-'+c, labels)
                     if rings is not None:
                         save_area_layer(folder, 'rings-'+c, rings)
                 del labels, rings
-            vessels.extend(dict(common, channel=m['channel'], coverage_channel=m['coverage'], **row) for row in rows)
+            rows.extend(dict(named(region), channel=m['channel'], coverage_channel=m['coverage'], **row) for row in found)
+        return rows
+
+    def named(region):
+        return dict(field=field['id'], sample=field['sample'], region=region['id'] if region else None,
+                    region_name=region['name'] if region else None)
+
+    # A vessel's lumen is tissue however large it is. The marker says which
+    # dark places are lumens, those that one profile closes round, so the
+    # whole field's profiles come first. Vessels themselves are measured
+    # against the tissue without them.
+    whole_vessels = profiles(None, tissue, signals, eligible, lumens := area_mask(folder, 'lumens', shape))
+    for region in field['regions'] + [None]:
+        for c, mask in signals.items():
+            if region is not None:
+                mask = area_mask(folder, 'region-positive-'+c, shape)
+                for window in area_windows(shape):
+                    mask[window] = signals[c][window] & included_pixels(region, field['regions'], window)
+        if region is None:
+            positive = signals
+            area = sum(np.count_nonzero(tissue[w] | lumens[w]) for w in area_windows(shape))
+            vessels.extend(whole_vessels)
+        else:
+            domain = area_mask(folder, 'region-tissue', shape)
+            allowed = area_mask(folder, 'region-eligible', shape)
+            area = 0
+            for window in area_windows(shape):
+                selected = included_pixels(region, field['regions'], window)
+                domain[window] = tissue[window] & selected
+                allowed[window] = eligible[window] & selected
+                area += np.count_nonzero(domain[window] | (lumens[window] & selected))
+            positive = {c: np.load(folder / ('region-positive-'+c+'.npy'), mmap_mode='r+') for c in lines}
+            # The phase 3 vessel floor applies to closed profiles independently
+            # of the positive-area speck floor. Compute profiles first.
+            vessels.extend(profiles(region, domain, positive, allowed))
+        area = float(area * pixel)
+        common = named(region)
         fields.append(dict(common, channel=None, tissue_um2=area, positive_um2=None, positive_fraction=None))
         for c, mask in positive.items():
             filter_components(folder, mask, ceil(settings['min_positive_um2']/pixel))
@@ -423,6 +401,10 @@ def measure_field(params):
             del domain, positive, mask, allowed
             for name in ['region-tissue', 'region-eligible']+['region-positive-'+c for c in lines]:
                 (folder / (name+'.npy')).unlink()
+    for window in area_windows(shape):
+        tissue[window] |= lumens[window]
+    del lumens
+    (folder / 'lumens.npy').unlink()
     save_area_layer(folder, 'tissue', tissue)
     for c, mask in signals.items():
         save_area_layer(folder, 'positive-'+c, mask)
@@ -451,14 +433,12 @@ def tissue_preview(params):
     blocks, pixels = [], 0
     with ExitStack() as stack:
         entries = get_entries(field['planes'], stack)
-        sigma = area_sigma(field,settings['smoothing_um'])
-        levels = tissue_values(field, entries, settings['whole_field'], sigma)
+        source = Tissue(field, settings, entries, stack)
         for y,x in area_windows(shape,2048):
             active = 0
             for yy,xx in area_windows((y.stop-y.start,x.stop-x.start)):
                 window = (slice(y.start+yy.start,y.start+yy.stop),slice(x.start+xx.start,x.start+xx.stop))
-                values = prepared_field(field,entries,window,field['channels'],sigma)
-                tissue = tissue_window(field,window,values,levels,settings['whole_field'])
+                tissue = source.read(window) & eligible_window(field,window)
                 mask[window] = tissue
                 active += int(np.count_nonzero(tissue))
             pixels += active
@@ -479,12 +459,12 @@ def draft_area_tile(params):
     sigma = area_sigma(field,settings['smoothing_um'])
     with ExitStack() as stack:
         entries = get_entries(field['planes'],stack)
-        levels = tissue_values(field, entries, settings['whole_field'], sigma)
+        tissue = Tissue(field, settings, entries, stack)
         for a,b in area_windows(sample.shape,max(1,512//scale)):
             yy,xx = ys[a],xs[b]
             window = slice(int(yy[0]),int(yy[-1])+1),slice(int(xx[0]),int(xx[-1])+1)
-            data = prepared_field(field,entries,window,field['channels'],sigma)
-            mask = tissue_window(field,window,data,levels,settings['whole_field'])
+            data = prepared_field(field,entries,window,[channel],sigma)
+            mask = tissue.read(window) & eligible_window(field,window)
             binary = (data[channel] > params['value']) & mask
             sample[a,b] = binary[np.ix_(yy-yy[0],xx-xx[0])]
     sample[(raw_y<0)|(raw_y>=field['height'])] = False

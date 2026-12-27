@@ -32,7 +32,7 @@ pub(super) fn key(value: &impl serde::Serialize) -> Result<String> {
     Ok(hex(&Sha256::digest(serde_json::to_vec(value)?)))
 }
 
-fn file_identity(path: &Path) -> Result<(u64, i64, i64, u64)> {
+pub(super) fn file_identity(path: &Path) -> Result<(u64, i64, i64, u64)> {
     let metadata = path.metadata()?;
     ensure!(metadata.is_file(), "The image isn't a regular file.");
     Ok((

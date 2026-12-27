@@ -14,7 +14,7 @@ pub(crate) fn prepare_tissue(
     let markers = validate(&analysis, expected, settings, &[], false)?;
     let selected: BTreeSet<_> = fields.iter().collect();
     ensure!(selected.len() == fields.len(), "Choose each field once.");
-    let jobs = field_jobs(project, &analysis, &markers, false, fields)?;
+    let jobs = field_jobs(project, &analysis, settings, &markers, false, fields)?;
     ensure!(
         fields.is_empty() || fields.len() == jobs.len(),
         "Choose kept sample fields for tissue preview."
@@ -83,7 +83,14 @@ pub(crate) fn draft_tile(
         std::slice::from_ref(&tile.threshold),
         false,
     )?;
-    let jobs = field_jobs(project, &analysis, &markers, true, &[field_id.into()])?;
+    let jobs = field_jobs(
+        project,
+        &analysis,
+        &tile.settings,
+        &markers,
+        true,
+        &[field_id.into()],
+    )?;
     let data = jobs
         .iter()
         .find(|f| f["id"] == field_id)

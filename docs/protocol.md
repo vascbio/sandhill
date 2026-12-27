@@ -3113,8 +3113,10 @@ with `read_image_tile`.
 
 | Key | Default |
 |---|---:|
-| `whole_field` | false (estimate tissue from nuclei and overall signal) |
+| `whole_field` | false (find the tissue from the channels in use) |
 | `smoothing_um` | 1 |
+| `tissue_smoothing_um` | 10 |
+| `tissue_gap_um` | 50 |
 | `min_positive_um2` | 5 |
 | `close_gap_um` | 1 |
 | `fill_hole_um2` | 5 |
@@ -3167,10 +3169,18 @@ marker line or completing the Positive areas step. Reload with
 `tissue_pixels`, `tissue_um2` and a `blocks` array with source
 coordinates and `tissue_pixels`. Call `read_image_tissue_preview_tile`
 with that revision to get a binary tissue tile. Automatic tissue
-uses spatial contrast in the active channels. The cutoffs are sampled
-from native-resolution patches with the same corrections and Gaussian
-smoothing used to build the mask. Uniform signal alone contributes no
-tissue. A later revision requires a current tissue
+uses spatial contrast in the active channels, with the same corrections
+as the measurement. The picture smoothed by `tissue_smoothing_um` says
+where there is tissue, and near its edge the picture smoothed by
+`smoothing_um` says where it ends. Dark gaps and holes up to
+`tissue_gap_um` wide are tissue. A vessel's open lumen, a dark place that
+one vessel's profile closes round, is added when the vessels are
+measured, so the saved tissue can be larger than the preview's. One mask
+per field serves the preview, the suggested lines, the outlines and the
+measurement. It is worked out on bins of about 1 µm. Uniform signal alone
+contributes no tissue. A result whose `settings` lack
+`tissue_smoothing_um` was measured by an older rule and is read as out of
+date. A later revision requires a current tissue
 pass. After measurement, use the saved tissue layer from
 `read_image_area_overlay`.
 

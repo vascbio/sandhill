@@ -1699,37 +1699,64 @@ The public image and QuPath hand gates remain in section 13.
 The approved drawing of Positive areas says the tissue is smoothed by
 10 µm, that holes over 1,000 µm² are not tissue and that a vessel's lumen
 is, and lists the two numbers as proposals for the build to confirm or
-change. The measurement never did either, and nothing said why. It takes
-a pixel as tissue where any channel in use, smoothed by 1 µm, is above
-its background in that field (its 10th percentile plus 3% of the way to
-the 99th). A pixel dark in every channel is left out, whatever the size
-of the dark place, a dark lumen included. The page and the methods now
-say so. Methods written before keep their old words: "tissue estimated
-from nuclei and overall signal, with holes and exclusions removed", also
-where no nuclei channel was chosen.
+change. Until 2026-12-27 the measurement did neither. It took a pixel as
+tissue where any channel in use, smoothed by 1 µm, was above its background
+in that field (its 10th percentile plus 3% of the way to the 99th). Where
+nuclei lie apart, that is little more than the nuclei. Juanjose chose the
+drawing's rule (Q1853).
 
-What that does, on CD31 and DAPI of a public human tissue array
-(S-BIAD2132, one slide, 8 bits), the middle 0.75 mm of 55 cores:
+**The rule** (`tissue.py`; the lumens in `areas.py`), on bins of about 1 µm
+and one mask for a whole field:
 
-- Where the nuclei lie close, today's tissue is right to its edge.
-- Where they lie apart, it is little more than the nuclei:
-  the dim tissue between them is left out. In the worst core it holds
-  24% of a field that is tissue nearly all over, so the CD31 share comes
-  out almost four times too high.
-- The rule as drawn (taking 10 µm as the Gaussian's σ, holes up to
-  1,000 µm² filled, lumens over that not brought back) finds 90% of that
-  field. It gives 17% more tissue and a CD31 share 14% lower in the
-  median core, and at least half as much tissue again in 10 of the 55.
-  It also moves the tissue's outer edge out by more than 10 µm.
-- Filling the small holes alone, with 1 µm of smoothing, doesn't mend it:
-  5% more tissue in the median core and none in the worst one, because
-  the dark places between its nuclei join up.
+- The picture smoothed by 10 µm (the Gaussian's σ) says where there is
+  tissue. In a field with no glass, where that picture has no background
+  to go by, a place counts too when over 70% of what is around it is above
+  the background without the large smoothing.
+- By itself the large smoothing moves the tissue's edge out by about 17 µm.
+  So within 20 µm of that edge the picture smoothed by 1 µm says where the
+  tissue ends: where most places within a σ of 3 µm are above the
+  background, so that specks on the glass don't carry the edge out.
+- Dark gaps and holes up to 50 µm wide between such places are tissue.
+- A dark place that one vessel's profile closes round is a lumen, the same
+  one that the vessel's table gives. It is tissue whatever its size, and is
+  added when the vessels are measured. Nothing else tells a lumen from a
+  tear, so without a vessel marker a wide lumen is left out.
 
-These numbers come from a copy of the rule written for the comparison,
-not yet checked against `areas.py`. The calculation stays as it is until
-Juanjose decides (Q1853). Nothing in the app changes the smoothing or
-the whole-field setting; what a person can set is which channels are in
-use, the regions left out and the fields left out.
+**Why a width and not 1,000 µm².** Counted on the smoothed picture, as
+drawn, a hole looks smaller than it is: on a made picture the drawing's rule
+fills round holes of up to 4,000 µm² and leaves a third of one of 6,000.
+A width of 50 µm fills round holes of up to about 2,000 µm², and a tear
+69 µm wide stays out. At 36 µm, which is 1,000 µm² for a round hole, the
+rule finds 92% of the tissue in the median core below instead of 96%, and
+under 80% of it in five cores instead of three.
+
+**What it does** on DAPI and CD31 of a public human tissue array
+(S-BIAD2132, one slide, 8 bits), with Sandhill's own programs before and
+after:
+
+- The middle 0.75 mm of 55 cores: 19% more tissue in the median core (half
+  of them between 7% and 38%), up to four times as much where nuclei lie
+  far apart, and never more than 3% less. The field that is tissue nearly
+  all over and was found to 24% is now found to 96%.
+- 52 fields of 1.5 mm with glass in them: 6% more in the median. Ten have
+  less, down to 23% less, as specks on the glass no longer count.
+- With the marker's line kept, the CD31-positive area and the number of
+  vessels stay as they were; the CD31 share and the vessels per mm² are 16%
+  lower in the median core and down to a quarter in the worst. The line that
+  Sandhill suggests is read from the tissue, so it moves too (here from 1.35
+  to 1.23 of 255): with it the share is 9% lower in the median core, and
+  higher in 15 of the 55.
+- Against a rough outline of the tissue (DAPI alone, smoothed by 3 µm), it
+  finds 96% in the median core, before 83%.
+- On a made picture with a known edge, the edge is 1 to 3 µm out.
+
+**What it doesn't do.** Cracks narrower than 50 µm count as tissue. Where a
+channel holds next to no signal, its background line lies in the noise and
+the glass counts as tissue; so do uneven tiles of a stitched slide in such
+a channel. Both were so before. How Image quality and Find the cells find
+their tissue (`tissue_mask`) is another rule and stays as it was. Nothing
+in the app changes these settings; what a person can set is which channels
+are in use, the regions left out and the fields left out.
 
 ## Juanjose's answers on the phase 3 screens (2026-12-02)
 

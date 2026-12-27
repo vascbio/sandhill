@@ -3427,6 +3427,140 @@ async fn imaging_fixture(client: &mut Client, fixture: &str, path: &Path) {
     client.shutdown(&session).await.unwrap();
 }
 
+/// The tissue is what the approved drawing says (Juanjose, 2026-12-27, Q1853):
+/// the dim tissue between nuclei far apart counts, wide dark holes don't, a
+/// vessel's lumen does, and the edge stays where the picture ends.
+/// Made pictures with known edges, run through the program itself.
+#[test]
+fn the_tissue_holds_what_lies_between_nuclei_and_ends_where_the_picture_does() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    if !readers(&python) || !common::python_has(&python, &["scipy"]) {
+        return;
+    }
+    let checks = r#"
+import sys, tempfile
+from pathlib import Path
+__name__ = 'parts'
+for part in ('readers', 'cells', 'area_blocks', 'area_quality', 'tissue', 'areas', 'work'):
+    exec(Path(sys.argv[1], part+'.py').read_text())
+import tifffile
+folder = Path(sys.argv[2])
+SETTINGS = dict(whole_field=False, smoothing_um=1., tissue_smoothing_um=10., tissue_gap_um=50.,
+                min_positive_um2=5., close_gap_um=1., fill_hole_um2=5., min_vessel_um2=20., ring_um=3.,
+                covered_fraction=.2)
+made, build = [], build_tissue
+def build_tissue(field, *rest):
+    made.append(field['id'])
+    return build(field, *rest)
+def told(ok, words):
+    if not ok:
+        print(words)
+
+def scene(name, height, width, um, apart, left=0, holes=(), rings=(), channels=(0, 1), flip=False, dim=60.):
+    """DAPI and CD31 of a section on glass; sizes in µm, holes and rings as (y, x, radius)."""
+    rng = np.random.default_rng(3)
+    y, x = (np.arange(round(n/um))*um + um/2 for n in (height, width))
+    y, x = np.meshgrid(y, x, indexing='ij')
+    tissue = x >= left
+    for cy, cx, r, *_ in (*holes, *rings):
+        tissue &= np.hypot(y-cy, x-cx) >= r
+    nuclei = np.zeros(tissue.shape, bool)
+    for cy in np.arange(8, height, apart):
+        for cx in np.arange(left+8, width, apart):
+            dy, dx = rng.uniform(-apart/8, apart/8, 2)
+            ys, xs = (slice(max(0, int((c-6)/um)), int((c+6)/um)+2) for c in (cy+dy, cx+dx))
+            nuclei[ys, xs] |= np.hypot(y[ys, xs]-cy-dy, x[ys, xs]-cx-dx) < 4
+    dapi = np.where(tissue, dim, 10.)
+    dapi[nuclei & tissue] = 900
+    cd31 = np.where(tissue, 30., 10.)
+    for cy, cx, r, gap in rings:
+        out = np.hypot(y-cy, x-cx)
+        cd31[(out >= r) & (out < r+6) & ~((x > cx) & (abs(y-cy) < gap/2))] = 1500
+    planes = np.stack([rng.poisson(v) for v in (dapi, cd31)]).astype(np.uint16)
+    if flip:
+        planes, tissue = planes[:, :, ::-1], tissue[:, ::-1]
+    path = folder / (name+'.ome.tif')
+    tifffile.imwrite(path, planes, tile=(256, 256), metadata={'axes': 'CYX'})
+    return tissue, dict(id=name, width=tissue.shape[1], height=tissue.shape[0], slices=1, sharpest=0, sum_first=0,
+        sum_count=1, projection='projection', display_only=False, spacing=[um, um], channels=list(channels),
+        planes=[dict(path=str(path), series=0, channel=c) for c in (0, 1)], measured={'1': 1}, sample='P01',
+        role='sample', group=None, blind='A', regions=[], exclusions=[], correction=None,
+        tissue=str(folder / (name+'.tissue.tif')))
+
+def preview(field, **settings):
+    out = folder / (field['id']+'-preview')
+    out.mkdir(exist_ok=True)
+    tissue_preview(dict(field=field, settings=SETTINGS | settings, output=str(out)))
+    return tifffile.imread(out / 'tissue.tif') > 0
+
+# Nuclei close together, and far apart in tissue too dim to be above the
+# background by itself, on glass; a hole 25 µm wide and one of 101 µm. The
+# other channel is not in use.
+holes = ((100, 200, 12.6), (150, 400, 50.5))
+for name, apart, left, dim in (('dense', 24, 90, 60.), ('sparse', 36, 90, 24.)):
+    look = dict(left=left, holes=holes, channels=(0,), dim=dim)
+    true, field = scene(name, 300, 1200, 1, apart, **look)
+    mask = preview(field)
+    beyond = np.count_nonzero(mask[:, :90])/300 - np.count_nonzero(~mask[:, 90:130])/300
+    # Here only nuclei mark the edge, and the first lie up to 7 µm inside it.
+    told(-8 < beyond < 3, f'{name}: the edge is {beyond:.1f} µm out')
+    told(np.mean(mask[true]) > .94, f'{name}: {np.mean(mask[true]):.3f} of the tissue is found')
+    y, x = np.mgrid[:300, :1200]+.5
+    small, large = (np.mean(mask[np.hypot(y-cy, x-cx) < r]) for cy, cx, r in holes)
+    told(small == 1, f'{name}: the small hole is {small:.2f} filled')
+    told(large < .25, f'{name}: the tear is {large:.2f} filled')
+    # Turned round, the blocks of 1,024 cut the picture in other places.
+    turned = preview(scene(name+'-turned', 300, 1200, 1, apart, flip=True, **look)[1])
+    told(np.array_equal(turned[:, ::-1], mask), f'{name}: a block of the picture has a tissue of its own')
+
+# Any size of a pixel, a small field, tissue up to the picture's border, and no nuclei channel.
+for name, *size, left, channels in (('small pixels', 120, 150, .1, 24, 60, (0, 1)), ('half', 240, 300, .5, 24, 60, (0, 1)),
+        ('large pixels', 1200, 1500, 4, 24, 400, (0, 1)), ('small field', 40, 50, .2, 24, 0, (0, 1)),
+        ('to the border', 400, 500, 1, 24, 0, (0, 1)), ('no nuclei channel', 240, 400, 1, 24, 90, (1,))):
+    true, field = scene(name, *size, left, channels=channels)
+    share = np.count_nonzero(preview(field)) / np.count_nonzero(true)
+    told(.93 < share < 1.07, f'{name}: the tissue is {share:.3f} of the true one')
+
+# An exclusion stays out, however small. A closed ring of CD31 makes a lumen, a broken one a tear.
+at = [(150, 150, 40, 0), (150, 400, 40, 20)]
+true, field = scene('vessels', 300, 550, 1, 24, rings=at)
+box = [[20, 20], [40, 20], [40, 40], [20, 40]]
+field['exclusions'] = [dict(polygons=[dict(rings=[box])])]
+line = dict(channel=1, value=600., method='manual')
+mask = preview(field)
+told(not mask[20:40, 20:40].any() and mask[45:60, 20:40].all(), 'the exclusion is not left out alone')
+draft_area_tile(dict(field=field, settings=SETTINGS, channel=1, value=600., x=0, y=0, scale=1, width=550, height=300, output=str(folder/'tile')))
+area_suggestions(dict(fields=[field], settings=SETTINGS, markers=[dict(channel=1, label='CD31')], thresholds=[], groups_hidden=True))
+sizes = {}
+for vessels in (False, True):
+    out = folder / f'measured-{vessels}'
+    (out / 'check').mkdir(parents=True)
+    answer = measure_field(dict(field=field, settings=SETTINGS, output=str(out), checkpoint=str(out/'check'), progress=str(out/'progress.json'),
+        thresholds=[line], choices=[dict(channel=1, positive_area=True, vessels=vessels, coverage=None)]))
+    sizes[vessels] = answer['fields'][0]['tissue_um2']
+    layer = tifffile.imread(out / 'tissue.tif') > 0
+    told(sizes[vessels] == np.count_nonzero(layer), 'the table and the tissue drawn differ')
+    lumen, tear = (layer[cy-20:cy+20, cx-20:cx+20].mean() for cy, cx, *_ in at)
+    told((lumen, tear) == (float(vessels), 0), f'with vessels {vessels}: lumen {lumen}, broken ring {tear}')
+told(sizes[False] == np.count_nonzero(mask), 'the preview and the measurement differ')
+told(3500 < sizes[True]-sizes[False] < 5100, f'the lumen adds {sizes[True]-sizes[False]} µm²')
+told(made.count('vessels') == 1, f'the tissue was found {made.count("vessels")} times')
+"#;
+    let dir = common::tempdir().unwrap();
+    let done = common::python_command(&python)
+        .args(["-c", checks])
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/quick/images"))
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&done.stderr);
+    assert!(done.status.success(), "{said}");
+    let wrong = String::from_utf8_lossy(&done.stdout);
+    assert_eq!(wrong.trim(), "");
+}
+
 #[tokio::test]
 async fn automatic_tissue_keeps_the_clear_surround_out_of_preview_and_areas() {
     let Some(python) = common::python_with_ipykernel() else {

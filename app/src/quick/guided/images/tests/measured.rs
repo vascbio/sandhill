@@ -147,8 +147,8 @@ type Place = (
 
 const WALLS: &str = "Whether the edge follows the vessel walls in a field of each group, not the background between them. The image view shows it on every field.";
 const SIGNAL: &str = "Whether the edge follows the signal in a field of each group, with no background let in and no weak parts lost. The image view shows it on every field.";
-const TISSUE_VESSELS: &str = "Tissue: where there are nuclei or any channel in use is above its background, after 1 µm of smoothing. Places dark in every channel are left out: tears, a vessel’s open lumen and tissue with no signal between the cells.";
-const TISSUE: &str = "Tissue: where there are nuclei or any channel in use is above its background, after 1 µm of smoothing. Places dark in every channel are left out: tears and tissue with no signal between the cells.";
+const TISSUE_VESSELS: &str = "Tissue: where there are nuclei or any channel in use is above its background, smoothed by 10 µm so that the dim tissue between the cells counts. Dark gaps up to 50 µm wide count too, wider holes such as tears don’t. A vessel’s lumen counts whatever its size: it is added when the vessels are measured.";
+const TISSUE: &str = "Tissue: where there are nuclei or any channel in use is above its background, smoothed by 10 µm so that the dim tissue between the cells counts. Dark gaps up to 50 µm wide count too, wider holes such as tears don’t. A wide open lumen is left out as well, as no vessels are measured.";
 const BRIGHT_CELLS: &str = "At least 1% of a sample's bright objects shine in every marker channel. Review the examples. Leaving them out takes effect once cells are found.";
 const BRIGHT: &str =
     "At least 1% of a sample's bright objects shine in every marker channel. Review the examples.";
@@ -492,15 +492,16 @@ fn a_step_with_nothing_chosen_is_explained_whole() {
 }
 
 /// The tissue is found on nuclei only where a channel is one, and with the
-/// smoothing that is set.
+/// settings in use.
 #[test]
 fn the_tissue_names_nuclei_only_with_a_nuclei_channel() {
     let (mut i, a) = record(false, false);
     i.channel_map[0].use_as = ImageChannelUse::NotUsed;
     let texts = draw_with(i, a, GuidedStepId::PositiveAreas, |g| {
-        g.areas.settings.smoothing_um = 2.5;
+        g.areas.settings.tissue_smoothing_um = 8.0;
+        g.areas.settings.tissue_gap_um = 40.0;
     });
-    let want = "Tissue: where any channel in use is above its background, after 2.5 µm of smoothing. Places dark in every channel are left out: tears and tissue with no signal between the cells.";
+    let want = "Tissue: where any channel in use is above its background, smoothed by 8 µm so that the dim tissue between the cells counts. Dark gaps up to 40 µm wide count too, wider holes such as tears don’t. A wide open lumen is left out as well, as no vessels are measured.";
     assert!(texts.iter().any(|t| t == want), "{texts:?}");
     assert!(!texts.iter().any(|t| t.contains("nuclei")), "{texts:?}");
 }

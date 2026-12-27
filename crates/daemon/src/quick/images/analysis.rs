@@ -1691,7 +1691,7 @@ pub(crate) fn change_folder(project: &Path, expected: u64, folder: &Path) -> Res
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use proptest::prelude::*;
 
     use super::*;
@@ -1724,7 +1724,7 @@ mod tests {
 
     /// Compare groups done by an older Sandhill, which kept no control, with
     /// comparisons of these names; the first sample is left out.
-    fn compared(names: &[&str], asked: Value) -> GuidedAnalysis {
+    pub(in crate::quick::images) fn compared(names: &[&str], asked: Value) -> GuidedAnalysis {
         let steps = GuidedKind::Immunofluorescence.steps().iter();
         let steps = steps.map(|id| json!({"id": id, "status": "done", "facts": {}}));
         let row = |(sample, keep): (&str, bool)| {

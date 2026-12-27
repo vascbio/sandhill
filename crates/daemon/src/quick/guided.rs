@@ -738,6 +738,7 @@ pub fn read(project: &Path) -> Result<GuidedAnalysis> {
     super::blots::one_control(&mut analysis);
     super::bench_samples::left_out_before(&mut analysis);
     super::images::left_out_before(project, &mut analysis);
+    super::images::areas::tissue_before(&mut analysis);
     super::images::control_before(&mut analysis);
     super::images::pixel_before(&mut analysis);
     super::qpcr::out_of_date(project, &mut analysis);
