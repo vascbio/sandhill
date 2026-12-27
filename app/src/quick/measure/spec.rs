@@ -241,6 +241,9 @@ pub enum Waiting {
     NotPositive(String, String, f64),
     /// A group has fewer than two values to test.
     Few(String),
+    /// Two things varied: a place without a value, where one of each
+    /// experiment (or subject) is enough.
+    NoValue(String),
     /// None of the pairs chosen has both its groups in the table.
     NoPairs,
     /// Time to an event: which value of the event column (named) means it

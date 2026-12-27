@@ -548,6 +548,9 @@ pub fn waiting_footer(w: &Waiting) -> String {
         Waiting::Few(group) => {
             format!("{group} has fewer than two values: a group needs two to be tested.")
         }
+        Waiting::NoValue(place) => {
+            format!("{place} has no value: each place needs one to be compared.")
+        }
         Waiting::EventValue(name) => format!("Waiting for one answer: what {name} says."),
         Waiting::EventValues(name) => format!(
             "{name} holds more than two values: it must say only whether the event happened (1 and 0, or two words)."

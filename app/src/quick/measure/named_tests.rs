@@ -1055,7 +1055,7 @@ mod any_order {
             prop_assert_eq!(asked.iter().map(at).collect::<BTreeSet<_>>(), left);
             let waits = spec::waiting(&t.facts, &t.grid);
             prop_assert!(
-                matches!(waits, None | Some(Waiting::Few(_))),
+                matches!(waits, None | Some(Waiting::Few(_) | Waiting::NoValue(_))),
                 "waits: {:?}",
                 waits
             );

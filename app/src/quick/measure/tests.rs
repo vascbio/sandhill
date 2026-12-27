@@ -1637,6 +1637,59 @@ fn two_things_varied_count_their_empty_cells() {
     }
 }
 
+/// What the comparison waits for is said beside the table too, not only at
+/// the bottom, and says how many values a place needs.
+#[test]
+fn two_things_varied_say_what_they_wait_for_beside_the_table() {
+    use sandhill_proto::{CompareAs, RepeatIs};
+    let whole = super::made_up::VIABLE;
+    let one = whole.replace("52.2", "").replace("56.4", "");
+    let none = one.replace("36.8", "");
+    let few = "LNCaP · Vehicle has fewer than two values: a group needs two to be tested.";
+    let no_value = "LNCaP · Vehicle has no value: each place needs one to be compared.";
+    for (text, each, as_, want) in [
+        (&one, RepeatIs::Sample, CompareAs::Differences, Some(few)),
+        (&none, RepeatIs::Sample, CompareAs::Differences, Some(few)),
+        (&one, RepeatIs::Experiment, CompareAs::Differences, None),
+        (
+            &none,
+            RepeatIs::Experiment,
+            CompareAs::Differences,
+            Some(no_value),
+        ),
+        (
+            &none,
+            RepeatIs::Subject,
+            CompareAs::Differences,
+            Some(no_value),
+        ),
+        (
+            &whole.replace("52.2", "0"),
+            RepeatIs::Experiment,
+            CompareAs::Ratios,
+            Some("Ratios need every value above zero: LNCaP, Vehicle · Exp 1 is 0."),
+        ),
+        (
+            &whole.replace("52.2", "n.d."),
+            RepeatIs::Experiment,
+            CompareAs::Differences,
+            Some("1 cell is not a number yet. Compare Groups waits for it."),
+        ),
+    ] {
+        let (grid, mut f) = pasted(text);
+        f.two_way.as_mut().unwrap().repeat_is = Some(Known::told(each));
+        f.compare_as = as_;
+        let waits = spec::compare_spec("tables/table-1.tsv", &f, &grid, "0.1.0").is_none();
+        assert_eq!(waits, want.is_some(), "{each:?}");
+        let shown = texts(Drawn::new(data(f), grid));
+        if let Some(want) = want {
+            // Beside the table and at the bottom.
+            let said = shown.iter().filter(|t| *t == want).count();
+            assert_eq!(said, 2, "{want}: {shown:#?}");
+        }
+    }
+}
+
 /// The page says how many repeats the test reads, whatever their names:
 /// before it, beside its result, and with a value left out.
 #[test]

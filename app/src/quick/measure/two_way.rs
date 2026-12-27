@@ -276,15 +276,14 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
     {
         return Some(Waiting::NotPositive(r.clone(), place(g, rep), *x));
     }
-    let need = if each == RepeatIs::Sample { 2 } else { 1 };
     for row in rows(grid) {
         for g in &gs {
-            if v.iter()
-                .filter(|(r, vg, _, _)| *r == row && vg == g)
-                .count()
-                < need
-            {
-                return Some(Waiting::Few(format!("{row} · {g}")));
+            let held = v.iter().filter(|(r, vg, _, _)| *r == row && vg == g);
+            let place = || format!("{row} · {g}");
+            match (each, held.count()) {
+                (RepeatIs::Sample, 0 | 1) => return Some(Waiting::Few(place())),
+                (_, 0) => return Some(Waiting::NoValue(place())),
+                _ => {}
             }
         }
     }

@@ -220,7 +220,14 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             true,
         ));
     }
-    if let Some(w @ Waiting::NoName(..)) = &waiting {
+    if let Some(
+        w @ (Waiting::Marks(_)
+        | Waiting::NoName(..)
+        | Waiting::NotPositive(..)
+        | Waiting::Few(_)
+        | Waiting::NoValue(_)),
+    ) = &waiting
+    {
         warnings.push(check(words::waiting_footer(w), true));
     }
     let mut oks = vec![check(
