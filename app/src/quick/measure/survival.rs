@@ -728,7 +728,8 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
     lacks(grid, &shape).map(|l| Waiting::Lacks(Box::new(l)))
 }
 
-/// The counts the header and footer say: people, groups and events.
+/// The counts the header and footer say: people, those who lack something
+/// too but none left out, groups and events.
 pub struct Counts {
     pub people: usize,
     pub groups: usize,
@@ -739,8 +740,8 @@ pub fn counts(grid: &Grid, facts: &MeasureFacts) -> Option<Counts> {
     let s = facts.survival.as_ref()?;
     let shape = shape(grid, s.picked)?;
     let value = s.event_value.as_ref().map(|k| k.value.clone())?;
-    let timed = |r: &usize| has_time(grid, &shape, *r);
-    let rows: Vec<usize> = data_rows(grid).into_iter().filter(timed).collect();
+    let people = people(grid, &shape);
+    let rows: Vec<usize> = kept_rows(grid).filter(|&r| people[r]).collect();
     let (people, events) = match shape.layout {
         SurvivalLayout::Prism => {
             let cells: Vec<String> = rows
@@ -749,7 +750,10 @@ pub fn counts(grid: &Grid, facts: &MeasureFacts) -> Option<Counts> {
                 .map(|(r, c)| text(grid, c, r))
                 .filter(|t| !t.is_empty())
                 .collect();
-            (cells.len(), cells.iter().filter(|t| **t == value).count())
+            // A time without a mark is a person too, who lacks one.
+            let unmarked = rows.iter().filter(|&&r| !has_event(grid, &shape, r));
+            let people = cells.len() + unmarked.count();
+            (people, cells.iter().filter(|t| **t == value).count())
         }
         SurvivalLayout::Rows => {
             let e = shape.event.unwrap_or(0);

@@ -381,6 +381,10 @@ fn a_person_who_lacks_something_is_named_and_the_layout_stays() {
         let waits =
             |g: &Grid, f: &MeasureFacts| spec::waiting(f, g).map(|w| words::waiting_footer(&w));
         assert_eq!(waits(&g, &f).as_deref(), wait, "{to:?}");
+        // The bar over the page counts everyone but those left out.
+        let whole = super::survival::counts(&pasted(text, false).0, &f).unwrap();
+        let now = |g: &Grid| super::survival::counts(g, &f).unwrap().people;
+        assert_eq!(now(&g), whole.people, "{to:?}");
         // The way out that the page names: the row is left out, the request
         // says so, and the table still does when it is opened again.
         let lacking = matches!(spec::waiting(&f, &g), Some(spec::Waiting::Lacks(_)));
@@ -401,6 +405,8 @@ fn a_person_who_lacks_something_is_named_and_the_layout_stays() {
                     super::kept::open(&mut f, &mut g);
                 }
                 assert_eq!(waits(&g, &f), None, "{to:?}");
+                let people = super::survival::counts(&g, &f).unwrap().people;
+                assert_eq!(people, whole.people - 1, "{to:?}");
                 let left = spec::compare_spec("t.tsv", &f, &g, "").unwrap().left_out;
                 assert_eq!((left.len(), &*left[0].reason), (1, "unknown"), "{to:?}");
             }
