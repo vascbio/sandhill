@@ -175,16 +175,31 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         ),
         None => (
             "R 4.6 or later. The tests use R alone; the figure needs ggplot2. It runs outside Sandhill and gives the same comparisons.tsv.".to_string(),
-            format!(" Dunnett CW (1955), A multiple comparison procedure for comparing several treatments with a control, Journal of the American Statistical Association 50:1096–1121.{across}"),
+            across.to_string(),
         ),
+    };
+    // Dunnett's paper where R used that test, not beside another.
+    let references = move || {
+        let dunnett = ui.outcome.with(|o| {
+            let made = o.iter().flat_map(|o| &o.result.comparisons);
+            made.into_iter().any(|c| c.correction == "dunnett")
+        });
+        let dunnett = if dunnett {
+            " Dunnett CW (1955), A multiple comparison procedure for comparing several treatments with a control, Journal of the American Statistical Association 50:1096–1121."
+        } else {
+            ""
+        };
+        Some(note(
+            "References",
+            format!(
+                "R Core Team (2026), R: A Language and Environment for Statistical Computing.{dunnett}{cited} Wickham H (2016), ggplot2. Each package’s own citation follows when it is used."
+            ),
+        ))
     };
     let notes = column()
         .gap(px(look::GAP_8))
         .child(note("What it needs", needs))
-        .child(note(
-            "References",
-            format!("R Core Team (2026), R: A Language and Environment for Statistical Computing.{cited} Wickham H (2016), ggplot2. Each package’s own citation follows when it is used."),
-        ));
+        .child(dynamic(references));
     beside_notes(d.beside, head, results, notes)
 }
 

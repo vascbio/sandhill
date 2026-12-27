@@ -1886,12 +1886,17 @@ fn two_things_varied_say_what_was_compared_and_by_which_test() {
         let before = texts(Drawn::new(data(f.clone()), grid.clone()));
         let with_control = compare == CompareWith::Control;
         assert_eq!(before.iter().any(|t| t == control), with_control);
-        let shown = texts(resulting(f, grid, &reply));
+        let shown = texts(resulting(f.clone(), grid.clone(), &reply));
         for want in [first, note, footer] {
             has(&shown, want);
         }
-        let dunnett = shown.iter().any(|t| t.contains("Dunnett"));
-        assert_eq!(dunnett, with_control, "{shown:?}");
+        let mut methods = resulting(f, grid, &reply);
+        methods.panel = Panel::Methods;
+        // Nor is Dunnett's paper cited for another test.
+        for (shown, said) in [(shown, "Dunnett"), (texts(methods), "Dunnett CW (1955)")] {
+            let dunnett = shown.iter().any(|t| t.contains(said));
+            assert_eq!(dunnett, with_control, "{shown:?}");
+        }
     }
 }
 
