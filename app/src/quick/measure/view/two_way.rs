@@ -203,10 +203,11 @@ pub(super) fn numbers_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View
 
 fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let tw = two_way(d);
-    let (waiting, values, rows, groups, reps) = ui.grid.with(|g| {
+    let (waiting, values, missing, rows, groups, reps) = ui.grid.with(|g| {
         (
             spec::waiting(&d.facts, g),
             model::values(g).len(),
+            model::missing(g),
             model::rows(g).len(),
             model::groups(g).len(),
             model::repeats_words(g, None),
@@ -224,8 +225,13 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     }
     let mut oks = vec![check(
         format!(
-            "{} read, none missing.",
-            words::plural(values, "number", "numbers")
+            "{} read, {} missing.",
+            words::plural(values, "number", "numbers"),
+            if missing == 0 {
+                "none".to_string()
+            } else {
+                missing.to_string()
+            }
         ),
         false,
     )];

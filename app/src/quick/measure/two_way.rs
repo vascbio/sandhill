@@ -214,6 +214,21 @@ pub fn values(grid: &Grid) -> Vec<(String, String, String, f64)> {
     out
 }
 
+/// The empty cells where the table has a place for a value: under each
+/// repeat it names, each column that holds anything and each group's first.
+pub fn missing(grid: &Grid) -> usize {
+    let cols = columns(grid);
+    let rows = || (1..grid.rows()).filter(|&r| !grid.names[r].trim().is_empty());
+    let held = |c: usize| rows().any(|r| !grid.cells[r][c].is_empty());
+    let used = (0..cols.len()).filter(|&c| {
+        let (group, rep) = &cols[c];
+        let first = c == 0 || cols[c - 1].0 != *group;
+        !group.is_empty() && (first || !rep.is_empty() || held(c))
+    });
+    used.map(|c| rows().filter(|&r| grid.cells[r][c].is_empty()).count())
+        .sum()
+}
+
 /// Cells among the numbers that aren't numbers and aren't left out.
 pub fn open_marks(grid: &Grid) -> usize {
     grid.marks()

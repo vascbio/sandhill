@@ -1571,6 +1571,72 @@ fn two_things_varied_shows_its_table_and_asks_what_each_repeat_is() {
     }
 }
 
+/// The page counts the empty cells: a column that is wholly blank is none,
+/// and a value left out or not a number yet is said on its own.
+#[test]
+fn two_things_varied_count_their_empty_cells() {
+    let whole = super::made_up::VIABLE;
+    let ends = |end: &str| whole.replace('\n', &format!("{end}\n"));
+    for (name, text, leave_out, want) in [
+        (
+            "whole",
+            whole.to_string(),
+            false,
+            "18 numbers read, none missing.",
+        ),
+        (
+            "one",
+            whole.replace("52.2", ""),
+            false,
+            "17 numbers read, 1 missing.",
+        ),
+        (
+            "a named repeat",
+            whole.replace("39.5", "").replace("147.4", ""),
+            false,
+            "16 numbers read, 2 missing.",
+        ),
+        (
+            "a named group",
+            whole.replacen('\n', "\tDHT\n", 1),
+            false,
+            "18 numbers read, 2 missing.",
+        ),
+        (
+            "a blank column",
+            ends("\t"),
+            false,
+            "18 numbers read, none missing.",
+        ),
+        (
+            "left out",
+            whole.to_string(),
+            true,
+            "17 numbers read, none missing.",
+        ),
+        (
+            "not a number",
+            whole.replace("52.2", "n.d."),
+            false,
+            "17 numbers read, none missing.",
+        ),
+    ] {
+        let (mut grid, mut f) = pasted(&text);
+        assert!(f.two_way.is_some(), "{name}");
+        if leave_out {
+            let at = Pos::new(2, 1);
+            assert!(super::kept::leave_out(
+                &mut f,
+                &mut grid,
+                at,
+                "a spill".into()
+            ));
+        }
+        let shown = texts(Drawn::new(data(f), grid));
+        assert!(shown.iter().any(|t| t == want), "{name}: {shown:#?}");
+    }
+}
+
 /// The page says how many repeats the test reads, whatever their names:
 /// before it, beside its result, and with a value left out.
 #[test]
