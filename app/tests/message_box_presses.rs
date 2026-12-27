@@ -86,9 +86,9 @@ fn presses_land_while_reports_stream_in() {
     sandhill::init().unwrap();
 
     let mut app = Headless::start(config::<sandhill::App>()).unwrap();
+    // For whatever should appear. A press that lands shows, however long a
+    // slow Mac takes to draw it; a lost one never does.
     let wait = Duration::from_secs(45);
-    // A press that lands shows within this; a lost one never does.
-    let soon = Duration::from_secs(4);
     app.wait_for_within("id:welcome-sidebar", wait).unwrap();
     app.on_open_dialog(vec![project.clone()]).unwrap();
     app.press_key("mod+o").unwrap();
@@ -162,26 +162,27 @@ fn presses_land_while_reports_stream_in() {
     ];
     let views = |app: &Headless| pills.map(|pill| app.screen().id(pill).unwrap());
     let before = views(&app);
-    for tens in ["2", "3"] {
-        app.wait_for_within(
-            &format!("id:agent-context >> text:/^{tens}[0-9]% of context$/"),
-            wait,
-        )
-        .unwrap();
+    // Each report is waited for by itself, and no time is set for them all:
+    // a slow Mac takes long over a hundred.
+    for percents in [15, 10] {
+        for _ in 0..percents {
+            next_report(&mut app, &state, ring);
+        }
         assert_eq!(
             views(&app),
             before,
-            "the row of pills was made again while the ring reached {tens}0%"
+            "the row of pills was made again while the ring reached {:?}",
+            ring(&app)
         );
     }
 
     // Each press on the model pill opens or closes its popup.
     for round in 0..5 {
         app.press("id:agent-model").unwrap();
-        app.wait_for_within("id:model-picker", soon)
+        app.wait_for_within("id:model-picker", wait)
             .unwrap_or_else(|err| panic!("round {round}: the press to open was lost: {err}"));
         app.press("id:agent-model").unwrap();
-        app.wait_for_gone("id:model-picker", soon)
+        app.wait_for_gone("id:model-picker", wait)
             .unwrap_or_else(|err| panic!("round {round}: the press to close was lost: {err}"));
     }
 
@@ -189,7 +190,7 @@ fn presses_land_while_reports_stream_in() {
     // go on.
     let stop = app.screen().id("id:agent-send").unwrap();
     support::click(&mut app, "id:agent-send");
-    app.wait_for_within("label:Send", soon)
+    app.wait_for_within("label:Send", wait)
         .unwrap_or_else(|err| panic!("the press on Stop was lost: {err}"));
     assert_eq!(
         app.screen().id("id:agent-send").unwrap(),
@@ -197,7 +198,7 @@ fn presses_land_while_reports_stream_in() {
         "Stop was made again as Send"
     );
     stay(&app, "as a turn ended");
-    stays(&mut app, "id:agent-take-out-resend", ring);
+    stays(&mut app, &state, "id:agent-take-out-resend", ring);
 
     // Send sends what was just typed, each time; typing doesn't make the
     // row again either.
@@ -227,25 +228,25 @@ fn presses_land_while_reports_stream_in() {
         app.press_key("enter").unwrap();
     };
     say(&mut app, "Note the dexamethasone comparison");
-    stays(&mut app, "id:agent-notes-add", ring);
+    stays(&mut app, &state, "id:agent-notes-add", ring);
     app.press("id:agent-notes-dismiss").unwrap();
-    app.wait_for_gone("id:agent-notes-card", soon)
+    app.wait_for_gone("id:agent-notes-card", wait)
         .unwrap_or_else(|err| panic!("the press on Dismiss was lost: {err}"));
     say(&mut app, "Fail this turn");
-    stays(&mut app, "id:agent-try-again", ring);
+    stays(&mut app, &state, "id:agent-try-again", ring);
     say(&mut app, "Install apeglm");
-    stays(&mut app, "id:agent-ask-main", ring);
+    stays(&mut app, &state, "id:agent-ask-main", ring);
     app.press("id:agent-ask-main").unwrap();
-    app.wait_for_within("text:Installed apeglm.", soon)
+    app.wait_for_within("text:Installed apeglm.", wait)
         .unwrap_or_else(|err| panic!("the press on Allow once was lost: {err}"));
 
     say(&mut app, "Ask me a question");
     app.wait_for_within("id:agent-question-option", wait)
         .unwrap();
     app.press("id:agent-question-option").unwrap();
-    stays(&mut app, "id:agent-answer-question", ring);
+    stays(&mut app, &state, "id:agent-answer-question", ring);
     app.press("id:agent-answer-question").unwrap();
-    app.wait_for_within("text:Got your answer: Bar", soon)
+    app.wait_for_within("text:Got your answer: Bar", wait)
         .unwrap_or_else(|err| panic!("the press on Answer was lost: {err}"));
 
     // A step stays as the next one comes.
@@ -274,14 +275,14 @@ fn presses_land_while_reports_stream_in() {
         ("id:agent-mode", "id:agent-mode-item >> nth=0"),
     ] {
         app.press(opens).unwrap();
-        stays(&mut app, button, ring);
+        stays(&mut app, &state, button, ring);
         app.press(opens).unwrap();
-        app.wait_for_gone(button, soon).unwrap();
+        app.wait_for_gone(button, wait).unwrap();
     }
     app.press("id:agent-history").unwrap();
-    stays(&mut app, "id:agent-history-item", |_| kept(&state));
+    stays(&mut app, &state, "id:agent-history-item", |_| kept(&state));
     app.press("id:agent-history-item").unwrap();
-    app.wait_for_gone("id:agent-history-search", soon)
+    app.wait_for_gone("id:agent-history-search", wait)
         .unwrap_or_else(|err| panic!("the press on the conversation was lost: {err}"));
 
     // The reports stop.
@@ -297,24 +298,39 @@ fn presses_land_while_reports_stream_in() {
 
 /// What stands at `selector` is still the same view after a few more
 /// reports: one made again with each loses a press that comes just then.
-/// `used` says what the last report told.
-fn stays(app: &mut Headless, selector: &str, used: impl Fn(&Headless) -> Option<String>) {
+/// `used` says what the last report told; the daemon's record is in `state`.
+fn stays(
+    app: &mut Headless,
+    state: &Path,
+    selector: &str,
+    used: impl Fn(&Headless) -> Option<String>,
+) {
     let wait = Duration::from_secs(45);
     app.wait_for_within(selector, wait)
         .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
     let before = app.screen().id(selector).unwrap();
     for _ in 0..3 {
-        let (last, start) = (used(app), Instant::now());
-        while used(app) == last {
-            assert!(start.elapsed() < wait, "no report came for {wait:?}");
-            app.wait(Duration::from_millis(20)).unwrap();
-        }
+        next_report(app, state, &used);
     }
     assert_eq!(
         app.screen().id(selector).unwrap(),
         before,
         "{selector} was made again as reports came in"
     );
+}
+
+/// Waits until `used` tells something new: a report came, and shows.
+fn next_report(app: &mut Headless, state: &Path, used: impl Fn(&Headless) -> Option<String>) {
+    let wait = Duration::from_secs(45);
+    let (last, start) = (used(app), Instant::now());
+    while used(app) == last {
+        assert!(
+            start.elapsed() < wait,
+            "no report came for {wait:?}: {last:?} shown, {:?} in the record",
+            kept(state)
+        );
+        app.wait(Duration::from_millis(20)).unwrap();
+    }
 }
 
 /// How full the tray's line says the conversation is.

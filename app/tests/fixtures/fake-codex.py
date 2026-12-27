@@ -61,12 +61,18 @@ NOTES_SECTION = {
 SENDING = threading.Lock()
 # Servers of Guide runs given up, which live on with Codex.
 LEFT = []
+# How many reports of tokens went out: the stream's and the turns' own.
+REPORTS = [0]
 
 
 def send(value):
+    """Sends `value`; how many reports of tokens went out with it."""
     # The report stream writes from its own thread.
     with SENDING:
+        if value.get("method") == "thread/tokenUsage/updated":
+            REPORTS[0] += 1
         print(json.dumps(value), flush=True)
+        return REPORTS[0]
 
 
 def wait_for_test_file(path):
@@ -79,10 +85,12 @@ def wait_for_test_file(path):
 
 def stream_reports(stop):
     """Token reports a few milliseconds apart, as a busy Codex sends
-    them, until `stop` (or a minute) passes: each changes how full the
+    them, until `stop`, however slow the machine: each changes how full the
     conversation is. Each waits until Sandhill has the one before: where
     files are slow to write, hundreds would wait in the pipe, and the answer
-    to Stop behind them."""
+    to Stop behind them. A turn's own report can come right after and take
+    its place in the record before it is seen there: that one ends the wait
+    too, or no report would ever come again."""
     n = 0
     prefix = "mcp_servers.sandhill.env.SANDHILL_TERMINAL="
     folder = next(arg for arg in sys.argv if arg.startswith(prefix))
@@ -95,18 +103,17 @@ def stream_reports(stop):
         except (OSError, ValueError, KeyError, TypeError):
             return False
 
-    end = time.time() + float(os.environ.get("FAKE_CODEX_STREAM_SECONDS", "60"))
-    while not stop.is_set() and time.time() < end:
+    while not stop.is_set():
         n += 1
         # 5% full, then 0.1% more with each report, round again past 94%.
         used = 400 + 8 * (n % 900)
         tokens = {"inputTokens": used, "cachedInputTokens": 0, "outputTokens": 0,
                   "reasoningOutputTokens": 0, "totalTokens": used}
-        send({"method": "thread/tokenUsage/updated", "params": {
+        sent = send({"method": "thread/tokenUsage/updated", "params": {
             "threadId": CURRENT[0], "turnId": "stream",
             "tokenUsage": {"modelContextWindow": 8000, "last": tokens, "total": tokens}}})
         time.sleep(0.004)
-        while not taken(used) and not stop.is_set() and time.time() < end:
+        while REPORTS[0] == sent and not taken(used) and not stop.is_set():
             time.sleep(0.001)
 
 
