@@ -1589,6 +1589,62 @@ fn two_things_varied_shows_its_table_and_asks_what_each_repeat_is() {
     }
 }
 
+/// The cards over the numbers say what each layout holds and whether this
+/// table fits it, on every page alike: none says that it comes later.
+#[test]
+fn every_card_over_the_numbers_says_what_its_layout_needs() {
+    use super::made_up as m;
+    let kinds: [(&str, &str, Option<bool>); 7] = [
+        ("two things varied", m::VIABLE, Some(false)),
+        (
+            "two things varied, a dose in each row",
+            m::DOCETAXEL,
+            Some(true),
+        ),
+        ("groups side by side", PSA, None),
+        ("several measures", m::CYTOKINES, None),
+        ("a curve", m::DOCETAXEL, None),
+        ("time to an event", m::REMISSION, None),
+        ("counts", m::CETUXIMAB, None),
+    ];
+    for (kind, text, two_way) in kinds {
+        let (grid, mut f) = pasted(text);
+        if two_way.is_some() && f.two_way.is_none() {
+            // Picked in New Table… before the doses were typed.
+            f = MeasureFacts::new(Vec::new(), true, true);
+            f.two_way = Some(Default::default());
+            spec::follow(&mut f, &Grid::new(3, 5), &grid);
+        }
+        assert_eq!(f.two_way.is_some(), two_way.is_some(), "{kind}: {f:?}");
+        let s = Drawn::new(data(f), grid);
+        let shown = texts(s.clone());
+        lacks(&shown, "Comes later.");
+        let Some(fits_x) = two_way else { continue };
+        for want in [
+            "Needs one column for each group.",
+            "This table: the repeats side by side under each column.",
+            if fits_x {
+                "This table: a curve or a line through the first column."
+            } else {
+                "Needs numbers down the first column."
+            },
+            "Needs a time and a column of 1 and 0.",
+            "Needs whole numbers, named over the rows and columns.",
+        ] {
+            has(&shown, want);
+        }
+        // Only a layout that this table fits can be picked.
+        look_at(s, |app| {
+            for card in ["groups", "two-way", "xy", "survival", "counts"] {
+                let pressed = app.press(&format!("id:measure-layout-{card}")).is_ok();
+                assert_eq!(pressed, fits_x && card == "xy", "{kind}: {card}");
+            }
+        });
+        let picked: &[&str] = if fits_x { &["xy layout"] } else { &[] };
+        assert_eq!(calls(), picked, "{kind}");
+    }
+}
+
 /// The page counts the empty cells: a column that is wholly blank is none,
 /// and a value left out or not a number yet is said on its own.
 #[test]

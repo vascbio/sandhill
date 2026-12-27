@@ -397,7 +397,11 @@ pub(super) fn layout_cards(
         (!picked).then_some("Found")
     };
     let empty = grid.no_values();
-    let as_groups = if survival::shape(grid, false).is_some_and(|sh| {
+    // Two things varied has a column for each repeat, not for each group.
+    let two = facts.two_way.is_some();
+    let as_groups = if two && !empty {
+        "Needs one column for each group."
+    } else if survival::shape(grid, false).is_some_and(|sh| {
         sh.layout == sandhill_proto::SurvivalLayout::Rows
             && sh.group.is_some()
             && sh.event.is_some()
@@ -424,7 +428,7 @@ pub(super) fn layout_cards(
             "Groups side by side",
             "One column for each group, one row for each sample or experiment.",
             Some(a.groups_layout.clone()),
-            true,
+            !two || empty,
             as_groups,
             "measure-layout-groups",
         ),
@@ -432,8 +436,12 @@ pub(super) fn layout_cards(
             "Two things varied",
             "Rows are one thing, columns the other, with repeats side by side.",
             None,
-            facts.two_way.is_some() || empty,
-            "Needs repeats side by side under each column.",
+            two || empty,
+            if two {
+                "This table: the repeats side by side under each column."
+            } else {
+                "Needs repeats side by side under each column."
+            },
             "measure-layout-two-way",
         ),
         (

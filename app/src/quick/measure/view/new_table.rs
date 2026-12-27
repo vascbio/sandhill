@@ -11,42 +11,35 @@ use crate::look;
 use crate::quick::guided::view::{beside_notes, bold, column, t};
 use crate::quick::measure::MeasureUi;
 use crate::quick::view::{gp, line};
-use crate::welcome::widgets::Tip as _;
 
-/// The layouts a table can start from (section 2): name, what it holds,
-/// and whether phase 1 offers it.
-const LAYOUTS: [(&str, &str, bool); 5] = [
+/// The layouts a table can start from (section 2): name and what it holds.
+const LAYOUTS: [(&str, &str); 5] = [
     (
         "Groups side by side",
         "One column for each group, one row for each sample or experiment. For a t-test or ANOVA.",
-        true,
     ),
     (
         "Two things varied",
         "Rows are one thing (the cell line), columns the other (the drug), with repeats side by side.",
-        true,
     ),
     (
         "X and Y",
         "A dose, a time or another measure in the first column. For a curve, a line or a correlation.",
-        true,
     ),
     (
         "Time to an event",
         "One row for each person: the time, whether the event happened, and the group.",
-        true,
     ),
     (
         "Counts",
         "How many fell in each box, such as responders and non-responders by treatment.",
-        true,
     ),
 ];
 
 /// A layout's card: a small table drawn in lines, its name and what it
 /// holds. Groups side by side is picked; Two things varied, and X and Y
 /// (phase 3), lay the grid out for themselves when pressed.
-fn layout_card(name: &str, detail: &str, offered: bool, picked: &str, a: &Actions) -> View {
+fn layout_card(name: &str, detail: &str, picked: &str, a: &Actions) -> View {
     let on = name == picked;
     let p = gp();
     let mini = {
@@ -78,23 +71,21 @@ fn layout_card(name: &str, detail: &str, offered: bool, picked: &str, a: &Action
         .child(line(detail.to_string(), p.muted));
     if name == "Groups side by side" {
         card.test_id("measure-layout-groups")
-    } else if offered && name == "X and Y" {
+    } else if name == "X and Y" {
         let pick = a.xy_layout.clone();
         card.on_press(move || pick()).test_id("measure-layout-xy")
-    } else if offered && name == "Time to an event" {
+    } else if name == "Time to an event" {
         let pick = a.survival_layout.clone();
         card.on_press(move || pick())
             .test_id("measure-layout-survival")
-    } else if offered && name == "Counts" {
+    } else if name == "Counts" {
         let pick = a.counts_layout.clone();
         card.on_press(move || pick())
             .test_id("measure-layout-counts")
-    } else if offered {
+    } else {
         let pick = a.two_way_layout.clone();
         card.on_press(move || pick())
             .test_id("measure-layout-two-way")
-    } else {
-        card.opacity(0.6).tip("Comes later.")
     }
 }
 
@@ -125,8 +116,8 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     } else {
         "Groups side by side"
     };
-    for (name, detail, offered) in LAYOUTS {
-        cards = cards.child(layout_card(name, detail, offered, picked, a));
+    for (name, detail) in LAYOUTS {
+        cards = cards.child(layout_card(name, detail, picked, a));
     }
     let results = column()
         .gap(px(look::GAP_8))

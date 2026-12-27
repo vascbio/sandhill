@@ -31,53 +31,6 @@ fn two_way(d: &PageData) -> TwoWay {
     d.facts.two_way.clone().unwrap_or_default()
 }
 
-/// The layout cards, Two things varied picked; on an empty table the
-/// card lays the grid out for it.
-fn layout_cards(a: &Actions) -> View {
-    let p = gp();
-    let mut cards = view()
-        .flex_row()
-        .flex_wrap()
-        .items_stretch()
-        .gap(px(look::GAP_8))
-        .max_w(px(1000.0));
-    for (name, detail, on) in [
-        (
-            "Groups side by side",
-            "One column for each group, one row for each sample or experiment.",
-            false,
-        ),
-        (
-            "Two things varied",
-            "Rows are one thing (the cell line), columns the other (the treatment), with repeats side by side.",
-            true,
-        ),
-        ("X and Y", "Comes later.", false),
-        ("Time to an event", "Comes later.", false),
-        ("Counts", "Comes later.", false),
-    ] {
-        let card = view()
-            .flex_1()
-            .min_w(px(120.0))
-            .gap(px(look::GAP_4))
-            .p(px(look::GAP_8))
-            .rounded(px(look::RADIUS));
-        // KokonutUI's picked card (Juanjose, 2026-12-18, Q1490 A).
-        let card = look::controls::option_card(card, on)
-            .child(bold(name.to_string()))
-            .child(line(detail.to_string(), p.muted));
-        let card = if on {
-            let pick = a.two_way_layout.clone();
-            card.on_press(move || pick())
-                .test_id("measure-layout-two-way")
-        } else {
-            card
-        };
-        cards = cards.child(card);
-    }
-    cards
-}
-
 /// Your numbers' first line: "18 numbers: 2 cell lines in the rows, 3
 /// treatments in the columns, each with 3 repeats side by side."
 fn numbers_prose(tw: &TwoWay, grid: &Grid) -> String {
@@ -184,7 +137,10 @@ pub(super) fn numbers_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View
     let head = column()
         .gap(px(look::GAP_4))
         .child(title("Your numbers"))
-        .child(layout_cards(a))
+        .child(
+            ui.grid
+                .with_untracked(|g| super::layout_cards(a, &d.facts, g)),
+        )
         .child(dynamic(move || {
             let tw = two_way(&pd);
             prose(ui.grid.with(|g| numbers_prose(&tw, g)))

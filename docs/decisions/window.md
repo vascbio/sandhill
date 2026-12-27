@@ -2518,6 +2518,11 @@ test chosen from the design, a figure with its marks).
   or rows of counts), as Dunnett's (1955) only beside Dunnett's test. One
   chosen pair has nothing to adjust, so no adjustment is named; pairs that
   a Guide compared by Tukey's test say Tukey's.
+- The cards over Your numbers are the same on every page (Juanjose,
+  2026-12-27, "Do it"): each says what its layout holds and what this table
+  lacks for it, and can be picked only when the table fits; none says that
+  it comes later. A table of two things varied has a column for each
+  repeat, so Groups side by side can't be picked for it.
 - Phase 3's screens, X and Y (Juanjose, 2026-12-09, Q1173–Q1180, as drawn
   in `docs/design/ui/stats-graphs/p3-*.png`): a curve whose end is not
   reached is fitted anyway, with a warning saying how wide the guess is
