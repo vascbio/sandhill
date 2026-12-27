@@ -261,10 +261,61 @@ brackets_wrong <- function(plot, width, height, places) {
 }
 "#;
 
+/// How many repeats a table of two things varied is said to have, held to
+/// what R worked with (its own degrees of freedom), whatever they are named.
+const COUNTS: &str = r#"
+source("quick.R")
+cells <- list(LNCaP = c(52.2, 56.4, 36.8, 48.0, 98.1, 127.1, 82.1, 101.5, 61.4, 73.2, 39.5, 58.3),
+              "PC-3" = c(197.7, 265.6, 164.7, 201.2, 182.9, 270.2, 144.7, 190.3, 166.7, 248.6, 147.4, 180.9))
+groups <- c("Vehicle", "R1881", "R1881 + Enza")
+exps <- rep(paste("Exp", 1:4), 3)
+out_of <- function(rows, exp) unlist(lapply(rows, function(r) lapply(groups, function(g)
+  list(row = r, group = paste(g, exp, sep = " · "), reason = "a spill"))), recursive = FALSE)
+one <- out_of("LNCaP", "Exp 4")[1L]
+wrong <- character()
+case <- function(what, reps, is, methods, dots, left = list()) {
+  writeLines(c(paste(c("Treatment", rep(groups, each = 4)), collapse = "\t"), paste(c("Cell line", reps), collapse = "\t"),
+               vapply(names(cells), function(n) paste(c(n, cells[[n]]), collapse = "\t"), "")), "counted.tsv")
+  r <- sandhill_compare$run(list(table = "counted.tsv", row_names = TRUE, groups = as.list(groups), control = "Vehicle",
+    rows = as.list(names(cells)), repeat_is = is, compare = "control", compare_as = "ratios", row_name = "Cell line",
+    column_name = "Treatment", left_out = left, figure = list(format = "object", width = 6.4, height = 3.6)))
+  add <- function(...) wrong <<- c(wrong, paste0(what, ", ", is, ": ", ...))
+  if (!grepl(paste0("groups, ", methods, ". Values were compared"), r$methods, fixed = TRUE)) add(r$methods)
+  caption <- gsub("\n", " ", sandhill_compare$kept$plot$labels$caption)
+  if (!startsWith(caption, paste0("Dots: every ", dots, ". Line:"))) add(caption)
+  # The first number said, against R's: a place's values, the blocks, or
+  # the subjects (whose degrees of freedom are theirs less the groups).
+  said <- as.integer(regmatches(methods, regexpr("[0-9]+", methods)))
+  used <- switch(is, sample = min(r$groups$n), experiment = r$anova$df1[r$anova$term == "block"] + 1,
+                 subject = (r$comparisons$df[1L] + length(groups)) / length(groups))
+  if (!isTRUE(all.equal(said, used))) add(said, " said, ", used, " used")
+}
+for (reps in list(exps, rep("Rep", 12), rep("", 12), paste("Patient", 1:12)))
+  case(paste("named", reps[1L]), reps, "sample", "4 separate samples in each place", "value, 4 in each place")
+case("one left out", exps, "sample", "3 to 4 separate samples in each place", "value, 3 to 4 in each place", one)
+case("used again in another group", exps, "experiment", "in 4 independent experiments, each with every place", "value of the 4 experiments, joined")
+case("one without a name", sub("Exp 4", "", exps), "experiment", "in 4 independent experiments, each with every place",
+     "value of the 4 experiments, joined")
+case("one left out", exps, "experiment", "in 4 independent experiments", "value of the 4 experiments, joined", one)
+case("a whole one left out", exps, "experiment", "in 3 independent experiments, each with every place", "value of the 3 experiments, joined",
+     out_of(names(cells), "Exp 4"))
+case("twice in a place", rep(c("Exp 1", "Exp 1", "Exp 2", "Exp 2"), 3), "experiment",
+     "in 2 independent experiments, each with every place; 4 values in each place, each counted on its own",
+     "value of the 2 experiments, 4 in each place, joined")
+if (requireNamespace("nlme", quietly = TRUE)) {
+  for (reps in list(exps, paste("Patient", 1:12))) case(paste("named", reps[1L]), reps, "subject",
+    "with 4 subjects in each group, each followed down the cell lines", "subject, 4 in each treatment, joined")
+  case("a whole one left out", exps, "subject", "with 3 subjects in each group, each followed down the cell lines",
+       "subject, 3 in each treatment, joined", out_of(names(cells), "Exp 4"))
+}
+if (length(wrong)) stop(paste(wrong, collapse = "\n"))
+"#;
+
 /// The drawing's two things varied through the request the app sends:
 /// the interplay, Dunnett's inside each cell line, Holm's across them, a
 /// figure, and the script outside Sandhill writing the same comparisons.
-/// Every pair's brackets stand in even steps, clear of the words and dots.
+/// Every pair's brackets stand in even steps, clear of the words and dots,
+/// and the repeats are said as R counted them.
 #[test]
 fn two_things_varied_runs_as_a_request_and_as_its_script() {
     let Some(rscript) = rscript() else { return };
@@ -303,6 +354,17 @@ fn two_things_varied_runs_as_a_request_and_as_its_script() {
     std::fs::write(folder.join("brackets.R"), BRACKETS_WRONG).unwrap();
     let spec = two_way_spec("tables/viable-cells.tsv");
     std::fs::write(folder.join("quick.R"), sandhill_daemon::quick::run::SCRIPT).unwrap();
+    std::fs::write(folder.join("counts.R"), COUNTS).unwrap();
+    let out = Command::new(&rscript)
+        .args(["--vanilla", "counts.R"])
+        .current_dir(folder)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let request = QuickRequest::CompareGroups {
         spec: Box::new(spec.clone()),
         live: false,

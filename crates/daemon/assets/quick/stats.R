@@ -1458,6 +1458,18 @@ sandhill_compare <- local({
       paste0("then ", then, " inside each ", w$row, "; Holm's across the ", w$rows)))
   }
 
+  # How many there are, as the test counted them: the values in a place, the
+  # experiments and the subjects of a column; whether every experiment is in
+  # every place, and whether one is in a place more than once.
+  counted <- function(used, s) {
+    rows <- unlist(s$rows) %||% unique(used$row)
+    groups <- unlist(s$groups) %||% unique(used$group)
+    by <- table(used$rep, factor(paste(used$row, used$group, sep = "\r"), levels = outer(rows, groups, paste, sep = "\r")))
+    said <- function(n) paste(unique(range(n)), collapse = " to ")
+    list(place = said(colSums(by)), experiments = nrow(by), whole = all(by > 0L), again = any(by > 1L),
+         subjects = said(vapply(groups, function(g) length(unique(used$rep[used$group == g])), 1L)))
+  }
+
   # Grouped dots: a cluster for each row, a colour for each column, a
   # bracket for each comparison inside its cluster.
   figure_two_way <- function(long, res, s) {
@@ -1493,9 +1505,13 @@ sandhill_compare <- local({
     marked <- nrow(cmp) > 0L && marks != "none" && all(nzchar(cmp$row))
     words <- two_way_words(s)
     said <- middle_words(m)
-    each <- switch(s$repeat_is %||% "sample", experiment = "experiment", subject = "subject", "value")
+    n <- counted(used, s)
+    each <- switch(s$repeat_is %||% "sample",
+                   experiment = sprintf("value of the %d experiments%s", n$experiments, if (n$again) sprintf(", %s in each place", n$place) else ""),
+                   subject = sprintf("%s, %s in each %s", if (n$again) "value of the subjects" else "subject", n$subjects, words$column),
+                   sprintf("value, %s in each place", n$place))
     caption <- sprintf("Dots: every %s%s. Line: %s. Bar: %s.%s", each,
-                       if (each != "value" && !isFALSE(o$join)) ", joined" else "", said[1L], said[2L],
+                       if ((s$repeat_is %||% "sample") %in% c("experiment", "subject") && !isFALSE(o$join)) ", joined" else "", said[1L], said[2L],
                        if (marked) sprintf(" p: inside each %s, then Holm's across the %s.", words$row, words$rows) else "")
     caption <- caption_lines(caption, s, 6)
     br <- NULL
@@ -1589,14 +1605,14 @@ sandhill_compare <- local({
     overall <- if (nrow(ov)) paste(vapply(seq_len(nrow(ov)), function(i) sprintf("%s %s", switch(ov$term[i],
       interplay = "Interplay", columns = s$column_name %||% "Columns", rows = s[["row_name"]] %||% "Rows", block = "Experiment"), f_words(i)), ""),
       collapse = "; ") else ""
-    # How many are in each place, and whether every experiment is in all.
-    reps <- length(unique(used$rep))
-    n <- range(table(factor(used$row, levels = rows), factor(used$group, levels = groups)))
+    n <- counted(used, s)
     methods_text <- paste0(if (is.null(s$values_name)) "The values were" else paste(s$values_name, "was"), " measured in ",
       length(rows), " ", words$rows, " and ", length(groups), " ", words$column, " groups, ", switch(s$repeat_is %||% "sample",
-        experiment = sprintf("in %d independent experiments%s", reps, if (n[1L] == reps) ", each with every place" else ""),
-        subject = sprintf("each subject followed down the %s of its column", words$rows),
-        sprintf("%s separate samples in each place", paste(unique(n), collapse = " to "))), ". Values were compared ", if (ratios) "as ratios (log2)" else "as measured",
+        experiment = sprintf("in %d independent experiments%s%s", n$experiments, if (n$whole) ", each with every place" else "",
+                             if (n$again) sprintf("; %s values in each place, each counted on its own", n$place) else ""),
+        subject = sprintf("with %s subjects in each group, each followed down the %s%s", n$subjects, words$rows,
+                          if (n$again) sprintf("; %s values in each place", n$place) else ""),
+        sprintf("%s separate samples in each place", n$place)), ". Values were compared ", if (ratios) "as ratios (log2)" else "as measured",
       " by ", tolower(substr(two_way_test(s), 1L, 1L)), substr(two_way_test(s), 2L, 10000L), " (two-sided",
       if (isFALSE(res$exact)) "; Dunnett's p-values and intervals from the multivariate t, mvtnorm, with a fixed seed" else
         if (grepl("Dunnett", two_way_test(s))) "; Dunnett's p-values and intervals worked out exactly, by numerical integration" else "", ").",

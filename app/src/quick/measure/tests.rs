@@ -1526,6 +1526,77 @@ fn two_things_varied_shows_its_table_and_asks_what_each_repeat_is() {
     }
 }
 
+/// The page says how many repeats the test reads, whatever their names:
+/// before it, beside its result, and with a value left out.
+#[test]
+fn two_things_varied_say_how_many_repeats_were_used() {
+    use sandhill_proto::RepeatIs;
+    let named = |names: [&str; 3]| {
+        super::made_up::VIABLE
+            .replace("Exp 1", names[0])
+            .replace("Exp 2", names[1])
+            .replace("Exp 3", names[2])
+    };
+    let one_name = named(["Rep", "Rep", "Rep"]);
+    let (grid, f) = pasted(&one_name);
+    let before = texts(Drawn::new(data(f), grid));
+    has(
+        &before,
+        "18 numbers: 2 cell lines in the rows, 3 treatments in the columns, each with 3 repeats side by side. Name the two things in What we know: they label the figure and the methods.",
+    );
+    has(
+        &before,
+        "2 cell lines × 3 treatments, 3 repeats in each: the test first asks whether the treatment works the same in every cell line (the interplay).",
+    );
+    for (text, each, leave_out, want) in [
+        (
+            one_name,
+            RepeatIs::Sample,
+            false,
+            "3 separate cultures in each place: the places share nothing.",
+        ),
+        (
+            named(["Exp 1", "Exp 2", "Exp 3"]),
+            RepeatIs::Experiment,
+            false,
+            "3 experiments, each with every cell line and treatment: the test compares inside each experiment.",
+        ),
+        (
+            named(["Exp 1", "Exp 2", "Exp 3"]),
+            RepeatIs::Experiment,
+            true,
+            "3 experiments: the test compares inside each experiment.",
+        ),
+        (
+            named(["Exp 1", "Exp 1", "Exp 2"]),
+            RepeatIs::Experiment,
+            false,
+            "2 experiments, each with every cell line and treatment: the test compares inside each experiment. An experiment has more than one value in a place: each of the 3 values there counts on its own.",
+        ),
+        (
+            named(["Exp 1", "Exp 2", "Exp 3"]),
+            RepeatIs::Subject,
+            false,
+            "3 subjects in each treatment, each followed down the cell lines: a mixed model with the subject as a grouping, worked out with nlme.",
+        ),
+    ] {
+        let (mut grid, mut f) = pasted(&text);
+        f.two_way.as_mut().unwrap().repeat_is = Some(Known::told(each));
+        if leave_out {
+            assert!(super::kept::leave_out(
+                &mut f,
+                &mut grid,
+                Pos::new(2, 1),
+                "a spill".into()
+            ));
+        }
+        has(
+            &texts(resulting(f, grid, &super::made_up::two_way_reply())),
+            want,
+        );
+    }
+}
+
 #[test]
 fn two_things_varied_answers_with_the_interplay_first() {
     let texts = texts(viable());

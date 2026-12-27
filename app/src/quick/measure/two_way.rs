@@ -10,6 +10,8 @@
 //! of the rows' thing. This module finds the layout, what the request
 //! sends, what waits, and keeps What we know in step.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use sandhill_proto::{
     CompareAs, CompareFigure, CompareSpec, CompareWith, Inside, Known, MeasureFacts, OneRowIs,
     QuickFrom, RepeatIs, TwoWay,
@@ -73,6 +75,81 @@ pub fn repeats(grid: &Grid) -> Vec<String> {
         }
     }
     out
+}
+
+/// How many there are, as the test counts them: by the values it reads,
+/// not by the repeats' names, which can be one for all, used again or
+/// missing.
+pub struct Counted {
+    /// The values in a place, the fewest and the most.
+    pub place: (usize, usize),
+    /// The experiments the repeats' names say, each once, in the columns'
+    /// order; repeats without a name count as one.
+    pub experiments: Vec<String>,
+    /// Every experiment is in every place.
+    pub whole: bool,
+    /// An experiment is in a place more than once.
+    pub again: bool,
+    /// An experiment is in more than one column's group.
+    pub shared: bool,
+    /// The subjects in a column's group, the fewest and the most.
+    pub subjects: (usize, usize),
+}
+
+/// What the test counts. A table without a value yet counts its columns.
+pub fn counted(grid: &Grid) -> Counted {
+    let cols = columns(grid);
+    let mut read: Vec<(String, String, String)> = values(grid)
+        .into_iter()
+        .map(|(row, group, rep, _)| (row, group, rep))
+        .collect();
+    if read.is_empty() {
+        let layout = cols.iter().filter(|(g, _)| !g.is_empty());
+        read.extend(layout.map(|(g, rep)| (String::new(), g.clone(), rep.clone())));
+    }
+    let mut places: BTreeMap<(&str, &str), Vec<&str>> = BTreeMap::new();
+    let mut subjects: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    let mut groups_of: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for (row, group, rep) in &read {
+        places.entry((row, group)).or_default().push(rep);
+        subjects.entry(group).or_default().insert(rep);
+        groups_of.entry(rep).or_default().insert(group);
+    }
+    let mut experiments: Vec<String> = Vec::new();
+    for (_, rep) in &cols {
+        if groups_of.contains_key(rep.as_str()) && !experiments.contains(rep) {
+            experiments.push(rep.clone());
+        }
+    }
+    let distinct = |reps: &Vec<&str>| reps.iter().collect::<BTreeSet<_>>().len();
+    Counted {
+        place: fewest_and_most(places.values().map(Vec::len)),
+        whole: places.values().all(|r| distinct(r) == experiments.len()),
+        again: places.values().any(|r| distinct(r) < r.len()),
+        shared: groups_of.values().any(|g| g.len() > 1),
+        subjects: fewest_and_most(subjects.values().map(BTreeSet::len)),
+        experiments,
+    }
+}
+
+pub fn fewest_and_most(counts: impl Iterator<Item = usize> + Clone) -> (usize, usize) {
+    (counts.clone().min().unwrap_or(0), counts.max().unwrap_or(0))
+}
+
+/// "3", or "2 to 3" where they differ.
+pub fn range_words((least, most): (usize, usize)) -> String {
+    if least == most {
+        most.to_string()
+    } else {
+        format!("{least} to {most}")
+    }
+}
+
+/// "3 repeats", or "2 to 3 repeats": in each place, as the test counts them.
+pub fn repeats_words(grid: &Grid) -> String {
+    let place = counted(grid).place;
+    let word = if place.1 == 1 { "repeat" } else { "repeats" };
+    format!("{} {word}", range_words(place))
 }
 
 /// Whether the table has the layout: a first row of words (the repeats'
@@ -157,7 +234,7 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
         return Some(Waiting::EachRepeat);
     };
     if each == RepeatIs::Repeat {
-        return Some(Waiting::Repeats(repeats(grid).len()));
+        return Some(Waiting::Repeats(counted(grid).place.1));
     }
     if facts.compare_as == CompareAs::Ratios
         && let Some((r, g, rep, x)) = v.iter().find(|(_, _, _, x)| *x <= 0.0)
@@ -306,7 +383,6 @@ pub fn follow(facts: &mut MeasureFacts, grid: &Grid) -> bool {
 
 /// What each repeat is, said for What we know and the question.
 pub fn repeat_words(answer: RepeatIs, t: &TwoWay, grid: &Grid) -> (&'static str, String) {
-    let reps = repeats(grid);
     let values = values(grid).len();
     match answer {
         RepeatIs::Sample => (
@@ -315,11 +391,7 @@ pub fn repeat_words(answer: RepeatIs, t: &TwoWay, grid: &Grid) -> (&'static str,
         ),
         RepeatIs::Experiment => (
             "One experiment, with every row and column in it",
-            format!(
-                "{} say which: the test compares inside each of the {} experiments (a block), so a good day and a bad day do not count as noise.",
-                super::words::span(&reps),
-                reps.len()
-            ),
+            experiment_words(t, &counted(grid)),
         ),
         RepeatIs::Subject => (
             "The same person or culture in every row of its column",
@@ -333,6 +405,50 @@ pub fn repeat_words(answer: RepeatIs, t: &TwoWay, grid: &Grid) -> (&'static str,
             "Wells of the same culture: averaged first, and one culture in each place cannot be tested.".into(),
         ),
     }
+}
+
+/// The experiments the repeats' names say, and what the test does with them.
+fn experiment_words(t: &TwoWay, n: &Counted) -> String {
+    let column = t.column_name.to_lowercase();
+    let named: Vec<String> = n
+        .experiments
+        .iter()
+        .filter(|name| !name.is_empty())
+        .cloned()
+        .collect();
+    let first = match (named.as_slice(), n.experiments.len()) {
+        ([], _) => Some("The repeats have no names".to_string()),
+        ([one], 1) => Some(format!("Every repeat is named {one}")),
+        _ if !n.shared => Some(format!("Each name stands under one {column} only")),
+        _ => None,
+    };
+    if let Some(first) = first {
+        return format!(
+            "{first}. Name the experiment each repeat is from, the same under every {column} (Exp 1, Exp 2), and the test compares inside each."
+        );
+    }
+    let unnamed = if named.len() < n.experiments.len() {
+        " and the repeats without a name"
+    } else {
+        ""
+    };
+    let mut said = format!(
+        "{}{unnamed} say which: the test compares inside each of the {} experiments (a block), so a good day and a bad day do not count as noise.",
+        super::words::span(&named),
+        n.experiments.len()
+    );
+    if n.again {
+        said += &format!(" {}", again_words(n.place));
+    }
+    said
+}
+
+/// Several values of one experiment in one place, as the test takes them.
+pub fn again_words(place: (usize, usize)) -> String {
+    format!(
+        "An experiment has more than one value in a place: each of the {} values there counts on its own.",
+        range_words(place)
+    )
 }
 
 /// What is compared, said for Change….
@@ -393,6 +509,105 @@ PC-3\t197.7\t265.6\t164.7\t182.9\t270.2\t144.7\t166.7\t248.6\t147.4";
         assert_eq!(spec.repeat_is, Some(RepeatIs::Experiment));
         assert_eq!(spec.rows, ["LNCaP", "PC-3"]);
         assert_eq!(values(&g).len(), 18);
+    }
+
+    /// The drawing's table with these names for its nine repeats.
+    fn named(names: &str) -> Grid {
+        let names = names.split(',').collect::<Vec<_>>().join("\t");
+        let lines: Vec<&str> = VIABLE.lines().collect();
+        grid(&format!(
+            "{}\nCell line\t{names}\n{}\n{}",
+            lines[0], lines[2], lines[3]
+        ))
+    }
+
+    /// The repeats are counted by their values, as R counts them (with a
+    /// real R in `stats_phase2_r.rs`), whatever they are named.
+    #[test]
+    fn repeats_are_counted_as_the_test_counts_them() {
+        let f = {
+            let mut f = MeasureFacts::new(Vec::new(), true, true);
+            super::super::spec::follow(&mut f, &Grid::new(0, 0), &grid(VIABLE));
+            f.two_way.unwrap()
+        };
+        let first = "Name the experiment each repeat is from, the same under every treatment (Exp 1, Exp 2), and the test compares inside each.";
+        let block = "a block), so a good day and a bad day do not count as noise.";
+        for (names, experiments, subjects, said) in [
+            (
+                "Exp 1,Exp 2,Exp 3,Exp 1,Exp 2,Exp 3,Exp 1,Exp 2,Exp 3",
+                3,
+                3,
+                format!(
+                    "Exp 1 to Exp 3 say which: the test compares inside each of the 3 experiments ({block}"
+                ),
+            ),
+            // One name for all, none, and names of their own in each group.
+            (
+                "Rep,Rep,Rep,Rep,Rep,Rep,Rep,Rep,Rep",
+                1,
+                1,
+                format!("Every repeat is named Rep. {first}"),
+            ),
+            (
+                ",,,,,,,,",
+                1,
+                1,
+                format!("The repeats have no names. {first}"),
+            ),
+            (
+                "P1,P2,P3,P4,P5,P6,P7,P8,P9",
+                9,
+                3,
+                format!("Each name stands under one treatment only. {first}"),
+            ),
+            // One without a name, and an experiment twice in every place.
+            (
+                "Exp 1,Exp 2,,Exp 1,Exp 2,,Exp 1,Exp 2,",
+                3,
+                3,
+                format!(
+                    "Exp 1 and Exp 2 and the repeats without a name say which: the test compares inside each of the 3 experiments ({block}"
+                ),
+            ),
+            (
+                "Exp 1,Exp 1,Exp 2,Exp 1,Exp 1,Exp 2,Exp 1,Exp 1,Exp 2",
+                2,
+                2,
+                format!(
+                    "Exp 1 and Exp 2 say which: the test compares inside each of the 2 experiments ({block} An experiment has more than one value in a place: each of the 3 values there counts on its own."
+                ),
+            ),
+        ] {
+            let g = named(names);
+            let n = counted(&g);
+            assert_eq!(n.place, (3, 3), "{names}");
+            assert_eq!(n.experiments.len(), experiments, "{names}");
+            assert_eq!(n.subjects, (subjects, subjects), "{names}");
+            assert_eq!(repeats_words(&g), "3 repeats", "{names}");
+            let (_, words) = repeat_words(RepeatIs::Experiment, &f, &g);
+            assert_eq!(words, said);
+        }
+        // One value left out, then its whole experiment.
+        let mut g = grid(VIABLE);
+        assert!(counted(&g).whole);
+        let mut leave_out = |row, col| {
+            g.leave_out(Pos::new(row, col), "a spill".into());
+            let n = counted(&g);
+            (n.place, n.experiments.len(), n.subjects, n.whole)
+        };
+        assert_eq!(leave_out(2, 3), ((2, 3), 3, (3, 3), false));
+        for (row, col) in [(2, 6), (2, 9), (3, 3), (3, 6)] {
+            leave_out(row, col);
+        }
+        assert_eq!(leave_out(3, 9), ((2, 2), 2, (2, 2), true));
+        // Before a number is typed, the columns laid out for them.
+        let mut bare = grid(VIABLE);
+        for row in 2..=3 {
+            for col in 1..=9 {
+                bare.set(Pos::new(row, col), "");
+            }
+        }
+        assert_eq!(repeats_words(&bare), "3 repeats");
     }
 
     #[test]

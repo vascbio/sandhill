@@ -84,7 +84,6 @@ fn numbers_prose(tw: &TwoWay, grid: &Grid) -> String {
     let values = model::values(grid).len();
     let rows = model::rows(grid).len();
     let groups = model::groups(grid).len();
-    let reps = model::repeats(grid).len();
     format!(
         "{}: {} in the rows, {} in the columns, each with {} side by side. Name the two things in What we know: they label the figure and the methods.",
         words::plural(values, "number", "numbers"),
@@ -98,7 +97,7 @@ fn numbers_prose(tw: &TwoWay, grid: &Grid) -> String {
             &tw.column_name.to_lowercase(),
             &words::lower_plural(&tw.column_name)
         ),
-        words::plural(reps, "repeat", "repeats"),
+        model::repeats_words(grid),
     )
 }
 
@@ -210,7 +209,7 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             model::values(g).len(),
             model::rows(g).len(),
             model::groups(g).len(),
-            model::repeats(g).len(),
+            model::repeats_words(g),
         )
     });
     let mut warnings = Vec::new();
@@ -234,7 +233,7 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             words::lower_plural(&tw.row_name),
             groups,
             words::lower_plural(&tw.column_name),
-            words::plural(reps, "repeat", "repeats"),
+            reps,
             tw.column_name.to_lowercase(),
             tw.row_name.to_lowercase()
         ),
@@ -435,35 +434,34 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         .collect();
     let mut oks = Vec::new();
     // As the test counted them, without what is left out.
-    let each = outcome.groups.iter().map(|g| g.n);
-    let (least, most) = (each.clone().min().unwrap_or(0), each.max().unwrap_or(0));
-    let reps = if least == most {
-        most.to_string()
-    } else {
-        format!("{least} to {most}")
-    };
-    let mut experiments: Vec<String> = model::values(&outcome.read.1)
-        .into_iter()
-        .map(|(_, _, rep, _)| rep)
-        .collect();
-    experiments.sort_unstable();
-    experiments.dedup();
-    let experiments = experiments.len();
+    let place = model::fewest_and_most(outcome.groups.iter().map(|g| g.n));
+    let reps = model::range_words(place);
+    let n = model::counted(&outcome.read.1);
+    let column = tw.column_name.to_lowercase();
     oks.push(check(
         match outcome.spec.repeat_is {
             Some(RepeatIs::Experiment) => format!(
-                "{experiments} experiments{}: the test compares inside each experiment.",
-                if least == experiments {
-                    format!(
-                        ", each with every {row} and {}",
-                        tw.column_name.to_lowercase()
-                    )
+                "{} experiments{}: the test compares inside each experiment.{}",
+                n.experiments.len(),
+                if n.whole {
+                    format!(", each with every {row} and {column}")
+                } else {
+                    String::new()
+                },
+                if n.again {
+                    format!(" {}", model::again_words(place))
                 } else {
                     String::new()
                 }
             ),
             Some(RepeatIs::Subject) => format!(
-                "Each subject followed down the {}: a mixed model with the subject as a grouping, worked out with nlme.",
+                "{} subjects in each {column}{}, each followed down the {}: a mixed model with the subject as a grouping, worked out with nlme.",
+                model::range_words(n.subjects),
+                if n.again {
+                    format!(" ({reps} values in each place)")
+                } else {
+                    String::new()
+                },
                 words::lower_plural(&tw.row_name)
             ),
             _ => format!("{reps} separate cultures in each place: the places share nothing."),
@@ -488,7 +486,7 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
             false,
         ));
     }
-    if (1..8).contains(&most) {
+    if (1..8).contains(&place.1) {
         oks.push(check(
             format!("{reps} values in each place are too few for a test of their shape to tell anything."),
             false,
