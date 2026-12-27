@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use nsh_core::prelude::*;
 use sandhill_proto::{
     Call, GuidedAnalysis, GuidedImaging, GuidedInputRole, GuidedStatus, GuidedStepId,
-    ImageAssignment, ImageChannelUse, ImageMarker, ImageRole, ImageSample, ImageSamples,
-    ImageSettings, ImagingReview, QuickInstalling, SystemStats, TerminalInfo,
+    ImageAssignment, ImageChannelUse, ImageMarker, ImageSample, ImageSamples, ImageSettings,
+    ImagingReview, QuickInstalling, SystemStats, TerminalInfo,
 };
 
 use super::{
@@ -22,10 +22,7 @@ use crate::workbench::{Workbench, now_ms};
 /// The first usable original sample field: the channels' template, as the
 /// daemon's.
 pub fn template(imaging: &GuidedImaging) -> Option<&sandhill_proto::ImageField> {
-    let usable = || imaging.fields.iter().filter(|f| f.exclusion.is_none());
-    usable()
-        .find(|f| !f.display_only && f.role == ImageRole::Sample)
-        .or_else(|| usable().next())
+    sandhill_proto::channel_template(&imaging.fields)
 }
 
 impl Workbench {

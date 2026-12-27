@@ -960,7 +960,8 @@ def paper_panels(params):
                 level = np.nan_to_num(np.clip((raw-lo)/max(hi-lo, 1.e-12),0,1))
                 gray[region] = (level*255).round().astype(np.uint8)
                 patch = merge[region]
-                np.maximum(patch, (level[..., None]*rgb).round().astype(np.uint8), out=patch)
+                # The colours add up, as on screen (the app's images/mix.rs).
+                patch[:] = np.minimum(patch+(level[..., None]*rgb).round(), 255)
             save(f"channel-{row['channel']+1}", label, Image.fromarray(gray))
         save('merge', ' + '.join(row['marker'] for row in active), Image.fromarray(merge))
         vessel = params.get('vessels')

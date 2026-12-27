@@ -24,8 +24,8 @@ use std::rc::Rc;
 use nsh_core::element::desktop::{MenuItem, popup_menu};
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    FieldChoice, GuidedAnalysis, GuidedImaging, GuidedStatus, GuidedStepId, ImageChannel,
-    ImageChannelUse, ImageProjection, ImageRole, ImageSampleUnit,
+    FieldChoice, GuidedAnalysis, GuidedImaging, GuidedStatus, GuidedStepId, ImageChannelUse,
+    ImageProjection, ImageRole, ImageSampleUnit,
 };
 
 pub use areas::{areas_body, areas_footer, areas_rail};
@@ -776,23 +776,6 @@ pub fn swatch(colour: AdaptiveColor) -> View {
 pub fn data_colour(hex: &str) -> Option<AdaptiveColor> {
     let v = u32::from_str_radix(hex.trim_start_matches('#'), 16).ok()?;
     Some(look::both(v, v))
-}
-
-/// A channel's colour: its own, else from its light, else by its place.
-pub fn channel_colour(channel: Option<&ImageChannel>, chosen: Option<&str>, ix: usize) -> String {
-    if let Some(c) = chosen.or(channel.and_then(|c| c.colour.as_deref())) {
-        return c.to_string();
-    }
-    let nm = channel.and_then(|c| c.emission_nm.or(c.excitation_nm));
-    match nm {
-        Some(nm) if nm < 470.0 => "#3d6dff".into(),
-        Some(nm) if nm < 500.0 => "#22d3ee".into(),
-        Some(nm) if nm < 560.0 => "#2bff4f".into(),
-        Some(nm) if nm < 600.0 => "#ffb000".into(),
-        Some(nm) if nm < 660.0 => "#ff3b30".into(),
-        Some(_) => "#ff2bd6".into(),
-        None => ["#3d6dff", "#2bff4f", "#ff3b30", "#ff2bd6", "#22d3ee"][ix % 5].into(),
-    }
 }
 
 /// The colours offered for a channel, by name.

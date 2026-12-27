@@ -320,7 +320,7 @@ impl Workbench {
             },
             _ => return None,
         };
-        let colour = colour_hex(imaging, spec.channel);
+        let colour = imaging.channel_colour(spec.channel as usize);
         Some(AreaDraw {
             project,
             field: field.to_string(),
@@ -360,7 +360,7 @@ impl Workbench {
                     layer: sandhill_proto::ImageAreaLayer::Vessels,
                     source: AreaSource::Saved,
                     channel: Some(channel),
-                    colour: rgb(&colour_hex(imaging, channel)),
+                    colour: rgb(&imaging.channel_colour(channel as usize)),
                     fill: false,
                     dashed: false,
                     covered: None,
@@ -1233,15 +1233,6 @@ impl Workbench {
             });
         });
     }
-}
-
-/// A channel's colour as "#rrggbb": chosen in Channels, else from its
-/// wavelength.
-pub fn colour_hex(imaging: &sandhill_proto::GuidedImaging, channel: u32) -> String {
-    let ix = channel as usize;
-    let chosen = imaging.channel_map.get(ix).and_then(|m| m.colour.clone());
-    let ch = imaging.fields.first().and_then(|f| f.channels.get(ix));
-    super::view::channel_colour(ch, chosen.as_deref(), ix)
 }
 
 /// Each Channels row's pick: Guess before any saved choice, then what

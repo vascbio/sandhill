@@ -59,6 +59,7 @@ fn analysis_target(project: &Path, field: &str) -> Result<Selection> {
     let mut shared = vec![None; selected.channels.len()];
     let mut order = Vec::new();
     let mut labels = vec![None; selected.channels.len()];
+    let mut colours = vec![None; selected.channels.len()];
     if let Some(template) = analysis::template(&state.fields) {
         for i in 0..template.channels.len() {
             let marker = state.channel_map.get(i);
@@ -75,6 +76,7 @@ fn analysis_target(project: &Path, field: &str) -> Result<Selection> {
                     shared[c] = state.ranges.get(i).copied();
                 }
                 labels[c] = marker;
+                colours[c] = Some(state.channel_colour(i));
             }
         }
     }
@@ -95,14 +97,12 @@ fn analysis_target(project: &Path, field: &str) -> Result<Selection> {
         .iter()
         .map(|&c| {
             let mut channel = selected.channels[c].clone();
-            if let Some(marker) = labels[c] {
-                if !marker.marker.is_empty() {
-                    channel.name = Some(marker.marker.clone());
-                }
-                if let Some(colour) = &marker.colour {
-                    channel.colour = Some(colour.clone());
-                }
+            if let Some(marker) = labels[c]
+                && !marker.marker.is_empty()
+            {
+                channel.name = Some(marker.marker.clone());
             }
+            channel.colour = colours[c].take().or(channel.colour);
             channel
         })
         .collect();

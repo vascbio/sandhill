@@ -18,8 +18,8 @@ use super::super::run::template;
 use super::super::words::number;
 use super::super::{ChannelRow, facts, usable, words};
 use super::{
-    Act, Actions, COLOURS, Mark, Page, SWATCH, WIDE, bar, cell, cell_text, channel_colour,
-    data_colour, dropped, face_width, mark_line, muted, swatch,
+    Act, Actions, COLOURS, Mark, Page, SWATCH, WIDE, bar, cell, cell_text, data_colour, dropped,
+    face_width, mark_line, muted, swatch,
 };
 use crate::look;
 use crate::quick::guided::copying::{copied, typed};
@@ -432,7 +432,7 @@ fn channel_table(page: &Page, a: &Actions, rows: &[ChannelRow], template: &Image
     for ix in shown {
         let r = &rows[ix];
         let channel = template.channels.get(ix);
-        let colour = channel_colour(channel, r.colour.as_deref(), ix);
+        let colour = page.imaging.colour_with(r.colour.as_deref(), ix);
         let set_colour = a.channel_colour.clone();
         let mut colours: Vec<(String, bool, Act)> = COLOURS
             .iter()
@@ -555,7 +555,6 @@ fn settings_table(page: &Page, rows: &[ChannelRow]) -> View {
     let fields: Vec<&ImageField> = usable(page.imaging)
         .filter(|f| f.role == ImageRole::Sample && !f.display_only)
         .collect();
-    let template = template(page.imaging);
     let shown: Vec<(usize, &ChannelRow)> = rows
         .iter()
         .enumerate()
@@ -563,11 +562,7 @@ fn settings_table(page: &Page, rows: &[ChannelRow]) -> View {
         .collect();
     let mut columns = vec![col("From the files", 120.0)];
     for (ix, r) in &shown {
-        let colour = channel_colour(
-            template.and_then(|t| t.channels.get(*ix)),
-            r.colour.as_deref(),
-            *ix,
-        );
+        let colour = page.imaging.colour_with(r.colour.as_deref(), *ix);
         let name = r.marker.get();
         let name = if name.trim().is_empty() {
             format!("Channel {}", ix + 1)

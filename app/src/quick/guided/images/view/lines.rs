@@ -245,14 +245,7 @@ pub(super) fn typed_value(text: &str) -> Option<f64> {
 
 /// A marker's colour from Channels (never the accent).
 pub(super) fn colour_of(page: &Page, channel: u32) -> AdaptiveColor {
-    let ix = channel as usize;
-    let chosen = page
-        .imaging
-        .channel_map
-        .get(ix)
-        .and_then(|m| m.colour.clone());
-    let ch = page.imaging.fields.first().and_then(|f| f.channels.get(ix));
-    super::data_colour(&super::channel_colour(ch, chosen.as_deref(), ix))
+    super::data_colour(&page.imaging.channel_colour(channel as usize))
         .unwrap_or_else(|| look::both(0x2bff4f, 0x2bff4f))
 }
 

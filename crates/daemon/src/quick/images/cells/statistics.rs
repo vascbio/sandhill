@@ -1036,22 +1036,6 @@ fn report_fields<'a>(
     Ok((selected, measure))
 }
 
-fn colour(hex_code: Option<&str>, index: usize) -> [u8; 3] {
-    let fallback = [
-        [84, 122, 255],
-        [44, 236, 120],
-        [240, 60, 200],
-        [251, 160, 54],
-    ];
-    let Some(value) = hex_code
-        .and_then(|hex| hex.strip_prefix('#'))
-        .filter(|value| value.len() == 6 && value.is_ascii())
-    else {
-        return fallback[index % fallback.len()];
-    };
-    [0, 2, 4].map(|i| u8::from_str_radix(&value[i..i + 2], 16).unwrap_or(180))
-}
-
 fn report_channel_ranges(
     state: &GuidedImaging,
     reference: &ImageField,
@@ -1081,13 +1065,7 @@ fn report_channel_ranges(
                     }))
                 })
                 .unwrap_or_default();
-            let rgb = colour(
-                marker
-                    .colour
-                    .as_deref()
-                    .or_else(|| reference.channels.get(i)?.colour.as_deref()),
-                i,
-            );
+            let rgb = hex_rgb(&state.channel_colour(i)).unwrap_or([255; 3]);
             json!({"source":source,"range":range,"channel":i,"marker":marker.marker,"rgb":rgb})
         })
         .collect()

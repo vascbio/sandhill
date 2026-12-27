@@ -2189,6 +2189,11 @@ Phase 3 screen answers (Juanjose, 2026-12-02, Q532–Q543 and Q548).
   TIFF is: its numbers are the channel's own. It joins the others by the
   file names' endings, and brightness can be measured (Q1848). Other colour
   tables stay pictures for display (question 481), and join too.
+- A channel has one colour everywhere, in Channels, in the pictures on
+  screen and in the saved ones (Q1848): the one chosen, else the file's,
+  else its light's, else by its place, where two channels are green and
+  magenta (`ImageChannel::drawn_colour`). A saved merge adds the colours up,
+  as the picture on screen does, so it shows where two channels overlap.
 
 ### RT-qPCR
 

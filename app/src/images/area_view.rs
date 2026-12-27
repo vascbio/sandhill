@@ -193,11 +193,7 @@ pub fn known(wb: &Workbench, doc: &Doc) -> Option<Known> {
     if !mine {
         return None;
     }
-    let colour = |c: u32| {
-        rgb(&crate::quick::guided::images::areas_run::colour_hex(
-            imaging, c,
-        ))
-    };
+    let colour = |c: u32| rgb(&imaging.channel_colour(c as usize));
     let name = |c: u32| {
         facts
             .thresholds

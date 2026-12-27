@@ -866,7 +866,7 @@ impl ImageField {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ImageChannel {
     pub name: Option<String>,
     pub dye: Option<String>,
@@ -877,6 +877,73 @@ pub struct ImageChannel {
     pub stored_bits: u8,
     /// Values with original units when available. Missing values are absent.
     pub settings: BTreeMap<String, String>,
+}
+
+/// "#rrggbb" (or "#rgb", "#rrggbbaa") as red, green and blue.
+pub fn hex_rgb(hex: &str) -> Option<[u8; 3]> {
+    let digits = hex.trim().strip_prefix('#')?;
+    let value = |at: usize, long: usize| u8::from_str_radix(digits.get(at..at + long)?, 16).ok();
+    match digits.len() {
+        3 => Some([value(0, 1)? * 17, value(1, 1)? * 17, value(2, 1)? * 17]),
+        6 | 8 => Some([value(0, 2)?, value(2, 2)?, value(4, 2)?]),
+        _ => None,
+    }
+}
+
+impl ImageChannel {
+    /// The colour a channel is drawn in, on screen and in the saved
+    /// pictures alike (Juanjose, 2026-12-26, Q1848): the one chosen in
+    /// Channels, else its file's, else its light's, else one by its place
+    /// among the picture's channels. Two are green and magenta, which
+    /// colour-blind readers can tell apart, and one alone is white
+    /// (`docs/design/immunostaining-plan.md`, section 8).
+    pub fn drawn_colour(&self, chosen: Option<&str>, place: usize, count: usize) -> String {
+        let given = [chosen, self.colour.as_deref()];
+        let mut given = given.into_iter().flatten();
+        if let Some(hex) = given.find(|hex| hex_rgb(hex).is_some()) {
+            return hex.into();
+        }
+        // The same steps as `channel` in readers.py.
+        let light = match self.emission_nm.or(self.excitation_nm) {
+            Some(nm) if nm < 490.0 => Some("#596bff"),
+            Some(nm) if nm < 565.0 => Some("#39df69"),
+            Some(nm) if nm < 590.0 => Some("#ffd459"),
+            Some(nm) if nm < 640.0 => Some("#ff5273"),
+            Some(_) => Some("#db67f5"),
+            None => None,
+        };
+        let by_place = || match count {
+            1 => "#ffffff",
+            2 => ["#39df69", "#db67f5"][place % 2],
+            _ => ["#596bff", "#39df69", "#ff5273", "#ffd459", "#db67f5"][place % 5],
+        };
+        light.unwrap_or_else(by_place).into()
+    }
+}
+
+/// The field whose channels name the others': the first sample field in
+/// use that isn't a picture for display.
+pub fn channel_template(fields: &[ImageField]) -> Option<&ImageField> {
+    fields
+        .iter()
+        .find(|f| !f.display_only && f.role == ImageRole::Sample && f.exclusion.is_none())
+        .or_else(|| fields.iter().find(|f| f.exclusion.is_none()))
+}
+
+impl GuidedImaging {
+    /// The colour of a channel of the analysis, by its place in Channels.
+    pub fn channel_colour(&self, place: usize) -> String {
+        let marker = self.channel_map.get(place);
+        self.colour_with(marker.and_then(|m| m.colour.as_deref()), place)
+    }
+
+    /// The same with the colour picked on the page, before it is saved.
+    pub fn colour_with(&self, chosen: Option<&str>, place: usize) -> String {
+        let channels = channel_template(&self.fields).map_or(&[][..], |f| &f.channels);
+        let none = ImageChannel::default();
+        let channel = channels.get(place).unwrap_or(&none);
+        channel.drawn_colour(chosen, place, channels.len())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1243,5 +1310,40 @@ mod tests {
             let none = sized(format, None, None);
             prop_assert_eq!(settings.pixel_um(&none), [typed, typed]);
         }
+    }
+
+    /// One rule for the screen and the saved pictures (Q1848).
+    #[test]
+    fn a_channel_is_drawn_in_its_own_colour_then_its_lights_then_its_places() {
+        let channel = |colour: Option<&str>, emission_nm| ImageChannel {
+            colour: colour.map(str::to_owned),
+            emission_nm,
+            ..Default::default()
+        };
+        for (chosen, own, nm, place, count, drawn) in [
+            (
+                Some("#ff2bd6"),
+                Some("#ff0000"),
+                Some(461.0),
+                0,
+                3,
+                "#ff2bd6",
+            ),
+            (None, Some("#ff0000"), Some(461.0), 0, 3, "#ff0000"),
+            (Some("blue"), None, Some(461.0), 1, 3, "#596bff"),
+            (None, None, Some(520.0), 0, 3, "#39df69"),
+            (None, None, Some(668.0), 0, 3, "#db67f5"),
+            (None, None, None, 0, 1, "#ffffff"),
+            (None, None, None, 0, 2, "#39df69"),
+            (None, None, None, 1, 2, "#db67f5"),
+            (None, None, None, 0, 3, "#596bff"),
+        ] {
+            let is = channel(own, nm).drawn_colour(chosen, place, count);
+            assert_eq!(is, drawn, "{chosen:?} {own:?} {nm:?} {place} of {count}");
+        }
+        assert_eq!(hex_rgb("#abc"), Some([0xaa, 0xbb, 0xcc]));
+        assert_eq!(hex_rgb("#aabbccdd"), Some([0xaa, 0xbb, 0xcc]));
+        assert_eq!(hex_rgb("red"), None);
+        assert_eq!(hex_rgb("#µµµ"), None);
     }
 }

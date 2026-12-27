@@ -1852,8 +1852,21 @@ for folder, tables in {'shades': (grey, green), 'beside': (None, green), 'fire':
         let name = format!("{folder} analysis");
         let endings = Some(vec!["d0".into(), "d2".into()]);
         let files = root.join(folder);
-        let (_, analysis) = create_and_read(&client, &root, &name, &files, endings).await;
+        let (project, analysis) = create_and_read(&client, &root, &name, &files, endings).await;
         let imaging = analysis.imaging.unwrap();
+        // The picture on screen has the saved pictures' colours.
+        let source = ImageSource::Analysis {
+            project,
+            field: imaging.fields[0].id.clone(),
+        };
+        let opened = client.call(Call::OpenImage { source }).await.unwrap();
+        let ImageOpen::Ready { fields, .. } = opened else {
+            panic!("{folder}: {opened:?}")
+        };
+        let drawn = fields[0].channels.iter().map(|c| c.colour.clone().unwrap());
+        let drawn: Vec<_> = drawn.collect();
+        assert_eq!(drawn, ["#39df69", "#db67f5"], "{folder}");
+        assert_eq!(drawn, [0, 1].map(|i| imaging.channel_colour(i)), "{folder}");
         assert_eq!(imaging.fields.len(), 2, "{folder}: {:?}", imaging.aside);
         assert_eq!(imaging.aside, [], "{folder}");
         for field in &imaging.fields {
@@ -3059,6 +3072,37 @@ for sample in range(7):
         assert!(methods.contains("below 3 usable fields or 17 cells"));
     }
     assert!(after.steps[9].outputs.iter().any(|p| p.ends_with(".tiff")));
+    // The saved merge adds the channels' colours, as the picture on screen
+    // does (app/src/images/mix.rs), so that it shows where two overlap.
+    let adds = r#"
+import sys
+import numpy as np
+from PIL import Image
+merge, *channels = sys.argv[1:]
+middle = lambda path: (lambda p: p[len(p)//5:len(p)*3//5].astype(float))(np.asarray(Image.open(path)))
+colours = [[int(c[i:i+2], 16) for i in (1, 3, 5)] for c in channels[1::2]]
+parts = [middle(p)[..., None]/255*c for p, c in zip(channels[::2], colours)]
+total = np.minimum(sum(parts), 255)
+print(np.abs(middle(merge)-total).max() <= len(parts), (total-np.maximum.reduce(parts)).max() > 20)
+"#;
+    let saved = after.steps[9].outputs.iter();
+    let merge = saved.clone().find(|p| p.ends_with("-merge.png")).unwrap();
+    let imaging = after.imaging.as_ref().unwrap();
+    let mut asked = vec![Path::new(&project).join(merge).display().to_string()];
+    for channel in 0..imaging.fields[0].channels.len() {
+        let own = merge.replace("-merge.png", &format!("-channel-{}.png", channel + 1));
+        if saved.clone().any(|p| *p == own) {
+            asked.push(Path::new(&project).join(own).display().to_string());
+            asked.push(imaging.channel_colour(channel));
+        }
+    }
+    let python = common::python().unwrap();
+    let out = common::python_command(&python)
+        .args(["-c", adds])
+        .args(&asked)
+        .output();
+    let out = String::from_utf8(out.unwrap().stdout).unwrap();
+    assert_eq!(out.trim(), "True True", "{asked:?}");
     fs::write(&report_path, "Kept by the researcher").unwrap();
     finished(&client, client.call(report(call(&after))).await.unwrap()).await;
     let again = read(&client, &project).await;

@@ -1691,11 +1691,6 @@ pub fn signed(value: f64, places: usize) -> String {
     if value < 0.0 { format!("−{n}") } else { n }
 }
 
-/// A size a file gives as 0 (or less) is unknown, never 0.
-fn known(value: Option<f64>) -> Option<f64> {
-    value.filter(|v| *v > 0.0)
-}
-
 /// "CD31", "CD31 and αSMA", "CD31, αSMA and Ki67".
 pub fn and_list(items: &[&str]) -> String {
     match items {

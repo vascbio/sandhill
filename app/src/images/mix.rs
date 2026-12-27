@@ -7,66 +7,15 @@
 
 use sandhill_proto::{ImageChannel, ImageRange};
 
-/// The reader's suggestion from a dye's wavelength (`readers.py`'s
-/// `channel`), for channels whose file gave a wavelength but no colour.
-pub fn wavelength_colour(nm: f64) -> &'static str {
-    if nm < 490.0 {
-        "#596bff"
-    } else if nm < 565.0 {
-        "#39df69"
-    } else if nm < 590.0 {
-        "#ffd459"
-    } else if nm < 640.0 {
-        "#ff5273"
-    } else {
-        "#db67f5"
-    }
-}
-
-/// Colours for channels with neither a colour nor a wavelength, in order:
-/// green and magenta for two channels, which colour-blind readers can tell
-/// apart (`docs/design/immunostaining-plan.md`, section 8); white for one.
-fn fallback_colour(index: usize, count: usize) -> &'static str {
-    match count {
-        1 => "#ffffff",
-        2 => ["#39df69", "#db67f5"][index % 2],
-        _ => ["#596bff", "#39df69", "#ff5273", "#ffd459", "#db67f5"][index % 5],
-    }
-}
-
 /// `#rrggbb` (or `#rgb`, `#rrggbbaa`) as red, green and blue from 0 to 1.
 pub fn parse_hex(hex: &str) -> Option<[f32; 3]> {
-    let digits = hex.trim().strip_prefix('#')?;
-    let value = |s: &str| u8::from_str_radix(s, 16).ok().map(|v| f32::from(v) / 255.0);
-    match digits.len() {
-        3 => {
-            let d: Vec<String> = digits.chars().map(|c| format!("{c}{c}")).collect();
-            Some([value(&d[0])?, value(&d[1])?, value(&d[2])?])
-        }
-        6 | 8 => Some([
-            value(digits.get(0..2)?)?,
-            value(digits.get(2..4)?)?,
-            value(digits.get(4..6)?)?,
-        ]),
-        _ => None,
-    }
+    Some(sandhill_proto::hex_rgb(hex)?.map(|v| f32::from(v) / 255.0))
 }
 
-/// A channel's colour: the file's (or the marker's) suggestion, else one
-/// from its wavelength, else one by its place. Data colours, never the
-/// accent.
+/// A channel's colour, by the rule that the saved pictures follow too.
+/// Data colours, never the accent.
 pub fn channel_colour(channel: &ImageChannel, index: usize, count: usize) -> [f32; 3] {
-    channel
-        .colour
-        .as_deref()
-        .and_then(parse_hex)
-        .or_else(|| {
-            channel
-                .emission_nm
-                .or(channel.excitation_nm)
-                .and_then(|nm| parse_hex(wavelength_colour(nm)))
-        })
-        .unwrap_or_else(|| parse_hex(fallback_colour(index, count)).unwrap_or([1.0; 3]))
+    parse_hex(&channel.drawn_colour(None, index, count)).unwrap_or([1.0; 3])
 }
 
 /// The colour as `#rrggbb`, for swatches.

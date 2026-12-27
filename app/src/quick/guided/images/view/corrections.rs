@@ -230,14 +230,7 @@ fn label(page: &Page, channel: u32) -> String {
 }
 
 fn colour(page: &Page, channel: u32) -> AdaptiveColor {
-    let ix = channel as usize;
-    let chosen = page
-        .imaging
-        .channel_map
-        .get(ix)
-        .and_then(|m| m.colour.clone());
-    let ch = page.imaging.fields.first().and_then(|f| f.channels.get(ix));
-    super::data_colour(&super::channel_colour(ch, chosen.as_deref(), ix))
+    super::data_colour(&page.imaging.channel_colour(channel as usize))
         .unwrap_or_else(|| look::both(0x9a9a9a, 0x9a9a9a))
 }
 

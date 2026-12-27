@@ -874,12 +874,7 @@ pub(super) fn match_channel(
     .then_some(index)
 }
 
-pub(super) fn template(fields: &[ImageField]) -> Option<&ImageField> {
-    fields
-        .iter()
-        .find(|f| !f.display_only && f.role == ImageRole::Sample && f.exclusion.is_none())
-        .or_else(|| fields.iter().find(|f| f.exclusion.is_none()))
-}
+pub(super) use sandhill_proto::channel_template as template;
 
 fn recompute(state: &mut GuidedImaging, highlights: &Highlights) {
     let thinnest = state
