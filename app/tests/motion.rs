@@ -318,6 +318,7 @@ fn start_words(reduce_motion: bool) -> Headless {
     config.environment.os = Os::MacOs;
     config.environment.reduce_motion = reduce_motion;
     config.viewport = nsh_core::geometry::size(px(400.0), px(120.0));
+    config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
     let mut app = Headless::start(config).unwrap();
     app.wait_for_within("text:Save and Close", Duration::from_secs(5))
         .unwrap();
@@ -337,17 +338,22 @@ fn words_width(screen: &nsh_testing::Screen) -> f32 {
 
 /// Words changing to shorter ones (Q1504 A): the box keeps the old words'
 /// width while they go, so they leave whole, then takes the new words'
-/// width; with Reduce Motion it takes it at once.
+/// width; with Reduce Motion it takes it at once. The app's clock stands
+/// still while the old words go: on a slow Mac they had gone before the box
+/// was measured (GitHub's, 2026-12-26).
 #[test]
 fn shorter_words_keep_the_width_while_the_old_go() {
     let Some(_home) = home() else { return };
     let wait = Duration::from_secs(3);
     let mut app = start_words(false);
     let wide = words_width(app.screen());
+    app.pause_clock().unwrap();
     app.press("id:press").unwrap();
     app.wait_for_within("text:Saving…", wait).unwrap();
     let kept = words_width(app.screen());
     assert!((kept - wide).abs() < 0.5, "kept {kept} of {wide}");
+    assert!(app.screen().matches("text:Save and Close").unwrap());
+    app.resume_clock().unwrap();
     app.wait_until("the words' own width", wait, |s| {
         words_width(s) < wide - 5.0
     })
@@ -357,6 +363,7 @@ fn shorter_words_keep_the_width_while_the_old_go() {
 
     let mut app = start_words(true);
     let wide = words_width(app.screen());
+    app.pause_clock().unwrap();
     app.press("id:press").unwrap();
     app.wait_for_within("text:Saving…", wait).unwrap();
     let now = words_width(app.screen());
