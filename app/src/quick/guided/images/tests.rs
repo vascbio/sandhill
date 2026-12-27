@@ -1255,6 +1255,16 @@ fn positive_areas_first_page_shows_the_tissue_once_found() {
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
+    // The same pixel size typed, where the files have none.
+    let mut typed = a.clone();
+    let imaging = typed.imaging.as_mut().unwrap();
+    imaging.settings.manual_pixel_um = Some([0.31, 0.31]);
+    for f in &mut imaging.fields {
+        (f.pixel_x_um, f.pixel_y_um) = (None, None);
+    }
+    use super::area_facts::tissue;
+    let all = tissue(&a).unwrap();
+    assert_eq!(tissue(&typed).unwrap(), all, "a typed size");
     // A later save: the pass is out of date, so no tiles.
     let (mut later, mut a) = (i, a);
     later.revision = 4;

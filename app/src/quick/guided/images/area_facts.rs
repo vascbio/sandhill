@@ -321,6 +321,16 @@ pub fn tissue_preview(a: &GuidedAnalysis) -> Option<TissuePreview> {
         .filter(|p| p.revision == revision && !p.fields.is_empty())
 }
 
+/// A field's pixel in µm², by its file's size or the one typed, as the
+/// tissue was measured with.
+pub fn pixel_um2(
+    imaging: &sandhill_proto::GuidedImaging,
+    field: &sandhill_proto::ImageField,
+) -> f64 {
+    let [x, y] = imaging.settings.pixel_um(field);
+    x.or(y).unwrap_or(1.0) * y.or(x).unwrap_or(1.0)
+}
+
 /// The first page's tiles from the current tissue pass: the tissue, the
 /// fields' own area, the excluded regions in them, and the fields under
 /// half tissue.
@@ -334,7 +344,7 @@ pub fn tissue(a: &GuidedAnalysis) -> Option<TissueFacts> {
             continue;
         };
         let pixels = u64::from(f.width) * u64::from(f.height);
-        let um2 = f.pixel_x_um.unwrap_or(1.0) * f.pixel_y_um.unwrap_or(f.pixel_x_um.unwrap_or(1.0));
+        let um2 = pixel_um2(imaging, f);
         out.fields += 1;
         out.tissue_um2 += t.tissue_um2;
         out.fields_um2 += pixels as f64 * um2;

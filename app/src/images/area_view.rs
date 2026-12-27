@@ -364,13 +364,9 @@ fn tissue_known(
 ) -> Option<Known> {
     let preview = area_facts::tissue_preview(analysis)?;
     let found = preview.fields.get(&field)?;
-    let f = analysis
-        .imaging
-        .as_ref()?
-        .fields
-        .iter()
-        .find(|f| f.id == field)?;
-    let um2 = f.pixel_x_um.unwrap_or(1.0) * f.pixel_y_um.or(f.pixel_x_um).unwrap_or(1.0);
+    let imaging = analysis.imaging.as_ref()?;
+    let f = imaging.fields.iter().find(|f| f.id == field)?;
+    let um2 = area_facts::pixel_um2(imaging, f);
     let all = f64::from(f.width) * f64::from(f.height) * um2;
     let share = if all > 0.0 {
         format!(", {} of the field", pct(found.tissue_um2 / all))

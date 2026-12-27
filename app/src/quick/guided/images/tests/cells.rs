@@ -1975,6 +1975,23 @@ fn the_report_names_its_pictures_and_their_ranges() {
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
+    // The scale bar's length is the saved pictures' own.
+    let bars = |lengths: [Option<f64>; 2]| {
+        let mut a = a.clone();
+        for (at, um) in lengths.into_iter().enumerate() {
+            step(&mut a, GuidedStepId::Report).facts["panels"][at]["scale_um"] = json!(um);
+        }
+        let texts = draw(i.clone(), a, GuidedStepId::Report);
+        let line = texts
+            .into_iter()
+            .find(|t| t.starts_with("Each channel in grey"));
+        let line = line.unwrap();
+        let (_, bars) = line.split_once("Saved with ").unwrap();
+        bars.split_once(" as TIFF").unwrap().0.to_string()
+    };
+    assert_eq!(bars([None, None]), "a scale bar");
+    assert_eq!(bars([Some(20.0), Some(20.0)]), "a 20 µm scale bar");
+    assert_eq!(bars([Some(50.0), Some(0.5)]), "scale bars of 0.5 and 50 µm");
     // Out of date (a figure was added since): what it wrote stays, and the
     // footer points to Write Again.
     step(&mut a, GuidedStepId::Report).status = GuidedStatus::OutOfDate;

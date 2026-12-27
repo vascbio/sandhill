@@ -303,9 +303,27 @@ fn paper(page: &Page, a: &Actions, report: &ReportFacts) -> View {
         .child(muted(why))
         .children(vessel_choice(page, a, report))
         .child(ranges.draw(table_box().test_id("report-ranges"), 0.0))
-        .child(muted(
-            "Each channel in grey with the same range in every group, and the merge; a 50 µm scale bar. Saved as TIFF and PNG at full resolution, and as PDF, in results/figures/. Brightness here never changes a number.",
-        ))
+        .child(muted(format!(
+            "Each channel in grey with the same range in every group, and the merge. Saved with {} as TIFF and PNG at full resolution, and as PDF, in results/figures/. Brightness here never changes a number.",
+            scale_bars(report)
+        )))
+}
+
+/// "a 20 µm scale bar", as it is on the saved pictures; "scale bars of 20
+/// and 50 µm" where the fields' sizes differ.
+fn scale_bars(report: &ReportFacts) -> String {
+    let mut lengths: Vec<f64> = report.panels.iter().filter_map(|p| p.scale_um).collect();
+    lengths.sort_by(f64::total_cmp);
+    lengths.dedup();
+    let lengths: Vec<String> = lengths.iter().map(f64::to_string).collect();
+    match lengths.as_slice() {
+        [] => "a scale bar".into(),
+        [one] => format!("a {one} µm scale bar"),
+        more => {
+            let more: Vec<&str> = more.iter().map(String::as_str).collect();
+            format!("scale bars of {} µm", words::and_list(&more))
+        }
+    }
 }
 
 /// Vessel outlines on the pictures, as a choice: a tick for one vessel
