@@ -1,7 +1,8 @@
 //! What the daemon sends, taken in turns with the window. One event at a
 //! time, each drawn before the next, the window neither drew nor heard a
-//! press while they came faster than it drew them: on a slow Mac an agent's
-//! reports held it still until they stopped (2026-12-27).
+//! press while they came faster than it drew them: an agent's reports held
+//! it still on a slow Mac until they stopped, and a loop that printed
+//! without end left no press on Stop heard on any (2026-12-27).
 
 use std::time::{Duration, Instant};
 
@@ -12,11 +13,13 @@ use tokio::sync::mpsc::UnboundedReceiver;
 const TOGETHER: Duration = Duration::from_millis(8);
 
 /// Gives `take` each event in the order they came, until they end or it
-/// says `false`. Those that wait already are taken together and drawn once;
-/// when more came meanwhile, the window has its turn first.
-pub(super) async fn take_turns<T>(
+/// says `false`. Those that wait already are taken together, then `show` is
+/// called and they are drawn once; when more came meanwhile, the window has
+/// its turn first.
+pub(crate) async fn take_turns<T>(
     events: &mut UnboundedReceiver<T>,
     mut take: impl FnMut(T) -> bool,
+    mut show: impl FnMut(),
 ) {
     while let Some(first) = events.recv().await {
         // The Mac's own time: a test can hold the app's still.
@@ -32,6 +35,7 @@ pub(super) async fn take_turns<T>(
                 }
                 next = events.try_recv().ok();
             }
+            show();
             true
         });
         if !more {
@@ -46,6 +50,8 @@ pub(super) async fn take_turns<T>(
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
 
     /// How long the events go on if no press ends them.
@@ -67,9 +73,12 @@ mod tests {
                             send.send(n).unwrap();
                         }
                         spawn(async move {
-                            take_turns(&mut events, |n| {
-                                assert_eq!(n, taken.get_untracked(), "out of order");
-                                taken.set(n + 1);
+                            let mut next = 0;
+                            let latest = Cell::new(0);
+                            let take = |n| {
+                                assert_eq!(n, next, "out of order");
+                                next = n + 1;
+                                latest.set(next);
                                 if began.elapsed() > LONGEST {
                                     late.set(true);
                                 } else if !stopped.get_untracked() {
@@ -77,8 +86,8 @@ mod tests {
                                 }
                                 // The last of those that wait ends it.
                                 !(late.get_untracked() || stopped.get_untracked())
-                            })
-                            .await;
+                            };
+                            take_turns(&mut events, take, || taken.set(latest.get())).await;
                         });
                     })
                     .test_id("start"),

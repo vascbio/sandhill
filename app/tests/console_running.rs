@@ -7,7 +7,9 @@
 //! after the run's first line until something is typed; a quick command
 //! says neither, a quick failure still says "failed after" (Juanjose,
 //! 2026-12-07, Q932), and the Console tab's mark and time while the
-//! Terminal is in front. Python only, so no R starts.
+//! Terminal is in front. Stop is heard while a loop prints without end, and
+//! what comes one line at a time shows whole and in order (2026-12-27).
+//! Python only, so no R starts.
 //!
 //! Skips (with a message) without sandhilld, or without a Python with
 //! ipykernel (`SANDHILL_TEST_PYTHON` or `tests/.venv`).
@@ -168,6 +170,43 @@ fn the_console_shows_a_command_running_and_how_long_it_took() {
             .matches("id:console-runs >> id:console-run-took")
             .unwrap()
     );
+
+    // A loop that prints without end leaves the window its turns: Stop is
+    // heard.
+    app.clear("id:console-input").unwrap();
+    let poured = root.join("poured");
+    let endless = format!(
+        "import itertools; [print('TP53', flush=True) or i == 5000 and open({:?}, 'w').close() for i in itertools.count()]",
+        poured.display()
+    );
+    app.type_text("id:console-input", &endless).unwrap();
+    app.press_key("enter").unwrap();
+    let since = std::time::Instant::now();
+    while !poured.exists() {
+        assert!(since.elapsed() < slow, "the loop never printed 5,000 lines");
+        app.wait(Duration::from_millis(50)).unwrap();
+    }
+    app.press("label:Interrupt running code").unwrap();
+    app.wait_for_within("id:console-runs >> text:/KeyboardInterrupt/ >> nth=0", wait)
+        .unwrap_or_else(|err| {
+            // A window that never gets a turn wouldn't close either.
+            let _ = serve.kill();
+            panic!("Stop wasn't heard: {err}")
+        });
+    app.wait_for_gone("id:console-input-box >> id:console-busy", wait)
+        .unwrap();
+    // Many small outputs, one message each: none lost, doubled or moved.
+    app.type_text(
+        "id:console-input",
+        "for i in range(400): print('gene', i, flush=True)",
+    )
+    .unwrap();
+    app.press_key("enter").unwrap();
+    let genes: String = (0..400).map(|i| format!("gene {i}\n")).collect();
+    app.wait_until("every gene once, in order", slow, |s| {
+        s.shows(genes.trim_end())
+    })
+    .unwrap();
 
     drop(app);
     let _ = serve.kill();

@@ -392,12 +392,14 @@ impl Devices {
         let terminal_d = self.clone();
         let terminal_host = host.clone();
         self.task(async move {
-            while let Some(event) = terminals.recv().await {
+            let take = |event| {
                 if terminal_d.machine_attempt(&terminal_host) != Some(attempt) {
-                    break;
+                    return false;
                 }
                 agent_pages::login_event(&terminal_d, &terminal_host, &event);
-            }
+                true
+            };
+            crate::arrivals::take_turns(&mut terminals, take, || ()).await;
         });
         let mut events = streams.sessions;
         let d = self.clone();

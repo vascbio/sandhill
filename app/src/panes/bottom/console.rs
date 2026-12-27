@@ -168,6 +168,9 @@ struct RunEvents {
     loading: bool,
     waiting: BTreeMap<i64, Event>,
     collected: HashMap<String, BTreeMap<i64, (String, Value)>>,
+    /// The runs with collected outputs not shown yet, and whether a display
+    /// came, which can be a web page ([`Transcript::show_outputs`]).
+    unshown: HashMap<String, bool>,
 }
 
 impl Transcript {
@@ -210,7 +213,12 @@ impl Transcript {
             || self.ended.get().is_some_and(|at| at.elapsed() < AFTER_RUN)
     }
 
+    /// An output waits for [`Self::show_outputs`]; what else comes finds
+    /// those before it shown.
     fn event(&self, wb: &Workbench, event: &Event) {
+        if !is_output(&event.msg_type) {
+            self.show_outputs(wb, &event.session);
+        }
         if let Some(id) = &event.run {
             match event.msg_type.as_str() {
                 EVENT_RUN_STARTED if event.content["quiet"].as_bool() == Some(true) => {
@@ -289,41 +297,58 @@ impl Transcript {
             typ if is_output(typ) => {
                 let collected = state.collected.entry(id.clone()).or_default();
                 collected.insert(event.seq, (typ.into(), event.content.clone()));
-                let mut builder = sandhill_daemon::outputs::OutputBuilder::new();
-                for (typ, value) in collected.values() {
-                    builder.push(typ, value);
-                }
-                let outputs = builder.finish();
-                wb.fetch_pictures(&outputs);
-                // A web page from the Console or a script brings the
-                // Viewer forward.
-                let cell = self.runs.with_untracked(|runs| {
-                    runs.iter()
-                        .find(|run| &run.id == id)
-                        .map(|run| run.cell.clone())
-                });
-                if (typ == "display_data"
-                    || typ == "execute_result"
-                    || typ == "update_display_data")
-                    && cell.is_some_and(|c| for_viewer(c.as_ref()))
-                    && outputs
-                        .iter()
-                        .any(|o| matches!(notebook::show(o), notebook::Shown::Page(_)))
-                {
-                    crate::panes::viewer::page_shown(wb, &event.session);
-                }
-                self.runs.update(|runs| {
-                    if let Some(run) = runs.iter_mut().find(|run| &run.id == id) {
-                        run.outputs = outputs;
-                    }
-                });
+                let display = matches!(
+                    typ,
+                    "display_data" | "execute_result" | "update_display_data"
+                );
+                *state.unshown.entry(id.clone()).or_default() |= display;
             }
             _ => {}
         }
     }
+
+    /// Shows the outputs that came since the last time: each run's built
+    /// once, however many came.
+    fn show_outputs(&self, wb: &Workbench, session: &str) {
+        let unshown = std::mem::take(&mut self.events.borrow_mut().unshown);
+        for (id, display) in unshown {
+            let outputs = {
+                let state = self.events.borrow();
+                let Some(collected) = state.collected.get(&id) else {
+                    continue;
+                };
+                let mut builder = sandhill_daemon::outputs::OutputBuilder::new();
+                for (typ, value) in collected.values() {
+                    builder.push(typ, value);
+                }
+                builder.finish()
+            };
+            wb.fetch_pictures(&outputs);
+            // A web page from the Console or a script brings the Viewer
+            // forward.
+            let cell = self.runs.with_untracked(|runs| {
+                runs.iter()
+                    .find(|run| run.id == id)
+                    .map(|run| run.cell.clone())
+            });
+            if display
+                && cell.is_some_and(|c| for_viewer(c.as_ref()))
+                && outputs
+                    .iter()
+                    .any(|o| matches!(notebook::show(o), notebook::Shown::Page(_)))
+            {
+                crate::panes::viewer::page_shown(wb, session);
+            }
+            self.runs.update(|runs| {
+                if let Some(run) = runs.iter_mut().find(|run| run.id == id) {
+                    run.outputs = outputs;
+                }
+            });
+        }
+    }
 }
 
-fn is_output(typ: &str) -> bool {
+pub(crate) fn is_output(typ: &str) -> bool {
     matches!(
         typ,
         "stream"
@@ -377,6 +402,8 @@ pub struct Console {
     /// The script run whose plot last unfolded the Console: once per run,
     /// so folding it again while the run goes on keeps it folded.
     unfolded_by: Rc<RefCell<Option<String>>>,
+    /// More came for the session shown: its end is to be in view.
+    to_end: Rc<Cell<bool>>,
 }
 
 impl Console {
@@ -402,6 +429,7 @@ impl Console {
             enters: Rc::default(),
             waiting: signal(None),
             unfolded_by: Rc::default(),
+            to_end: Rc::default(),
         }
     }
 
@@ -743,6 +771,7 @@ impl Console {
             for (_, event) in buffered.range((since + 1)..) {
                 transcript.event(&wb, event);
             }
+            transcript.show_outputs(&wb, &session);
             let subscription = daemon.call_in_order::<Subscribed>(Call::Subscribe {
                 session: session.clone(),
                 since_seq: Some(since),
@@ -779,7 +808,7 @@ impl Console {
         }
         transcript.event(wb, event);
         if active && (is_output(&event.msg_type) || event.msg_type == EVENT_RUN_STARTED) {
-            self.scroll_to_end();
+            self.to_end.set(true);
         }
         // A script's plot unfolds a folded Console, so the plot shows
         // (Juanjose, 2026-12-07, question 824); notebooks' runs leave it.
@@ -802,6 +831,21 @@ impl Console {
             wb.bottom.choose(wb, super::Tab::Console);
             self.scroll_to_end();
             request_animation_frame(move |_| answer.focus());
+        }
+    }
+
+    /// Shows the outputs that came since the last time, and the end of the
+    /// transcript if it grew.
+    pub(crate) fn show_outputs(&self, wb: &Workbench) {
+        let grown: Vec<(String, Transcript)> = (self.sessions.borrow().iter())
+            .filter(|(_, transcript)| !transcript.events.borrow().unshown.is_empty())
+            .map(|(session, transcript)| (session.clone(), transcript.clone()))
+            .collect();
+        for (session, transcript) in grown {
+            transcript.show_outputs(wb, &session);
+        }
+        if self.to_end.take() {
+            self.scroll_to_end();
         }
     }
 

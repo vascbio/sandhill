@@ -1,8 +1,9 @@
 //! Outputs shown live equal those replayed later
 //! (`docs/design/property-tests-plan.md`, section 3.1): the window rebuilds
 //! a run's outputs from all its events by position (`apply_event`), so in
-//! whatever order they arrive, and however often a replay sends them
-//! again, it shows what the daemon builds from the journal on reopening
+//! whatever order they arrive, however many are taken together
+//! (`build_outputs`), and however often a replay sends them again, it shows
+//! what the daemon builds from the journal on reopening
 //! (`sandhill_daemon::outputs::run_outputs`).
 
 use std::cell::Cell;
@@ -16,7 +17,8 @@ use sandhill_daemon::outputs::run_outputs;
 use sandhill_proto::{EVENT_RUN_FINISHED, EVENT_RUN_STARTED, Event, SessionStatus};
 use serde_json::{Value, json};
 
-use super::{RunEvents, apply_event};
+use super::{RunEvents, apply_event, build_outputs};
+use crate::panes::bottom::console::is_output;
 
 const GENES: [&str; 4] = ["TP53", "GAPDH", "ACTB", "BRCA1"];
 
@@ -81,9 +83,10 @@ fn outputs_shown_live_equal_those_replayed_later() {
         })
         .unwrap();
     let case = Cell::new(0u32);
-    // Each message with where it arrives live, and whether a replay sends
-    // it again later.
-    let inputs = prop::collection::vec((message(), any::<u32>(), any::<Option<u32>>()), 0..16);
+    // Each message with where it arrives live, whether a replay sends it
+    // again later, and whether the window has its turn after it.
+    let one = (message(), any::<u32>(), any::<Option<u32>>(), any::<bool>());
+    let inputs = prop::collection::vec(one, 0..16);
     let mut runner = TestRunner::new(ProptestConfig {
         source_file: Some(file!()),
         ..ProptestConfig::default()
@@ -95,32 +98,41 @@ fn outputs_shown_live_equal_those_replayed_later() {
             let append = |msg_type: &str, content: Value| {
                 journal.append("s", Some(&run), msg_type, content).unwrap()
             };
-            let mut events: Vec<(Event, u32, Option<u32>)> = Vec::new();
+            let mut events: Vec<(Event, u32, Option<u32>, bool)> = Vec::new();
             let started = append(
                 EVENT_RUN_STARTED,
                 json!({ "cell": { "file": "TP53.ipynb", "cell_id": "c1" } }),
             );
-            events.push((started, 0, None));
-            for ((msg_type, content), at, again) in messages {
-                events.push((append(&msg_type, content), at, again));
+            events.push((started, 0, None, false));
+            for ((msg_type, content), at, again, turn) in messages {
+                events.push((append(&msg_type, content), at, again, turn));
             }
             let finished = append(
                 EVENT_RUN_FINISHED,
                 json!({ "status": "ok", "execution_count": 53 }),
             );
-            events.push((finished, u32::MAX, None));
+            events.push((finished, u32::MAX, None, false));
 
-            // In order: what shows after each event is the replay up to it.
+            // In order: what shows at each turn, and at the run's end, is
+            // the replay up to it.
             let mut runs: HashMap<String, RunEvents> = HashMap::new();
-            for (event, _, _) in &events {
-                apply_event(&mut runs, event);
+            for (event, _, _, turn) in &events {
                 let replayed = run_outputs(&journal, &run, event.seq).unwrap();
-                prop_assert_eq!(&runs[&run].view.outputs, &replayed);
+                if !is_output(&event.msg_type) {
+                    build_outputs(&mut runs);
+                }
+                if let Some((_, view)) = apply_event(&mut runs, event) {
+                    prop_assert_eq!(&view.outputs, &replayed);
+                }
+                if *turn {
+                    build_outputs(&mut runs);
+                    prop_assert_eq!(&runs[&run].view.outputs, &replayed);
+                }
             }
 
             // In any order, some twice: the end is the whole replay.
             let mut arrivals: Vec<(u32, &Event)> = Vec::new();
-            for (event, at, again) in &events {
+            for (event, at, again, _) in &events {
                 arrivals.push((*at, event));
                 if let Some(again) = again {
                     arrivals.push((*again, event));
@@ -131,6 +143,7 @@ fn outputs_shown_live_equal_those_replayed_later() {
             for (_, event) in arrivals {
                 apply_event(&mut runs, event);
             }
+            build_outputs(&mut runs);
             let replayed = run_outputs(&journal, &run, i64::MAX).unwrap();
             prop_assert_eq!(&runs[&run].view.outputs, &replayed);
             Ok(())

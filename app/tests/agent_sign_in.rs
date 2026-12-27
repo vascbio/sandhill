@@ -4,7 +4,8 @@
 //! account and its plan. The sheet finishes once Claude Code shows its own
 //! prompt and the account says it is signed in: Sandhill runs Claude Code's
 //! whole first run, which goes on from the sign-in to its prompt and waits
-//! there instead of ending (Juanjose, 2026-12-16). On nsh's headless
+//! there instead of ending (Juanjose, 2026-12-16). Cancel is heard while
+//! the program prints without end (2026-12-27). On nsh's headless
 //! driver, against a test-owned sandhilld, a temporary home and a stand-in
 //! Claude Code that signs itself in; it never contacts a provider.
 //!
@@ -19,7 +20,10 @@ use crate::{common, support};
 /// A stand-in for Claude Code: `auth status` says whether it is signed in;
 /// run with nothing, it shows its sign-in, signs in, shows the note after
 /// it and then its own prompt, boxed by two rules with nothing under them
-/// (the default mode), and waits there, as Claude Code 2.1.351 does.
+/// (the default mode), and waits there, as Claude Code 2.1.351 does. With
+/// the file `pours` beside it, it prints without end instead, once, and
+/// deletes the file when 200,000 lines have gone. Its first screen stays
+/// until the test has `seen` it.
 fn stand_in(bin: &std::path::Path) {
     let rule = "─".repeat(60);
     let script = format!(
@@ -37,8 +41,13 @@ case "$1" in
     exit 0 ;;
 esac
 echo $$ > "$here/first-run.pid"
+if [ -f "$here/pours" ]; then
+  /usr/bin/yes 'Select login method:' | /usr/bin/head -n 200000
+  rm "$here/pours"
+  exec /usr/bin/yes 'Select login method:'
+fi
 printf 'Select login method:\r\n\r\n❯ 1. Claude account with subscription\r\n'
-sleep 2
+while [ ! -f "$here/seen" ]; do sleep 0.1; done
 : > "$here/signed-in"
 printf '\033[2J\033[HLogin successful. Press Enter to continue\r\n'
 sleep 1
@@ -59,6 +68,14 @@ fn running(pid: &str) -> bool {
         .is_ok_and(|s| s.success())
 }
 
+fn wait_ended(pid: &str, wait: Duration) {
+    let since = std::time::Instant::now();
+    while running(pid) && since.elapsed() < wait {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!running(pid), "Claude Code's first run was left running");
+}
+
 #[test]
 fn claude_codes_sign_in_finishes_at_its_own_prompt() {
     let Some(exe) = support::sandhilld() else {
@@ -73,6 +90,8 @@ fn claude_codes_sign_in_finishes_at_its_own_prompt() {
         std::fs::create_dir_all(folder).unwrap();
     }
     stand_in(&bin);
+    let pours = bin.join("pours");
+    std::fs::write(&pours, "").unwrap();
     // Only the stand-in: no Codex, nothing of this Mac's own agents.
     let search = std::env::join_paths([bin.clone(), "/usr/bin".into(), "/bin".into()]).unwrap();
     let mut serve = support::start_daemon(
@@ -123,6 +142,33 @@ fn claude_codes_sign_in_finishes_at_its_own_prompt() {
     );
     app.press("id:agent-sign-in-start >> text:Start").unwrap();
 
+    // A program that prints without end leaves the window its turns: Cancel
+    // is heard, and ends it.
+    let first_run = |bin: &std::path::Path| {
+        let pid = std::fs::read_to_string(bin.join("first-run.pid")).unwrap();
+        pid.trim().to_owned()
+    };
+    let since = std::time::Instant::now();
+    while pours.exists() {
+        assert!(
+            since.elapsed() < long,
+            "Claude Code never printed its lines"
+        );
+        app.wait(Duration::from_millis(100)).unwrap();
+    }
+    app.press("text:Cancel").unwrap();
+    app.wait_for_gone("id:agent-sign-in-terminal", long)
+        .unwrap_or_else(|err| {
+            // A window that never gets a turn wouldn't close either.
+            let _ = serve.kill();
+            panic!("Cancel wasn't heard: {err}")
+        });
+    wait_ended(&first_run(&bin), long);
+    app.press(sign_in).unwrap();
+    app.wait_for_within("id:agent-sign-in-start >> text:Start", long)
+        .unwrap();
+    app.press("id:agent-sign-in-start >> text:Start").unwrap();
+
     // Claude Code's own screen beside its steps, the current one read from
     // the screen; then the sheet finishes by itself once its prompt shows,
     // and closes the program left waiting there.
@@ -133,6 +179,7 @@ fn claude_codes_sign_in_finishes_at_its_own_prompt() {
         long,
     )
     .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    std::fs::write(bin.join("seen"), "").unwrap();
     app.wait_for_within(
         "id:agent-sign-in-done >> text:Signed in to Claude Code",
         long,
@@ -149,13 +196,7 @@ fn claude_codes_sign_in_finishes_at_its_own_prompt() {
     )
     .unwrap();
     assert!(bin.join("signed-in").is_file());
-    let pid = std::fs::read_to_string(bin.join("first-run.pid")).unwrap();
-    let pid = pid.trim();
-    let gone = std::time::Instant::now();
-    while running(pid) && gone.elapsed() < long {
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    assert!(!running(pid), "Claude Code's first run was left running");
+    wait_ended(&first_run(&bin), long);
 
     // Done closes it; the account is signed in, with its plan and no
     // Sign In… left.

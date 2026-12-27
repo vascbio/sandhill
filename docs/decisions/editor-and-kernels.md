@@ -230,7 +230,9 @@ by sentence); where an older plan differs, this wins.
   (2026-12-25; before that, through Sandhill's change to its copy of
   nsh's macOS layer, whose `SANDHILL.md` tells what stayed). Find still searches the
   document's source only, never outputs. A run's outputs are built again
-  for each event that arrives, so stream text is added in place
+  as more of them arrive, once for all that came together, so that a loop
+  that prints without end leaves the window its turns and Stop is heard
+  (2026-12-27); stream text is added in place
   (`crates/daemon/src/outputs.rs`).
 - The Console's code for each run can be selected and copied, keeping its
   colours; right-click copies the selection, else the run's code (Juanjose,

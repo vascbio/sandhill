@@ -48,7 +48,6 @@ pub enum Session {
     Failed(String),
 }
 
-mod arrivals;
 mod kept;
 mod page_results;
 mod restored;
@@ -291,6 +290,9 @@ pub enum Picture {
 #[derive(Default)]
 struct RunEvents {
     events: BTreeMap<i64, (String, Value)>,
+    /// Outputs came that `view` hasn't yet, and whether pictures did
+    /// ([`build_outputs`]).
+    unbuilt: Option<bool>,
     cell: Option<String>,
     view: RunView,
 }
@@ -940,7 +942,7 @@ impl Workbench {
             let terminal_wb = wb.clone();
             let mut terminals = streams.terminals;
             wb.task(async move {
-                arrivals::take_turns(&mut terminals, |event| {
+                let take = |event| {
                     if !current(&terminal_wb) {
                         return false;
                     }
@@ -948,8 +950,8 @@ impl Workbench {
                     crate::agents::notify::changed(&terminal_wb, &event);
                     terminal_wb.bottom.terminal_event(&terminal_wb, event);
                     true
-                })
-                .await;
+                };
+                crate::arrivals::take_turns(&mut terminals, take, || ()).await;
             });
             // A project connection also carries Git questions and agent edits.
             if let Some(mut requests) = streams.requests {
@@ -977,15 +979,24 @@ impl Workbench {
                 });
             }
             let mut events = streams.sessions;
-            // The session events, as they come.
-            while let Some(Arrived { event, at }) = events.recv().await {
+            // The session events, as they come; the outputs of those taken
+            // together are built and shown once.
+            let taken = RefCell::new(Vec::new());
+            let take = |Arrived { event, at }| {
                 if !current(&wb) {
-                    return;
+                    return false;
                 }
                 wb.on_event(event);
-                let us = at.elapsed().as_micros() as u64;
-                wb.inner.latency.borrow_mut().samples_us.push(us);
-            }
+                taken.borrow_mut().push(at);
+                true
+            };
+            let show = || {
+                wb.show_outputs();
+                let took = |at: std::time::Instant| at.elapsed().as_micros() as u64;
+                let samples = taken.take().into_iter().map(took);
+                wb.inner.latency.borrow_mut().samples_us.extend(samples);
+            };
+            crate::arrivals::take_turns(&mut events, take, show).await;
             if current(&wb) {
                 wb.link
                     .set(Link::Failed("The connection to sandhilld ended".into()));
@@ -3398,9 +3409,12 @@ impl Workbench {
         });
     }
 
-    /// A session event: rebuilds the outputs of the run it belongs to with
-    /// the daemon's own output rules (`OutputBuilder`).
+    /// A session event. An output waits for [`Self::show_outputs`]; what
+    /// else comes finds those before it shown.
     fn on_event(&self, mut event: sandhill_proto::Event) {
+        if !crate::panes::bottom::console::is_output(&event.msg_type) {
+            self.show_cell_outputs();
+        }
         self.saw(&event.session, event.seq);
         self.bottom.session_event(self, &event);
         self.side.event(self, &event);
@@ -3422,7 +3436,7 @@ impl Workbench {
             {
                 if event.msg_type == sandhill_proto::EVENT_SESSION_ENDED {
                     doc.session = Session::Failed("The kernel stopped".into());
-                } else if let Some((cell, view, _)) = apply_event(&mut doc.runs, &event) {
+                } else if let Some((cell, view)) = apply_event(&mut doc.runs, &event) {
                     doc.cell_runs.insert(cell, view);
                 }
             }
@@ -3443,7 +3457,7 @@ impl Workbench {
         );
         let finished_now = event.msg_type == sandhill_proto::EVENT_RUN_FINISHED;
         let applied = apply_event(&mut self.inner.runs.borrow_mut(), &event);
-        if let Some((cell, view, images)) = applied {
+        if let Some((cell, view)) = applied {
             self.cell_runs.update(|r| {
                 r.insert(cell.clone(), view.clone());
             });
@@ -3456,13 +3470,34 @@ impl Workbench {
                 crate::agents::cell_ai::run_finished(self, &cell, &view, more);
                 crate::quick::guided::ai_work::notebook_finished(self, more);
             }
-            if images {
-                self.fetch_run_pictures(&view.outputs);
-            }
             if view.finished
                 && let Some(summary) = self.latency()
             {
                 tracing::info!(target: "sandhill::latency", "{summary}");
+            }
+        }
+    }
+
+    /// Shows the outputs that came since the last time, in the Console and
+    /// under their cells: each run's built once, however many came.
+    fn show_outputs(&self) {
+        self.bottom.console.show_outputs(self);
+        self.show_cell_outputs();
+    }
+
+    fn show_cell_outputs(&self) {
+        for doc in self.inner.parked.borrow_mut().values_mut() {
+            for (cell, view, _) in build_outputs(&mut doc.runs) {
+                doc.cell_runs.insert(cell, view);
+            }
+        }
+        let built = build_outputs(&mut self.inner.runs.borrow_mut());
+        for (cell, view, images) in built {
+            self.cell_runs.update(|r| {
+                r.insert(cell, view.clone());
+            });
+            if images {
+                self.fetch_run_pictures(&view.outputs);
             }
         }
     }
@@ -3607,16 +3642,16 @@ fn quarto_run_text(notebook: &Notebook, sources: &HashMap<String, String>) -> Op
     Some(shown(&text).into_owned())
 }
 
-/// One kernel event added to the runs it belongs to: the cell it ran for,
-/// its run as it now reads, and whether pictures came.
+/// One kernel event added to the run it belongs to. For a start or an end,
+/// the cell it ran for and its run as it now reads; an output waits for
+/// [`build_outputs`].
 fn apply_event(
     runs: &mut HashMap<String, RunEvents>,
     event: &sandhill_proto::Event,
-) -> Option<(String, RunView, bool)> {
+) -> Option<(String, RunView)> {
     let run_id = event.run.clone()?;
     let run = runs.entry(run_id.clone()).or_default();
     run.view.run = run_id;
-    let mut images = false;
     match event.msg_type.as_str() {
         sandhill_proto::EVENT_RUN_STARTED => {
             run.view.started_ms = Some(event.ts_ms);
@@ -3635,20 +3670,38 @@ fn apply_event(
         }
         "status" | "execute_input" => return None,
         other => {
-            images = matches!(
+            let images = matches!(
                 other,
                 "display_data" | "execute_result" | "update_display_data"
             );
             run.events
                 .insert(event.seq, (other.to_string(), event.content.clone()));
-            let mut builder = sandhill_daemon::outputs::OutputBuilder::new();
-            for (msg_type, content) in run.events.values() {
-                builder.push(msg_type, content);
-            }
-            run.view.outputs = builder.finish();
+            *run.unbuilt.get_or_insert_default() |= images;
+            return None;
         }
     }
-    Some((run.cell.clone()?, run.view.clone(), images))
+    Some((run.cell.clone()?, run.view.clone()))
+}
+
+/// Builds the outputs of the runs that more came for, with the daemon's own
+/// output rules (`OutputBuilder`): each cell, its run as it now reads, and
+/// whether pictures came.
+fn build_outputs(runs: &mut HashMap<String, RunEvents>) -> Vec<(String, RunView, bool)> {
+    let mut built = Vec::new();
+    for run in runs.values_mut() {
+        let Some(images) = run.unbuilt.take() else {
+            continue;
+        };
+        let mut builder = sandhill_daemon::outputs::OutputBuilder::new();
+        for (msg_type, content) in run.events.values() {
+            builder.push(msg_type, content);
+        }
+        run.view.outputs = builder.finish();
+        if let Some(cell) = run.cell.clone() {
+            built.push((cell, run.view.clone(), images));
+        }
+    }
+    built
 }
 
 /// What shows a web page: its HTML, or its address. `near`: the document

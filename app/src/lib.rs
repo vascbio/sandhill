@@ -2,6 +2,7 @@
 //! Its background program, sandhilld, owns kernels, saved outputs and projects.
 
 pub mod agents;
+mod arrivals;
 pub mod cells;
 pub mod checks;
 pub mod daemon;
