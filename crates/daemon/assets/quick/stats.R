@@ -2669,6 +2669,93 @@ sandhill_xy <- local({
   x_label <- function(s) paste0(s$xy$x_name %||% "X", if (nzchar(s$xy$x_unit %||% "")) paste0(" (", s$xy$x_unit, ")") else "")
   dot <- function(o) switch(o$dot_size %||% "medium", small = 1.8, large = 3.6, 2.6)
 
+  # The dashed lines' labels (each IC50, half-life...), over the axis: each
+  # beside its own line, with nothing over one another at any size of the
+  # figure and its text (Juanjose, 2026-12-27). Where they stand is worked
+  # out as the figure is drawn, from its real width: on the screen, in a
+  # saved file and on a figure page. A label stands to the right of its
+  # line, at the bottom, unless another label, line, curve or dot is there:
+  # then to its left, then higher beside it. `marks`: x, y (where the line ends) and
+  # label; `lines` and `pts`: what else is drawn. Gives two layers: paper
+  # under the labels, which goes over the dashed lines, and the labels.
+  place_labels <- function(at, width, room) {
+    # In points from the panel's left: `at$x` the lines, `at$top` how high
+    # each goes, `width` the labels' widths, `room` the panel's, the height
+    # of a row, and the dots and curves as x and y.
+    n <- length(width)
+    gap <- room$row * 0.3
+    spot <- function(i, side, row) {
+      left <- if (side == 1L) at$x[i] + gap else at$x[i] - gap - width[i]
+      c(left = left, right = left + width[i], bottom = room$row * (row + 0.15), row = row)
+    }
+    placed <- matrix(NA_real_, n, 4L, dimnames = list(NULL, c("left", "right", "bottom", "row")))
+    clash <- function(s) any(placed[, "row"] == s[["row"]] & placed[, "left"] < s[["right"]] + gap & placed[, "right"] > s[["left"]] - gap, na.rm = TRUE)
+    cost <- function(i, s) {
+      top <- s[["bottom"]] + room$row * 0.85
+      inside <- function(x, y, pad) any(x > s[["left"]] - pad & x < s[["right"]] + pad & y > s[["bottom"]] - pad & y < top + pad)
+      10 * inside(room$dots$x, room$dots$y, room$dot) + 8 * inside(room$curves$x, room$curves$y, 1) +
+        3 * sum(at$x[-i] > s[["left"]] - 1 & at$x[-i] < s[["right"]] + 1 & at$top[-i] > s[["bottom"]])
+    }
+    # The outermost first: their outer sides are free.
+    o <- order(at$x)
+    turn <- unique(c(rev(o)[seq_len(min(1L, n))], o))
+    for (i in turn) {
+      best <- NULL
+      for (row in seq_len(n) - 1L) for (side in c(1L, -1L)) {
+        s <- spot(i, side, row)
+        if (s[["left"]] < 0 || s[["right"]] > room$width || clash(s)) next
+        # Beside its line, not over its end, while there is a place.
+        over <- s[["bottom"]] + room$row * 0.85 > at$top[i]
+        worth <- cost(i, s) + 2 * row + (if (side == 1L) 0 else 1) + (if (over) 12 else 0)
+        if (is.null(best) || worth < best$worth) best <- list(s = s, worth = worth)
+      }
+      # A panel narrower than that: as near its line as it fits.
+      if (is.null(best)) for (row in seq_len(n) - 1L) {
+        s <- spot(i, 1L, row)
+        left <- max(0, min(s[["left"]], room$width - width[i]))
+        s[c("left", "right")] <- c(left, left + width[i])
+        if (!clash(s)) { best <- list(s = s); break }
+      }
+      placed[i, ] <- best$s
+    }
+    placed
+  }
+  # The labels as they stand in the panel being drawn (grid asks for this
+  # each time it draws them).
+  labels_drawn <- function(g) {
+    points <- function(n, side) (if (side == "x") grid::convertWidth else grid::convertHeight)(grid::unit(n, "npc"), "bigpts", valueOnly = TRUE)
+    d <- g$data
+    x <- points(d$x, "x"); y <- points(d$y, "y")
+    is <- function(k) d$kind == k
+    font <- grid::gpar(fontsize = g$pt, col = "black")
+    words <- lapply(d$label[is("mark")], grid::textGrob, gp = font)
+    width <- vapply(words, function(w) grid::convertWidth(grid::grobWidth(w), "bigpts", valueOnly = TRUE), numeric(1))
+    row <- g$pt * 1.25
+    s <- place_labels(list(x = x[is("mark")], top = y[is("mark")]), width, list(width = points(1, "x"), row = row, dot = g$dot,
+      dots = list(x = x[is("dot")], y = y[is("dot")]), curves = list(x = x[is("curve")], y = y[is("curve")])))
+    unit <- function(v) grid::unit(v, "bigpts")
+    grid::setChildren(g, grid::gList(if (g$part == "paper")
+      grid::rectGrob(unit(s[, "left"] - 1), unit(s[, "bottom"]), unit(s[, "right"] - s[, "left"] + 2), unit(row * 0.9), just = c("left", "bottom"),
+                     gp = grid::gpar(fill = "white", col = NA)) else
+      grid::textGrob(d$label[is("mark")], unit(s[, "left"]), unit(s[, "bottom"] + row * 0.45), just = c("left", "centre"), gp = font, name = "line-labels")))
+  }
+  line_labels <- function(marks, lines, pts, o) {
+    registerS3method("makeContent", "sandhill_line_labels", labels_drawn, envir = asNamespace("grid"))
+    d <- rbind(data.frame(x = marks$x, y = marks$y, label = marks$label, kind = "mark"),
+               data.frame(x = lines$x, y = lines$y, label = "", kind = "curve"),
+               data.frame(x = pts$x, y = pts$value, label = "", kind = "dot"))
+    layer <- function(part) ggplot2::layer(
+      geom = ggplot2::ggproto("GeomLineLabels", ggplot2::GeomText, default_aes = utils::modifyList(ggplot2::GeomText$default_aes, list(kind = "mark")),
+        draw_panel = function(data, panel_params, coord, ...) {
+          data <- coord$transform(data, panel_params)
+          grid::gTree(data = data[is.finite(data$x) & is.finite(data$y), , drop = FALSE], pt = data$size[1L] * ggplot2::.pt, part = part,
+                      dot = dot(o) * ggplot2::.pt / 2, cl = "sandhill_line_labels")
+        }),
+      data = d, mapping = ggplot2::aes(x = x, y = y, label = label, kind = kind), stat = "identity", position = "identity",
+      show.legend = FALSE, inherit.aes = FALSE, params = list(size = (o$text_size %||% 13) * 0.65 / ggplot2::.pt))
+    list(paper = layer("paper"), words = layer("words"))
+  }
+
   figure_curves <- function(u, per, model, s, params, all) {
     o <- s$options %||% list()
     log_x <- models[[model]]$log_x
@@ -2690,15 +2777,19 @@ sandhill_xy <- local({
                  label = sprintf("%s %s%s", if (what == "ic50") "IC50" else if (what == "half_life") "half-life" else "half", num(r$estimate, 2L),
                                  per_unit(s$xy$x_unit)))
     }))
-    p <- ggplot2::ggplot() +
-      ggplot2::geom_line(data = lines, ggplot2::aes(x = x, y = y, colour = series), linewidth = 0.7) +
+    # The dashed lines go under the curves and the dots, their labels over.
+    p <- ggplot2::ggplot()
+    marked <- !is.null(marks) && nrow(marks) > 0L
+    if (marked) {
+      named <- line_labels(marks, lines, pts, o)
+      p <- p + ggplot2::geom_segment(data = marks, ggplot2::aes(x = x, xend = x, y = -Inf, yend = y, colour = series), linetype = "dashed", linewidth = 0.4) +
+        named$paper
+    }
+    p <- p + ggplot2::geom_line(data = lines, ggplot2::aes(x = x, y = y, colour = series), linewidth = 0.7) +
       ggplot2::geom_point(data = pts, ggplot2::aes(x = x, y = value, fill = series), shape = 21, size = dot(o), stroke = 0.4,
                           position = ggplot2::position_jitter(width = 0, height = 0, seed = 1L)) +
       ggplot2::scale_colour_manual(values = colours) + ggplot2::scale_fill_manual(values = colours)
-    if (!is.null(marks) && nrow(marks)) p <- p +
-      ggplot2::geom_segment(data = marks, ggplot2::aes(x = x, xend = x, y = -Inf, yend = y, colour = series), linetype = "dashed", linewidth = 0.4) +
-      ggplot2::geom_text(data = marks, ggplot2::aes(x = x, y = -Inf, label = label), hjust = -0.05, vjust = -0.6,
-                         size = (o$text_size %||% 13) * 0.65 / ggplot2::.pt)
+    if (marked) p <- p + named$words
     if (log_x) p <- p + ggplot2::scale_x_log10(labels = function(v) format(v, scientific = FALSE, drop0trailing = TRUE, trim = TRUE))
     n <- max(vapply(per, function(q) q$experiments, integer(1)))
     cap <- sprintf("Dots: %s at each %s. %s: %s. Dashed: %s.", if (identical(s$xy$repeat_is, "wells")) "every well" else plural(n, "experiment", "experiments"),
@@ -2744,7 +2835,8 @@ sandhill_xy <- local({
   }
 
   list(run = run, fit_one = fit_one, fit_series = fit_series, fit_line = fit_line, value_se = value_se, read_back = read_back,
-       suggest_standard = suggest_standard, models = models, compare_series = compare_series, reached = reached, named_rows = named_rows)
+       suggest_standard = suggest_standard, models = models, compare_series = compare_series, reached = reached, named_rows = named_rows,
+       place_labels = place_labels)
 })
 
 

@@ -321,6 +321,73 @@ stopifnot(startsWith(r2$sentence, "For each 1 nM of Dose, Uptake changes 1.99 fo
 
 /// Two measures of the same people give the line and the correlation
 /// together (Q1176), checked against lm and cor.test.
+/// The labels of the dashed lines (each IC50) never lie over one another,
+/// stay inside the panel and stand beside their own lines: for any lines,
+/// widths and sizes, then as drawn by grid for close IC50s, small and large
+/// text, a PDF and a PNG, and the plot drawn again at another size
+/// (Juanjose, 2026-12-27).
+#[test]
+fn the_ic50s_labels_never_lie_over_one_another() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let code = r#"
+# `s`: left and right in points and the row; `x`: each label's own line.
+faults <- function(s, width, x = NULL, gap = 0) {
+  n <- nrow(s)
+  over <- if (n > 1L) utils::combn(n, 2L, function(p) s[p[1L], "row"] == s[p[2L], "row"] && s[p[1L], "left"] < s[p[2L], "right"] && s[p[2L], "left"] < s[p[1L], "right"]) else FALSE
+  c(if (any(!is.finite(s))) "a label without a place", if (any(over)) "labels over one another",
+    if (any(s[, "left"] < -0.01 | s[, "right"] > width + 0.01)) "a label outside the panel",
+    if (!is.null(x) && any(s[, "left"] > x + gap + 0.01 | s[, "right"] < x - gap - 0.01)) "a label away from its line")
+}
+set.seed(11)
+for (i in 1:3000) {
+  n <- sample(1:7, 1L); W <- runif(1L, 60, 500); H <- runif(1L, 50, 400); row <- runif(1L, 5, 20)
+  x <- switch(sample(3L, 1L), runif(n, 0, W), pmin(W, pmax(0, runif(1L, 0, W) + rnorm(n, 0, 6))), rep(runif(1L, 0, W), n))
+  s <- sandhill_xy$place_labels(list(x = x, top = runif(n, 0.3, 0.7) * H), pmin(runif(n, 3, 6) * row, W),
+    list(width = W, row = row, dot = 3, dots = list(x = runif(9L, 0, W), y = runif(9L, 0, H)), curves = list(x = seq(0, W, length.out = 40L), y = H / (1 + exp(seq(-4, 4, length.out = 40L))))))
+  bad <- faults(s, W, x, row * 0.3)
+  if (length(bad)) { print(list(i = i, n = n, W = W, row = row, x = x, s = s)); stop(paste(bad, collapse = "; ")) }
+}
+
+f4 <- function(x, e) 5 + 95 / (1 + x / e)
+doses <- c(0.1, 0.3, 1, 3, 10, 30, 100, 300, 1000)
+noise <- function(i, j) 2 * sin(i * 1.7 + j * 2.3)
+# The labels as grid has them on the page it draws, by the words' own size.
+as_drawn <- function() {
+  grid::grid.force()
+  g <- grid::grid.get("line-labels")
+  at <- grid::grid.grep("line-labels", viewports = TRUE)
+  grid::seekViewport(sub(".*::", "", attr(at, "vpPath")))
+  wide <- vapply(g$label, function(w) grid::convertWidth(grid::grobWidth(grid::textGrob(w, gp = g$gp)), "bigpts", valueOnly = TRUE), 0)
+  left <- grid::convertX(g$x, "bigpts", valueOnly = TRUE)
+  y <- grid::convertY(g$y, "bigpts", valueOnly = TRUE)
+  list(s = cbind(left = left, right = left + wide, row = round(y / (g$gp$fontsize * 1.25), 2)), width = grid::convertWidth(grid::unit(1, "npc"), "bigpts", valueOnly = TRUE),
+       label = g$label, pt = g$gp$fontsize)
+}
+kept <- environment(sandhill_compare$draw)$kept
+for (ic in list(c(10, 14), c(10, 10), c(6, 9, 12, 17, 25), c(400, 700))) for (size in c(7, 20)) {
+  k <- length(ic)
+  m <- do.call(cbind, lapply(seq_len(k), function(j) round(f4(doses, ic[j]) + noise(seq_along(doses), j), 1)))
+  writeLines(c(paste(c("Dose", LETTERS[1:k]), collapse = "\t"), apply(cbind(doses, m), 1L, paste, collapse = "\t")), "close.tsv")
+  s <- list(table = "close.tsv", values_name = "Viability", unit = "%", options = list(text_size = size), figure = list(format = "object"),
+            xy = list(kind = "curve", model = "dose4", repeat_is = "experiment", x_name = "Dose", x_unit = "nM",
+                      series = lapply(seq_len(k), function(j) list(name = LETTERS[j], columns = list(j), reps = list("Exp 1")))))
+  r <- sandhill_compare$run(s)
+  stopifnot(isTRUE(r$can_test))
+  for (page in list(list("close.pdf", 5, 4), list("close.png", 3.4, 2.7), list("close.png", 8, 6))) {
+    if (endsWith(page[[1L]], "pdf")) grDevices::pdf(page[[1L]], page[[2L]], page[[3L]]) else grDevices::png(page[[1L]], page[[2L]] * 150, page[[3L]] * 150, res = 150)
+    print(kept$plot)
+    d <- as_drawn()
+    grDevices::dev.off()
+    bad <- faults(d$s, d$width)
+    if (length(d$label) != k || abs(d$pt - size * 0.65) > 1e-6) bad <- c(bad, "not every label, or not at its size")
+    if (length(bad)) { print(d); stop(sprintf("IC50s %s, %g pt, %s %g in: %s", paste(ic, collapse = " "), size, page[[1L]], page[[2L]], paste(bad, collapse = "; "))) }
+  }
+}
+"#;
+    r_code(&rscript, dir.path(), code);
+}
+
 #[test]
 fn two_measures_give_the_line_and_the_correlation() {
     let Some(rscript) = rscript() else { return };

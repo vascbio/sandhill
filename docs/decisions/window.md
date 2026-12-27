@@ -2608,3 +2608,10 @@ test chosen from the design, a figure with its marks).
   needs it. Values that leave no scatter have no p-value, where R's models
   gave one made of rounding. In Explore, on a figure page, and in the
   RT-qPCR, Western blot and Immunofluorescence Guides.
+- The labels of a figure's dashed lines (each IC50, half-life) never lie
+  over one another (Juanjose, 2026-12-27, "Do it"): each stands beside its
+  own line at the bottom, to its right, else to its left, else a row
+  higher, out of the way of the curves and dots where there is room. R
+  works that out as it draws, from the figure's real width and text size,
+  so it holds on the screen, in a saved PDF or PNG, in the plot window and
+  on a figure page.
