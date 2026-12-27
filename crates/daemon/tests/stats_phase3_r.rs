@@ -183,6 +183,23 @@ words <- said(sandhill_compare$run(s))
 stopifnot(grepl("The wells are of one experiment: the IC50s are compared as a ratio alone", words, fixed = TRUE), !grepl("NA|Welch|separate experiments", words))
 s <- whole
 s$xy$combine <- NULL
+# Each repeat a separate experiment: Welch's test, and said so.
+s$xy$fix_bottom <- NULL; s$xy$repeat_is <- "separate"
+rs <- sandhill_compare$run(s); words <- said(rs)
+stopifnot(!any(rs$xy$comparisons$paired), abs(rs$xy$comparisons$p[1L] - t.test(du, pc)$p.value) < 1e-9,
+          grepl("IC50s were compared between separate experiments (Welch's t-test on log10 IC50), as ratios", words, fixed = TRUE),
+          grepl("the IC50s compared as separate experiments (Welch's test on their logarithms).", words, fixed = TRUE),
+          !grepl("inside each experiment|paired", words))
+# A third cell line measured in experiments of its own: each comparison is
+# said as it was tested.
+s$xy$repeat_is <- "experiment"
+s$xy$series[[3L]] <- list(name = "22Rv1", columns = 4:6, reps = c("Exp 4", "Exp 5", "Exp 6"))
+r3 <- sandhill_compare$run(s); words <- said(r3)
+stopifnot(identical(r3$xy$comparisons$paired, c(TRUE, FALSE)),
+          abs(r3$xy$comparisons$p[1L] - tt$p.value) < 1e-9, abs(r3$xy$comparisons$p[2L] - t.test(du, pc)$p.value) < 1e-9,
+          grepl("IC50s were compared inside each experiment (paired t-test on log10 IC50) for DU145, between separate experiments (Welch's t-test on log10 IC50) for 22Rv1, as ratios", words, fixed = TRUE),
+          grepl("Compared with PC-3: DU145 inside each experiment (a paired test on their logarithms); 22Rv1 as separate experiments (Welch's test on their logarithms).", words, fixed = TRUE))
+s$xy$series[[3L]] <- NULL
 # Wells of one experiment: averaged at each dose, one curve, warned.
 s$xy$fix_bottom <- NULL; s$xy$repeat_is <- "wells"
 rw <- sandhill_compare$run(s)

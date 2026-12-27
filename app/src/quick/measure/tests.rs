@@ -1791,6 +1791,42 @@ fn one_curve_for_each_series_is_compared_without_a_test() {
     );
 }
 
+/// Two series or more: the first line says how R compared them, which is
+/// not what each repeat was said to be when they share no experiment.
+#[test]
+fn curves_are_said_to_be_compared_as_they_were() {
+    use super::made_up as m;
+    for (paired, how, head) in [
+        (&[true][..], "compared inside each experiment", "paired"),
+        (&[false], "compared as separate experiments", "separate"),
+        (
+            &[true, false],
+            "compared inside each experiment where they share them, else as separate experiments",
+            "paired or separate",
+        ),
+    ] {
+        let mut reply = m::docetaxel_reply();
+        let all = &mut reply.facts["xy"]["comparisons"];
+        let one = all[0].clone();
+        *all = paired
+            .iter()
+            .map(|p| {
+                let mut c = one.clone();
+                c["paired"] = (*p).into();
+                c
+            })
+            .collect();
+        let texts = texts(xy_answered(m::DOCETAXEL, reply, ("Viability", "%")));
+        has(
+            &texts,
+            &format!(
+                "A curve for each cell line in each experiment, then each cell line's three put together; the cell lines {how}. One column is one experiment, so n is 3."
+            ),
+        );
+        has(&texts, &format!("p ({head}, 3 experiments)"));
+    }
+}
+
 #[test]
 fn two_curves_show_their_numbers_their_comparison_and_the_guess() {
     use super::made_up as m;

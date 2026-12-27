@@ -709,6 +709,12 @@ fn comparisons_table(outcome: &Outcome) -> Option<View> {
     let n = first.n.unwrap_or(0);
     // One curve for each series gives a ratio and nothing to test it by.
     let tested = r.comparisons.iter().any(|c| c.p.is_some());
+    let alike = r.comparisons.iter().all(|c| c.paired == first.paired);
+    let how = match (alike, first.paired) {
+        (false, _) => "paired or separate",
+        (_, true) => "paired",
+        (_, false) => "separate",
+    };
     let rows = r
         .comparisons
         .iter()
@@ -738,11 +744,7 @@ fn comparisons_table(outcome: &Outcome) -> Option<View> {
             format!("{} against {}", first.series, first.against),
             "95% interval".into(),
             if tested {
-                format!(
-                    "p ({}, {} experiments)",
-                    if first.paired { "paired" } else { "separate" },
-                    n
-                )
+                format!("p ({}, {} experiments)", how, n)
             } else {
                 "p (no test)".into()
             },
@@ -977,8 +979,15 @@ fn result_prose(outcome: &Outcome, x: &XyFacts) -> String {
             } else {
                 "A curve"
             };
-            let series = spec.series.len();
-            match (spec.repeat_is, series) {
+            let (one, all) = if x.series_name.is_empty() {
+                ("series".to_string(), "series".to_string())
+            } else {
+                (
+                    x.series_name.to_lowercase(),
+                    words::lower_plural(&x.series_name),
+                )
+            };
+            match (spec.repeat_is, spec.series.len()) {
                 (Some(XyRepeat::Wells), _) => format!(
                     "{what} through the wells' averages: one experiment, so its interval is about the fit."
                 ),
@@ -988,32 +997,26 @@ fn result_prose(outcome: &Outcome, x: &XyFacts) -> String {
                 ),
                 (_, 1) => format!("{what} through the values."),
                 _ if n <= 1 => format!(
-                    "{what} for each {}, through all of its values: one curve each, so nothing tests how they differ.",
-                    if x.series_name.is_empty() {
-                        "series".to_string()
-                    } else {
-                        x.series_name.to_lowercase()
-                    },
+                    "{what} for each {one}, through all of its values: one curve each, so nothing tests how they differ."
                 ),
-                _ => format!(
-                    "{what} for each {} in each experiment, then each {}'s {} put together; the {} compared inside each experiment. One column is one experiment, so n is {n}.",
-                    if x.series_name.is_empty() {
-                        "series".to_string()
-                    } else {
-                        x.series_name.to_lowercase()
-                    },
-                    if x.series_name.is_empty() {
-                        "series".to_string()
-                    } else {
-                        x.series_name.to_lowercase()
-                    },
-                    words::number_word(n as usize),
-                    if x.series_name.is_empty() {
-                        "series".to_string()
-                    } else {
-                        words::lower_plural(&x.series_name)
-                    }
-                ),
+                _ => {
+                    // As R compared them: paired where two series have the
+                    // same experiments, unless each repeat is separate.
+                    let pairs = outcome.result.xy.iter().flat_map(|r| &r.comparisons);
+                    let paired: Vec<bool> = pairs.map(|c| c.paired).collect();
+                    let compared = match (paired.contains(&true), paired.contains(&false)) {
+                        (true, false) => format!("; the {all} compared inside each experiment"),
+                        (false, true) => format!("; the {all} compared as separate experiments"),
+                        (true, true) => format!(
+                            "; the {all} compared inside each experiment where they share them, else as separate experiments"
+                        ),
+                        (false, false) => String::new(),
+                    };
+                    format!(
+                        "{what} for each {one} in each experiment, then each {one}'s {} put together{compared}. One column is one experiment, so n is {n}.",
+                        words::number_word(n as usize)
+                    )
+                }
             }
         }
     }
@@ -1513,6 +1516,7 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
                 match (series > 1, repeat) {
                     (false, _) => "One series: its IC50 with its interval from the experiments.".into(),
                     (true, Some(XyRepeat::Experiment)) => "Every series in each experiment, so their IC50s are compared inside each experiment.".into(),
+                    (true, Some(XyRepeat::Wells)) => "One curve for each series, from one experiment, so their IC50s are compared as a ratio, without a test.".into(),
                     (true, _) => "The series' experiments are separate, so their IC50s are compared as separate experiments.".into(),
                 },
             ],

@@ -2230,7 +2230,17 @@ sandhill_xy <- local({
         "One curve through every value for each series" else "One experiment for each series",
       if (dose) "IC50s are" else "values are", if (dose) "a ratio" else "ratios",
       if (experiments > n_each) "A curve for each experiment gives both" else "Repeat it in other experiments for both")))
-    else if (nrow(cmp)) checks <- rbind(checks, check("compare", "ok", sprintf(
+    # Each series is compared with the first in its own way: inside each
+    # experiment when they share theirs, as separate experiments when not,
+    # without a test when either has only one.
+    ways <- if (nrow(cmp)) split(cmp$series, factor(ifelse(!is.finite(cmp$p), "untested", ifelse(cmp$paired, "inside", "separate")),
+                                                    levels = c("inside", "separate", "untested")), drop = TRUE)
+    ways <- lapply(ways, function(nms) paste(unique(nms), collapse = " and "))
+    if (length(ways) > 1L) checks <- rbind(checks, check("compare", "ok", paste0("Compared with ", names(per)[1L], ": ", paste(c(
+      if (length(ways$inside)) sprintf("%s inside each experiment (a paired test on their logarithms)", ways$inside),
+      if (length(ways$separate)) sprintf("%s as separate experiments (Welch's test on their logarithms)", ways$separate),
+      if (length(ways$untested)) sprintf("%s as a ratio alone, without a test", ways$untested)), collapse = "; "), ".")))
+    else if (nrow(cmp) && !ratio_only) checks <- rbind(checks, check("compare", "ok", sprintf(
       "%s: the %s compared %s.", if (all(cmp$paired)) sprintf("%d experiments, each with every series", n_each) else "Separate experiments for each series",
       if (dose) "IC50s" else "values",
       if (all(cmp$paired)) "inside each experiment (a paired test on their logarithms), so a more sensitive day counts once" else
@@ -2313,7 +2323,10 @@ sandhill_xy <- local({
       if (!is.null(xy$fix_bottom)) sprintf(" The bottom was fixed at %s.", num(xy$fix_bottom)) else "",
       if (!is.null(xy$fix_top)) sprintf(" The %s was fixed at %s.", if (model == "decay") "start" else "top", num(xy$fix_top)) else "",
       if (ratio_only) sprintf(" %s were compared as ratios, without a test.", compared[1L]) else if (nrow(cmp)) sprintf(" %s were compared %s, as ratios with 95%% intervals%s.", compared[1L],
-        sprintf(if (all(cmp$paired)) "inside each experiment (paired t-test on log10 %s)" else "between separate experiments (Welch's t-test on log10 %s)", compared[2L]), if (nrow(cmp) > 1L) ", with Holm's adjustment" else "") else "",
+        paste(sprintf(c(inside = "inside each experiment (paired t-test on log10 %s)%s", separate = "between separate experiments (Welch's t-test on log10 %s)%s",
+                        untested = "without a test (one %s)%s")[names(ways)], compared[2L], if (length(ways) > 1L) paste(" for", unlist(ways)) else ""),
+              collapse = ", "),
+        if (nrow(cmp) > 1L) ", with Holm's adjustment" else "") else "",
       " ", left_words, paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
     if (!is.null(s$output)) {
       dir.create(s$output, recursive = TRUE, showWarnings = FALSE)
