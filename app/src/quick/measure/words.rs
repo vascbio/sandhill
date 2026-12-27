@@ -146,6 +146,17 @@ pub fn lower_plural(name: &str) -> String {
     }
 }
 
+/// All of a table's curves, by what they are of: "both cell lines", "every
+/// cell line".
+pub fn every_series(n: usize, thing: &str) -> String {
+    match (n, thing.trim()) {
+        (2, "") => "both series".into(),
+        (2, thing) => format!("both {}", lower_plural(thing)),
+        (_, "") => "every series".into(),
+        (_, thing) => format!("every {}", thing.to_lowercase()),
+    }
+}
+
 pub fn span(names: &[String]) -> String {
     match names {
         [] => String::new(),

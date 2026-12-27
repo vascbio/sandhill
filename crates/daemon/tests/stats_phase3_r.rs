@@ -162,9 +162,51 @@ stopifnot(setequal(ra$xy$comparisons$parameter, c("ic50", "top", "bottom", "slop
           identical(ra$xy$comparisons$p_adjusted, p.adjust(ra$xy$comparisons$p, "holm")),
           abs(ra$xy$comparisons$p_adjusted[1L] - 4 * tt$p.value) < 1e-9, which.min(ra$xy$comparisons$p) == 1L,
           grepl(sprintf("3 experiments, %s after Holm’s): IC50", pword(4 * tt$p.value)), ra$sentence, fixed = TRUE),
-          grepl("as ratios with 95% intervals, with Holm's adjustment.", ra$methods, fixed = TRUE),
+          grepl(" were compared inside each experiment (paired t-tests, the IC50s on log10), the IC50s as ratios and the others as differences, with 95% intervals, with Holm's adjustment.", ra$methods, fixed = TRUE),
           !grepl("Holm", paste(r$sentence, r$methods)), grepl(sprintf("3 experiments, %s): IC50", pword(tt$p.value)), r$sentence, fixed = TRUE))
+# The Methods and the note name each number that was compared and no other:
+# not a bottom that was fixed.
+many <- c(ic50 = "IC50s", half_life = "half-lives", top = "tops", bottom = "bottoms", slope = "slopes", floor = "floors", start = "starts")
+named <- function(r, what) {
+  line <- sub("^.*\\. ([^.]+) were compared .*$", "\\1", r$methods)
+  note <- sub("^.*: the (.+) compared .*$", "\\1", grep("each with every series", r$checks$text, value = TRUE))
+  for (text in c(line, note)) stopifnot(setequal(names(many)[vapply(many, grepl, NA, text, ignore.case = TRUE)], what))
+}
+named(r, "ic50"); named(ra, c("ic50", "top", "bottom", "slope"))
+s$xy$fix_bottom <- 0; named(sandhill_compare$run(s), c("ic50", "top", "slope")); s$xy$fix_bottom <- NULL
 s$xy$compare <- NULL
+# Three lines, every number: the sentence gives each line's IC50 with its own
+# p, then names each other number that differs after Holm's, as t.test and
+# p.adjust find them, and none that doesn't.
+ends <- list("PC-3" = c(18, 3), "DU145" = c(40, 12), "22Rv1" = c(18.4, 3.02))
+near <- function(j, k) 0.5 * sin(seq_along(doses) * 1.7 + (3 * k + j) * 2.3)
+l3 <- unlist(lapply(1:3, function(k) lapply(1:3, function(j) round(f4(doses, ends[[k]][1L], 100, ends[[k]][2L] * shift[j], 1.2) + near(j, k), 1))), recursive = FALSE)
+writeLines(c(paste(c("Docetaxel (nM)", rep(c("Exp 1", "Exp 2", "Exp 3"), 3)), collapse = "\t"),
+             vapply(seq_along(doses), function(i) paste(c(doses[i], vapply(l3, `[`, 0, i)), collapse = "\t"), "")), "three.tsv")
+s3 <- s; s3$table <- "three.tsv"; s3$xy$header_lines <- 1L; s3$xy$compare <- "all"
+s3$xy$series <- lapply(1:3, function(k) list(name = names(ends)[k], columns = 3L * (k - 1L) + 1:3, reps = c("Exp 1", "Exp 2", "Exp 3")))
+own <- lapply(l3, function(v) sandhill_xy$fit_one("dose4", doses, v)$p)
+number <- c(ic50 = "lic", top = "top", bottom = "bottom", slope = "slope")
+of <- function(k, w) vapply(own[3L * (k - 1L) + 1:3], function(p) p[[number[[w]]]], 0)
+ps <- unlist(lapply(2:3, function(k) vapply(names(number), function(w) t.test(of(k, w), of(1L, w), paired = TRUE)$p.value, 0)))
+adj <- p.adjust(ps, "holm")
+t3 <- sandhill_compare$run(s3); text <- t3$sentence
+rest <- which(names(ps) != "ic50" & adj < 0.05)
+stopifnot(max(abs(t3$xy$comparisons$p_adjusted - adj)) < 1e-6, length(rest) > 0L, length(rest) < 6L,
+          grepl("for each of PC-3, DU145 and 22Rv1. ", t3$methods, fixed = TRUE), grepl("Of the other curves' tops, bottoms and slopes, ", text, fixed = TRUE))
+for (k in 2:3) stopifnot(grepl(sprintf("%s needs [0-9.]+ times PC-3's[^(]* \\(95%% interval [0-9.]+ to [0-9.]+, 3 experiments, %s after Holm’s\\): IC50", names(ends)[k],
+                                       sub(".", "\\.", pword(adj[4L * (k - 2L) + 1L]), fixed = TRUE)), text))
+for (i in which(names(ps) != "ic50")) {
+  it <- sprintf("%s's %s (", names(ends)[2L + (i > 4L)], names(ps)[i])
+  stopifnot(grepl(it, text, fixed = TRUE) == (i %in% rest))
+}
+named(t3, names(number))
+# Five: the rest of the IC50s are counted, those that differ named.
+s3$xy$compare <- NULL
+s3$xy$series <- c(s3$xy$series, list(list(name = "LNCaP", columns = 4:6, reps = c("Exp 1", "Exp 2", "Exp 3")), list(name = "C4-2", columns = 7:9, reps = c("Exp 1", "Exp 2", "Exp 3"))))
+t5 <- sandhill_compare$run(s3); a5 <- p.adjust(ps[c(1L, 5L, 1L, 5L)], "holm"); d5 <- which(a5[-1L] < 0.05)
+stopifnot(length(d5) %in% 1:2, grepl(sprintf(" %d of the other 3 IC50s ", length(d5)), t5$sentence, fixed = TRUE),
+          identical(vapply(c("22Rv1", "LNCaP", "C4-2"), function(w) grepl(paste0(w, " ("), t5$sentence, fixed = TRUE), NA, USE.NAMES = FALSE), 1:3 %in% d5))
 # One curve through every value: still three experiments behind it.
 s$xy$fix_bottom <- NULL; s$xy$combine <- "one"
 whole <- s; s$xy$series <- s$xy$series[1L]; s$figure$format <- "object"
@@ -230,6 +272,19 @@ writeLines(c(paste(c("Minutes", "Exp 1", "Exp 2", "Exp 3"), collapse = "\t"), ap
 rd <- sandhill_compare$run(list(table = "myc.tsv", values_name = "MYC mRNA", unit = "%",
   xy = list(kind = "curve", x_column = 0L, model = "decay", fix_top = 100, repeat_is = "experiment", x_name = "Minutes after actinomycin D",
             x_unit = "min", series = list(list(name = "MYC", columns = 1:3, reps = c("Exp 1", "Exp 2", "Exp 3"))))))
+# Two half-lives are compared in the first sentence, the start fixed at 100
+# in neither list.
+d2 <- vapply(c(45, 49, 47), function(h) round(8 + 92 * exp(-log(2) / h * times) * (1 + 0.02 * sin(times)), 1), numeric(7))
+writeLines(c(paste(c("Minutes", rep(c("Exp 1", "Exp 2", "Exp 3"), 2)), collapse = "\t"), apply(cbind(times, d, d2), 1, paste, collapse = "\t")), "two.tsv")
+two_lives <- function(compare) sandhill_compare$run(list(table = "two.tsv", values_name = "MYC mRNA", unit = "%",
+  xy = list(kind = "curve", x_column = 0L, model = "decay", fix_top = 100, repeat_is = "experiment", x_name = "Minutes after actinomycin D", x_unit = "min", compare = compare,
+            series = list(list(name = "siCtrl", columns = 1:3, reps = c("Exp 1", "Exp 2", "Exp 3")), list(name = "siMETTL3", columns = 4:6, reps = c("Exp 1", "Exp 2", "Exp 3"))))))
+h1 <- two_lives("main"); ha <- two_lives("all")
+stopifnot(grepl(sprintf("^siMETTL3's half-life is [0-9.]+ times siCtrl's \\(95%% interval [0-9.]+ to [0-9.]+, 3 experiments, %s\\): 4[0-9] min against 2[0-9] min\\.$", sub(".", "\\.", pword(h1$xy$comparisons$p), fixed = TRUE)), h1$sentence),
+          grepl("Half-lives were compared inside each experiment (paired t-test on log10 half-life), as ratios with 95% intervals. ", h1$methods, fixed = TRUE),
+          grepl(" siMETTL3's floor ", ha$sentence, fixed = TRUE), !grepl("start", ha$sentence),
+          grepl("Half-lives and floors were compared inside each experiment (paired t-tests, the half-lives on log10), the half-lives as ratios and the floors as differences, ", ha$methods, fixed = TRUE))
+named(ha, c("half_life", "floor"))
 hl <- rd$xy$params[rd$xy$params$parameter == "half_life", ]
 stopifnot(abs(hl$estimate - 22.6) < 1, startsWith(rd$sentence, "MYC mRNA halves every"),
           any(grepl("the start is 100 in every experiment and is not fitted", rd$checks$text, fixed = TRUE)))

@@ -2523,6 +2523,12 @@ test chosen from the design, a figure with its marks).
   lacks for it, and can be picked only when the table fits; none says that
   it comes later. A table of two things varied has a column for each
   repeat, so Groups side by side can't be picked for it.
+- The first sentence of compared curves gives each curve's own number (its
+  IC50 or half-life) against the first curve's, with its p; with more than
+  four curves it gives the first and counts and names those of the rest
+  that differ. With Every number it then names which other numbers differ
+  after Holm's. The Methods and the notes name every number that was
+  compared, and none that was fixed (Juanjose, 2026-12-27, "Do it").
 - Phase 3's screens, X and Y (Juanjose, 2026-12-09, Q1173–Q1180, as drawn
   in `docs/design/ui/stats-graphs/p3-*.png`): a curve whose end is not
   reached is fitted anyway, with a warning saying how wide the guess is

@@ -1795,7 +1795,10 @@ sandhill_xy <- local({
   }
   # A unit after a number: "%" for a per cent ("98%"), else a space first.
   unit_after <- function(u) if (startsWith(u %||% "", "%")) "%" else if (nzchar(u %||% "")) paste0(" ", u) else ""
+  # A difference between two per cents is in points.
+  points <- function(u) if (startsWith(u %||% "", "%")) " points" else unit_after(u)
   lower_first <- function(x) if (nzchar(x %||% "") && !grepl("^[A-Z]{2}", x)) paste0(tolower(substr(x, 1L, 1L)), substr(x, 2L, nchar(x))) else x
+  join_and <- function(x) if (length(x) <= 1L) paste(x) else paste(paste(x[-length(x)], collapse = ", "), "and", x[length(x)])
 
   # ---- The curves ---------------------------------------------------------
   # Each curve: its numbers, the curve itself, and whether X is taken on
@@ -2003,6 +2006,57 @@ sandhill_xy <- local({
       p[[k]] <- mean(v)
     }
     list(fits = fits, params = rows, curve = p, n = length(fits), experiments = if (identical(xy$repeat_is, "wells")) 1L else length(unique(u$rep)))
+  }
+
+  # A curve's number in words, as the methods name the curve's own: one, or
+  # many of them.
+  number_word <- function(w, model, many = FALSE) {
+    ends <- switch(model, decay = c(top = "start", bottom = "floor"), rise = c(top = "plateau", bottom = "start"),
+                   saturating = c(top = "plateau"), c(top = "top", bottom = "bottom"))
+    one <- c(ic50 = "IC50", half_life = "half-life", half = "half-maximal X", slope = "slope", asym = "asymmetry", ends)[[w]]
+    if (!many) one else switch(w, half_life = "half-lives", half = "half-maximal X values", asym = "asymmetries", paste0(one, "s"))
+  }
+
+  # The comparisons in sentences: the first in full, up to two more series
+  # each in their own, then which of the rest differ. `number`: a series'
+  # own number with X's unit.
+  comparison_sentences <- function(cmp, model, dose, x_name, y_unit, number) {
+    several <- sum(is.finite(cmp$p)) > 1L
+    after <- if (several) " after Holm’s" else ""
+    main <- cmp$parameter[1L]
+    first <- cmp$against[1L]
+    size <- function(r) if (is.finite(r$ratio)) paste(sig2(r$ratio), "times") else
+      paste0(if (r$difference > 0) "+", num(r$difference), if (r$parameter %in% c("top", "bottom")) points(y_unit))
+    tested <- function(r) if (is.finite(r$p)) sprintf(" (95%% interval %s to %s, %s, %s%s)", if (is.finite(r$ratio)) sig2(r$low) else num(r$low),
+      if (is.finite(r$ratio)) sig2(r$high) else num(r$high), plural(r$n, "experiment", "experiments"), pword(r$p_adjusted), after) else
+      if (any(is.finite(cmp$p))) " (without a test)" else ""
+    own <- cmp[cmp$parameter == main, , drop = FALSE]
+    said <- vapply(seq_len(if (nrow(own) > 3L) 1L else nrow(own)), function(i) {
+      r <- own[i, ]
+      paste0(if (!dose) sprintf("%s's %s is %s times %s's", r$series, number_word(main, model), sig2(r$ratio), first) else
+               sprintf("%s needs %s times %s's%s", r$series, sig2(r$ratio), first, if (i == 1L) sprintf(" %s for half its effect", lower_first(x_name)) else ""),
+             tested(r), ": ", if (dose) "IC50 ", number(r$series), if (i == 1L) paste(" against", number(first)), ".")
+    }, "")
+    differing <- function(rows) rows[is.finite(rows$p) & rows$p_adjusted < 0.05, , drop = FALSE]
+    listed <- function(d, name) join_and(vapply(seq_len(nrow(d)), function(i) sprintf("%s (%s, %s)", name(d[i, ]), size(d[i, ]), pword(d$p_adjusted[i])), ""))
+    more <- if (nrow(own) > 3L) own[-1L, , drop = FALSE][is.finite(own$p[-1L]), , drop = FALSE]
+    if (!is.null(more) && nrow(more)) {
+      d <- differing(more)
+      said <- c(said, sprintf("%s of the other %d %s%s %s from %s's%s%s.", if (!nrow(d)) "None" else if (nrow(d) == nrow(more)) "All" else nrow(d), nrow(more), number_word(main, model, TRUE),
+                              if (nrow(more) < nrow(own) - 1L) " tested" else "", if (nrow(d) > 1L) "differ" else "differs", first, after, if (nrow(d)) paste0(": ", listed(d, function(r) r$series)) else ""))
+    }
+    rest <- cmp[cmp$parameter != main & is.finite(cmp$p), , drop = FALSE]
+    if (nrow(rest)) {
+      two <- length(unique(rest$series)) == 1L
+      d <- differing(rest)
+      which_ones <- if (nrow(d)) listed(d, function(r) if (two) paste("the", number_word(r$parameter, model)) else sprintf("%s's %s", r$series, number_word(r$parameter, model)))
+      said <- c(said, if (nrow(rest) == 1L) sprintf("%s's %s %s %s's%s (%s, %s).", rest$series, number_word(rest$parameter, model),
+                                                    if (nrow(d)) "differs from" else "cannot be told from", first, after, size(rest), pword(rest$p_adjusted)) else
+        sprintf("Of %s %s, %s from %s's%s.", if (two) paste0(rest$series[1L], "'s") else "the other curves'",
+                join_and(vapply(unique(rest$parameter), number_word, "", model = model, many = !two)),
+                if (!nrow(d)) (if (nrow(rest) == 2L) "neither differs" else "none differs") else if (nrow(d) == 1L) paste("only", which_ones, "differs") else paste(which_ones, "differ"), first, after))
+    }
+    paste(said, collapse = " ")
   }
 
   # Two curves or more: each against the first, from the experiments
@@ -2298,7 +2352,7 @@ sandhill_xy <- local({
     if (dose && length(flat)) checks <- rbind(checks, check("ends", "ok", sprintf(
       "%s flat at both ends inside your doses, so %s top and bottom are measured, not guessed.",
       if (length(flat) == 1L && length(per) > 1L) paste0(flat, "'s curve is") else if (length(flat) == 1L) "The curve is" else
-        paste(paste(flat, collapse = " and "), "are"), if (length(flat) == 1L) "its" else "their")))
+        paste(join_and(flat), "are"), if (length(flat) == 1L) "its" else "their")))
     # The curves, and the experiments behind them: one curve may be fitted
     # to several experiments' values at once.
     n_each <- max(vapply(per, function(p) p$n, integer(1)))
@@ -2316,27 +2370,35 @@ sandhill_xy <- local({
     # Holm's counts the tests made: with one, there is nothing to adjust.
     ratio_only <- nrow(cmp) > 0L && !any(is.finite(cmp$p))
     several <- sum(is.finite(cmp$p)) > 1L
+    # The numbers compared, the first as ratios on the log scale and any
+    # others as differences: each is named, none that was not compared.
+    numbers <- unique(cmp$parameter)
+    others <- vapply(numbers[-1L], number_word, "", model = model, many = TRUE)
+    main_ones <- if (length(numbers)) number_word(numbers[1L], model, TRUE)
+    all_ones <- join_and(c(main_ones, others))
+    test_on <- function(test) if (length(others)) sprintf("%s, the %s on their logarithms", test, main_ones) else paste(test, "on their logarithms")
     if (ratio_only) checks <- rbind(checks, check("compare", "warn", sprintf(
-      "%s: the %s compared as %s alone, without an interval or a test. %s.",
+      "%s: the %s compared%s without an interval or a test. %s.",
       if (identical(xy$repeat_is, "wells")) "The wells are of one experiment" else if (experiments > n_each)
         "One curve through every value for each series" else "One experiment for each series",
-      if (dose) "IC50s are" else "values are", if (dose) "a ratio" else "ratios",
+      paste(if (length(others)) all_ones else if (dose) "IC50s" else "values", "are"),
+      if (length(others)) "" else if (dose) " as a ratio alone," else " as ratios alone,",
       if (experiments > n_each) "A curve for each experiment gives both" else "Repeat it in other experiments for both")))
     # Each series is compared with the first in its own way: inside each
     # experiment when they share theirs, as separate experiments when not,
     # without a test when either has only one.
     ways <- if (nrow(cmp)) split(cmp$series, factor(ifelse(!is.finite(cmp$p), "untested", ifelse(cmp$paired, "inside", "separate")),
                                                     levels = c("inside", "separate", "untested")), drop = TRUE)
-    ways <- lapply(ways, function(nms) paste(unique(nms), collapse = " and "))
+    ways <- lapply(ways, function(nms) join_and(unique(nms)))
     if (length(ways) > 1L) checks <- rbind(checks, check("compare", "ok", paste0("Compared with ", names(per)[1L], ": ", paste(c(
-      if (length(ways$inside)) sprintf("%s inside each experiment (a paired test on their logarithms)", ways$inside),
-      if (length(ways$separate)) sprintf("%s as separate experiments (Welch's test on their logarithms)", ways$separate),
-      if (length(ways$untested)) sprintf("%s as a ratio alone, without a test", ways$untested)), collapse = "; "), ".")))
+      if (length(ways$inside)) sprintf("%s inside each experiment (%s)", ways$inside, test_on("a paired test")),
+      if (length(ways$separate)) sprintf("%s as separate experiments (%s)", ways$separate, test_on("Welch's test")),
+      if (length(ways$untested)) sprintf("%s %s, without a test", ways$untested, if (length(others)) "by its numbers alone" else "as a ratio alone")), collapse = "; "), ".")))
     else if (nrow(cmp) && !ratio_only) checks <- rbind(checks, check("compare", "ok", sprintf(
       "%s: the %s compared %s.", if (all(cmp$paired)) sprintf("%d experiments, each with every series", n_each) else "Separate experiments for each series",
-      if (dose) "IC50s" else "values",
-      if (all(cmp$paired)) "inside each experiment (a paired test on their logarithms), so a more sensitive day counts once" else
-        "as separate experiments (Welch's test on their logarithms)")))
+      if (length(others)) all_ones else if (dose) "IC50s" else "values",
+      if (all(cmp$paired)) sprintf("inside each experiment (%s), so a more sensitive day counts once", test_on("a paired test")) else
+        sprintf("as separate experiments (%s)", test_on("Welch's test")))))
     if (dose) checks <- rbind(checks, check("halfway", "ok",
       "Each IC50 is where the curve is halfway between its own top and bottom, not where the response is 50."))
     if (model %in% c("decay", "rise") && identical(xy$fix_top, 100)) checks <- rbind(checks, check("start", "ok",
@@ -2344,14 +2406,8 @@ sandhill_xy <- local({
     # The sentence.
     pv <- function(nm, w) params[params$series == nm & params$parameter == w, , drop = FALSE]
     xu <- per_unit(x_unit)
-    sentence <- if (nrow(cmp) && dose) {
-      c1 <- cmp[1L, ]
-      a <- pv(c1$against, "ic50"); b <- pv(c1$series, "ic50")
-      paste0(sprintf("%s needs %s times %s's %s for half its effect%s: IC50 %s%s against %s%s.",
-        c1$series, sig2(c1$ratio), c1$against, lower_first(x_name),
-        if (!is.finite(c1$p)) "" else sprintf(" (95%% interval %s to %s, %d experiments, %s)", sig2(c1$low), sig2(c1$high), c1$n,
-                                              if (several) paste(pword(c1$p_adjusted), "after Holm’s") else pword(c1$p)),
-        sig2(b$estimate), xu, sig2(a$estimate), xu),
+    sentence <- if (nrow(cmp)) {
+      paste0(comparison_sentences(cmp, model, dose, x_name, y_unit, function(nm) paste0(sig2(pv(nm, numbers[1L])$estimate), xu)),
         if (length(guess_said)) sprintf(" %s: see the %s.", paste(unique(guess_said), collapse = "; "),
                                         if (length(guess_said) == 1L) "warning" else "warnings") else "")
     } else if (dose) {
@@ -2398,8 +2454,11 @@ sandhill_xy <- local({
               rise = "A one-phase rise to a plateau (start, plateau and half-life)", line = "A straight line")[[model]]
     logged <- c(dose4 = "the IC50", dose3 = "the IC50", dose5 = "the IC50", decay = "the half-life", rise = "the half-life",
                 saturating = "the half-maximal X")[model]
-    compared <- if (dose) c("IC50s", "IC50") else if (model %in% c("decay", "rise")) c("Half-lives", "half-life") else
-      c("Half-maximal X values", "half-maximal X")
+    compared <- paste0(toupper(substr(all_ones, 1L, 1L)), substr(all_ones, 2L, nchar(all_ones)))
+    # "paired t-test on log10 IC50"; with others, only the IC50s are on it.
+    on_log10 <- function(test) if (length(others)) sprintf("%ss, the %s on log10", test, main_ones) else
+      sprintf("%s on log10 %s", test, number_word(numbers[1L], model))
+    as_what <- if (length(others)) sprintf("the %s as ratios and the %s as differences", main_ones, if (length(others) > 1L) "others" else others) else "as ratios"
     xs <- sort(unique(u$x))
     at <- if (model %in% c("dose4", "dose3", "dose5", "line_log")) sprintf("%d doses of %s, %s to %s%s,", length(xs), lower_first(x_name),
                                                                          num(xs[1L]), num(xs[length(xs)]), per_unit(x_unit))
@@ -2407,7 +2466,7 @@ sandhill_xy <- local({
       else sprintf("%d values of %s, %s to %s%s,", length(xs), lower_first(x_name), num(xs[1L]), num(xs[length(xs)]), per_unit(x_unit))
     out$methods <- paste0(y_name, " was measured at ", at, " in ",
       if (identical(xy$repeat_is, "wells")) "wells of one experiment, averaged at each value" else plural(experiments, "independent experiment", "independent experiments"),
-      if (length(per) > 1L) sprintf(", for each of %s", paste(names(per), collapse = " and ")) else "", ". ",
+      if (length(per) > 1L) sprintf(", for each of %s", join_and(names(per))) else "", ". ",
       said, " was fitted by least squares (R's nls)",
       if (identical(xy$combine %||% "each", "each") && !identical(xy$repeat_is, "wells") && n_each > 1L)
         paste0(" to each experiment, and each number put together across the experiments as a mean with its 95% interval",
@@ -2415,11 +2474,13 @@ sandhill_xy <- local({
       else paste0(if (experiments > n_each) " to every experiment's values at once", " with 95% intervals from the fit"), ".",
       if (!is.null(xy$fix_bottom)) sprintf(" The bottom was fixed at %s.", num(xy$fix_bottom)) else "",
       if (!is.null(xy$fix_top)) sprintf(" The %s was fixed at %s.", if (model == "decay") "start" else "top", num(xy$fix_top)) else "",
-      if (ratio_only) sprintf(" %s were compared as ratios, without a test.", compared[1L]) else if (nrow(cmp)) sprintf(" %s were compared %s, as ratios with 95%% intervals%s.", compared[1L],
-        paste(sprintf(c(inside = "inside each experiment (paired t-test on log10 %s)%s", separate = "between separate experiments (Welch's t-test on log10 %s)%s",
-                        untested = "without a test (one %s)%s")[names(ways)], compared[2L], if (length(ways) > 1L) paste(" for", unlist(ways)) else ""),
-              collapse = ", "),
-        if (several) ", with Holm's adjustment" else "") else "",
+      if (ratio_only) sprintf(" %s were compared%s %s, without a test.", compared, if (length(others)) "," else "", as_what) else if (nrow(cmp))
+        sprintf(" %s were compared %s, %s%s with 95%% intervals%s.", compared,
+          paste0(c(inside = sprintf("inside each experiment (%s)", on_log10("paired t-test")),
+                   separate = sprintf("between separate experiments (%s)", on_log10("Welch's t-test")),
+                   untested = sprintf("without a test (one %s)", if (length(others)) "curve" else number_word(numbers[1L], model)))[names(ways)],
+                 if (length(ways) > 1L) paste(" for", unlist(ways)) else "", collapse = ", "),
+          as_what, if (length(others)) "," else "", if (several) ", with Holm's adjustment" else "") else "",
       " ", left_words, paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
     if (!is.null(s$output)) {
       dir.create(s$output, recursive = TRUE, showWarnings = FALSE)

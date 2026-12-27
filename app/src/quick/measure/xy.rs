@@ -746,13 +746,8 @@ pub fn repeat_label(answer: XyRepeat, kind: XyKind, series: &[String], thing: &s
         (XyRepeat::Wells, XyKind::Standard) => "A well of one plate".into(),
         (XyRepeat::Separate, XyKind::Standard) => "A separate plate or run".into(),
         (XyRepeat::Experiment, _) if series.len() > 1 => format!(
-            "One experiment, with {} {} in it",
-            if series.len() == 2 { "both" } else { "every" },
-            if thing.is_empty() {
-                "series".to_string()
-            } else {
-                super::words::lower_plural(thing)
-            }
+            "One experiment, with {} in it",
+            super::words::every_series(series.len(), thing)
         ),
         (XyRepeat::Experiment, _) => "One experiment".into(),
         (XyRepeat::Separate, _) => "A separate experiment each time".into(),

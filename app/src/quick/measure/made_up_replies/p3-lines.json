@@ -1,6 +1,6 @@
 {
   "three": {
-    "sentence": "DU145 needs 13 times PC-3's docetaxel for half its effect (95% interval 6.4 to 25, 3 experiments, p = 0.008 after Holm’s): IC50 36 nM against 2.9 nM. DU145 is still falling at 300 nM, so its bottom and its IC50 are a guess: see the warning.",
+    "sentence": "DU145 needs 13 times PC-3's docetaxel for half its effect (95% interval 6.4 to 25, 3 experiments, p = 0.008 after Holm’s): IC50 36 nM against 2.9 nM. 22Rv1 needs 1.5 times PC-3's (95% interval 0.77 to 3.0, 3 experiments, p = 0.12 after Holm’s): IC50 4.4 nM. DU145 is still falling at 300 nM, so its bottom and its IC50 are a guess: see the warning.",
     "facts": {
       "can_test": true,
       "why": "",
@@ -41,11 +41,11 @@
         "guesses": ["DU145"],
         "n": 3
       },
-      "methods": "Viability was measured at 8 doses of docetaxel, 0.1 to 300 nM, in 3 independent experiments, for each of PC-3 and DU145 and 22Rv1. A four-parameter logistic curve (top, bottom, IC50 and slope) was fitted by least squares (R's nls) to each experiment, and each number put together across the experiments as a mean with its 95% interval (the IC50 on the log scale). IC50s were compared inside each experiment (paired t-test on log10 IC50), as ratios with 95% intervals, with Holm's adjustment. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
+      "methods": "Viability was measured at 8 doses of docetaxel, 0.1 to 300 nM, in 3 independent experiments, for each of PC-3, DU145 and 22Rv1. A four-parameter logistic curve (top, bottom, IC50 and slope) was fitted by least squares (R's nls) to each experiment, and each number put together across the experiments as a mean with its 95% interval (the IC50 on the log scale). IC50s were compared inside each experiment (paired t-test on log10 IC50), as ratios with 95% intervals, with Holm's adjustment. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
     }
   },
   "every": {
-    "sentence": "DU145 needs 13 times PC-3's docetaxel for half its effect (95% interval 6.4 to 25, 3 experiments, p = 0.02 after Holm’s): IC50 36 nM against 2.9 nM. DU145 is still falling at 300 nM, so its bottom and its IC50 are a guess: see the warning.",
+    "sentence": "DU145 needs 13 times PC-3's docetaxel for half its effect (95% interval 6.4 to 25, 3 experiments, p = 0.02 after Holm’s): IC50 36 nM against 2.9 nM. Of DU145's top, bottom and slope, none differs from PC-3's after Holm’s. DU145 is still falling at 300 nM, so its bottom and its IC50 are a guess: see the warning.",
     "facts": {
       "can_test": true,
       "why": "",
@@ -54,7 +54,7 @@
         {"kind": "end", "level": "warn", "text": "DU145 is still falling at 300 nM, your highest dose: its bottom is a guess (−5.8 to 32%), and so is its IC50. Fix its bottom at 0 in Change… if every cell dies at enough drug, or add higher doses."},
         {"kind": "ends", "level": "ok", "text": "PC-3's curve is flat at both ends inside your doses, so its top and bottom are measured, not guessed."},
         {"kind": "unit", "level": "ok", "text": "3 experiments, each fitted on its own: each IC50 comes from its 3 curves (on the log scale), so n is 3."},
-        {"kind": "compare", "level": "ok", "text": "3 experiments, each with every series: the IC50s compared inside each experiment (a paired test on their logarithms), so a more sensitive day counts once."},
+        {"kind": "compare", "level": "ok", "text": "3 experiments, each with every series: the IC50s, tops, bottoms and slopes compared inside each experiment (a paired test, the IC50s on their logarithms), so a more sensitive day counts once."},
         {"kind": "halfway", "level": "ok", "text": "Each IC50 is where the curve is halfway between its own top and bottom, not where the response is 50."}
       ],
       "xy": {
@@ -83,7 +83,7 @@
         "guesses": ["DU145"],
         "n": 3
       },
-      "methods": "Viability was measured at 8 doses of docetaxel, 0.1 to 300 nM, in 3 independent experiments, for each of PC-3 and DU145. A four-parameter logistic curve (top, bottom, IC50 and slope) was fitted by least squares (R's nls) to each experiment, and each number put together across the experiments as a mean with its 95% interval (the IC50 on the log scale). IC50s were compared inside each experiment (paired t-test on log10 IC50), as ratios with 95% intervals, with Holm's adjustment. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
+      "methods": "Viability was measured at 8 doses of docetaxel, 0.1 to 300 nM, in 3 independent experiments, for each of PC-3 and DU145. A four-parameter logistic curve (top, bottom, IC50 and slope) was fitted by least squares (R's nls) to each experiment, and each number put together across the experiments as a mean with its 95% interval (the IC50 on the log scale). IC50s, tops, bottoms and slopes were compared inside each experiment (paired t-tests, the IC50s on log10), the IC50s as ratios and the others as differences, with 95% intervals, with Holm's adjustment. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
     }
   }
 }

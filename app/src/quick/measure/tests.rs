@@ -2727,6 +2727,85 @@ fn curves_are_said_to_be_compared_as_they_were() {
     }
 }
 
+/// Two cell lines are "both cell lines", three "every cell line", in the
+/// question what each repeat is, its answers and What we know's.
+#[test]
+fn three_curves_are_every_cell_line_not_every_cell_lines() {
+    use super::made_up as m;
+    use sandhill_proto::{XyKind, XyRepeat};
+    let four = m::three_lines().replace("Cell line", "");
+    for (text, all, name) in [
+        (m::DOCETAXEL.to_string(), "both cell lines", "Cell line"),
+        (m::three_lines(), "every cell line", "Cell line"),
+        (four, "every series", ""),
+    ] {
+        let (grid, f) = pasted(&text);
+        let x = f.xy.clone().unwrap();
+        assert_eq!(x.series_name, name);
+        let shown = texts(Drawn::new(data(f.clone()), grid.clone()));
+        has(&shown, &format!("One experiment, with {all} in it"));
+        has(
+            &shown,
+            &format!(
+                "Sandhill guesses the first because the repeats are named Exp 1 to Exp 3 under {all}."
+            ),
+        );
+        let series = super::xy::counts(&grid, &f).unwrap().series;
+        assert_eq!(
+            super::xy::repeat_label(XyRepeat::Experiment, XyKind::Curve, &series, &x.series_name),
+            format!("One experiment, with {all} in it")
+        );
+    }
+}
+
+/// The first sentence, the notes and the Methods name every curve and every
+/// number that R compared, not the first pair's IC50 alone.
+#[test]
+fn every_curve_and_every_number_compared_is_named() {
+    use super::made_up as m;
+    let three = m::three_lines();
+    let guess = "DU145 is still falling at 300 nM, so its bottom and its IC50 are a guess: see the warning.";
+    let every = "3 experiments, each with every series: the";
+    let once = "so a more sensitive day counts once.";
+    for (table, reply, first, note, methods) in [
+        (
+            &*three,
+            "three",
+            "DU145 needs 13 times PC-3’s docetaxel for half its effect (95% interval 6.4 to 25, 3 experiments, p = 0.008 after Holm’s): IC50 36 nM against 2.9 nM. 22Rv1 needs 1.5 times PC-3’s (95% interval 0.77 to 3.0, 3 experiments, p = 0.12 after Holm’s): IC50 4.4 nM.",
+            "IC50s compared inside each experiment (a paired test on their logarithms),",
+            [
+                "for each of PC-3, DU145 and 22Rv1. ",
+                "IC50s were compared inside each experiment (paired t-test on log10 IC50), as ratios with 95% intervals, with Holm’s adjustment. ",
+            ],
+        ),
+        (
+            m::DOCETAXEL,
+            "every",
+            "DU145 needs 13 times PC-3’s docetaxel for half its effect (95% interval 6.4 to 25, 3 experiments, p = 0.02 after Holm’s): IC50 36 nM against 2.9 nM. Of DU145’s top, bottom and slope, none differs from PC-3’s after Holm’s.",
+            "IC50s, tops, bottoms and slopes compared inside each experiment (a paired test, the IC50s on their logarithms),",
+            [
+                "for each of PC-3 and DU145. ",
+                "IC50s, tops, bottoms and slopes were compared inside each experiment (paired t-tests, the IC50s on log10), the IC50s as ratios and the others as differences, with 95% intervals, with Holm’s adjustment. ",
+            ],
+        ),
+    ] {
+        let s = xy_answered(
+            table,
+            m::curves_reply(reply),
+            ("Viability", "% of untreated"),
+        );
+        let shown = texts(s.clone());
+        has(&shown, &format!("{first} {guess}"));
+        has(&shown, &format!("{every} {note} {once}"));
+        let mut s = s;
+        s.panel = Panel::Methods;
+        let shown = texts(s);
+        for want in methods {
+            assert!(shown.iter().any(|t| t.contains(want)), "{want}: {shown:?}");
+        }
+    }
+}
+
 /// Several comparisons of curves: each named in its row, its p as tested
 /// and after Holm's adjustment, as the methods say. One has nothing to
 /// adjust, and neither has one beside a curve that could not be tested.

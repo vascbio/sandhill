@@ -233,7 +233,7 @@ fn question_box(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
         out
     };
     let series = shape.series.len();
-    let both = if series == 2 { "both" } else { "every" };
+    let all = words::every_series(series, &x.series_name);
     let thing = if x.series_name.is_empty() {
         "series".to_string()
     } else {
@@ -257,7 +257,7 @@ fn question_box(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
             (
                 XyRepeat::Experiment,
                 if series > 1 {
-                    format!("One experiment, with {both} {thing} in it")
+                    format!("One experiment, with {all} in it")
                 } else {
                     "One experiment".to_string()
                 },
@@ -317,7 +317,7 @@ fn question_box(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
                 "Sandhill guesses the first because the repeats are named {}{}.",
                 words::span(&reps),
                 if series > 1 {
-                    format!(" under {both} {thing}")
+                    format!(" under {all}")
                 } else {
                     String::new()
                 }
