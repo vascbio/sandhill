@@ -1213,12 +1213,44 @@ fn compare_groups_shows_the_table_and_its_warning() {
     assert!(has("100% for every target") && has("From my standards") && has("Typed in"));
     assert!(has("No dilution series was on these plates."));
     // The engine's column names and Explore This Table (`p2-qpcr-compare`).
-    assert!(has("p (Dunnett’s)") && has("p, 1 target (Holm’s)"));
+    assert!(has("p (Dunnett’s)") && has("p, 2 comparisons (Holm’s)"));
     assert!(has("Explore This Table"));
     assert!(has(
         "1 target compared across 3 groups. 1 warning: the efficiency is assumed."
     ));
     assert!(has("Change…"));
+}
+
+/// Holm's stands over the last column only where it adjusted something: more
+/// than one p-value, and what it counted (Juanjose, 2026-12-27).
+#[test]
+fn holms_is_named_only_where_it_was_used() {
+    let row = |target: &str, p: Option<f64>, adjusted: Option<f64>| serde_json::json!({"target": target, "test": "Welch's t-test", "p": p, "p_adjusted": adjusted});
+    let (a, b) = (Some(0.01), Some(0.02));
+    for (rows, want) in [
+        (vec![row("KLK3", a, a)], "p, 1 target"),
+        (
+            vec![row("KLK3", a, b), row("KLK3", a, b)],
+            "p, 2 comparisons (Holm’s)",
+        ),
+        (
+            vec![row("KLK3", a, b), row("TMPRSS2", a, b)],
+            "p, 2 targets (Holm’s)",
+        ),
+        // One of the two has no test; or no adjustment was asked for.
+        (
+            vec![row("KLK3", a, a), row("TMPRSS2", None, None)],
+            "p, 2 targets",
+        ),
+        (
+            vec![row("KLK3", a, None), row("TMPRSS2", a, None)],
+            "p, 2 targets",
+        ),
+    ] {
+        let facts = serde_json::json!({ "rows": rows });
+        let heads = super::answer_pages::p_heads(Some(&facts), ("target", "targets"));
+        assert_eq!(heads, ("p".to_string(), want.to_string()));
+    }
 }
 
 /// Every column of Compare groups' table can be scrolled to, and every
@@ -1247,7 +1279,7 @@ fn compare_groups_table_shows_every_column_and_every_name_whole() {
         });
     }
     type Edit = fn(&mut GuidedAnalysis);
-    let headings = "Target | Comparison | Doublings | Fold change | 95% interval | p (Dunnett’s) | p, 1 target (Holm’s)";
+    let headings = "Target | Comparison | Doublings | Fold change | 95% interval | p (Dunnett’s) | p, 2 comparisons (Holm’s)";
     let drawn: Edit = |a| compared(a, "KLK3", "R1881 against Vehicle", "Enza against Vehicle");
     let long: Edit = |a| {
         compared(

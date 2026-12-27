@@ -3305,6 +3305,139 @@ fn change_offers_the_curves_that_fit_and_says_why_others_do_not() {
     }
 }
 
+/// Change… of X and Y offers and says only what R does with the choice: a
+/// straight line has no IC50s to compare, and one curve through every value
+/// is no longer a fit for each experiment (Juanjose, 2026-12-27).
+#[test]
+fn change_of_x_and_y_says_what_the_choice_does() {
+    use super::made_up as m;
+    use sandhill_proto::CurveModel;
+    let dose = || {
+        xy_answered(
+            m::DOCETAXEL,
+            m::docetaxel_reply(),
+            ("Viability", "% of untreated"),
+        )
+    };
+    let one_dose = || {
+        xy_answered(
+            m::ENZA_DOSE,
+            m::enza_dose_reply(),
+            ("Viability", "% of untreated"),
+        )
+    };
+    let time = || {
+        xy_answered(
+            m::MYC_ACTD,
+            m::myc_actd_reply(),
+            ("MYC mRNA", "% of time 0"),
+        )
+    };
+    let each = "• Each repeat is one experiment, so a curve is fitted to each and the IC50s are put together on the log scale.";
+    let one = "• One curve goes through every value of every experiment at once: its IC50 and the interval come from that one fit.";
+    let compared =
+        "• Every series in each experiment, so their IC50s are compared inside each experiment.";
+    let untested = "• One curve for each series, so their IC50s are compared without a test.";
+    let each_time =
+        "• Each experiment fitted on its own; the half-life put together on the log scale.";
+    let one_time = "• One curve goes through every value of every experiment at once: the half-life and its interval come from that one fit.";
+    type Table<'a> = (
+        Drawn,
+        Option<CurveModel>,
+        &'a str,
+        &'a [&'a str],
+        &'a [&'a str],
+    );
+    let wells = || {
+        let mut s = one_dose();
+        s.d.facts.xy.as_mut().unwrap().repeat_is =
+            Some(Known::told(sandhill_proto::XyRepeat::Wells));
+        s
+    };
+    let rows: [Table; 8] = [
+        // R averages the wells of one experiment whichever is picked.
+        (
+            wells(),
+            None,
+            "one",
+            &[
+                "• Each repeat is a well of one experiment, so the wells are averaged at each dose and one curve is fitted.",
+                "• One series: its IC50 with its interval from the fit.",
+            ],
+            &[one, each],
+        ),
+        (
+            dose(),
+            None,
+            "each",
+            &["The IC50s", each, compared],
+            &[one, untested],
+        ),
+        (
+            dose(),
+            None,
+            "one",
+            &["The IC50s", one, untested],
+            &[each, compared],
+        ),
+        (
+            dose(),
+            Some(CurveModel::LineLog),
+            "each",
+            &[each],
+            &["The IC50s", "Every number", "Nothing"],
+        ),
+        (
+            one_dose(),
+            None,
+            "one",
+            &[
+                one,
+                "• One series: its IC50 with its interval from the fit.",
+            ],
+            &[
+                each,
+                "• One series: its IC50 with its interval from the experiments.",
+            ],
+        ),
+        (one_dose(), None, "each", &[each], &[one]),
+        (time(), None, "each", &[each_time], &[one_time]),
+        (time(), None, "one", &[one_time], &[each_time]),
+    ];
+    for (at, (mut s, curve, combine, shown, not)) in rows.into_iter().enumerate() {
+        let spec = s.outcome.as_ref().unwrap().spec.clone();
+        s.panel = Panel::Choose(ChooseDraft {
+            compare: spec.compare,
+            compare_as: spec.compare_as,
+            test: spec.test,
+            pairs: Vec::new(),
+            correction: None,
+            inside: None,
+            xy: Some(super::XyDraft {
+                curve,
+                combine: combine.into(),
+                compare: "ic50".into(),
+                ..Default::default()
+            }),
+            survival: None,
+            counts: None,
+        });
+        let texts = texts(s);
+        for want in shown {
+            assert!(
+                texts.iter().any(|t| t == want),
+                "{at}: lacks {want:?} in {texts:#?}"
+            );
+        }
+        for unwanted in not {
+            assert!(
+                !texts.iter().any(|t| t == unwanted),
+                "{at}: has {unwanted:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn options_on_a_curve_offer_only_what_its_figure_takes() {
     use super::made_up as m;

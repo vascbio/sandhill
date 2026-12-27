@@ -429,7 +429,8 @@ pub fn p_or_dash(p: Option<f64>) -> String {
 }
 
 /// The p columns' heads from the tests that ran: "p (Dunnett’s)" and
-/// "p, 3 targets (Holm’s)".
+/// "p, 3 targets (Holm’s)"; one target's comparisons are what Holm's
+/// counted, and it is named only where it adjusted something.
 pub fn p_heads(facts: Option<&Value>, what: (&str, &str)) -> (String, String) {
     let rows = facts
         .and_then(|f| f["rows"].as_array())
@@ -449,8 +450,20 @@ pub fn p_heads(facts: Option<&Value>, what: (&str, &str)) -> (String, String) {
         .filter_map(|r| r["target"].as_str())
         .collect::<std::collections::BTreeSet<_>>()
         .len();
-    let what = if n == 1 { what.0 } else { what.1 };
-    (within.to_string(), format!("p, {n} {what} (Holm’s)"))
+    let shown = |key: &str| {
+        rows.iter()
+            .filter(|r| r[key].as_f64().is_some_and(f64::is_finite))
+            .count()
+    };
+    let tested = shown("p");
+    let holms = tested > 1 && shown("p_adjusted") > 0;
+    let across = match (n, holms) {
+        (1, true) => format!("p, {tested} comparisons (Holm’s)"),
+        (1, false) => format!("p, 1 {}", what.0),
+        (_, true) => format!("p, {n} {} (Holm’s)", what.1),
+        (_, false) => format!("p, {n} {}", what.1),
+    };
+    (within.to_string(), across)
 }
 
 pub fn fold_rows(facts: &Value) -> Vec<FoldRow> {

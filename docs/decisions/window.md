@@ -2620,3 +2620,9 @@ test chosen from the design, a figure with its marks).
   it"). They stand in one track while they fit, else in as few under one
   another as hold them, under the word Compare where the longest has no
   room beside it; a way wider than the page has its words on lines.
+- Change… of X and Y offers and says only what R does (Juanjose,
+  2026-12-27, "Do it"): a straight line has no "Compare: The IC50s", as R
+  compares nothing of it; with "One curve through every value" the reasons
+  say one fit, and no test between the curves. RT-qPCR's table names
+  Holm's only where it adjusted more than one p-value, and what it
+  counted: "p, 2 comparisons (Holm’s)", "p, 3 targets (Holm’s)".

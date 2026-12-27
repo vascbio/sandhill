@@ -1507,7 +1507,10 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
                                 .child(pill("Fixed at 100", dr.top == "100", move || set(ui, |d| d.top = "100".into()))),
                         ),
                 );
-            if series > 1 {
+            // A straight line has no IC50 or half-life, and R compares nothing
+            // of it.
+            let straight = matches!(curve, Some(CurveModel::Line | CurveModel::LineLog));
+            if series > 1 && !straight {
                 col = col.child(
                     row().child(label("Compare")).child(
                         track()
@@ -1550,6 +1553,9 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
             "all" => "all their numbers",
             _ => "their IC50s",
         };
+        // Wells are averaged whichever is picked, as R does.
+        let wells = repeat == Some(XyRepeat::Wells);
+        let one = dr.combine == "one" && !wells;
         let reasons: Vec<String> = match (kind, xi) {
             (XyKind::Line, _) => vec![
                 "Two measures of the same rows: a straight line says how much one changes with the other.".into(),
@@ -1567,13 +1573,16 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
             (_, XIs::Dose) => vec![
                 "X is a dose in tenfold steps, and Y falls from near its top towards a floor: a top, a bottom, the IC50 between them and how steeply it falls.".into(),
                 match repeat {
+                    _ if one => "One curve goes through every value of every experiment at once: its IC50 and the interval come from that one fit.".into(),
                     Some(XyRepeat::Wells) => "Each repeat is a well of one experiment, so the wells are averaged at each dose and one curve is fitted.".into(),
                     Some(XyRepeat::Separate) => "Each repeat is a separate experiment, so a curve is fitted to each and the IC50s are put together on the log scale.".into(),
                     _ => "Each repeat is one experiment, so a curve is fitted to each and the IC50s are put together on the log scale.".into(),
                 },
                 match (series > 1, repeat) {
+                    (false, _) if one || wells => "One series: its IC50 with its interval from the fit.".into(),
                     (false, _) => "One series: its IC50 with its interval from the experiments.".into(),
                     (true, _) if dr.compare == "none" => "Nothing is compared: each series gives its own IC50 with its interval.".into(),
+                    (true, _) if one => format!("One curve for each series, so {theirs} are compared without a test."),
                     (true, Some(XyRepeat::Experiment)) => format!("Every series in each experiment, so {theirs} are compared inside each experiment."),
                     (true, Some(XyRepeat::Wells)) => format!("One curve for each series, from one experiment, so {theirs} are compared without a test."),
                     (true, _) => format!("The series' experiments are separate, so {theirs} are compared as separate experiments."),
@@ -1581,7 +1590,9 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
             ],
             (_, XIs::Time) => vec![
                 "X is a time, so the curve is a decay or a rise, not dose and response.".into(),
-                if repeat == Some(XyRepeat::Wells) {
+                if one {
+                    "One curve goes through every value of every experiment at once: the half-life and its interval come from that one fit.".into()
+                } else if repeat == Some(XyRepeat::Wells) {
                     "Each repeat is a well of one experiment: averaged at each time, one curve.".into()
                 } else {
                     "Each experiment fitted on its own; the half-life put together on the log scale.".into()
