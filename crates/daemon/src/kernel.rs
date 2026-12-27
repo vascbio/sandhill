@@ -512,7 +512,8 @@ pub async fn heartbeat(info: &ConnectionInfo, timeout: std::time::Duration) -> b
     matches!(tokio::time::timeout(timeout, attempt).await, Ok(Ok(())))
 }
 
-/// True if a process with this pid exists (and is not a zombie we own).
+/// True if a process with this pid exists, also one that has ended and is
+/// not cleared away yet: [`crate::lifecycle::ProcessIdentity::alive`] knows.
 pub fn pid_alive(pid: u32) -> bool {
     // SAFETY: kill with signal 0 only checks for existence and permissions.
     let rc = unsafe { libc::kill(pid as libc::pid_t, 0) };

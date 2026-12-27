@@ -18,7 +18,8 @@ use sandhill_daemon::journal::Journal;
 use sandhill_daemon::kernel;
 use sandhill_daemon::session::{SessionHandle, Start};
 use sandhill_proto::{
-    EVENT_RUN_FINISHED, EVENT_SESSION_ENDED, Event, RunFinished, SessionStatus, skips,
+    EVENT_RUN_FINISHED, EVENT_RUN_STARTED, EVENT_SESSION_ENDED, Event, RunFinished, SessionStatus,
+    skips,
 };
 use serde_json::json;
 use tokio::net::{TcpListener, TcpStream};
@@ -56,21 +57,24 @@ impl Kernel {
         mine.and_then(|record| record.pid).unwrap()
     }
 
-    fn signal(&self, signal: &str) {
-        let sent = std::process::Command::new("/bin/kill")
-            .args([signal, &self.pid().to_string()])
-            .status();
-        assert!(sent.unwrap().success());
+    fn signal(&self, name: &str) {
+        signal(self.pid(), name);
+    }
+
+    /// What `ps` says of its process: nothing once it is gone.
+    fn ps(&self, what: &str) -> String {
+        let said = std::process::Command::new("/bin/ps")
+            .args(["-o", what, "-p", &self.pid().to_string()])
+            .output();
+        let said = String::from_utf8(said.unwrap().stdout).unwrap();
+        said.trim().to_string()
     }
 
     /// Whether its process still is one, not only what the daemon hasn't
     /// taken note of yet.
     fn is_there(&self) -> bool {
-        let state = std::process::Command::new("/bin/ps")
-            .args(["-o", "stat=", "-p", &self.pid().to_string()])
-            .output();
-        let state = String::from_utf8(state.unwrap().stdout).unwrap();
-        !state.trim().is_empty() && !state.contains('Z')
+        let state = self.ps("stat=");
+        !state.is_empty() && !state.contains('Z')
     }
 
     async fn execute(&self, code: &str) -> (String, Receiver<Event>) {
@@ -100,6 +104,13 @@ impl Drop for Kernel {
             self.session.detach();
         }
     }
+}
+
+fn signal(pid: u32, signal: &str) {
+    let sent = std::process::Command::new("/bin/kill")
+        .args([signal, &pid.to_string()])
+        .status();
+    assert!(sent.unwrap().success());
 }
 
 /// How `run` ended, long before its code would have.
@@ -453,30 +464,73 @@ async fn python_goes_on_after_a_restart_in_the_middle_of_a_run() {
 /// run pressed before it has looked was given to nobody: it is refused, so
 /// that it can be run again, nothing of it is written down, and the session
 /// is over.
+///
+/// On Linux a process has ended before the daemon, which waits for it, is
+/// told: only once its last thread is gone and its memory is free, which
+/// takes seconds where that is a lot, and Ark's own parent has ended too.
+/// Here that parent is held, or the first thread ends and the others stay.
 #[tokio::test]
 async fn a_run_isnt_given_to_a_kernel_that_has_just_ended() {
-    for name in [kernels("r").await, kernels("python").await].concat() {
-        eprintln!("testing {name}");
-        let kernel = Kernel::start(&name).await;
-        kernel.works("1 + 1").await;
-        let id = &kernel.session.id;
-        let runs = || kernel.journal.console_runs(id, 100).unwrap().len();
-        let before = runs();
-        let mut events = kernel.session.subscribe();
-        kernel.signal("-KILL");
-        while kernel.is_there() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+    let python = kernels("python").await;
+    for name in [kernels("r").await, python.clone()].concat() {
+        for lingers in [false, true] {
+            if lingers && !cfg!(target_os = "linux") {
+                continue;
+            }
+            eprintln!("testing {name}, lingers: {lingers}");
+            let kernel = Kernel::start(&name).await;
+            kernel.works("1 + 1").await;
+            let id = &kernel.session.id;
+            let runs = || kernel.journal.console_runs(id, 100).unwrap().len();
+            // Ark's parent, which only waits for it.
+            let parent =
+                (kernel.ps("ppid=").parse::<u32>().ok()).filter(|p| *p != std::process::id());
+            if let Some(parent) = parent.filter(|_| lingers) {
+                signal(parent, "-STOP");
+                kernel.signal("-KILL");
+            } else if !lingers {
+                kernel.signal("-KILL");
+            } else if python.contains(&name) {
+                let code = "import ctypes; ctypes.CDLL(None).pthread_exit(None)";
+                kernel.execute(code).await;
+            } else {
+                kernel.execute(".C('pthread_exit', 0L)").await;
+            }
+            let ends = async {
+                while kernel.is_there() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            tokio::time::timeout(SOON, ends).await.unwrap();
+            let before = runs();
+            let mut events = kernel.session.subscribe();
 
-        let run = kernel
-            .session
-            .execute("1 + 2".into(), None, false, None, None);
-        let refused = run.await.map(|run| run.run).unwrap_err().to_string();
-        assert!(sandhill_proto::is_not_run(&refused), "{name}: {refused}");
-        assert_eq!(runs(), before, "{name}: the run is written down");
-        assert!(!kernel.session.is_running(), "{name}");
-        let event = tokio::time::timeout(SOON, events.recv()).await;
-        assert_eq!(event.unwrap().unwrap().msg_type, EVENT_SESSION_ENDED);
+            let run = kernel
+                .session
+                .execute("1 + 2".into(), None, false, None, None);
+            let run = run.await.map(|run| run.run);
+            if lingers {
+                match parent {
+                    Some(parent) => signal(parent, "-CONT"),
+                    None => kernel.signal("-KILL"),
+                }
+            }
+            let how = format!("{name}, lingers: {lingers}");
+            let refused = run.expect_err(&how).to_string();
+            assert!(sandhill_proto::is_not_run(&refused), "{how}: {refused}");
+            assert_eq!(runs(), before, "{how}: the run is written down");
+            assert!(!kernel.session.is_running(), "{how}");
+            let over = async {
+                loop {
+                    let event = events.recv().await.unwrap();
+                    assert_ne!(event.msg_type, EVENT_RUN_STARTED, "{how}");
+                    if event.msg_type == EVENT_SESSION_ENDED {
+                        break;
+                    }
+                }
+            };
+            tokio::time::timeout(SOON, over).await.expect(&how);
+        }
     }
 }
 

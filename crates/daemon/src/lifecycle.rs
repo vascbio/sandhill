@@ -78,6 +78,23 @@ impl ProcessIdentity {
         process(self.pid).is_some_and(|p| p.identity == *self && !p.zombie)
     }
 
+    /// Whether it has surely ended. `alive` is false also when the system
+    /// can't say, as with too many files open; then this is false too.
+    pub(crate) fn ended(&self) -> bool {
+        self.ended_by(process(self.pid).as_ref(), || {
+            crate::kernel::pid_alive(self.pid)
+        })
+    }
+
+    /// `seen`: what the system says of the process that has its number now.
+    /// `taken`: whether any has it.
+    fn ended_by(&self, seen: Option<&Process>, taken: impl FnOnce() -> bool) -> bool {
+        match seen {
+            Some(seen) => seen.identity != *self || seen.zombie,
+            None => !taken(),
+        }
+    }
+
     /// The executable of this recorded process, not of a reused PID.
     pub(crate) fn program(&self) -> Option<PathBuf> {
         if !self.alive() {
@@ -936,6 +953,46 @@ pub async fn wait_for_removal(home: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A session ends only when its kernel surely has: not because the
+    /// system couldn't be asked about a kernel that is there.
+    #[test]
+    fn a_process_has_ended_only_when_something_says_so() {
+        let kernel = ProcessIdentity {
+            pid: 100,
+            uid: 501,
+            birth: "boot:7".into(),
+        };
+        let seen = |birth: &str, zombie| Process {
+            identity: ProcessIdentity {
+                birth: birth.into(),
+                ..kernel.clone()
+            },
+            parent: 1,
+            group: 100,
+            session: Some(100),
+            zombie,
+        };
+        for (what, seen, taken, ended) in [
+            ("it runs", Some(seen("boot:7", false)), true, false),
+            (
+                "not cleared away yet",
+                Some(seen("boot:7", true)),
+                true,
+                true,
+            ),
+            (
+                "another has its number",
+                Some(seen("boot:9", false)),
+                true,
+                true,
+            ),
+            ("nothing has its number", None, false, true),
+            ("the system can't say", None, true, false),
+        ] {
+            assert_eq!(kernel.ended_by(seen.as_ref(), || taken), ended, "{what}");
+        }
+    }
 
     /// An adopted kernel is interrupted by identity: a process now holding
     /// its PID is left alone (Juanjose, 2026-11-18).

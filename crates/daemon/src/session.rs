@@ -337,6 +337,7 @@ impl SessionHandle {
         record.language_version = version;
         let begin = Begin {
             child: Some(child),
+            kernel: crate::lifecycle::recorded_kernel(&record.connection_file),
             prelude,
             ark,
             checker: Some(crate::checker::Source::Started(crate::checker::Kernel {
@@ -831,8 +832,9 @@ struct Begin {
     ark: bool,
     /// The question a run was waiting on when the daemon restarted.
     asking: Option<Asking>,
-    /// The kernel process, by birth as well as PID, when this daemon
-    /// adopted it after a restart rather than starting it.
+    /// The kernel process, by birth as well as PID. `child` is another one
+    /// where the kernel has a parent of its own (see `kernel::launch`), and
+    /// none when this daemon adopted the kernel after a restart.
     kernel: Option<crate::lifecycle::ProcessIdentity>,
     /// What the Console's checker starts from.
     checker: Option<crate::checker::Source>,
@@ -1144,9 +1146,7 @@ impl Actor {
                     }
                 } => self.ask_again().await,
                 _ = liveness.tick() => {
-                    if !self.kernel_alive() {
-                        self.finish(EXITED);
-                    } else if self.probe_dropped {
+                    if !self.found_dead() && self.probe_dropped {
                         self.probe_again().await;
                     }
                 }
@@ -1160,7 +1160,7 @@ impl Actor {
     /// Whether the kernel has ended since its process was last looked at.
     /// Then the session is over.
     fn found_dead(&mut self) -> bool {
-        let dead = !self.kernel_alive();
+        let dead = self.kernel_ended();
         if dead {
             self.finish(EXITED);
         }
@@ -1543,7 +1543,7 @@ impl Actor {
             return Ok(());
         };
         let given_up = tokio::time::Instant::now() + ENDING;
-        while self.kernel_alive() {
+        while !self.kernel_ended() {
             if tokio::time::Instant::now() > given_up {
                 return Err(err.into());
             }
@@ -1836,13 +1836,22 @@ impl Actor {
         }
     }
 
+    /// Whether the kernel takes no more code. On Linux its process can have
+    /// ended some seconds before `kernel_alive` is told: the last of its
+    /// threads is still there while its memory is freed, or its own parent
+    /// is.
+    fn kernel_ended(&mut self) -> bool {
+        !self.kernel_alive() || self.kernel.as_ref().is_some_and(|kernel| kernel.ended())
+    }
+
+    /// Whether anything of the kernel is left.
     fn kernel_alive(&mut self) -> bool {
         match (self.child.as_mut(), &self.kernel) {
             // Our own child: try_wait also reaps it, so it never lingers as a zombie.
             (Some(child), _) => matches!(child.try_wait(), Ok(None)),
             // Adopted: the same process, not just a live PID, which another
             // program may hold once the kernel exits.
-            (None, Some(kernel)) => kernel.alive(),
+            (None, Some(kernel)) => !kernel.ended(),
             (None, None) => false,
         }
     }
