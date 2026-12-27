@@ -357,8 +357,11 @@ case <- function(what, reps, is, methods, dots, left = list()) {
   if (!isTRUE(all.equal(said, used))) add(said, " said, ", used, " used")
   r
 }
-# The interplay's F and degrees of freedom, against R's own model of the means.
-same <- function(what, r, own) if (!isTRUE(all.equal(unlist(r$anova[1L, c("statistic", "df1", "df2")], use.names = FALSE), own)))
+# The interplay's F and degrees of freedom, against R's own model of the
+# means. A mixed model is fitted in steps that stop within about a
+# millionth of its answer, at a place that the processor's arithmetic
+# decides: one F was 119.274867 here and 119.274885 on GitHub's Linux.
+same <- function(what, r, own, within = 1.5e-8) if (!isTRUE(all.equal(unlist(r$anova[1L, c("statistic", "df1", "df2")], use.names = FALSE), own, tolerance = within)))
   wrong <<- c(wrong, paste0(what, ": the interplay is not that of the means"))
 twice <- rep(c("Exp 1", "Exp 1", "Exp 2", "Exp 2"), 3)
 means <- do.call(rbind, lapply(names(cells), function(n)
@@ -386,7 +389,7 @@ if (requireNamespace("nlme", quietly = TRUE)) {
             "with 2 subjects in each group, each followed down the cell lines; 24 values in all, those of one subject in a place averaged first",
             "Faint dots: every value. Dots: each subject's mean, 2 in each treatment, joined")
   own <- nlme::anova.lme(nlme::lme(log2(v) ~ r * g, random = ~ 1 | s, transform(means, s = paste(g, e))))
-  same("subjects", r, c(own["r:g", "F-value"], own["r:g", "numDF"], own["r:g", "denDF"]))
+  same("subjects", r, c(own["r:g", "F-value"], own["r:g", "numDF"], own["r:g", "denDF"]), within = 1e-5)
 }
 # Without names nothing says which values are of one experiment.
 unnamed <- tryCatch({ case("no names", rep(c("Exp 1", "Exp 1", "", ""), 3), "experiment", "", ""); "ran" }, error = conditionMessage)
