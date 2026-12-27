@@ -3458,7 +3458,8 @@ def told(ok, words):
     if not ok:
         print(words)
 
-def scene(name, height, width, um, apart, left=0, holes=(), rings=(), channels=(0, 1), flip=False, dim=60.):
+def scene(name, height, width, um, apart, left=0, holes=(), rings=(), channels=(0, 1), flip=False, dim=60.,
+          tiles=None, stored=np.uint16):
     """DAPI and CD31 of a section on glass; sizes in µm, holes and rings as (y, x, radius)."""
     rng = np.random.default_rng(3)
     y, x = (np.arange(round(n/um))*um + um/2 for n in (height, width))
@@ -3478,7 +3479,12 @@ def scene(name, height, width, um, apart, left=0, holes=(), rings=(), channels=(
     for cy, cx, r, gap in rings:
         out = np.hypot(y-cy, x-cx)
         cd31[(out >= r) & (out < r+6) & ~((x > cx) & (abs(y-cy) < gap/2))] = 1500
-    planes = np.stack([rng.poisson(v) for v in (dapi, cd31)]).astype(np.uint16)
+    if tiles:
+        # Next to no signal, on glass that is a little brighter in one tile.
+        cd31 = np.where(x < width/2, *tiles)
+    planes = np.stack([rng.poisson(v) for v in (dapi, cd31)]).astype(stored)
+    if planes.dtype.kind == 'f':
+        planes /= 1000
     if flip:
         planes, tissue = planes[:, :, ::-1], tissue[:, ::-1]
     path = folder / (name+'.ome.tif')
@@ -3522,6 +3528,14 @@ for name, *size, left, channels in (('small pixels', 120, 150, .1, 24, 60, (0, 1
     true, field = scene(name, *size, left, channels=channels)
     share = np.count_nonzero(preview(field)) / np.count_nonzero(true)
     told(.93 < share < 1.07, f'{name}: the tissue is {share:.3f} of the true one')
+
+# Bare glass a tenth of a grey level brighter in the next tile of a stitched
+# slide is no tissue, and pictures of decimal numbers below 1 have theirs.
+for name, more in (('tiles', dict(tiles=(.15, .05))), ('decimals', dict(stored=np.float32))):
+    true, field = scene(name, 300, 1000, 1, 24, 600, **more)
+    mask = preview(field)
+    told(np.mean(mask[:, :580]) < .01, f'{name}: {np.mean(mask[:, :580]):.3f} of the glass is tissue')
+    told(np.mean(mask[true]) > .97, f'{name}: {np.mean(mask[true]):.3f} of the tissue is found')
 
 # An exclusion stays out, however small. A closed ring of CD31 makes a lumen, a broken one a tear.
 at = [(150, 150, 40, 0), (150, 400, 40, 20)]

@@ -3178,10 +3178,11 @@ one vessel's profile closes round, is added when the vessels are
 measured, so the saved tissue can be larger than the preview's. One mask
 per field serves the preview, the suggested lines, the outlines and the
 measurement. It is worked out on bins of about 1 µm. Uniform signal alone
-contributes no tissue. A result whose `settings` lack
-`tissue_smoothing_um` was measured by an older rule and is read as out of
-date. A later revision requires a current tissue
-pass. After measurement, use the saved tissue layer from
+contributes no tissue, nor does a rise of less than a quarter of a grey
+level in an image of whole numbers, as between the tiles of a stitched
+slide. A result whose `settings` lack `tissue_smoothing_um` was measured by
+an older rule and is read as out of date. A later revision requires a
+current tissue pass. After measurement, use the saved tissue layer from
 `read_image_area_overlay`.
 
 Use `read_image_area_line_tile` while the line is being dragged. Its

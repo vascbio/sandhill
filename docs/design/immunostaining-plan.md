@@ -1712,6 +1712,11 @@ and one mask for a whole field:
   tissue. In a field with no glass, where that picture has no background
   to go by, a place counts too when over 70% of what is around it is above
   the background without the large smoothing.
+- Above the background means above the field's 10th percentile by 3% of the
+  way to the 99th, in any channel in use, and in pictures of whole numbers
+  by a quarter of a grey level at least. Without that least rise, a channel
+  with next to no signal made whole tiles of a stitched slide's bare glass
+  tissue: a tenth of a grey level was enough.
 - By itself the large smoothing moves the tissue's edge out by about 17 µm.
   So within 20 µm of that edge the picture smoothed by 1 µm says where the
   tissue ends: where most places within a σ of 3 µm are above the
@@ -1727,36 +1732,48 @@ drawn, a hole looks smaller than it is: on a made picture the drawing's rule
 fills round holes of up to 4,000 µm² and leaves a third of one of 6,000.
 A width of 50 µm fills round holes of up to about 2,000 µm², and a tear
 69 µm wide stays out. At 36 µm, which is 1,000 µm² for a round hole, the
-rule finds 92% of the tissue in the median core below instead of 96%, and
-under 80% of it in five cores instead of three.
+rule finds 95% of the tissue in the median core below instead of 97%, and
+under 80% of it in ten cores instead of five.
 
 **What it does** on DAPI and CD31 of a public human tissue array
 (S-BIAD2132, one slide, 8 bits), with Sandhill's own programs before and
 after:
 
-- The middle 0.75 mm of 55 cores: 19% more tissue in the median core (half
-  of them between 7% and 38%), up to four times as much where nuclei lie
-  far apart, and never more than 3% less. The field that is tissue nearly
-  all over and was found to 24% is now found to 96%.
-- 52 fields of 1.5 mm with glass in them: 6% more in the median. Ten have
-  less, down to 23% less, as specks on the glass no longer count.
+- The middle 0.75 mm of 55 cores: 17% more tissue in the median core (half
+  of them between 5% and 35%), up to four times as much where nuclei lie
+  far apart. Eight have less, down to 21% less in a core that is tissue all
+  over. The field that was found to 24% is now found to 94%.
+- 52 fields of 1.5 mm with glass in them: 4% less in the median (half of
+  them between 12% less and 7% more). The dim tissue is added and the
+  glass, specks and whole tiles of it, is taken away: down to 64% less.
 - With the marker's line kept, the CD31-positive area and the number of
-  vessels stay as they were; the CD31 share and the vessels per mm² are 16%
-  lower in the median core and down to a quarter in the worst. The line that
-  Sandhill suggests is read from the tissue, so it moves too (here from 1.35
-  to 1.23 of 255): with it the share is 9% lower in the median core, and
-  higher in 15 of the 55.
+  vessels stay as they were (at most 1% and 5% less). The CD31 share is 15%
+  lower in the median core and down to a quarter in the worst; in the
+  fields with glass it is 4% higher in the median, between 31% lower and
+  2.7 times as high. Vessels per mm² move alike.
+- The line that Sandhill suggests is read from the tissue, so it can move
+  too (in the cores from 1.35 to 1.27 of 255, in the fields with glass not
+  at all): with it the share is 9% lower in the median core, and higher in
+  18 of the 55.
 - Against a rough outline of the tissue (DAPI alone, smoothed by 3 µm), it
-  finds 96% in the median core, before 83%.
-- On a made picture with a known edge, the edge is 1 to 3 µm out.
+  finds 97% in the median core, before 86%.
+- The edge, against the same outline, in 51 of the fields with glass: 1.7 µm
+  out in the median and 8 µm in the worst tenth, before 4.5 and 22 µm. Of
+  the glass more than 60 µm away, none counts in the median field and 2% or
+  more in the worst tenth, before 8% and 32%.
+- On made pictures with a known edge, the edge is 1 to 5 µm out.
 
-**What it doesn't do.** Cracks narrower than 50 µm count as tissue. Where a
-channel holds next to no signal, its background line lies in the noise and
-the glass counts as tissue; so do uneven tiles of a stitched slide in such
-a channel. Both were so before. How Image quality and Find the cells find
-their tissue (`tissue_mask`) is another rule and stays as it was. Nothing
-in the app changes these settings; what a person can set is which channels
-are in use, the regions left out and the fields left out.
+**What it doesn't do.** Cracks narrower than 50 µm count as tissue. In a
+field that is tissue all over, the background is read from its dimmest
+tenth, and evenly dim tissue can be left out: in the four worst cores 56 to
+72% of it is found, before 37 to 91%. The least rise was measured on 8-bit
+pictures only. At 12 or 16 bits it does next to nothing, and there a channel
+with next to no signal can still make glass tissue where tiles are uneven;
+measured in the picture's own noise instead, it kept the glass and lost dim
+tissue. How Image quality and Find the cells find their tissue
+(`tissue_mask`) is another rule and stays as it was. Nothing in the app
+changes these settings; what a person can set is which channels are in use,
+the regions left out and the fields left out.
 
 ## Juanjose's answers on the phase 3 screens (2026-12-02)
 

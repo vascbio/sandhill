@@ -22,14 +22,19 @@ TISSUE_REACH = 2
 # picture by. Where this share of the places around are above the background
 # without it, they are tissue too.
 TISSUE_SOLID = .7
+# The least rise above the glass, in grey levels. In a channel with next to no
+# signal 3% of the range is less than the tiles of a stitched 8-bit slide
+# differ by on bare glass, and whole tiles became tissue. It does next to
+# nothing at 12 or 16 bits, and pictures of decimal numbers have no such level.
+TISSUE_RISE = .25
 
 
-def tissue_level(values):
+def tissue_level(values, least):
     lo, hi = np.quantile(values, [.1, .99])
     if lo == hi:
         hi = np.max(values)
     # A uniform positive offset has no spatial evidence of tissue.
-    return float(lo + .03*(hi-lo)) if hi > lo else None
+    return float(lo + max(least, .03*(hi-lo))) if hi > lo else None
 
 
 def tissue_sample_windows(shape):
@@ -110,8 +115,12 @@ def build_tissue(field, settings, entries, path):
             expanded, core = halo(window, shape, tuple(ceil(4*s) for s in sigma))
             return ndimage.gaussian_filter(bins[c][expanded].astype(np.float64), sigma)[core]
 
+        def least(c):
+            stored = plane_data(field, field['planes'][c], entries[c], AREA_LAYER, slice(0, 1), slice(0, 1))
+            return TISSUE_RISE if stored.dtype.kind in 'biu' else 0
+
         samples = tissue_sample_windows(shape)
-        levels = {(c, i): tissue_level(np.concatenate([smoothed(c, w, sigma).ravel() for w in samples]))
+        levels = {(c, i): tissue_level(np.concatenate([smoothed(c, w, sigma).ravel() for w in samples]), least(c))
                   for c in channels for i, sigma in enumerate((fine, coarse))}
 
         def above(window, i):

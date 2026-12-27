@@ -260,7 +260,7 @@ fn tissue_methods(
         ""
     };
     format!(
-        "tissue, found in each field from the channels in use ({}). A place was above the background where at least one channel was above its 10th percentile plus 3% of the way from it to the 99th. Tissue was where the picture was above the background after Gaussian smoothing (σ {large} µm), or where over 70% of the places around (σ {large} µm) were so after smoothing of σ {fine} µm. Within {} µm of its edge it was where most places (σ 3 µm) were above the background after smoothing of σ {fine} µm, with dark gaps and holes up to {} µm wide between them closed{lumens}. Wider holes, such as tears, and exclusions were left out",
+        "tissue, found in each field from the channels in use ({}). A place was above the background where at least one channel was above its 10th percentile by 3% of the way from it to the 99th, and by no less than a quarter of a grey level in images stored as whole numbers. Tissue was where the picture was above the background after Gaussian smoothing (σ {large} µm), or where over 70% of the places around (σ {large} µm) were so after smoothing of σ {fine} µm. Within {} µm of its edge it was where most places (σ 3 µm) were above the background after smoothing of σ {fine} µm, with dark gaps and holes up to {} µm wide between them closed{lumens}. Wider holes, such as tears, and exclusions were left out",
         used.join(", "),
         2.0 * large,
         settings.tissue_gap_um,
@@ -911,7 +911,8 @@ mod tests {
         let said = tissue_methods(&settings, &channels, std::slice::from_ref(&vessels));
         for part in [
             "in use (DAPI, CD31).",
-            "10th percentile plus 3% of the way",
+            "10th percentile by 3% of the way",
+            "no less than a quarter of a grey level",
             "after Gaussian smoothing (σ 10 µm)",
             "over 70% of the places around",
             "Within 20 µm of its edge",
@@ -924,7 +925,8 @@ mod tests {
         let program = include_str!("../../../assets/quick/images/tissue.py");
         for part in [
             "np.quantile(values, [.1, .99])",
-            "lo + .03*(hi-lo)",
+            "lo + max(least, .03*(hi-lo))",
+            "TISSUE_RISE = .25\n",
             "TISSUE_EDGE_UM = 3\n",
             "TISSUE_REACH = 2\n",
             "TISSUE_SOLID = .7\n",

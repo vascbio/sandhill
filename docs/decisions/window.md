@@ -2202,8 +2202,11 @@ Phase 3 screen answers (Juanjose, 2026-12-02, Q532–Q543 and Q548).
   measures are in `docs/design/immunostaining-plan.md`):
   - It is where the channels in use, smoothed by 10 µm, are above their
     background, so that the dim tissue between nuclei counts. Near the edge
-    the picture smoothed by 1 µm says where the tissue ends: the edge
-    doesn't move out onto the glass.
+    the picture smoothed by 1 µm says where the tissue ends, so that the
+    edge doesn't move out onto the glass (1.7 µm in the median of 51 real
+    fields, 4.5 µm before). A quarter of a grey level is the least that
+    counts as above the glass, so that uneven tiles of a stitched slide are
+    no tissue.
   - Dark gaps and holes up to 50 µm wide are tissue (a round hole of up to
     about 2,000 µm²). Wider ones, such as tears, are not. The drawing's
     1,000 µm² was a proposal, counted on the smoothed picture, where a hole
