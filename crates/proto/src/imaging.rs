@@ -812,6 +812,9 @@ pub struct ImageField {
     pub time_points: u32,
     pub pixel_x_um: Option<f64>,
     pub pixel_y_um: Option<f64>,
+    /// Where those two were read; none in a record from before 2026-12-26.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pixel_from: Option<PixelFrom>,
     pub z_step_um: Option<f64>,
     pub stage_x_um: Option<f64>,
     pub stage_y_um: Option<f64>,
@@ -830,7 +833,33 @@ pub struct ImageField {
     pub ranges: Vec<ImageRange>,
 }
 
+/// Whose word a file's pixel size is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PixelFrom {
+    /// The microscope's own file.
+    Microscope,
+    Ome,
+    #[serde(rename = "imagej")]
+    ImageJ,
+    /// A plain TIFF's resolution, fine enough to be a microscope's.
+    Resolution,
+}
+
+/// A microscope's pixel covers no more: above it, a plain TIFF's resolution
+/// is a printer's or a screen's (dots per inch). `readers.py` has the same.
+const PRINT_UM: f64 = 10.0;
+
 impl ImageField {
+    /// Before 2026-12-26 Sandhill took a TIFF's print resolution for its
+    /// pixel size. Only reading the file again can tell it from ImageJ's.
+    pub fn pixel_doubtful(&self) -> bool {
+        let sizes = [self.pixel_x_um, self.pixel_y_um];
+        self.pixel_from.is_none()
+            && matches!(self.format.as_str(), "tiff" | "ome-tiff")
+            && sizes.into_iter().flatten().any(|um| um > PRINT_UM)
+    }
+
     pub fn thickness_um(&self) -> Option<f64> {
         self.z_step_um
             .map(|z| z * f64::from(self.slices.saturating_sub(1)))
@@ -889,7 +918,11 @@ pub enum FieldChoice {
 pub struct ImageSettings {
     pub projection: ImageProjection,
     pub field_choice: FieldChoice,
+    /// Typed in Your images, for the images whose files have none.
     pub manual_pixel_um: Option<[f64; 2]>,
+    /// The typed one is used for every image, also in place of a file's.
+    #[serde(default)]
+    pub pixel_for_all: bool,
     pub settings_confirmed: bool,
     pub exclude_autofluorescence: bool,
     /// The person's own endings for channels kept in separate files
@@ -900,6 +933,21 @@ pub struct ImageSettings {
     /// chose to go on with counts and areas, without brightness.
     #[serde(default)]
     pub without_brightness: bool,
+}
+
+impl ImageSettings {
+    /// A field's pixel, x and y in µm: its file's, or the one typed for the
+    /// images without one; the typed one alone when it is for every image.
+    pub fn pixel_um(&self, field: &ImageField) -> [Option<f64>; 2] {
+        let size = |um: &f64| um.is_finite() && *um > 0.0;
+        let typed = [0, 1].map(|axis| self.manual_pixel_um.map(|um| um[axis]).filter(size));
+        if self.pixel_for_all && typed.iter().all(Option::is_some) {
+            return typed;
+        }
+        let file = [field.pixel_x_um, field.pixel_y_um]
+            .map(|um| um.filter(size).filter(|_| !field.pixel_doubtful()));
+        [file[0].or(typed[0]), file[1].or(typed[1])]
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1045,7 +1093,9 @@ pub struct ImageTile {
 
 #[cfg(test)]
 mod tests {
-    use super::{AreaRole, CellCompartment, without_dye};
+    use proptest::prelude::*;
+
+    use super::*;
 
     /// APC (allophycocyanin) is a dye written after a marker too
     /// (f653e753); alone it stays whole, as the gene APC would.
@@ -1146,6 +1196,52 @@ mod tests {
                 CellCompartment::WholeCell,
                 "{whole}"
             );
+        }
+    }
+
+    fn sized(format: &str, from: Option<PixelFrom>, um: Option<f64>) -> ImageField {
+        serde_json::from_value(serde_json::json!({
+            "id": "f1", "name": "P01", "sample": "P01", "role": "sample", "format": format,
+            "bytes": 1, "width": 100, "height": 100, "slices": 1, "time_points": 1,
+            "pixel_x_um": um, "pixel_y_um": um, "pixel_from": from, "z_step_um": null,
+            "stage_x_um": null, "stage_y_um": null, "channels": [], "planes": [],
+            "serial_settings": {}, "display_only": false, "thumbnail": false, "warnings": [],
+            "exclusion": null, "sharpest": 0, "sum_first": 0, "sum_count": 1, "ranges": []
+        }))
+        .unwrap()
+    }
+
+    proptest! {
+        /// The pixel size that counts: the typed one when it is for every
+        /// image; else the file's, whatever it is when its source is known;
+        /// never what an older Sandhill took from a print resolution.
+        #[test]
+        fn a_print_resolution_never_counts_and_a_microscopes_size_always_does(
+            um in prop_oneof![0.01..10.0, 10.01..1000.0],
+            from in prop::sample::select(vec![
+                None, Some(PixelFrom::Microscope), Some(PixelFrom::Ome),
+                Some(PixelFrom::ImageJ), Some(PixelFrom::Resolution),
+            ]),
+            format in prop::sample::select(vec!["tiff", "ome-tiff", "czi", "lif", "nd2"]),
+            typed in prop::option::of(0.01..1000.0),
+            pixel_for_all in any::<bool>(),
+        ) {
+            let field = sized(format, from, Some(um));
+            let settings = ImageSettings {
+                manual_pixel_um: typed.map(|um| [um, um]),
+                pixel_for_all,
+                ..Default::default()
+            };
+            let printed = from.is_none() && format.ends_with("tiff") && um > 10.0;
+            prop_assert_eq!(field.pixel_doubtful(), printed);
+            let counts = match typed {
+                Some(typed) if pixel_for_all || printed => Some(typed),
+                _ if printed => None,
+                _ => Some(um),
+            };
+            prop_assert_eq!(settings.pixel_um(&field), [counts, counts]);
+            let none = sized(format, None, None);
+            prop_assert_eq!(settings.pixel_um(&none), [typed, typed]);
         }
     }
 }

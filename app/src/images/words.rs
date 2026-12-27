@@ -415,6 +415,7 @@ pub(crate) mod tests {
             slices: 12,
             time_points: 1,
             pixel_x_um: Some(0.31),
+            pixel_from: None,
             pixel_y_um: Some(0.31),
             z_step_um: Some(1.0),
             stage_x_um: None,

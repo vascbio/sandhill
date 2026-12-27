@@ -171,8 +171,8 @@ pub struct Known {
     pub busy: bool,
     /// The shown field, for the counting squares' frame.
     pub data: sandhill_proto::ImageField,
-    /// The pixel size typed in Your images, when the files had none.
-    pub manual: Option<[f64; 2]>,
+    /// Your images' settings, for the pixel size.
+    pub settings: sandhill_proto::ImageSettings,
     /// The vessel markers chosen in Channels: row, name, their squares,
     /// and whether they were counted by hand.
     pub vessels: Vec<VesselSquares>,
@@ -227,10 +227,10 @@ pub fn known(wb: &Workbench, doc: &Doc) -> Option<Known> {
     Some(Known {
         regions: area_facts::regions(&analysis),
         size: (f.width, f.height),
-        um: f.pixel_x_um.filter(|u| *u > 0.0),
+        um: imaging.settings.pixel_um(f)[0],
         busy,
         data: f.clone(),
-        manual: imaging.settings.manual_pixel_um,
+        settings: imaging.settings.clone(),
         vessels,
         field,
     })
@@ -694,8 +694,11 @@ pub fn overlay(wb: &Workbench, doc: &Doc) -> Option<View> {
     let counting = ui.counting.get().filter(|_| ui.tool.get() == Tool::Name);
     if counting.is_some()
         && let Some((x, y)) = doc.pointer.get()
-        && let Some(frame) =
-            area_facts::square_frame(&k.data, k.manual, [f64::from(x) + 0.5, f64::from(y) + 0.5])
+        && let Some(frame) = area_facts::square_frame(
+            &k.data,
+            &k.settings,
+            [f64::from(x) + 0.5, f64::from(y) + 0.5],
+        )
     {
         let [l, t, r, b] = frame;
         let ((x0, y0), (x1, y1)) = (at([l, t]), at([r, b]));

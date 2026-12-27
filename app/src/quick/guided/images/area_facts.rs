@@ -245,15 +245,13 @@ pub const SQUARE_UM: f64 = 500.0;
 /// images), as the daemon sizes it; none when the pixel size is unknown.
 pub fn square_frame(
     field: &sandhill_proto::ImageField,
-    manual: Option<[f64; 2]>,
+    settings: &sandhill_proto::ImageSettings,
     [x, y]: [f64; 2],
 ) -> Option<[f64; 4]> {
-    let half = |own: Option<f64>, axis: usize| {
-        own.or_else(|| manual.map(|p| p[axis]))
-            .filter(|p| p.is_finite() && *p > 0.0)
-            .map(|p| SQUARE_UM / (2.0 * p))
-    };
-    let (dx, dy) = (half(field.pixel_x_um, 0)?, half(field.pixel_y_um, 1)?);
+    let [dx, dy] = settings
+        .pixel_um(field)
+        .map(|um| Some(SQUARE_UM / (2.0 * um?)));
+    let (dx, dy) = (dx?, dy?);
     Some([x - dx, y - dy, x + dx, y + dy])
 }
 
@@ -944,10 +942,10 @@ mod tests {
             "sharpest": 0, "sum_first": 0, "sum_count": 1, "ranges": []
         }))
         .unwrap();
-        let frame = square_frame(&field, None, [2000.0, 2000.0]).unwrap();
+        let frame = square_frame(&field, &Default::default(), [2000.0, 2000.0]).unwrap();
         assert_eq!(frame, [1500.0, 1000.0, 2500.0, 3000.0]);
         assert!(frame_fits(&field, frame));
-        let near_edge = square_frame(&field, None, [300.0, 2000.0]).unwrap();
+        let near_edge = square_frame(&field, &Default::default(), [300.0, 2000.0]).unwrap();
         assert!(!frame_fits(&field, near_edge), "refused, never clamped");
         let square = SavedSquare {
             bounds: frame,

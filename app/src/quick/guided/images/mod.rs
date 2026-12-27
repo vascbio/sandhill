@@ -188,6 +188,8 @@ pub struct ImagesDraft {
     pub projection: ImageProjection,
     /// The pixel size typed in, when the files carry none.
     pub pixel: Signal<String>,
+    /// It is used for every image, also where a file has one.
+    pub pixel_for_all: Signal<bool>,
     /// The table shows each field rather than each sample.
     pub each_field: bool,
 }

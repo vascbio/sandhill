@@ -47,6 +47,14 @@ def bioformats(path, stack):
         dtype = np.dtype(('<' if little else '>')+kinds[kind])
         attributes, channels, settings, stage = ome_info(root, i)
         pixel = tuple(spacing(attributes.get('PhysicalSize'+d), attributes.get('PhysicalSize'+d+'Unit','µm')) for d in 'XYZ')
+        # Bio-Formats too takes a plain TIFF's print resolution for its size.
+        name, pixel_from = Path(path).name.casefold(), 'microscope'
+        if name.endswith(('.ome.tif', '.ome.tiff')):
+            pixel_from = 'ome'
+        elif name.endswith(('.tif', '.tiff')):
+            pixel_from = 'resolution'
+            if any(um is not None and um > PRINT_UM for um in pixel[:2]):
+                pixel = (None, None, pixel[2])
         for channel in channels:
             if dtype.kind == 'u' and channel['bit_depth'] is None:
                 channel['bit_depth'] = bits
@@ -64,4 +72,5 @@ def bioformats(path, stack):
         yield image('TCZSYX', (nt,nc,nz,samples,height,width), dtype, read,
                     name=attr(root.findall('Image')[i], 'Name') if root is not None and i < len(root.findall('Image')) else None,
                     channels=channels, pixel=pixel, stage=stage, settings=settings,
-                    display=samples in (3,4) and bits <= 8, thumbnail=vsi_rgb)
+                    display=samples in (3,4) and bits <= 8, thumbnail=vsi_rgb,
+                    pixel_from=pixel_from)

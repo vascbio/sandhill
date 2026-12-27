@@ -43,6 +43,7 @@ fn field(id: &str, sample: &str, role: ImageRole, n: u32, slices: u32, gain: &st
         slices,
         time_points: 1,
         pixel_x_um: Some(0.31),
+        pixel_from: None,
         pixel_y_um: Some(0.31),
         z_step_um: Some(1.0),
         stage_x_um: None,
@@ -1645,6 +1646,98 @@ fn a_run_right_after_a_save_waits_for_the_saved_revision() {
 mod pixel_sizes {
     use super::*;
     use proptest::prelude::*;
+    use sandhill_proto::{ImageSettings, PixelFrom};
+
+    /// Your images says where the pixel size comes from, and a typed one
+    /// can take its place (Juanjose, 2026-12-26, Q1848).
+    #[test]
+    fn your_images_says_where_the_pixel_size_comes_from_and_takes_another() {
+        let of = |from: Option<PixelFrom>, um: Option<f64>, only_first: bool| {
+            let mut i = imaging();
+            let fields = i.fields.iter_mut().filter(|f| f.exclusion.is_none());
+            for field in fields.take(if only_first { 1 } else { usize::MAX }) {
+                (field.pixel_x_um, field.pixel_y_um) = (um, um);
+                (field.pixel_from, field.format) = (from, "tiff".into());
+            }
+            i
+        };
+        let own = "The pixel size comes from ";
+        let tags = "The pixel size comes from the TIFFs’ resolution. Compare it with the microscope’s software.";
+        let imagej = "The pixel size comes from ImageJ’s calibration in the files.";
+        for (what, i, line, asked) in [
+            (
+                "ImageJ",
+                of(Some(PixelFrom::ImageJ), Some(12.0), false),
+                imagej,
+                false,
+            ),
+            (
+                "tags",
+                of(Some(PixelFrom::Resolution), Some(0.5), false),
+                tags,
+                false,
+            ),
+            ("none", of(None, None, false), words::NO_PIXEL, true),
+            (
+                "an older dpi",
+                of(None, Some(84.67), false),
+                words::NO_PIXEL,
+                true,
+            ),
+        ] {
+            let texts = draw(i.clone(), analysis(&i, true), GuidedStepId::Images);
+            assert!(texts.iter().any(|t| t == line), "{what}: {texts:?}");
+            assert_eq!(texts.iter().any(|t| t.starts_with(own)), !asked, "{what}");
+            assert!(!texts.iter().any(|t| t == "84.67"), "{what}: {texts:?}");
+        }
+        let some = of(None, None, true);
+        let texts = draw(some.clone(), analysis(&some, true), GuidedStepId::Images);
+        let one = texts
+            .iter()
+            .any(|t| t.starts_with("1 image carries no pixel size."));
+        assert!(one, "{texts:?}");
+        let every = "For every image, also where a file has its own";
+        assert!(texts.iter().any(|t| t == every), "{texts:?}");
+
+        let i = of(Some(PixelFrom::Microscope), Some(0.5), false);
+        let read = analysis(&i, true);
+        look_on(
+            i,
+            read,
+            GuidedStepId::Images,
+            |_| {},
+            false,
+            |app| {
+                assert!(!app.screen().matches("id:images-pixel").unwrap());
+                app.press("id:images-pixel-another").unwrap();
+                app.wait_for("id:images-pixel").unwrap();
+                assert!(app.shows(words::PIXEL_FOR_ALL));
+            },
+        );
+    }
+
+    /// Continue saves the page first when the size that counts is another.
+    #[test]
+    fn a_size_typed_over_the_files_is_a_change_to_save() {
+        let was = |um: Option<f64>, pixel_for_all| ImageSettings {
+            manual_pixel_um: um.map(|um| [um, um]),
+            pixel_for_all,
+            ..Default::default()
+        };
+        for (was, typed, for_all, changed) in [
+            (was(None, false), "", false, false),
+            (was(None, false), "", true, false),
+            (was(None, false), "0.5", true, true),
+            (was(Some(0.5), true), "0.5", true, false),
+            (was(Some(0.5), true), "0,65", true, true),
+            (was(Some(0.5), true), "", true, true),
+            (was(Some(0.5), false), "0.5", true, true),
+            (was(Some(0.5), false), "0.5", false, false),
+        ] {
+            let is = super::super::run::pixel_changed(&was, typed, for_all);
+            assert_eq!(is, changed, "{was:?} {typed:?} {for_all}");
+        }
+    }
 
     /// A pixel size as a file can give it: none, 0, below 0, not a number,
     /// or a real size.

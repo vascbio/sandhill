@@ -237,8 +237,7 @@ pub(super) fn field_data(
         "sharpest": field.sharpest, "sum_first":field.sum_first, "sum_count":field.sum_count,
         "projection": state.settings.projection, "planes":planes(project, analysis, field)?,
         "display_only":field.display_only,
-        "spacing": [field.pixel_x_um.or(state.settings.manual_pixel_um.map(|p| p[0])),
-                    field.pixel_y_um.or(state.settings.manual_pixel_um.map(|p| p[1]))],
+        "spacing": state.settings.pixel_um(field),
     }))
 }
 

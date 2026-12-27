@@ -20,10 +20,39 @@ def number(value):
 
 def spacing(value, unit="µm"):
     scale = {"m": 1e6, "cm": 1e4, "mm": 1e3, "µm": 1, "um": 1,
-             "μm": 1, "micron": 1, "micrometer": 1, "nm": .001,
+             "μm": 1, "micron": 1, "microns": 1, "micrometer": 1, "nm": .001,
              "inch": 25400}.get(str(unit).lower())
     value = number(value)
     return value * scale if value is not None and scale is not None else None
+
+
+# A microscope's pixel covers 10 µm at most; a printer's or a screen's dots
+# (72 to 2,400 to the inch) would be pixels of 353 to 10.6 µm. ImageJ draws
+# the line there too. imaging.rs has the same number.
+PRINT_UM = 10
+
+
+def tag_pixel(page, ij):
+    """x and y in µm from a TIFF's resolution tags, and whose size it is.
+
+    ImageJ keeps its calibration in the tags that other programs write a
+    print resolution (dpi) in, and says its unit in the description. Without
+    such a unit, or with a printed page's, only a microscope's size counts.
+    """
+    tag = {2: "inch", 3: "cm"}.get(page.tags.valueof("ResolutionUnit"))
+    said = str(ij.get("unit") or "").strip()
+    imagej = spacing(1, said) is not None and said.lower() not in ("inch", "cm")
+    unit = said if imagej and tag != "cm" else tag or said
+    pixel = [None, None]
+    for axis, d in enumerate("XY"):
+        resolution = page.tags.valueof(d+"Resolution")
+        if resolution and resolution[0]:
+            pixel[axis] = positive(spacing(resolution[1] / resolution[0], unit))
+    if imagej:
+        return pixel, "imagej"
+    if any(um is None or um > PRINT_UM for um in pixel):
+        return [None, None], None
+    return pixel, "resolution"
 
 
 def attr(element, name):
@@ -120,7 +149,8 @@ def axis_step(coords, axis, unit):
 
 
 def image(dims, shape, dtype, read, *, name=None, channels=(), pixel=(None, None, None),
-          stage=(None, None), settings=None, display=False, thumbnail=False):
+          stage=(None, None), settings=None, display=False, thumbnail=False,
+          pixel_from="microscope"):
     sizes = dict(zip(dims, shape, strict=True))
     pixel = tuple(positive(value) for value in pixel)
     width, height = int(sizes.get("X", 0)), int(sizes.get("Y", 0))
@@ -140,6 +170,7 @@ def image(dims, shape, dtype, read, *, name=None, channels=(), pixel=(None, None
     return dict(name=name, width=width, height=height, slices=int(sizes.get("Z", 1)),
                 time_points=int(sizes.get("T", 1)), stage_x_um=stage[0], stage_y_um=stage[1],
                 pixel_x_um=pixel[0], pixel_y_um=pixel[1], z_step_um=pixel[2],
+                pixel_from=pixel_from if pixel[0] or pixel[1] else None,
                 channels=channels[:nc], serial_settings=settings or {},
                 display_only=display, thumbnail=thumbnail, read=read)
 
@@ -202,12 +233,9 @@ def tiff(path, stack):
         props, channels, settings, stage = ome_info(root, i)
         pixel = [spacing(props.get("PhysicalSize"+d), props.get("PhysicalSize"+d+"Unit", "µm")) for d in "XYZ"]
         settings.update(text_attrs(date=page.tags.valueof("DateTime")))
-        units = {2: "inch", 3: "cm"}
-        tif_unit = units.get(page.tags.valueof("ResolutionUnit"), ij.get("unit"))
-        for axis, d in enumerate("XY"):
-            resolution = page.tags.valueof(d+"Resolution")
-            if pixel[axis] is None and resolution and resolution[0] and tif_unit:
-                pixel[axis] = spacing(resolution[1] / resolution[0], tif_unit)
+        pixel_from = "ome"
+        if positive(pixel[0]) is None and positive(pixel[1]) is None:
+            pixel[:2], pixel_from = tag_pixel(page, ij)
         if pixel[2] is None and ij.get("spacing") is not None:
             pixel[2] = spacing(ij["spacing"], ij.get("unit", "µm"))
         rgb = sizes.get("S", 1) in (3, 4)
@@ -234,7 +262,7 @@ def tiff(path, stack):
         read = lambda c, z, y, x, reader=level_read: reader(c, z, y, x, 0)
         entry = image(dims, level.shape, level.dtype, read, name=series.name, channels=channels,
                       pixel=pixel, stage=stage, settings=settings, display=display,
-                      thumbnail=bool(page.is_reduced))
+                      thumbnail=bool(page.is_reduced), pixel_from=pixel_from)
         entry['tiff_tiled'] = page.is_tiled
         entry['coarse_read'] = level_read
         dimensions = [dict(zip(item.axes, item.shape, strict=True)) for item in series.levels]

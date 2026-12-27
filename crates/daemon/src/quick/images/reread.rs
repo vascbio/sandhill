@@ -117,6 +117,7 @@ fn same(a: &ImageField, b: &ImageField) -> bool {
             sample: String::new(),
             role: ImageRole::Sample,
             exclusion: None,
+            pixel_from: None,
             // Worked out from the pixels and Channels after reading.
             sharpest: 0,
             sum_first: 0,
@@ -160,7 +161,16 @@ fn why(before: &[ImageField], now: &[ImageField]) -> Option<String> {
         if before.len() == now.len() && now.iter().all(is) {
             return None;
         }
-        said.push("The images were put together another way".into());
+        let sizes = |fields: &[ImageField]| -> Vec<_> {
+            let size = |f: &ImageField| (f.id.clone(), [f.pixel_x_um, f.pixel_y_um]);
+            fields.iter().map(size).collect()
+        };
+        let another = before.len() == now.len() && sizes(before) != sizes(now);
+        said.push(if another {
+            "The pixel size read from the files changed".into()
+        } else {
+            "The images were put together another way".into()
+        });
     }
     let last = said.pop()?;
     let said = if said.is_empty() {
@@ -273,10 +283,16 @@ mod tests {
             format!("4 image files were saved again {since}")
         );
         let mut turned = of(&all);
-        turned[0].pixel_x_um = Some(0.5);
+        turned[0].width = 50;
         assert_eq!(
             taken_in(&mut read(of(&all)), turned).unwrap(),
             format!("The images were put together another way {since}")
+        );
+        let mut sized = of(&all);
+        sized[0].pixel_x_um = Some(0.5);
+        assert_eq!(
+            taken_in(&mut read(of(&all)), sized).unwrap(),
+            format!("The pixel size read from the files changed {since}")
         );
     }
 

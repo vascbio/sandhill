@@ -31,7 +31,9 @@ use super::reads::tools::IMAGING;
 
 pub(crate) use addons::graphics_review;
 pub(in crate::quick) use addons::probe_cuda;
-pub(crate) use analysis::{belongs_to, control_before, left_out_before, left_out_methods};
+pub(crate) use analysis::{
+    belongs_to, control_before, left_out_before, left_out_methods, pixel_before,
+};
 pub(crate) use analysis::{
     change_folder, create, save_channels, save_endings, save_images, save_quality, save_samples,
     set_exclusion,

@@ -394,15 +394,9 @@ fn field_job(
             );
         }
     }
-    let manual = state.settings.manual_pixel_um;
-    let spacing = [
-        field.pixel_x_um.or(manual.map(|a| a[0])),
-        field.pixel_y_um.or(manual.map(|a| a[1])),
-    ];
+    let spacing = state.settings.pixel_um(field);
     ensure!(
-        spacing
-            .iter()
-            .all(|size| size.is_some_and(|n| n.is_finite() && n > 0.0)),
+        spacing.iter().all(Option::is_some),
         "Enter a pixel size for {}.",
         field.name
     );
@@ -1113,10 +1107,11 @@ pub(super) fn apply_auto_switch(
 }
 
 fn patch(state: &GuidedImaging, field: &ImageField, salt: &str) -> CellPatch {
-    let spacing = state.settings.manual_pixel_um.unwrap_or([1.0, 1.0]);
-    let side = |pixel: f64, size: u32| ((100.0 / pixel).round() as u32).clamp(1, size);
-    let width = side(field.pixel_x_um.unwrap_or(spacing[0]), field.width);
-    let height = side(field.pixel_y_um.unwrap_or(spacing[1]), field.height);
+    let [x, y] = state.settings.pixel_um(field);
+    let side =
+        |um: Option<f64>, size: u32| ((100.0 / um.unwrap_or(1.0)).round() as u32).clamp(1, size);
+    let width = side(x, field.width);
+    let height = side(y, field.height);
     let sample = seed(&field.id, salt);
     CellPatch {
         field: field.id.clone(),

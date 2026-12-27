@@ -457,6 +457,7 @@ fn read(page: &Page, a: &Actions, body: View) -> View {
         body = body.child(pixel_row(page));
     }
     body = body.child(bold(words::summary(imaging)).max_w(px(WIDE + 160.0)));
+    body = body.children(pixel_from_row(page));
     if words::only_display(imaging) {
         body = body.child(display_choice(page, a));
     }
@@ -482,19 +483,62 @@ fn pixel_row(page: &Page) -> View {
     let Some(draft) = page.g.draft.as_ref() else {
         return view();
     };
+    let for_all = draft.pixel_for_all;
     column()
-        .child(mark_line(Mark::Warn, words::NO_PIXEL, true))
-        .child(
-            row()
-                .child(t("Pixel size"))
-                .child(
-                    field(draft.pixel, "0.65")
-                        .w(px(72.0))
-                        .test_id("images-pixel"),
+        .child(mark_line(Mark::Warn, words::no_pixel(page.imaging), true))
+        .child(pixel_box(draft.pixel))
+        .children(words::has_pixel(page.imaging).then(|| {
+            let free = !page.sending();
+            view().child(dynamic(move || {
+                Some(
+                    row()
+                        .child(tick(Some(for_all.get()), free, FOR_ALL, move |on| {
+                            for_all.set(on);
+                        }))
+                        .child(t(FOR_ALL)),
                 )
-                .child(t("µm per pixel"))
-                .child(line(words::PIXEL_HINT, gp().muted)),
-        )
+            }))
+        }))
+}
+
+const FOR_ALL: &str = "For every image, also where a file has its own";
+
+fn pixel_box(pixel: Signal<String>) -> View {
+    row()
+        .child(t("Pixel size"))
+        .child(field(pixel, "0.65").w(px(72.0)).test_id("images-pixel"))
+        .child(t("µm per pixel"))
+        .child(line(words::PIXEL_HINT, gp().muted))
+}
+
+/// Where the files' pixel size comes from, and Type Another…: the typed one
+/// wins over theirs.
+fn pixel_from_row(page: &Page) -> Option<View> {
+    let from = words::pixel_from(page.imaging)?;
+    let draft = page.g.draft.as_ref()?;
+    let (pixel, for_all) = (draft.pixel, draft.pixel_for_all);
+    // Then the box is above already, with its tick.
+    let above = words::needs_pixel(page.imaging);
+    let busy = page.sending();
+    Some(view().child(dynamic(move || {
+        Some(if above {
+            if for_all.get() {
+                return None;
+            }
+            row().child(muted(from.clone()))
+        } else if for_all.get() {
+            column()
+                .child(pixel_box(pixel))
+                .child(muted(words::PIXEL_FOR_ALL))
+        } else {
+            row().child(muted(from.clone())).child(
+                small_button("Type Another…", Kind::Plain, !busy, move || {
+                    for_all.set(true)
+                })
+                .test_id("images-pixel-another"),
+            )
+        })
+    })))
 }
 
 /// "Set aside", each file with its mark and reason; Add Bio-Formats… when
@@ -757,8 +801,7 @@ fn each_field(page: &Page) -> View {
     for (ix, f) in page.imaging.fields.iter().enumerate() {
         let file = f.planes.first().map(|p| p.file.clone()).unwrap_or_default();
         let series = f.planes.first().map_or(0, |p| p.series) + 1;
-        let um = words::known(f.pixel_x_um)
-            .or(page.imaging.settings.manual_pixel_um.map(|m| m[0]))
+        let um = page.imaging.settings.pixel_um(f)[0]
             .map_or_else(|| "unknown".to_string(), |v| words::number(v, 3));
         let bits = f
             .channels
@@ -986,8 +1029,12 @@ pub fn images_footer(page: &Page, a: &Actions) -> View {
                     .collect()
             })
             .unwrap_or_default();
+        let size = page.g.draft.as_ref().map(|d| (d.pixel, d.pixel_for_all));
+        let settings = page.imaging.settings.clone();
         let changed = std::rc::Rc::new(move || {
-            rows.iter().any(|(name, was, now, role)| {
+            size.is_some_and(|(pixel, for_all)| {
+                run::pixel_changed(&settings, &pixel.get_untracked(), for_all.get_untracked())
+            }) || rows.iter().any(|(name, was, now, role)| {
                 name.get_untracked().trim() != was || now.get_untracked() != *role
             })
         });

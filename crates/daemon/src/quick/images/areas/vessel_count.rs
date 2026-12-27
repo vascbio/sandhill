@@ -15,16 +15,14 @@ struct Square {
     pixels: [u32; 4],
 }
 
-fn frame(field: &ImageField, manual: Option<[f64; 2]>, centre: [f64; 2]) -> Result<[f64; 4]> {
-    let half = |spacing: Option<f64>, axis: usize| {
-        spacing
-            .or_else(|| manual.map(|p| p[axis]))
-            .filter(|p| p.is_finite() && *p > 0.0)
-            .map(|p| SIDE_UM / (2.0 * p))
+fn frame(field: &ImageField, settings: &ImageSettings, centre: [f64; 2]) -> Result<[f64; 4]> {
+    let half = |um: Option<f64>| {
+        um.map(|um| SIDE_UM / (2.0 * um))
             .context("Enter the pixel size before placing a 0.5 mm square.")
     };
     let [x, y] = centre;
-    let (dx, dy) = (half(field.pixel_x_um, 0)?, half(field.pixel_y_um, 1)?);
+    let um = settings.pixel_um(field);
+    let (dx, dy) = (half(um[0])?, half(um[1])?);
     let (left, top, right, bottom) = (x - dx, y - dy, x + dx, y + dy);
     ensure!(
         left.is_finite()
@@ -82,7 +80,7 @@ pub(crate) fn save(
                     "Choose a named region in this field."
                 );
             }
-            let bounds = frame(field, state.settings.manual_pixel_um, placement.centre)?;
+            let bounds = frame(field, &state.settings, placement.centre)?;
             // Include pixels whose centres lie in the half-open frame.
             let pixels = bounds.map(|v| (v - 0.5).ceil() as u32);
             ensure!(

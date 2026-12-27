@@ -6,7 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sandhill_proto::{
     FieldChoice, GuidedImaging, ImageAside, ImageChannel, ImageChannelUse, ImageCheckStatus,
-    ImageField, ImageProjection, ImageQuality, ImageRole, ImageSampleUnit,
+    ImageField, ImageProjection, ImageQuality, ImageRole, ImageSampleUnit, ImageSettings,
+    PixelFrom,
 };
 
 use super::{sample_groups, usable};
@@ -92,6 +93,8 @@ pub const SAME_SETTINGS: &str = "I used the same settings for every field";
 pub const OIR_NOTE: &str = "oirfile is new (first released in 2026) and made without Olympus’s specification: compare one field’s channels and pixel size with FluoView before going on.";
 pub const NO_PIXEL: &str =
     "The files carry no pixel size. Type it once: the report says it was typed in.";
+pub const PIXEL_FOR_ALL: &str =
+    "Used for every image, in place of the files’ own. Leave it empty to use theirs.";
 pub const PIXEL_HINT: &str = "· from the microscope’s software or the objective and camera";
 pub const DISPLAY_ONLY_NOTE: &str = "They are kept, with a warning: counts and areas can be measured, but brightness can’t, since display pictures are stretched and rounded. The microscope’s own files would allow brightness too.";
 pub const UNREADABLE_NOTE: &str = "Export them as OME-TIFF from the microscope’s software, then choose that folder. A reader for files like these, Bio-Formats, comes in a later version, only if you ask for it.";
@@ -428,10 +431,10 @@ pub fn confirmed(imaging: &GuidedImaging) -> String {
     }
 }
 
-fn pixel_words(fields: &[&ImageField], manual: Option<[f64; 2]>) -> Option<String> {
+fn pixel_words(fields: &[&ImageField], settings: &ImageSettings) -> Option<String> {
     let sizes: BTreeSet<String> = fields
         .iter()
-        .filter_map(|f| known(f.pixel_x_um).or(manual.map(|m| m[0])))
+        .filter_map(|f| settings.pixel_um(f)[0])
         .map(|um| number(um, 2))
         .collect();
     match sizes.len() {
@@ -502,7 +505,7 @@ pub fn summary(imaging: &GuidedImaging) -> String {
         (Some(a), Some(b)) => Some(format!("{} × {} to {} × {}", a.0, a.1, b.0, b.1)),
         _ => None,
     };
-    let pixel = pixel_words(&fields, imaging.settings.manual_pixel_um);
+    let pixel = pixel_words(&fields, &imaging.settings);
     match (size, pixel) {
         (Some(size), Some(pixel)) => parts.push(format!("{size} {pixel}")),
         (Some(size), None) => parts.push(format!("{size} · no pixel size")),
@@ -933,9 +936,65 @@ pub fn nothing_readable(imaging: &GuidedImaging) -> String {
     }
 }
 
-/// The record lacks a pixel size for a field in use.
+/// The file of a field in use has no pixel size.
 pub fn needs_pixel(imaging: &GuidedImaging) -> bool {
-    usable(imaging).any(|f| known(f.pixel_x_um).is_none() || known(f.pixel_y_um).is_none())
+    usable(imaging).any(|f| !own_pixel(f))
+}
+
+/// Its file has a pixel size. An older Sandhill's reading of a print
+/// resolution is none.
+fn own_pixel(field: &ImageField) -> bool {
+    let sizes = ImageSettings::default().pixel_um(field);
+    sizes.iter().all(Option::is_some)
+}
+
+/// Why a pixel size is asked for: no file has one, or only some have.
+pub fn no_pixel(imaging: &GuidedImaging) -> String {
+    let fields: Vec<bool> = usable(imaging).map(own_pixel).collect();
+    match fields.iter().filter(|own| !**own).count() {
+        none if none == fields.len() => NO_PIXEL.into(),
+        1 => "1 image carries no pixel size. Type it once: the report says it was typed in.".into(),
+        none => format!(
+            "{none} of the {} images carry no pixel size. Type it once: the report says it was typed in.",
+            fields.len()
+        ),
+    }
+}
+
+/// Some files have a pixel size: the typed one can stand in its place too.
+pub fn has_pixel(imaging: &GuidedImaging) -> bool {
+    usable(imaging).any(own_pixel)
+}
+
+/// "The pixel size comes from the microscope’s own files.": whose word it
+/// is, where the files have one.
+pub fn pixel_from(imaging: &GuidedImaging) -> Option<String> {
+    let of: BTreeSet<Option<PixelFrom>> = usable(imaging)
+        .filter(|f| own_pixel(f))
+        .map(|f| f.pixel_from)
+        .collect();
+    if of.is_empty() {
+        return None;
+    }
+    let named: Vec<&str> = of
+        .iter()
+        .map(|from| match from {
+            None => "the files",
+            Some(PixelFrom::Microscope) => "the microscope’s own files",
+            Some(PixelFrom::Ome) => "the files’ OME data",
+            Some(PixelFrom::ImageJ) => "ImageJ’s calibration in the files",
+            Some(PixelFrom::Resolution) => "the TIFFs’ resolution",
+        })
+        .collect();
+    let compare = if of.contains(&Some(PixelFrom::Resolution)) {
+        " Compare it with the microscope’s software."
+    } else {
+        ""
+    };
+    Some(format!(
+        "The pixel size comes from {}.{compare}",
+        and_list(&named)
+    ))
 }
 
 /// Any field read with the young `.oir` reader.
@@ -1096,7 +1155,7 @@ pub fn field_settings(imaging: &GuidedImaging) -> Vec<(&'static str, Setting)> {
             .filter_map(|f| f.serial_settings.get(key).map(String::as_str))
             .collect()
     };
-    let pixel = match pixel_words(&fields, imaging.settings.manual_pixel_um) {
+    let pixel = match pixel_words(&fields, &imaging.settings) {
         Some(words) => {
             let size = words.trim_start_matches("at ").replace(" per pixel", "");
             let z = fields

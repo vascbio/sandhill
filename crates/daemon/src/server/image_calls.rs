@@ -1107,6 +1107,7 @@ impl Daemon {
                 projection,
                 field_choice,
                 manual_pixel_um,
+                pixel_for_all,
                 without_brightness,
             } => {
                 let project = self
@@ -1119,7 +1120,7 @@ impl Daemon {
                         assignments,
                         projection,
                         field_choice,
-                        manual_pixel_um,
+                        (manual_pixel_um, pixel_for_all),
                         without_brightness,
                     )?)?)
                 })

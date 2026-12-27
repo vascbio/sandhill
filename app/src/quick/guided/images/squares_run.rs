@@ -32,7 +32,7 @@ impl Workbench {
         if f.role != ImageRole::Sample || f.exclusion.is_some() {
             return Err("Squares go on sample fields in use.".into());
         }
-        let frame = area_facts::square_frame(f, imaging.settings.manual_pixel_um, centre)
+        let frame = area_facts::square_frame(f, &imaging.settings, centre)
             .ok_or("A square needs the pixel size, which this field doesn’t have.")?;
         if !area_facts::frame_fits(f, frame) {
             return Err(
@@ -284,7 +284,7 @@ pub fn square_fields(analysis: &sandhill_proto::GuidedAnalysis) -> Vec<String> {
         .filter(|f| f.role == ImageRole::Sample && f.exclusion.is_none())
         .filter(|f| {
             let middle = [f64::from(f.width) / 2.0, f64::from(f.height) / 2.0];
-            area_facts::square_frame(f, imaging.settings.manual_pixel_um, middle)
+            area_facts::square_frame(f, &imaging.settings, middle)
                 .is_some_and(|frame| area_facts::frame_fits(f, frame))
         })
         .map(|f| f.id.clone())

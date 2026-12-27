@@ -127,6 +127,7 @@ impl Bench {
             projection: state.settings.projection,
             field_choice: state.settings.field_choice,
             manual_pixel_um: None,
+            pixel_for_all: false,
             without_brightness: None,
         });
         saved.await.unwrap()
@@ -419,6 +420,7 @@ async fn what_was_said_of_a_sample_stays_with_its_images_and_r_agrees() {
         projection: state.settings.projection,
         field_choice: state.settings.field_choice,
         manual_pixel_um: None,
+        pixel_for_all: false,
         without_brightness: None,
     });
     let state = saved.await.unwrap();

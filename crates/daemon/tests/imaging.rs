@@ -453,6 +453,7 @@ for c in range(3):
             projection: ImageProjection::Projection,
             field_choice: FieldChoice::NotRecorded,
             manual_pixel_um: Some([0.4, 0.5]),
+            pixel_for_all: false,
             without_brightness: None,
         })
         .await
@@ -537,6 +538,7 @@ for c in range(3):
                 projection: settings.projection,
                 field_choice: choice,
                 manual_pixel_um: settings.manual_pixel_um,
+                pixel_for_all: false,
                 without_brightness: None,
             })
             .await
@@ -734,6 +736,7 @@ for c in range(3):
             projection: ImageProjection::Sharpest,
             field_choice: FieldChoice::ByNuclei,
             manual_pixel_um: Some([0.4, 0.5]),
+            pixel_for_all: false,
             without_brightness: None,
         })
         .await
@@ -1164,6 +1167,191 @@ tifffile.imwrite(sys.argv[1], pixels, metadata={
     assert_eq!(fields[0].pixel_y_um, None);
     assert_eq!(fields[0].channels[0].emission_nm, None);
     assert_eq!(fields[0].channels[1].emission_nm, Some(520.0));
+}
+
+/// Files with a size that is the microscope's, and files with a printed
+/// page's, as each program writes them (Juanjose, 2026-12-26, Q1848).
+const SIZED_TIFFS: &str = r#"
+import sys
+from pathlib import Path
+import numpy as np
+import tifffile
+pixels = np.arange(24 * 32, dtype=np.uint16).reshape(24, 32)
+
+def imagej(unit, tag, resolution):
+    text = f'ImageJ=1.54p\nunit={unit}\nmin=0.0\nmax=1.0\n'
+    return dict(description=text, metadata=None, resolution=(resolution, resolution), resolutionunit=tag)
+
+def plain(tag, resolution):
+    return dict(metadata=None, resolution=(resolution, resolution), resolutionunit=tag)
+
+def ome(um):
+    return dict(metadata={'axes': 'YX', 'PhysicalSizeX': um, 'PhysicalSizeY': um})
+
+for name, options in {
+    'ome.ome.tif': ome(0.5), 'ome-large.ome.tif': ome(12.0),
+    'ome-and-dpi.ome.tif': {**ome(0.5), 'resolution': (300, 300), 'resolutionunit': 'INCH'},
+    'dpi.ome.tif': {'metadata': {'axes': 'YX'}, 'resolution': (300, 300), 'resolutionunit': 'INCH'},
+    'imagej.tif': imagej('\\u00B5m', 1, (4, 2)), 'imagej-micron.tif': imagej('micron', 1, (4, 2)),
+    'imagej-large.tif': imagej('um', 1, (1, 12)), 'imagej-cm-tag.tif': imagej('um', 3, (20000, 1)),
+    'imagej-inch.tif': imagej('inch', 2, (300, 1)), 'imagej-cm.tif': imagej('cm', 3, (118, 1)),
+    'imagej-no-unit.tif': imagej('pixel', 1, (1, 1)),
+    'fine-cm.tif': plain(3, (20000, 1)), 'dpi-72.tif': plain(2, (72, 1)),
+    'dpi-300.tif': plain(2, (300, 1)), 'dpi-2400.tif': plain(2, (2400, 1)),
+    'nothing.tif': plain(1, (1, 1)),
+}.items():
+    tifffile.imwrite(Path(sys.argv[1])/name, pixels, **options)
+"#;
+
+#[tokio::test]
+async fn a_print_resolution_is_no_pixel_size() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    if !readers(&python) {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let files = root.join("tiffs");
+    fs::create_dir(&files).unwrap();
+    let made = common::python_command(&python)
+        .args(["-c", SIZED_TIFFS])
+        .arg(&files)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&made.stderr);
+    assert!(made.status.success(), "{said}");
+    let (client, _daemon) = daemon(&root, true).await;
+    for (name, size) in [
+        ("ome.ome.tif", Some((0.5, PixelFrom::Ome))),
+        ("ome-large.ome.tif", Some((12.0, PixelFrom::Ome))),
+        ("ome-and-dpi.ome.tif", Some((0.5, PixelFrom::Ome))),
+        ("dpi.ome.tif", None),
+        ("imagej.tif", Some((0.5, PixelFrom::ImageJ))),
+        ("imagej-micron.tif", Some((0.5, PixelFrom::ImageJ))),
+        ("imagej-large.tif", Some((12.0, PixelFrom::ImageJ))),
+        ("imagej-cm-tag.tif", Some((0.5, PixelFrom::ImageJ))),
+        ("imagej-inch.tif", None),
+        ("imagej-cm.tif", None),
+        ("imagej-no-unit.tif", None),
+        ("fine-cm.tif", Some((0.5, PixelFrom::Resolution))),
+        ("dpi-72.tif", None),
+        ("dpi-300.tif", None),
+        ("dpi-2400.tif", None),
+        ("nothing.tif", None),
+    ] {
+        let source = ImageSource::File {
+            path: files.join(name).to_string_lossy().into(),
+            series: 0,
+        };
+        let opened = client.call(Call::OpenImage { source }).await.unwrap();
+        let ImageOpen::Ready { fields, .. } = opened else {
+            panic!("{name}: {opened:?}")
+        };
+        let read = [fields[0].pixel_x_um, fields[0].pixel_y_um];
+        let um = size.map(|(um, _)| um);
+        let near = |read: Option<f64>| match (read, um) {
+            (Some(read), Some(um)) => (read - um).abs() < 1e-6,
+            (read, um) => read == um,
+        };
+        assert!(read.into_iter().all(near), "{name}: {read:?}, not {um:?}");
+        assert_eq!(fields[0].pixel_from, size.map(|(_, from)| from), "{name}");
+    }
+
+    // In an analysis: one image has none, the other ImageJ's own 12 µm.
+    let folder = root.join("two");
+    fs::create_dir(&folder).unwrap();
+    fs::copy(files.join("dpi-300.tif"), folder.join("P01.tif")).unwrap();
+    fs::copy(files.join("imagej-large.tif"), folder.join("P02.tif")).unwrap();
+    let (project, analysis) = create_and_read(&client, &root, "Sized", &folder, None).await;
+    let img = analysis.imaging.unwrap();
+    let save = |revision, typed: Option<f64>, pixel_for_all| Call::SaveImages {
+        project: project.clone(),
+        revision,
+        assignments: img
+            .fields
+            .iter()
+            .map(|field| ImageAssignment {
+                field: field.id.clone(),
+                sample: field.sample.clone(),
+                role: field.role,
+            })
+            .collect(),
+        projection: img.settings.projection,
+        field_choice: img.settings.field_choice,
+        manual_pixel_um: typed.map(|um| [um, um]),
+        pixel_for_all,
+        without_brightness: None,
+    };
+    let sizes = |state: &GuidedImaging| -> Vec<Option<f64>> {
+        let size = |f| state.settings.pixel_um(f)[0];
+        state.fields.iter().map(size).collect()
+    };
+    let refused = client.call::<Value>(save(img.revision, None, false)).await;
+    let refused = refused.unwrap_err().to_string();
+    assert!(refused.contains("Enter the pixel size"), "{refused}");
+    let typed: GuidedImaging = client
+        .call(save(img.revision, Some(0.5), false))
+        .await
+        .unwrap();
+    assert_eq!(sizes(&typed), [Some(0.5), Some(12.0)]);
+    let methods = read(&client, &project).await.steps[0].methods.clone();
+    let methods = methods.unwrap();
+    assert!(
+        methods.contains("The pixel size of one image, 0.5 µm, was typed in"),
+        "{methods}"
+    );
+    let every: GuidedImaging = client
+        .call(save(typed.revision, Some(0.5), true))
+        .await
+        .unwrap();
+    assert_eq!(
+        sizes(&every),
+        [Some(0.5), Some(0.5)],
+        "the typed one wins when it is for every image"
+    );
+    let table = fs::read_to_string(Path::new(&project).join(IMAGE_FIELDS)).unwrap();
+    assert!(!table.contains("\t12\t"), "{table}");
+
+    // The same analysis as an older Sandhill left it.
+    let record = Path::new(&project).join(GUIDED_RECORD);
+    let mut old: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    old["imaging"]["settings"]["manual_pixel_um"] = Value::Null;
+    old["imaging"]["settings"]["pixel_for_all"] = false.into();
+    for (field, um) in [(0, 25400.0 / 300.0), (1, 12.0)] {
+        let field = &mut old["imaging"]["fields"][field];
+        field.as_object_mut().unwrap().remove("pixel_from");
+        (field["pixel_x_um"], field["pixel_y_um"]) = (um.into(), um.into());
+    }
+    fs::write(&record, old.to_string()).unwrap();
+    let older = read(&client, &project).await;
+    assert_eq!(older.steps[0].status, GuidedStatus::OutOfDate);
+    let why = older.steps[0].why.clone().unwrap();
+    assert!(
+        why.contains("84.67 µm per pixel, which looks like a print resolution (dpi)"),
+        "{why}"
+    );
+    let job: QuickInstalling = client
+        .call(Call::ReadImages {
+            project: project.clone(),
+            allow_scheduler_node: false,
+            channel_endings: None,
+        })
+        .await
+        .unwrap();
+    finished(&client, job).await;
+    let again = read(&client, &project).await;
+    assert_eq!(
+        sizes(again.imaging.as_ref().unwrap()),
+        [None, Some(12.0)],
+        "read again, ImageJ's own size is back and the print resolution gone"
+    );
+    let why = again.steps[0].why.as_deref().unwrap_or_default();
+    assert!(
+        why.starts_with("The pixel size read from the files changed"),
+        "{why}"
+    );
 }
 
 /// Who hears of the runs without having a project open.
@@ -1663,6 +1851,7 @@ for name in ['P01_T_field01', 'P01_N_field01', 'P02_T_field01', 'P02_N_field01']
         projection: ImageProjection::Projection,
         field_choice: FieldChoice::NotRecorded,
         manual_pixel_um: Some([0.5, 0.5]),
+        pixel_for_all: false,
         without_brightness: without,
     };
     let refused = client
@@ -1837,6 +2026,7 @@ for sample in range(7):
             projection: ImageProjection::Projection,
             field_choice: FieldChoice::RandomOrFixed,
             manual_pixel_um: None,
+            pixel_for_all: false,
             without_brightness: None,
         })
         .await
@@ -3164,6 +3354,7 @@ write('Single CD31.ome.tif', [nuclei, 80+signal, 80+signal//10])
             projection: ImageProjection::Projection,
             field_choice: FieldChoice::RandomOrFixed,
             manual_pixel_um: None,
+            pixel_for_all: false,
             without_brightness: None,
         })
         .await
@@ -3439,6 +3630,7 @@ tifffile.imwrite(sys.argv[1], pixels, tile=(32,32), metadata={'axes':'CYX',
             projection: ImageProjection::Projection,
             field_choice: FieldChoice::RandomOrFixed,
             manual_pixel_um: None,
+            pixel_for_all: false,
             without_brightness: None,
         })
         .await
@@ -3863,6 +4055,7 @@ for name in ('A_field01', 'B_field01', 'NoPrimary_field01', 'SingleCD31_field01'
             projection: ImageProjection::Projection,
             field_choice: FieldChoice::RandomOrFixed,
             manual_pixel_um: None,
+            pixel_for_all: false,
             without_brightness: None,
         })
         .await
@@ -4589,6 +4782,7 @@ with tifffile.TiffWriter(root/'native.ome.tif', ome=True) as tif:
             projection: ImageProjection::Projection,
             field_choice: FieldChoice::RandomOrFixed,
             manual_pixel_um: None,
+            pixel_for_all: false,
             without_brightness: None,
         })
         .await
@@ -4675,6 +4869,7 @@ tifffile.imwrite(sys.argv[1], np.full((2,40,40), 100, dtype=np.uint16),
             projection: ImageProjection::Projection,
             field_choice: FieldChoice::RandomOrFixed,
             manual_pixel_um: None,
+            pixel_for_all: false,
             without_brightness: None,
         })
         .await

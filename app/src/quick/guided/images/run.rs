@@ -9,7 +9,7 @@ use nsh_core::prelude::*;
 use sandhill_proto::{
     Call, GuidedAnalysis, GuidedImaging, GuidedInputRole, GuidedStatus, GuidedStepId,
     ImageAssignment, ImageChannelUse, ImageMarker, ImageRole, ImageSample, ImageSamples,
-    ImagingReview, QuickInstalling, SystemStats, TerminalInfo,
+    ImageSettings, ImagingReview, QuickInstalling, SystemStats, TerminalInfo,
 };
 
 use super::{
@@ -660,14 +660,15 @@ impl Workbench {
     }
 
     fn images_confirm_with(&self, then: Option<GuidedStepId>, without_brightness: Option<bool>) {
-        let Some((assignments, projection, field_choice, pixel)) =
+        let Some((assignments, projection, field_choice, typed, for_all)) =
             self.guide.images.with_untracked(|g| {
                 let draft = g.draft.as_ref()?;
                 Some((
                     assignments(draft),
                     draft.projection,
                     draft.field_choice,
-                    parse_pixel(&draft.pixel.get_untracked()),
+                    draft.pixel.get_untracked(),
+                    draft.pixel_for_all.get_untracked(),
                 ))
             })
         else {
@@ -677,6 +678,13 @@ impl Workbench {
             .guide
             .images
             .with_untracked(|g| g.imaging.as_ref().is_some_and(words::needs_pixel));
+        let pixel = parse_pixel(&typed);
+        if pixel.is_none() && for_all && !typed.trim().is_empty() {
+            self.images_update(|g| {
+                g.error = Some("Type the pixel size as a number of µm, such as 0.65.".into())
+            });
+            return;
+        }
         if needs && pixel.is_none() {
             self.images_update(|g| {
                 g.error = Some("Type the pixel size in µm: the files don’t carry it.".into())
@@ -691,6 +699,7 @@ impl Workbench {
                 projection,
                 field_choice,
                 manual_pixel_um: pixel.map(|p| [p, p]),
+                pixel_for_all: for_all,
                 without_brightness,
             },
             then,
@@ -1056,6 +1065,14 @@ fn parse_pixel(text: &str) -> Option<f64> {
         .filter(|v| v.is_finite() && *v > 0.0)
 }
 
+/// The pixel size typed, or whom it is for, isn't what the record has.
+pub fn pixel_changed(settings: &ImageSettings, typed: &str, for_all: bool) -> bool {
+    let was = settings.manual_pixel_um.map(|um| words::number(um[0], 4));
+    let was = was.as_deref().and_then(parse_pixel);
+    let now = parse_pixel(typed);
+    was != now || (now.is_some() && for_all != settings.pixel_for_all)
+}
+
 /// Your images' rows as the record has them.
 fn images_draft(imaging: &GuidedImaging) -> ImagesDraft {
     ImagesDraft {
@@ -1078,6 +1095,7 @@ fn images_draft(imaging: &GuidedImaging) -> ImagesDraft {
                 .map(|p| words::number(p[0], 4))
                 .unwrap_or_default(),
         ),
+        pixel_for_all: signal(imaging.settings.pixel_for_all),
         each_field: false,
     }
 }

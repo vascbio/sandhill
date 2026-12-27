@@ -2177,6 +2177,13 @@ Phase 3 screen answers (Juanjose, 2026-12-02, Q532–Q543 and Q548).
   guess. “CD31 AF532” starts as “CD31”, and “FOXP3 eF570” guesses
   Nucleus only. Add endomucin (EMCN) and VE-cadherin (CDH5 and CD144)
   to the vessel guesses, including VE-cadherin without its hyphen.
+- The pixel size (Juanjose, 2026-12-26, Q1848). The microscope's own file,
+  OME data and ImageJ's calibration are trusted, whatever the size. A plain
+  TIFF's resolution counts only up to 10 µm per pixel: above it, it is a
+  print resolution (dpi), and the size is asked for. Your images says where
+  the size comes from; one typed under Type Another… wins for every image.
+  An older analysis made with a print resolution is out of date and says
+  why, and its numbers stay until its steps are run again.
 
 ### RT-qPCR
 

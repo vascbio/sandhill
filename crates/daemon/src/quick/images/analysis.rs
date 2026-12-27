@@ -227,6 +227,64 @@ pub(crate) fn control_before(analysis: &mut GuidedAnalysis) {
     }
 }
 
+/// An older Sandhill took a TIFF's print resolution for its pixel size:
+/// what was worked out with it is out of date and says so, until a size is
+/// typed or the files are read again (Juanjose, 2026-12-26, Q1848).
+pub(crate) fn pixel_before(analysis: &mut GuidedAnalysis) {
+    let Some(state) = analysis.imaging.as_deref() else {
+        return;
+    };
+    let mut used = state.fields.iter().filter(|f| f.exclusion.is_none());
+    let Some(um) = used.find(|f| f.pixel_doubtful()).and_then(|f| f.pixel_x_um) else {
+        return;
+    };
+    let um = (um * 100.0).round() / 100.0;
+    let why = format!(
+        "This was worked out with {um} µm per pixel, which looks like a print resolution (dpi) in the TIFF files. The microscope's pixel size goes in Your images."
+    );
+    step_result::outdate_reread(analysis, 0, &why);
+}
+
+/// How the pixel size came to be, for the methods, when it isn't simply the
+/// microscope's own.
+pub(super) fn pixel_methods(state: &GuidedImaging) -> String {
+    let used: Vec<_> = state
+        .fields
+        .iter()
+        .filter(|f| f.exclusion.is_none())
+        .collect();
+    let settings = &state.settings;
+    let own = |f: &&&ImageField| f.pixel_x_um.is_some() && f.pixel_y_um.is_some();
+    let (own, none) = (used.iter().filter(own).count(), used.len());
+    let of = |n: usize| {
+        if n == 1 {
+            "one image".into()
+        } else {
+            format!("{n} images")
+        }
+    };
+    let mut said = String::new();
+    if let Some([x, _]) = settings.manual_pixel_um {
+        if settings.pixel_for_all || own == 0 {
+            said = format!(" The pixel size, {x} µm, was typed in.");
+        } else if own < none {
+            said = format!(
+                " The pixel size of {}, {x} µm, was typed in, as their files had none.",
+                of(none - own)
+            );
+        }
+    }
+    let tags = |f: &&&ImageField| f.pixel_from == Some(PixelFrom::Resolution);
+    let tags = used.iter().filter(tags).count();
+    if tags > 0 && !settings.pixel_for_all {
+        said += &format!(
+            " The pixel size of {} was read from the TIFF's resolution.",
+            of(tags)
+        );
+    }
+    said
+}
+
 /// The group that each of the others was compared with, from the names of the
 /// comparisons, "Tumour - Normal" ("Tumour minus Normal" before 2026-12-09);
 /// none when pairs were compared.
@@ -649,9 +707,16 @@ pub(super) fn read_inputs(record: &Path, project: &Path) -> Result<()> {
     }
     let state = imaging_mut(&mut analysis);
     let first = state.fields.is_empty() && state.away.is_empty();
+    let doubted = state.fields.iter().any(ImageField::pixel_doubtful);
     let why = reread::taken_in(state, single);
     state.aside = aside;
     let another = first || why.is_some();
+    // `read` had put the steps out of date.
+    let why = why.or_else(|| {
+        doubted.then(|| {
+            "The pixel size was read again and is right: confirm Your images again.".into()
+        })
+    });
     if another {
         state.channel_map.clear();
         state.quality = None;
@@ -1023,13 +1088,19 @@ pub(super) fn update_samples(state: &mut GuidedImaging) {
     state.samples.checks = checks;
 }
 
+/// Every image's pixel size as the later steps use it.
+fn pixels(state: &GuidedImaging) -> Vec<[Option<f64>; 2]> {
+    let size = |field| state.settings.pixel_um(field);
+    state.fields.iter().map(size).collect()
+}
+
 pub(crate) fn save_images(
     project: &Path,
     expected: u64,
     assignments: Vec<ImageAssignment>,
     projection: ImageProjection,
     field_choice: FieldChoice,
-    manual_pixel_um: Option<[f64; 2]>,
+    (manual_pixel_um, pixel_for_all): (Option<[f64; 2]>, bool),
     without_brightness: Option<bool>,
 ) -> Result<GuidedImaging> {
     let _guard = guided::record_lock(project)?;
@@ -1047,7 +1118,7 @@ pub(crate) fn save_images(
                 .map(|f| (f.id.clone(), f.sample.clone(), f.role))
                 .collect::<Vec<_>>(),
             state.settings.projection,
-            state.settings.manual_pixel_um,
+            pixels(state),
             state.settings.without_brightness,
         )
     };
@@ -1078,14 +1149,20 @@ pub(crate) fn save_images(
             "Pixel size must be a positive value in µm."
         );
     }
+    state.settings.manual_pixel_um = manual_pixel_um;
+    state.settings.pixel_for_all = pixel_for_all && manual_pixel_um.is_some();
+    let sized = |f: &ImageField| state.settings.pixel_um(f).iter().all(Option::is_some);
     ensure!(
-        manual_pixel_um.is_some()
-            || !state.fields.iter().any(
-                |f| f.exclusion.is_none() && (f.pixel_x_um.is_none() || f.pixel_y_um.is_none())
-            ),
+        state
+            .fields
+            .iter()
+            .all(|f| f.exclusion.is_some() || sized(f)),
         "Enter the pixel size in µm for images that don't record it."
     );
-    state.settings.manual_pixel_um = manual_pixel_um;
+    // The typed size stands in its place from here on.
+    for field in state.fields.iter_mut().filter(|f| f.pixel_doubtful()) {
+        (field.pixel_x_um, field.pixel_y_um) = (None, None);
+    }
     state.settings.projection = projection;
     state.settings.field_choice = field_choice;
     if let Some(without) = without_brightness {
@@ -1111,7 +1188,7 @@ pub(crate) fn save_images(
             .map(|f| (f.id.clone(), f.sample.clone(), f.role))
             .collect::<Vec<_>>(),
         state.settings.projection,
-        state.settings.manual_pixel_um,
+        pixels(state),
         state.settings.without_brightness,
     );
     let without = state.settings.without_brightness;
@@ -1133,6 +1210,10 @@ pub(crate) fn save_images(
         methods.push_str(
             " Only pictures saved for display were available: counts and areas only, no brightness.",
         );
+    }
+    let pixel = pixel_methods(imaging(&analysis));
+    if let Some(methods) = analysis.steps[0].methods.as_mut() {
+        methods.push_str(&pixel);
     }
     write_fields(project, &mut analysis)?;
     advance(project, analysis)
@@ -1361,7 +1442,7 @@ fn write_fields(project: &Path, analysis: &mut GuidedAnalysis) -> Result<()> {
     ];
     let val = |option: Option<f64>| option.map(|v| v.to_string()).unwrap_or_default();
     let rows = state.fields.iter().map(|field| {
-        let manual = state.settings.manual_pixel_um;
+        let [x, y] = state.settings.pixel_um(field);
         vec![
             field.id.clone(),
             field.name.clone(),
@@ -1372,8 +1453,8 @@ fn write_fields(project: &Path, analysis: &mut GuidedAnalysis) -> Result<()> {
             field.width.to_string(),
             field.height.to_string(),
             field.slices.to_string(),
-            val(field.pixel_x_um.or_else(|| manual.map(|m| m[0]))),
-            val(field.pixel_y_um.or_else(|| manual.map(|m| m[1]))),
+            val(x),
+            val(y),
             val(field.z_step_um),
             json!(field.channels).to_string(),
             json!(field.planes).to_string(),
@@ -1655,6 +1736,47 @@ mod tests {
                 };
                 let is = (step.status, step.why.as_deref());
                 assert_eq!(is, (status, why), "{names:?} {:?}", step.id);
+            }
+        }
+    }
+
+    /// An older analysis is out of date only for a size that a TIFF's print
+    /// resolution gave, in an image that is used.
+    #[test]
+    fn an_older_print_resolution_puts_every_step_out_of_date() {
+        for (format, um, from, left_out, doubted) in [
+            ("tiff", 25400.0 / 300.0, None, false, true),
+            ("ome-tiff", 25400.0 / 72.0, None, false, true),
+            ("tiff", 25400.0 / 300.0, None, true, false),
+            ("tiff", 0.65, None, false, false),
+            ("tiff", 12.0, Some("imagej"), false, false),
+            ("czi", 12.0, None, false, false),
+        ] {
+            let mut analysis = compared(&["Tumour - Normal"], json!({}));
+            let state = imaging_mut(&mut analysis);
+            let mut field = json!({
+                "id": "f1", "name": "P01", "sample": "P01", "role": "sample", "format": format,
+                "bytes": 1, "width": 100, "height": 100, "slices": 1, "time_points": 1,
+                "pixel_x_um": um, "pixel_y_um": um, "z_step_um": null, "stage_x_um": null,
+                "stage_y_um": null, "channels": [], "planes": [], "serial_settings": {},
+                "display_only": false, "thumbnail": false, "warnings": [], "sharpest": 0,
+                "exclusion": left_out.then_some("Out of focus"), "sum_first": 0, "sum_count": 1,
+                "ranges": []
+            });
+            if let Some(from) = from {
+                field["pixel_from"] = json!(from);
+            }
+            state.fields = vec![serde_json::from_value(field).unwrap()];
+            pixel_before(&mut analysis);
+            for step in &analysis.steps {
+                let status = if doubted {
+                    GuidedStatus::OutOfDate
+                } else {
+                    GuidedStatus::Done
+                };
+                assert_eq!(step.status, status, "{format} {um} {from:?} {:?}", step.id);
+                let why = step.why.as_deref().unwrap_or_default();
+                assert_eq!(why.contains("print resolution (dpi)"), doubted, "{why}");
             }
         }
     }

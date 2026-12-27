@@ -2705,6 +2705,10 @@ pub enum Call {
         projection: ImageProjection,
         field_choice: FieldChoice,
         manual_pixel_um: Option<[f64; 2]>,
+        /// The typed pixel size is for every image, not only for those
+        /// whose files have none.
+        #[serde(default)]
+        pixel_for_all: bool,
         /// Go On Without Brightness: the fields are pictures saved for
         /// display only; none keeps what is saved.
         #[serde(default)]

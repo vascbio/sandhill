@@ -1214,8 +1214,9 @@ pub(in super::super) fn report(
         FieldChoice::ByStaining => "Fields were selected by eye on the staining.",
     };
     let images_method = format!(
-        "{chosen} Acquisition metadata, calibration, slice selection, field roles, exclusions, original SHA-256 values and reader versions are in {}. Missing settings are shown as unknown.",
-        IMAGE_FIELDS
+        "{chosen} Acquisition metadata, calibration, slice selection, field roles, exclusions, original SHA-256 values and reader versions are in {}. Missing settings are shown as unknown.{}",
+        IMAGE_FIELDS,
+        super::super::analysis::pixel_methods(state)
     );
     let bleed = all_bleed(&analysis)?;
     let acquisition: BTreeSet<String> = comparison_options(&analysis)?

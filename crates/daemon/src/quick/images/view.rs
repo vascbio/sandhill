@@ -44,10 +44,7 @@ fn file_identity(path: &Path) -> Result<(u64, i64, i64, u64)> {
 }
 
 fn effective_size(field: &mut ImageField, state: &GuidedImaging) {
-    if let Some([x, y]) = state.settings.manual_pixel_um {
-        field.pixel_x_um = field.pixel_x_um.or(Some(x));
-        field.pixel_y_um = field.pixel_y_um.or(Some(y));
-    }
+    [field.pixel_x_um, field.pixel_y_um] = state.settings.pixel_um(field);
 }
 
 fn analysis_target(project: &Path, field: &str) -> Result<Selection> {
@@ -168,7 +165,8 @@ fn standalone(record: &Path, state: &Path, path: &Path, series: u32) -> Result<S
     prune_standalone(&cache, &identity);
     let cache = cache.join(&identity);
     super::temp_files(&cache)?;
-    let descriptor = cache.join("fields.json");
+    // "fields.json" may hold a print resolution as the pixel size.
+    let descriptor = cache.join("fields-2.json");
     let stem = cache.join("source");
     let entries = if let Ok(bytes) = fs::read(&descriptor)
         && let Ok(entries) = serde_json::from_slice::<Vec<ScanEntry>>(&bytes)
