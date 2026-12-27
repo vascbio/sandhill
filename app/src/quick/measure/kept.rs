@@ -495,7 +495,8 @@ fn find(l: &LeftOut, read: &Values, values: &Values) -> Option<Pos> {
 /// out is in its cells. A result made before by names alone, when those
 /// weren't the values left out now, or against another control than the one
 /// picked, is out of date (`facts.outdated`), and so is one that counted an
-/// experiment's values in one place each on its own.
+/// experiment's values in one place each on its own, or gave the p of
+/// several curves' comparisons without their adjustment.
 pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
     let older = facts.unnamed.is_none();
     let compared = older.then(|| compared_with(facts)).flatten();
@@ -539,6 +540,16 @@ pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
     if !facts.averaged && facts.outdated.is_none() {
         facts.outdated = counted_each(facts, grid);
     }
+    if !facts.adjusted && facts.outdated.is_none() && not_adjusted(facts) {
+        facts.outdated = Some(super::words::NOT_ADJUSTED.into());
+    }
+}
+
+/// Whether a result of X and Y made before 27 December 2026 compared its
+/// curves by several tests: it gave each p as if it were the only one.
+fn not_adjusted(facts: &MeasureFacts) -> bool {
+    let drawn = facts.drawn.as_ref().and_then(|d| d.xy.as_ref());
+    facts.xy.is_some() && drawn.is_some_and(|xy| super::xy::tests_made(xy) > 1)
 }
 
 /// Why a result made before 27 December 2026 is out of date: it compared

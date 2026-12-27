@@ -257,6 +257,32 @@ pub fn docetaxel_reply() -> QuickResult {
     engine_reply(include_str!("made_up_replies/p3-docetaxel.json"))
 }
 
+/// The same, with a third cell line (`three`), or with every number of the
+/// two curves compared (`every`).
+pub fn curves_reply(which: &str) -> QuickResult {
+    let replies = include_str!("made_up_replies/p3-lines.json");
+    let replies: serde_json::Value = serde_json::from_str(replies).expect("made-up replies");
+    reply_of(&replies[which])
+}
+
+/// [`DOCETAXEL`] with 22Rv1 beside it, in the same three experiments.
+pub fn three_lines() -> String {
+    let more = [
+        "22Rv1\t22Rv1\t22Rv1",
+        "Exp 1\tExp 2\tExp 3",
+        "98.9\t101.2\t96.4",
+        "96.1\t97.8\t99.0",
+        "84.6\t91.9\t88.2",
+        "66.3\t74.8\t64.1",
+        "38.5\t47.9\t39.6",
+        "25.1\t29.4\t27.3",
+        "21.7\t23.5\t20.2",
+        "20.4\t18.8\t19.6",
+    ];
+    let lines = DOCETAXEL.lines().zip(more);
+    lines.map(|(a, b)| format!("{a}\t{b}\n")).collect()
+}
+
 pub fn enza_dose_reply() -> QuickResult {
     engine_reply(include_str!("made_up_replies/p3-enza-dose.json"))
 }

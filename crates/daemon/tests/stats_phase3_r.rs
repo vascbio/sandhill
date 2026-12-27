@@ -142,6 +142,7 @@ stopifnot(abs(log10(ic$estimate) - mean(pc)) < 1e-6,
 # Compared inside each experiment: a paired t-test on the log IC50s.
 tt <- t.test(du, pc, paired = TRUE)
 c1 <- r$xy$comparisons[1L, ]
+pword <- environment(sandhill_xy$run)$pword
 stopifnot(c1$series == "DU145", c1$against == "PC-3", isTRUE(c1$paired), abs(log10(c1$ratio) - unname(tt$estimate)) < 1e-6,
           abs(c1$p - tt$p.value) < 1e-9, abs(log10(c1$low) - tt$conf.int[1L]) < 1e-6)
 # DU145 is still falling at 300 nM: its bottom a guess, said, never fixed.
@@ -158,8 +159,11 @@ s$xy$fix_bottom <- NULL; s$xy$compare <- "all"
 ra <- sandhill_compare$run(s)
 stopifnot(setequal(ra$xy$comparisons$parameter, c("ic50", "top", "bottom", "slope")),
           all(is.finite(ra$xy$comparisons$difference[ra$xy$comparisons$parameter != "ic50"])),
-          abs(ra$xy$comparisons$p_adjusted[1L] - min(1, 4 * ra$xy$comparisons$p[1L])) < 1e-12 ||
-            ra$xy$comparisons$p[1L] != min(ra$xy$comparisons$p))
+          identical(ra$xy$comparisons$p_adjusted, p.adjust(ra$xy$comparisons$p, "holm")),
+          abs(ra$xy$comparisons$p_adjusted[1L] - 4 * tt$p.value) < 1e-9, which.min(ra$xy$comparisons$p) == 1L,
+          grepl(sprintf("3 experiments, %s after Holm’s): IC50", pword(4 * tt$p.value)), ra$sentence, fixed = TRUE),
+          grepl("as ratios with 95% intervals, with Holm's adjustment.", ra$methods, fixed = TRUE),
+          !grepl("Holm", paste(r$sentence, r$methods)), grepl(sprintf("3 experiments, %s): IC50", pword(tt$p.value)), r$sentence, fixed = TRUE))
 s$xy$compare <- NULL
 # One curve through every value: still three experiments behind it.
 s$xy$fix_bottom <- NULL; s$xy$combine <- "one"
@@ -199,7 +203,21 @@ stopifnot(identical(r3$xy$comparisons$paired, c(TRUE, FALSE)),
           abs(r3$xy$comparisons$p[1L] - tt$p.value) < 1e-9, abs(r3$xy$comparisons$p[2L] - t.test(du, pc)$p.value) < 1e-9,
           grepl("IC50s were compared inside each experiment (paired t-test on log10 IC50) for DU145, between separate experiments (Welch's t-test on log10 IC50) for 22Rv1, as ratios", words, fixed = TRUE),
           grepl("Compared with PC-3: DU145 inside each experiment (a paired test on their logarithms); 22Rv1 as separate experiments (Welch's test on their logarithms).", words, fixed = TRUE))
-s$xy$series[[3L]] <- NULL
+# Holm's over the two tests, in the numbers, the sentence and the methods.
+raw <- c(tt$p.value, t.test(du, pc)$p.value); both <- p.adjust(raw, "holm")
+stopifnot(max(abs(r3$xy$comparisons$p_adjusted - both)) < 1e-9, any(both > raw),
+          grepl(sprintf("3 experiments, %s after Holm’s): IC50", pword(both[1L])), r3$sentence, fixed = TRUE),
+          grepl(", with Holm's adjustment.", r3$methods, fixed = TRUE))
+# The third in one experiment only: its ratio alone, and one test, with
+# nothing to adjust, wherever it stands.
+short <- list(name = "22Rv1", columns = 4L, reps = "Exp 4")
+for (at in 2:3) {
+  s$xy$series <- append(whole$xy$series, list(short), at - 1L)
+  rn <- sandhill_compare$run(s); words <- said(rn)
+  stopifnot(sum(is.finite(rn$xy$comparisons$p)) == 1L, abs(sum(rn$xy$comparisons$p_adjusted, na.rm = TRUE) - tt$p.value) < 1e-9,
+            !grepl("Holm|NA", words), grepl("22Rv1 as a ratio alone, without a test", words, fixed = TRUE))
+}
+s$xy$series <- whole$xy$series
 # Wells of one experiment: averaged at each dose, one curve, warned.
 s$xy$fix_bottom <- NULL; s$xy$repeat_is <- "wells"
 rw <- sandhill_compare$run(s)

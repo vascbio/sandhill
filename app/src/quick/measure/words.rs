@@ -195,6 +195,11 @@ pub fn counted_unnamed(one: &str) -> String {
     )
 }
 
+/// Why a result made before 27 December 2026 is out of date: the methods
+/// named Holm's adjustment, and neither the first sentence nor the table
+/// had it (`kept::not_adjusted`).
+pub const NOT_ADJUSTED: &str = "The result made before gave the p of several comparisons without Holm’s adjustment, so they can be too small: they are adjusted now.";
+
 /// Why a result made before is out of date: it was against `was`.
 pub fn other_control(was: &str, now: &str) -> String {
     format!("The result made before compared with {was}, not {now}.")

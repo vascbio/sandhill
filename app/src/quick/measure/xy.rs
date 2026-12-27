@@ -761,6 +761,35 @@ pub fn curve_why(x_is: XIs, kind: XyKind) -> &'static str {
     }
 }
 
+/// How many tests compare the curves of a request, as `stats.R` makes them:
+/// each series of two experiments or more with the first, by its IC50 (its
+/// half-life, its half-maximal X), or by every number that is fitted.
+pub fn tests_made(spec: &XySpec) -> usize {
+    let each = spec.combine.as_deref().is_none_or(|c| c == "each");
+    let wells = spec.repeat_is == Some(XyRepeat::Wells);
+    if spec.kind != XyKind::Curve || !each || wells || spec.compare.as_deref() == Some("none") {
+        return 0;
+    }
+    let (bottom, top) = (
+        usize::from(spec.fix_bottom.is_none()),
+        usize::from(spec.fix_top.is_none()),
+    );
+    let others = match spec.model {
+        Some(CurveModel::Dose5) => bottom + top + 2,
+        Some(CurveModel::Dose4) => bottom + top + 1,
+        Some(CurveModel::Dose3 | CurveModel::Decay | CurveModel::Rise) => bottom + top,
+        Some(CurveModel::Saturating) => top,
+        _ => return 0,
+    };
+    let every = spec.compare.as_deref() == Some("all");
+    let numbers = if every { others + 1 } else { 1 };
+    let twice = |s: &XySeries| s.reps.iter().any(|r| *r != s.reps[0]);
+    match spec.series.split_first() {
+        Some((first, rest)) if twice(first) => rest.iter().filter(|s| twice(s)).count() * numbers,
+        _ => 0,
+    }
+}
+
 /// The request for an X and Y table, once nothing waits.
 pub fn compare_spec(
     file: &str,

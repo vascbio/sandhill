@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sandhill_proto::{
     CompareSpec, CurveModel, GroupTest, Known, LeftOut, MeasureFacts, OKABE_ITO_GROUPS, OneRowIs,
-    RepeatIs, XyRepeat,
+    RepeatIs, XyFacts, XyRepeat,
 };
 
 use super::grid::{Grid, Pos};
@@ -457,6 +457,79 @@ fn an_older_result_that_counted_each_well_is_out_of_date() {
             facts.outdated
         };
         assert_eq!(opened(false, true), expected, "{name}");
+        assert_eq!(opened(true, true), None, "{name}, made since");
+        assert_eq!(opened(false, false), None, "{name}, not tested");
+    }
+}
+
+/// An older Sandhill gave the p of several curves' comparisons without the
+/// adjustment that its methods named: opened again, such a result says so.
+/// One comparison, curves without a test and a result made since stay.
+#[test]
+fn an_older_result_of_several_curves_is_out_of_date() {
+    type Change = fn(&mut XyFacts);
+    let as_is: Change = |_| {};
+    let every: Change = |x| x.compare = Some("all".into());
+    let three = made_up::three_lines();
+    let one_short = three.replacen("Exp 1\tExp 2\tExp 3\n", "Exp 1\tExp 1\tExp 1\n", 1);
+    for (name, table, change, tests) in [
+        ("two", made_up::DOCETAXEL, as_is, 1),
+        ("three", &three, as_is, 2),
+        ("two, every number", made_up::DOCETAXEL, every, 4),
+        ("three, every number", &three, every, 8),
+        (
+            "two, the bottom fixed",
+            made_up::DOCETAXEL,
+            |x| {
+                x.compare = Some("all".into());
+                x.fix_bottom = Some(0.0);
+            },
+            3,
+        ),
+        (
+            "two, three numbers",
+            made_up::DOCETAXEL,
+            |x| {
+                x.compare = Some("all".into());
+                x.curve = Some(Known::told(CurveModel::Dose3));
+            },
+            3,
+        ),
+        ("one of one experiment", &one_short, as_is, 1),
+        ("nothing", &three, |x| x.compare = Some("none".into()), 0),
+        (
+            "one curve each",
+            &three,
+            |x| x.combine = Some("one".into()),
+            0,
+        ),
+        (
+            "wells",
+            &three,
+            |x| x.repeat_is = Some(Known::told(XyRepeat::Wells)),
+            0,
+        ),
+        ("one series", made_up::ENZA_DOSE, every, 0),
+        ("a decay", made_up::MYC_ACTD, every, 0),
+    ] {
+        let (grid, mut facts) = made_up::answered(table, "table-1");
+        change(facts.xy.as_mut().unwrap());
+        let drawn = request(name, &facts, &grid);
+        assert_eq!(
+            super::xy::tests_made(drawn.xy.as_ref().unwrap()),
+            tests,
+            "{name}"
+        );
+        facts.recorded = true;
+        let opened = |adjusted: bool, made: bool| {
+            let (mut grid, mut facts) = (grid.clone(), facts.clone());
+            facts.drawn = made.then(|| Box::new(drawn.clone()));
+            facts.adjusted = adjusted;
+            kept::open(&mut facts, &mut grid);
+            facts.outdated
+        };
+        let said = (tests > 1).then(|| crate::quick::measure::words::NOT_ADJUSTED.to_string());
+        assert_eq!(opened(false, true), said, "{name}");
         assert_eq!(opened(true, true), None, "{name}, made since");
         assert_eq!(opened(false, false), None, "{name}, not tested");
     }

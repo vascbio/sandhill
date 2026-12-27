@@ -2155,9 +2155,11 @@ fn curves_are_said_to_be_compared_as_they_were() {
         let one = all[0].clone();
         *all = paired
             .iter()
-            .map(|p| {
+            .zip(["DU145", "22Rv1"])
+            .map(|(p, name)| {
                 let mut c = one.clone();
                 c["paired"] = (*p).into();
+                c["series"] = name.into();
                 c
             })
             .collect();
@@ -2169,6 +2171,77 @@ fn curves_are_said_to_be_compared_as_they_were() {
             ),
         );
         has(&texts, &format!("p ({head}, 3 experiments)"));
+    }
+}
+
+/// Several comparisons of curves: each named in its row, its p as tested
+/// and after Holm's adjustment, as the methods say. One has nothing to
+/// adjust, and neither has one beside a curve that could not be tested.
+#[test]
+fn several_curves_are_named_and_their_p_adjusted() {
+    use super::made_up as m;
+    let three = m::three_lines();
+    let mut one_short = m::curves_reply("three");
+    let short = &mut one_short.facts["xy"]["comparisons"][1];
+    for (key, value) in [("p", None), ("p_adjusted", None), ("n", Some(1))] {
+        short[key] = value.into();
+    }
+    short["paired"] = false.into();
+    let holm = |t: &&String| t.contains("Holm");
+    for (table, reply, wants, columns) in [
+        (
+            &*three,
+            m::curves_reply("three"),
+            &[
+                "Ratio",
+                "DU145 against PC-3",
+                "13 times",
+                "0.004",
+                "0.008",
+                "22Rv1 against PC-3",
+                "1.5 times",
+                "0.12",
+                "p (paired, 3 experiments)",
+            ][..],
+            Some("p, 2 comparisons (Holm’s)"),
+        ),
+        (
+            m::DOCETAXEL,
+            m::curves_reply("every"),
+            &[
+                "DU145 against PC-3",
+                "13 times",
+                "0.004",
+                "0.02",
+                "Slope",
+                "0.06",
+                "0.18",
+            ],
+            Some("p, 4 comparisons (Holm’s)"),
+        ),
+        (
+            m::DOCETAXEL,
+            m::docetaxel_reply(),
+            &["DU145 against PC-3", "13 times", "0.004"],
+            None,
+        ),
+        (
+            &three,
+            one_short,
+            &["22Rv1 against PC-3", "p (paired, 3 experiments)"],
+            None,
+        ),
+    ] {
+        let shown = texts(xy_answered(table, reply, ("Viability", "% of untreated")));
+        for want in wants {
+            has(&shown, want);
+        }
+        let heads: Vec<&String> = shown
+            .iter()
+            .filter(holm)
+            .filter(|t| t.starts_with("p,"))
+            .collect();
+        assert_eq!(heads, columns.iter().collect::<Vec<_>>(), "{shown:#?}");
     }
 }
 

@@ -2518,4 +2518,11 @@ test chosen from the design, a figure with its marks).
   (Q1177). A sample outside the standards is not read off; it is said as
   below or above, never 0 (Q1178). Each standard is read back from the
   curve, with a warning outside 80 to 120% of what it is (75 to 125% at
-  the lowest) (Q1179).
+  the lowest) (Q1179). With several comparisons of curves (three curves
+  or more, or every number compared) the table gives each p as tested
+  and after Holm's adjustment, and the first sentence the adjusted one,
+  as the plan for phase 3 and the methods say; one comparison has
+  nothing to adjust, and no word of it. The intervals are each
+  comparison's own. A result from before gave the p unadjusted: it says
+  that it is out of date and stays until the person has it worked out
+  again (Juanjose, 2026-12-27, "Do it").

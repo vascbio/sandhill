@@ -1271,6 +1271,7 @@ impl Workbench {
                                                         || !m.averaged
                                                             && (m.two_way.is_some()
                                                                 || m.several.is_some())
+                                                        || !m.adjusted && m.xy.is_some()
                                                 })
                                         })
                                         .unwrap_or(false);
@@ -1286,6 +1287,7 @@ impl Workbench {
                                             m.drawn = Some(Box::new(drawn));
                                             m.outdated = None;
                                             m.averaged = m.two_way.is_some() || m.several.is_some();
+                                            m.adjusted = m.xy.is_some();
                                         }
                                     });
                                 }

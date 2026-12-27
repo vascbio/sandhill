@@ -2304,7 +2304,9 @@ sandhill_xy <- local({
       checks <- rbind(checks, check("unit", "warn", "The repeats are wells of one experiment: averaged at each X, one curve. Its interval says how well the curve fits, not whether it comes back in another experiment."))
     }
     # One curve for each series gives a ratio, with nothing to test it by.
+    # Holm's counts the tests made: with one, there is nothing to adjust.
     ratio_only <- nrow(cmp) > 0L && !any(is.finite(cmp$p))
+    several <- sum(is.finite(cmp$p)) > 1L
     if (ratio_only) checks <- rbind(checks, check("compare", "warn", sprintf(
       "%s: the %s compared as %s alone, without an interval or a test. %s.",
       if (identical(xy$repeat_is, "wells")) "The wells are of one experiment" else if (experiments > n_each)
@@ -2338,7 +2340,8 @@ sandhill_xy <- local({
       a <- pv(c1$against, "ic50"); b <- pv(c1$series, "ic50")
       paste0(sprintf("%s needs %s times %s's %s for half its effect%s: IC50 %s%s against %s%s.",
         c1$series, sig2(c1$ratio), c1$against, lower_first(x_name),
-        if (ratio_only) "" else sprintf(" (95%% interval %s to %s, %d experiments, %s)", sig2(c1$low), sig2(c1$high), c1$n, pword(c1$p)),
+        if (!is.finite(c1$p)) "" else sprintf(" (95%% interval %s to %s, %d experiments, %s)", sig2(c1$low), sig2(c1$high), c1$n,
+                                              if (several) paste(pword(c1$p_adjusted), "after Holm’s") else pword(c1$p)),
         sig2(b$estimate), xu, sig2(a$estimate), xu),
         if (length(guess_said)) sprintf(" %s: see the %s.", paste(unique(guess_said), collapse = "; "),
                                         if (length(guess_said) == 1L) "warning" else "warnings") else "")
@@ -2407,7 +2410,7 @@ sandhill_xy <- local({
         paste(sprintf(c(inside = "inside each experiment (paired t-test on log10 %s)%s", separate = "between separate experiments (Welch's t-test on log10 %s)%s",
                         untested = "without a test (one %s)%s")[names(ways)], compared[2L], if (length(ways) > 1L) paste(" for", unlist(ways)) else ""),
               collapse = ", "),
-        if (nrow(cmp) > 1L) ", with Holm's adjustment" else "") else "",
+        if (several) ", with Holm's adjustment" else "") else "",
       " ", left_words, paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
     if (!is.null(s$output)) {
       dir.create(s$output, recursive = TRUE, showWarnings = FALSE)

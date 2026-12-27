@@ -396,6 +396,11 @@ pub struct MeasureFacts {
     /// counted each of them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub averaged: bool,
+    /// The result of an X and Y table was made since 27 December 2026: the
+    /// p of several comparisons is given after Holm's adjustment. One made
+    /// before gave each as if it were the only one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub adjusted: bool,
     #[serde(default)]
     pub options: GroupFigureOptions,
     /// Typed in Sandhill (`tables/<name>.tsv` in the session): it can be
@@ -457,6 +462,7 @@ impl MeasureFacts {
             unnamed: Some(Vec::new()),
             outdated: None,
             averaged: false,
+            adjusted: false,
             options: GroupFigureOptions::default(),
             typed,
             groups_picked: false,

@@ -23,6 +23,7 @@ use crate::look;
 use crate::quick::guided::view::{bold, column, t};
 use crate::quick::measure::grid::Grid;
 use crate::quick::measure::spec::{self, Waiting};
+use crate::quick::measure::two_way;
 use crate::quick::measure::xy as model;
 use crate::quick::measure::{ChooseDraft, MeasureUi, Outcome, Panel, XyDraft, words};
 use crate::quick::view::{field, gp, line, pill, small_button};
@@ -699,22 +700,24 @@ fn params_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
     Some(table(head, rows, &widths, "measure-xy-params"))
 }
 
-/// The curves compared with the first (Q1175).
+/// The curves compared with the first (Q1175). With several tests each p
+/// is also given after Holm's adjustment, as the methods say; with several
+/// curves each pair is named in its row.
 fn comparisons_table(outcome: &Outcome) -> Option<View> {
     let r = outcome.result.xy.as_ref()?;
-    if r.comparisons.is_empty() {
-        return None;
-    }
     let first: &XyComparison = r.comparisons.first()?;
-    let n = first.n.unwrap_or(0);
     // One curve for each series gives a ratio and nothing to test it by.
-    let tested = r.comparisons.iter().any(|c| c.p.is_some());
-    let alike = r.comparisons.iter().all(|c| c.paired == first.paired);
-    let how = match (alike, first.paired) {
-        (false, _) => "paired or separate",
-        (_, true) => "paired",
-        (_, false) => "separate",
+    let tested: Vec<&XyComparison> = r.comparisons.iter().filter(|c| c.p.is_some()).collect();
+    let paired = tested.iter().filter(|c| c.paired).count();
+    let how = match paired {
+        0 => "separate",
+        n if n == tested.len() => "paired",
+        _ => "paired or separate",
     };
+    let n = two_way::fewest_and_most(tested.iter().filter_map(|c| c.n).map(|n| n as usize));
+    let pairs = r.comparisons.iter().any(|c| c.series != first.series);
+    let adjusted = tested.len() > 1;
+    let mut last = "";
     let rows = r
         .comparisons
         .iter()
@@ -729,30 +732,53 @@ fn comparisons_table(outcome: &Outcome) -> Option<View> {
                 (Some(lo), Some(hi), false) => format!("{} to {}", num(lo), num(hi)),
                 _ => "—".into(),
             };
-            vec![
-                param_name(&c.parameter, outcome.spec.xy.as_ref().and_then(|s| s.model))
-                    .to_string(),
-                est,
-                ci,
-                c.p.map_or("—".into(), words::p_value),
-            ]
+            let model = outcome.spec.xy.as_ref().and_then(|s| s.model);
+            let mut row = vec![param_name(&c.parameter, model).to_string(), est, ci];
+            if pairs {
+                let named = last == c.series;
+                last = &c.series;
+                row.insert(0, if named { String::new() } else { against(c) });
+            }
+            row.push(c.p.map_or("—".into(), words::p_value));
+            if adjusted {
+                row.push(c.p_adjusted.map_or("—".into(), words::p_value));
+            }
+            row
         })
         .collect();
-    Some(table(
-        vec![
-            "Compared".into(),
-            format!("{} against {}", first.series, first.against),
-            "95% interval".into(),
-            if tested {
-                format!("p ({}, {} experiments)", how, n)
-            } else {
-                "p (no test)".into()
-            },
-        ],
-        rows,
-        &[Names, Least(170.0), Least(140.0), Least(190.0)],
-        "measure-xy-comparisons",
-    ))
+    let mut head = if pairs {
+        let ratios = r.comparisons.iter().all(|c| c.ratio.is_some());
+        let estimate = if ratios {
+            "Ratio"
+        } else {
+            "Ratio or difference"
+        };
+        vec!["Compared".into(), String::new(), estimate.into()]
+    } else {
+        vec!["Compared".into(), against(first)]
+    };
+    let mut widths = if pairs {
+        vec![Least(150.0), Names, Least(110.0)]
+    } else {
+        vec![Names, Least(170.0)]
+    };
+    head.push("95% interval".into());
+    head.push(if tested.is_empty() {
+        "p (no test)".into()
+    } else {
+        format!("p ({how}, {} experiments)", two_way::range_words(n))
+    });
+    widths.extend([Least(140.0), Least(190.0)]);
+    if adjusted {
+        head.push(format!("p, {} comparisons (Holm’s)", tested.len()));
+        widths.push(Least(170.0));
+    }
+    Some(table(head, rows, &widths, "measure-xy-comparisons"))
+}
+
+/// "DU145 against PC-3".
+fn against(c: &XyComparison) -> String {
+    format!("{} against {}", c.series, c.against)
 }
 
 /// A line's numbers (Q1176).
