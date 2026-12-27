@@ -517,12 +517,15 @@ fn lanes_left_out_and_the_control_stay_theirs_under_other_names() {
     press_once_on(&mut app, "id:guided-continue");
     runs_with(&mut app, &w, "DMSO");
     let again = numbers(&w)["facts"]["rows"].clone();
-    // By hand, of blots 1 and 2: 2.9 and 3.0, then 1.0 and 1.1.
-    for (row, doublings) in again.as_array().unwrap().iter().zip([2.95, 1.05]) {
-        assert!(
-            (row["doublings"].as_f64().unwrap() - doublings).abs() < 1e-6,
-            "{row}"
-        );
+    // Plain R, of the six ratios of blots 1 and 2: `lm(y ~ group + blot)`,
+    // its t with mvtnorm's `pmvt` for Dunnett's.
+    let r = [(2.95, 2.970_086_4e-4), (1.05, 2.339_236_3e-3)];
+    let rows = again.as_array().unwrap();
+    assert_eq!(rows.len(), r.len());
+    for (row, (doublings, p)) in rows.iter().zip(r) {
+        let is = |key: &str, value: f64| (row[key].as_f64().unwrap() - value).abs() < 1e-6;
+        assert!(is("n_group", 2.0) && is("n_reference", 2.0), "{row}");
+        assert!(is("doublings", doublings) && is("p", p), "{row}");
     }
     let named = first.to_string().replace("Vehicle", "DMSO");
     assert_eq!(again.to_string(), named);
