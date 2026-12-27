@@ -1487,7 +1487,8 @@ impl Actor {
             crate::sidecar::source_for_run(&self.journal, &self.record.id, cell, &code, document)
         });
         let source = source.as_ref();
-        let msg = run_request(code.clone(), quiet, source.and_then(|s| s.figure));
+        let figure = source.and_then(|s| s.figure);
+        let msg = run_request(code.clone(), quiet, figure, self.ark);
         let msg_id = msg.header.msg_id.clone();
         let run = NewRun {
             cell: cell.as_ref(),
@@ -1621,7 +1622,7 @@ impl Actor {
                 self.end_dropped(&id);
                 continue;
             }
-            let msg = run_request(run.code.clone(), true, None);
+            let msg = run_request(run.code.clone(), true, None, self.ark);
             let msg_id = msg.header.msg_id.clone();
             let sent = match self.journal.set_run_request(&run.run_id, &msg_id) {
                 Ok(()) => self.send_run(msg, true).await,
@@ -2286,8 +2287,13 @@ impl Actor {
 /// The execute request of a run. A tool's `quiet` one must never leave the
 /// session waiting for an answer, nor cancel the user's code when it fails.
 /// `figure` is the size its plots are asked to have: the request says it, so
-/// it holds for this run alone, however it ends.
-fn run_request(code: String, quiet: bool, figure: Option<crate::qmd::Asked>) -> JupyterMessage {
+/// it holds for this run alone, however it ends. `ark`: the kernel is Ark.
+fn run_request(
+    code: String,
+    quiet: bool,
+    figure: Option<crate::qmd::Asked>,
+    ark: bool,
+) -> JupyterMessage {
     let request = ExecuteRequest {
         code,
         silent: false,
@@ -2296,11 +2302,8 @@ fn run_request(code: String, quiet: bool, figure: Option<crate::qmd::Asked>) -> 
         allow_stdin: !quiet,
         stop_on_error: !quiet,
     };
-    let Some(figure) = figure else {
-        return JupyterMessage::new(request, None);
-    };
     let mut content = json!(request);
-    redraw::ask(&mut content, figure);
+    redraw::ask(&mut content, figure, ark.then_some(redraw::ARK_INCH));
     let msg_type = "execute_request".into();
     JupyterMessage::new(UnknownMessage { msg_type, content }, None)
 }

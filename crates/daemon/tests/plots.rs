@@ -674,10 +674,12 @@ async fn a_chunks_plots_have_the_size_its_options_ask_for() {
                 "1 / 0",
                 "matplotlib.rcParams['figure.figsize'] = [6, 2]",
             ),
-            // knitr itself may not be there.
+            // knitr itself may not be there. The plot writes down how many
+            // inches it is drawn in, last when it is drawn to be shown.
             _ => (
                 "r",
-                "plot(1:3)",
+                "drawDetails.told <- function(x, recording) cat(dev.size('in'), file = 'drawn'); \
+                 grid::grid.newpage(); grid::grid.rect(); grid::grid.draw(grid::grob(cl = 'told'))",
                 "stop('no')",
                 "opts_chunk <- list(set = function(...) invisible())\nopts_chunk$set(fig.width = 6)",
             ),
@@ -715,12 +717,30 @@ async fn a_chunks_plots_have_the_size_its_options_ask_for() {
         ] {
             let run = run_chunk(&mut client, &session, &file, text, id, line).await;
             // The next one is asked for while this one still runs.
-            if id != "sets" {
-                shown.push((id, plot_size(&mut client, &run).await));
+            if id == "sets" {
+                continue;
+            }
+            let size = plot_size(&mut client, &run).await;
+            shown.push((id, size));
+            // Its text is as large as in a plot of that size anywhere.
+            // IRkernel makes one smaller that no size is asked for.
+            let own = kernel == "ir" && size == shown.get(1).and_then(|plain| plain.1);
+            if let Some(size) = size.filter(|_| language == "r" && !own) {
+                let drawn = std::fs::read_to_string(folder.join("drawn")).unwrap();
+                let mut sides = drawn.split(' ').map(|n| n.parse::<f32>().unwrap());
+                let drawn = (sides.next().unwrap(), sides.next().unwrap());
+                let near = |a: f32, b: f32| (a - b).abs() < 0.02;
+                assert!(
+                    near(drawn.0, size.0) && near(drawn.1, size.1),
+                    "{kernel}, {id}: drawn in {drawn:?} inches, shown in {size:?}"
+                );
             }
         }
         let plain = shown[1].1;
-        assert!(plain.is_some_and(|plain| plain != (5.0, 3.0)), "{kernel}");
+        assert!(
+            plain.is_some_and(|plain| plain != (5.0, 3.0)),
+            "{kernel}: {shown:?}"
+        );
         // Python's own size has both sides.
         let expected = [
             ("sized", Some((5.0, 3.0))),

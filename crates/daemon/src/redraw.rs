@@ -28,11 +28,36 @@ const ASKED: &str = "positron";
 /// has only until the user's code sets another, as when Quarto renders it.
 const WHOLE: &str = "sandhill_whole_document";
 
+/// How many points of the page an inch of a plot takes.
+const INCH: f64 = 96.0;
+
+/// How many pixels Ark gives an inch of a plot: `DEFAULT_DPI` in its
+/// `graphics_device.rs` (0.1.252), which is `INCH` on a Mac alone.
+pub const ARK_INCH: f64 = if cfg!(target_os = "macos") {
+    INCH
+} else {
+    72.0
+};
+
+/// The points Ark makes a plot wide that no size is asked for, three quarters
+/// as high.
+const ARK_WIDTH: f64 = 800.0;
+
 /// Has the request with `content` ask for plots of `size`: their width and
-/// height in inches, 96 points each.
-pub fn ask(content: &mut Value, size: crate::qmd::Asked) {
-    content[ASKED] = serde_json::json!({ "fig-width": size.width, "fig-height": size.height });
-    content[WHOLE] = size.whole.into();
+/// height in inches, `INCH` points each. `ark_inch`, for a run in Ark, is
+/// `ARK_INCH`: where that is another number, all its plots are asked to be
+/// drawn so much larger, their text too, so that they are as on a Mac.
+pub fn ask(content: &mut Value, size: Option<crate::qmd::Asked>, ark_inch: Option<f64>) {
+    if let Some(size) = size {
+        content[ASKED] = serde_json::json!({ "fig-width": size.width, "fig-height": size.height });
+        content[WHOLE] = size.whole.into();
+    }
+    if let Some(inch) = ark_inch.filter(|inch| *inch != INCH) {
+        if size.is_none() {
+            content[ASKED]["output_width_px"] = (ARK_WIDTH * inch / INCH).into();
+        }
+        content[ASKED]["output_pixel_ratio"] = (INCH / inch).into();
+    }
 }
 
 /// Keeps the recordings of the last plots an IRkernel session showed, so
@@ -399,6 +424,39 @@ finally:
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// Ark on Linux, with 72 pixels to an inch, is asked for as many more, so
+    /// that a plot has the pixels and the text it has on a Mac. Nothing else
+    /// is asked anything new.
+    #[test]
+    fn a_run_asks_for_plots_as_large_as_on_a_mac() {
+        let size = crate::qmd::Asked {
+            width: 5.0,
+            height: 3.0,
+            whole: false,
+        };
+        let asked = |size, ark_inch| {
+            let mut content = json!({ "code": "plot(1)" });
+            ask(&mut content, size, ark_inch);
+            content
+        };
+        for ark_inch in [None, Some(96.0)] {
+            assert_eq!(asked(None, ark_inch), json!({ "code": "plot(1)" }));
+            assert_eq!(
+                asked(Some(size), ark_inch)["positron"],
+                json!({ "fig-width": 5.0, "fig-height": 3.0 })
+            );
+        }
+        let ratio = 4.0 / 3.0;
+        assert_eq!(
+            asked(None, Some(72.0))["positron"],
+            json!({ "output_width_px": 600.0, "output_pixel_ratio": ratio })
+        );
+        assert_eq!(
+            asked(Some(size), Some(72.0))["positron"],
+            json!({ "fig-width": 5.0, "fig-height": 3.0, "output_pixel_ratio": ratio })
+        );
+    }
 
     #[test]
     fn finds_which_plot_an_image_is() {
