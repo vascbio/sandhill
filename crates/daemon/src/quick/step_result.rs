@@ -57,8 +57,9 @@ pub fn outdate_after(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
 }
 
 /// What the steps from `at` on were made from was read again and is another
-/// now: those that ran are out of date, and `why` stands on their pages until
-/// they have run again (Juanjose, 2026-12-26).
+/// now, or an older Sandhill took another control: those that ran are out of
+/// date, and `why` stands on their pages until they have run again (Juanjose,
+/// 2026-12-26).
 pub fn outdate_reread(analysis: &mut GuidedAnalysis, at: usize, why: &str) {
     for step in &mut analysis.steps[at..] {
         outdate(step);

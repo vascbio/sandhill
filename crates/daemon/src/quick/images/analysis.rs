@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail, ensure};
 use sandhill_proto::bench_samples::{BenchSample, before, remembered};
 use sandhill_proto::*;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::super::guided;
 use super::super::number::{self, There};
@@ -193,6 +193,70 @@ pub(crate) fn left_out_before(project: &Path, analysis: &mut GuidedAnalysis) {
         (cells.nth(2)? == "false").then(|| name.replace("\"\"", "\""))
     });
     bench_samples::say_lost(left_out.collect(), &mut state.samples, &state.saved_samples);
+}
+
+/// An older Sandhill took the first group with a sample left in as the
+/// control, so leaving out the first sample could exchange it without a word.
+/// Its comparison with another group than the control now is out of date and
+/// says so (Juanjose, 2026-12-26).
+pub(crate) fn control_before(analysis: &mut GuidedAnalysis) {
+    let compare = |s: &GuidedStep| s.id == GuidedStepId::CompareGroups;
+    let (Some(at), Some(state)) = (
+        analysis.steps.iter().position(compare),
+        analysis.imaging.as_deref(),
+    ) else {
+        return;
+    };
+    let step = &analysis.steps[at];
+    if !step_result::stands(step) || !step.facts["control"].is_null() {
+        return;
+    }
+    let groups = state.samples.group_factor.iter().flat_map(|factor| {
+        let rows = state.samples.rows.iter();
+        rows.filter_map(|row| row.factors.get(factor).map(String::as_str))
+    });
+    let was = compared_with(&step.facts, &groups.collect());
+    let now = state.groups().first().copied();
+    if let (Some(was), Some(now)) = (was, now)
+        && was != now
+    {
+        let why = format!(
+            "The control group is {now} now, the first in Your samples. This was compared with {was}."
+        );
+        step_result::outdate_reread(analysis, at, &why);
+    }
+}
+
+/// The group that each of the others was compared with, from the names of the
+/// comparisons, "Tumour - Normal" ("Tumour minus Normal" before 2026-12-09);
+/// none when pairs were compared.
+fn compared_with<'a>(facts: &Value, groups: &BTreeSet<&'a str>) -> Option<&'a str> {
+    let asked: ImageComparison = serde_json::from_value(facts["comparison"].clone()).ok()?;
+    if asked.compare != CompareWith::Control || !asked.pairs.is_empty() || asked.reference.is_some()
+    {
+        return None;
+    }
+    let mut control: Option<BTreeSet<&str>> = None;
+    for test in facts["tests"].as_array()? {
+        let name = test["comparison"].as_str().unwrap_or_default();
+        let with = groups.iter().copied().filter(|with| {
+            let group = name.strip_suffix(with).and_then(|n| {
+                let minus = n.strip_suffix(" minus ");
+                minus.or_else(|| n.strip_suffix(" - "))
+            });
+            group.is_some_and(|group| group != *with && groups.contains(group))
+        });
+        let with: BTreeSet<&str> = with.collect();
+        // The other rows are a test of all groups, or of regions.
+        if !with.is_empty() {
+            control = Some(match control {
+                Some(before) => &before & &with,
+                None => with,
+            });
+        }
+    }
+    let mut control = control?.into_iter();
+    control.next().filter(|_| control.next().is_none())
 }
 
 pub(super) fn imaging(analysis: &GuidedAnalysis) -> &GuidedImaging {
@@ -1527,4 +1591,91 @@ pub(crate) fn change_folder(project: &Path, expected: u64, folder: &Path) -> Res
         step.status = GuidedStatus::NotRun;
     }
     advance(project, analysis)
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// Compare groups done by an older Sandhill, which kept no control, with
+    /// comparisons of these names; the first sample is left out.
+    fn compared(names: &[&str], asked: Value) -> GuidedAnalysis {
+        let steps = GuidedKind::Immunofluorescence.steps().iter();
+        let steps = steps.map(|id| json!({"id": id, "status": "done", "facts": {}}));
+        let row = |(sample, keep): (&str, bool)| {
+            let tissue = &sample[4..];
+            json!({"sample": sample, "factors": {"tissue": tissue}, "keep": keep, "fields": 2, "usable_fields": 2})
+        };
+        let samples = [("P01_Normal", false), ("P01_Tumour", true)];
+        let samples = samples
+            .into_iter()
+            .chain([("P02_Normal", true), ("P02_Tumour", true)]);
+        let mut state = serde_json::to_value(GuidedImaging::default()).unwrap();
+        state["samples"]["group_factor"] = json!("tissue");
+        state["samples"]["rows"] = samples.map(row).collect();
+        let mut analysis: GuidedAnalysis = serde_json::from_value(json!({
+            "version": 1, "kind": "immunofluorescence", "name": "Vessels", "inputs": [],
+            "steps": steps.collect::<Vec<_>>(), "imaging": state,
+        }))
+        .unwrap();
+        let compare = analysis.steps.iter_mut();
+        let mut compare = compare.filter(|s| s.id == GuidedStepId::CompareGroups);
+        let tests = names.iter().map(|name| json!({"comparison": name}));
+        compare.next().unwrap().facts =
+            json!({"comparison": asked, "tests": tests.collect::<Vec<_>>()});
+        analysis
+    }
+
+    #[test]
+    fn an_older_comparison_with_another_control_is_out_of_date_and_says_so() {
+        let exchanged = "The control group is Normal now, the first in Your samples. This was compared with Tumour.";
+        for (names, asked, why) in [
+            (&["", "Normal - Tumour"][..], json!({}), Some(exchanged)),
+            (&["Normal minus Tumour"], json!({}), Some(exchanged)),
+            (&["", "Tumour - Normal"], json!({}), None),
+            (&["Normal - Tumour"], json!({"compare": "every pair"}), None),
+            (
+                &["Normal - Tumour"],
+                json!({"compare": "pairs", "pairs": [["Normal", "Tumour"]]}),
+                None,
+            ),
+            (&["interaction", "Edge - Centre"], json!({}), None),
+        ] {
+            let mut analysis = compared(names, asked);
+            control_before(&mut analysis);
+            for step in &analysis.steps {
+                let after = matches!(step.id, GuidedStepId::CompareGroups | GuidedStepId::Report);
+                let why = why.filter(|_| after);
+                let status = if why.is_some() {
+                    GuidedStatus::OutOfDate
+                } else {
+                    GuidedStatus::Done
+                };
+                let is = (step.status, step.why.as_deref());
+                assert_eq!(is, (status, why), "{names:?} {:?}", step.id);
+            }
+        }
+    }
+
+    proptest! {
+        /// Whatever the groups are called, no other group than the control
+        /// is taken for it.
+        #[test]
+        fn no_other_group_is_taken_for_an_older_control(
+            groups in prop::collection::btree_set("[ab](( - | |-)[ab]){0,3}", 2..5),
+            control in any::<prop::sample::Index>(),
+        ) {
+            let groups: BTreeSet<&str> = groups.iter().map(String::as_str).collect();
+            let control = *control.get(&groups.iter().copied().collect::<Vec<_>>());
+            let others = groups.iter().filter(|g| **g != control);
+            let tests = others.map(|g| json!({"comparison": format!("{g} - {control}")}));
+            let facts = json!({"comparison": {}, "tests": tests.collect::<Vec<_>>()});
+            let found = compared_with(&facts, &groups);
+            prop_assert!(found.is_none_or(|found| found == control), "{found:?}");
+            let plain = groups.iter().all(|g| !g.contains(" - "));
+            prop_assert!(!plain || found.is_some());
+        }
+    }
 }

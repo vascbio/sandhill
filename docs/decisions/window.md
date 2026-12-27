@@ -2282,7 +2282,9 @@ Q1060; R starts once Replicates and blanks is done).
   a row keeps its place when its name changes or it is left out, so another
   group is the control only when none of the first one's samples is
   compared any more. Compare groups then says which group is the control now
-  and which the last comparison was with. Pairs picked and the figure's
+  and which the last comparison was with. A comparison an older Sandhill made
+  with another group, as it did once the first sample was left out, is out of
+  date and says so as the project opens. Pairs picked and the figure's
   colours and names go with their groups to new names; a pair whose group is
   gone is left out of the test and the page says so (2026-12-26).
 - Read Again in the three Guides looks at the files' contents. When nothing

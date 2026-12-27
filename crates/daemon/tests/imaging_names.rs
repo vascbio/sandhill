@@ -337,6 +337,28 @@ async fn what_was_said_of_a_sample_stays_with_its_images_and_r_agrees() {
         );
         assert!(close(p, plain[2]), "{p} and plain R's {}", plain[2]);
         expected = Some((numbers, p));
+
+        // The same as an older Sandhill left it, which took Tumour as the
+        // control once the first Normal was left out, and didn't write it
+        // down: R's name of the comparison tells.
+        let file = Path::new(&bench.project).join(GUIDED_RECORD);
+        let kept = fs::read(&file).unwrap();
+        let mut older: GuidedAnalysis = serde_json::from_slice(&kept).unwrap();
+        let facts = &mut older.steps[COMPARE].facts;
+        assert_eq!(facts["tests"][0]["comparison"], "Tumour - Normal");
+        facts["tests"][0]["comparison"] = json!("Normal - Tumour");
+        facts["control"] = json!(null);
+        facts["comparison"] = json!(ImageComparison::default());
+        fs::write(&file, serde_json::to_vec(&older).unwrap()).unwrap();
+        let step = &bench.now().await.steps[COMPARE];
+        assert_eq!(step.status, GuidedStatus::OutOfDate);
+        assert_eq!(
+            step.why.as_deref(),
+            Some(
+                "The control group is Normal now, the first in Your samples. This was compared with Tumour."
+            )
+        );
+        fs::write(&file, kept).unwrap();
     } else {
         bench.measured().await;
     }
