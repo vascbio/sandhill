@@ -842,7 +842,7 @@ async fn a_step_waits_for_short_work_in_its_session() {
 async fn r_and_python_stay_while_no_daemon_runs() {
     let mut left = Vec::new();
     for mut world in worlds().await {
-        let window = world.window().await;
+        let mut window = world.window().await;
         let kept = world.path("kept");
         let write = format!("{:?}", kept.to_string_lossy());
         let (set, tell) = match world.language {
@@ -856,19 +856,22 @@ async fn r_and_python_stay_while_no_daemon_runs() {
             ),
         };
         let session = window.session.clone();
-        window.client.execute_quietly(&session, set).await.unwrap();
+        // To its end: a run is taken before it has left the daemon, and
+        // would end with it.
+        let ran = common::daemon::run(&mut window.client, &session, set, None, None).await;
+        assert_eq!(ran, "ok", "{}", world.kernel);
         world.kill().await;
         left.push((world, session, tell, kept));
     }
     tokio::time::sleep(Duration::from_secs(12)).await;
     for (mut world, session, tell, kept) in left {
         world.restart();
-        let client = world.client().await;
-        client.execute_quietly(&session, &tell).await.unwrap();
-        until("what it held", || {
-            std::fs::read_to_string(&kept).is_ok_and(|text| text.trim() == "42")
-        })
-        .await;
+        let mut client = world.client().await;
+        eprintln!("asking {} what it holds", world.kernel);
+        let ran = common::daemon::run(&mut client, &session, &tell, None, None).await;
+        assert_eq!(ran, "ok", "{} no longer has it", world.kernel);
+        let kept = std::fs::read_to_string(&kept).unwrap();
+        assert_eq!(kept.trim(), "42", "{}", world.kernel);
     }
 }
 
