@@ -12,7 +12,9 @@
 //! kept without a place, the page says that the result counts it, and the
 //! person answers.
 
-use sandhill_proto::{CompareSpec, Gone, LeftOut, MeasureFacts, SeveralMeasures, XyKind};
+use sandhill_proto::{
+    CompareSpec, Gone, Known, LeftOut, MeasureFacts, QuickFrom, SeveralMeasures, XyKind,
+};
 
 use super::grid::{Grid, Pos};
 use super::spec::{self, Turn};
@@ -491,9 +493,14 @@ fn find(l: &LeftOut, read: &Values, values: &Values) -> Option<Pos> {
 /// A table opened from its file, with what What we know says of it: the
 /// rows that were typed without a name have none again, and what is left
 /// out is in its cells. A result made before by names alone, when those
-/// weren't the values left out now, is out of date (`facts.outdated`).
+/// weren't the values left out now, or against another control than the one
+/// picked, is out of date (`facts.outdated`).
 pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
     let older = facts.unnamed.is_none();
+    let compared = older.then(|| compared_with(facts)).flatten();
+    if older {
+        take_pick(facts, grid);
+    }
     let read = grid.clone();
     if facts.typed {
         own_names(facts, grid);
@@ -525,6 +532,44 @@ pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
         facts.outdated = used.and_then(|used| used_others(facts, &used, &read, grid));
     }
     follow(facts, &Grid::new(0, 0), grid);
+    if older && facts.unnamed.is_some() && facts.outdated.is_none() {
+        facts.outdated = compared.and_then(|was| other_control(facts, &was, grid));
+    }
+}
+
+/// The control picked for a table of counts: before 26 December 2026 it was
+/// kept as that of a table of measurements, and R never had it. One of the
+/// columns' names is left from the table read as measurements.
+fn take_pick(facts: &mut MeasureFacts, grid: &Grid) {
+    let picked = facts.control.as_ref();
+    let picked = picked.filter(|c| c.from == QuickFrom::Told && !grid.groups.contains(&c.value));
+    if picked.is_some()
+        && let Some(c) = &mut facts.counts
+        && c.control.as_ref().is_none_or(|c| c.from != QuickFrom::Told)
+    {
+        c.control = facts.control.take();
+    }
+}
+
+/// The control of the result made before.
+fn compared_with(facts: &MeasureFacts) -> Option<String> {
+    let said = |c: &Known<String>| c.value.clone();
+    match (&facts.drawn, &facts.counts) {
+        (Some(drawn), _) => match &drawn.counts {
+            Some(c) => c.control.clone(),
+            None => drawn.control.clone(),
+        },
+        (None, Some(c)) if facts.recorded => c.control.as_ref().map(said),
+        _ => None,
+    }
+}
+
+/// Why an older result against `was` is out of date: another group was
+/// picked, and the result stayed as it was.
+fn other_control(facts: &MeasureFacts, was: &String, grid: &Grid) -> Option<String> {
+    let groups = spec::group_names(facts, grid);
+    let now = spec::control(facts, &groups).filter(|_| spec::needs_control(facts))?;
+    (now != *was && groups.contains(was)).then(|| super::words::other_control(was, &now))
 }
 
 /// The rows' names as they were typed: a row without one has its number in

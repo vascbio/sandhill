@@ -12,7 +12,7 @@ use sandhill_proto::{
 
 use super::grid::{Grid, Pos};
 use super::session::grid_of_cells;
-use super::{colours, kept, spec, xy};
+use super::{colours, kept, made_up, spec, xy};
 
 /// A table as it is typed, what the person says of it, and the cell that
 /// is left out. Made-up numbers.
@@ -367,6 +367,51 @@ fn an_older_result_that_used_other_values_is_out_of_date() {
         };
         assert_eq!(facts.outdated, expected, "{}, opened: {opened}", case.name);
     }
+}
+
+/// Another control picked in an older table: that of counts was kept where R
+/// never had it, and either result could stay the one against the old
+/// control. The pick is used, and the older result says so.
+#[test]
+fn a_control_picked_in_an_older_table_is_used_and_its_result_out_of_date() {
+    let line = "The result made before compared with";
+    let older = |table: &str, picked: &str| {
+        let (mut grid, mut facts) = made_up::answered(table, "table-1");
+        facts.unnamed = None;
+        facts.typed = true;
+        facts.control = Some(Known::told(picked.into()));
+        kept::open(&mut facts, &mut grid);
+        (facts, grid)
+    };
+    let (facts, grid) = older(made_up::CETUXIMAB, "KRAS mutant");
+    let said = format!("{line} KRAS wild-type, not KRAS mutant.");
+    assert_eq!(facts.outdated.as_deref(), Some(&*said));
+    let asked = request("counts", &facts, &grid).counts.unwrap();
+    assert_eq!(asked.control.as_deref(), Some("KRAS mutant"));
+
+    let (facts, grid) = older(made_up::PSA, "R1881");
+    let said = format!("{line} Vehicle, not R1881.");
+    assert_eq!(facts.outdated.as_deref(), Some(&*said));
+    let asked = request("groups", &facts, &grid);
+    assert_eq!(asked.control.as_deref(), Some("R1881"));
+
+    // The one that the result was against; a column's name, picked while the
+    // numbers were read as measurements; and one that is no row any more.
+    for (table, picked) in [
+        (made_up::CETUXIMAB, "KRAS wild-type"),
+        (made_up::PSA, "Vehicle"),
+        (made_up::CETUXIMAB, "Responded"),
+    ] {
+        let (facts, grid) = older(table, picked);
+        let groups = spec::group_names(&facts, &grid);
+        assert_eq!(facts.outdated, None, "{picked}");
+        assert_eq!(spec::control_gone(&facts, &groups), None, "{picked}");
+    }
+    let (facts, grid) = older(made_up::CETUXIMAB, "KRAS G12D");
+    let groups = spec::group_names(&facts, &grid);
+    let gone = ("KRAS G12D".into(), "KRAS wild-type".into());
+    assert_eq!(spec::control_gone(&facts, &groups), Some(gone));
+    assert_eq!(facts.outdated, None);
 }
 
 /// An older table whose rows had no names, opened and changed again there:

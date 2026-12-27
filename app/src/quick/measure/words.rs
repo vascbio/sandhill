@@ -172,6 +172,11 @@ pub fn value_name(l: &LeftOut) -> String {
         .join(", ")
 }
 
+/// Why a result made before is out of date: it was against `was`.
+pub fn other_control(was: &str, now: &str) -> String {
+    format!("The result made before compared with {was}, not {now}.")
+}
+
 /// Why a result made before is out of date: the values it counted that are
 /// left out, and those it left out that are not.
 pub fn outdated(counted: &[String], over: &[String]) -> Option<String> {

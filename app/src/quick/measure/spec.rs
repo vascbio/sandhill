@@ -527,11 +527,16 @@ pub fn control(facts: &MeasureFacts, groups: &[String]) -> Option<String> {
     said.filter(|c| groups.contains(c)).or(guess)
 }
 
+/// Whether the result compares with a control.
+pub fn needs_control(facts: &MeasureFacts) -> bool {
+    let compares = facts.counts.is_some() || facts.compare == CompareWith::Control;
+    compares && facts.xy.is_none() && facts.survival.is_none()
+}
+
 /// The control that the person said, when the result needs one and the table
 /// has it no more, and the one that takes its place.
 pub fn control_gone(facts: &MeasureFacts, groups: &[String]) -> Option<(String, String)> {
-    let needs = facts.counts.is_some() || facts.compare == CompareWith::Control;
-    if !needs || facts.xy.is_some() || facts.survival.is_some() {
+    if !needs_control(facts) {
         return None;
     }
     let said = match &facts.counts {

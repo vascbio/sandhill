@@ -228,8 +228,9 @@ wins.
   that fits none or several is never guessed, the page says that a
   result counts it, and the person leaves it out again or counts it. The
   same for rows' numbers that an older Sandhill may have taken as X. An
-  older result that used other values says Out of date, with one line
-  why, and is worked out again only when asked for.
+  older result that used other values, or was against another control
+  than the one picked, says Out of date, with one line why, and is
+  worked out again only when asked for.
 - What is chosen for a group of a table stays that group's (2026-12-26,
   after Q1844): the control, the pairs compared, the colours and the labels
   follow a new name, a name emptied and typed again, two groups named alike
