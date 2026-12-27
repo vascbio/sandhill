@@ -1727,7 +1727,8 @@ and one mask for a whole field:
   added when the vessels are measured. Nothing else tells a lumen from a
   tear, so without a vessel marker a wide lumen is left out.
 
-**Why a width and not 1,000 µm².** Counted on the smoothed picture, as
+**Why a width and not 1,000 µm²** (proposed 2026-12-27; Juanjose has yet to
+say). Counted on the smoothed picture, as
 drawn, a hole looks smaller than it is: on a made picture the drawing's rule
 fills round holes of up to 4,000 µm² and leaves a third of one of 6,000.
 A width of 50 µm fills round holes of up to about 2,000 µm², and a tear
@@ -1761,19 +1762,28 @@ after:
   out in the median and 8 µm in the worst tenth, before 4.5 and 22 µm. Of
   the glass more than 60 µm away, none counts in the median field and 2% or
   more in the worst tenth, before 8% and 32%.
-- On made pictures with a known edge, the edge is 1 to 5 µm out.
+- On made pictures with a known edge and pixels of up to 5 µm, the edge is
+  0 to 5 µm out. With pixels of 20 µm it is about four pixels out.
+- The same fields as 16-bit pictures (the values times 16), where the least
+  rise does next to nothing: the tissue found is the same or more (99% in
+  the median core), but the edge is 8 µm out in the median and 26 µm in the
+  worst tenth, more than before (4.5 and 22 µm). Glass counts as before: 5%
+  in the median and 29% in the worst tenth, before 8% and 32%. The CD31
+  channel of most of these fields is nearly empty.
 
 **What it doesn't do.** Cracks narrower than 50 µm count as tissue. In a
 field that is tissue all over, the background is read from its dimmest
 tenth, and evenly dim tissue can be left out: in the four worst cores 56 to
-72% of it is found, before 37 to 91%. The least rise was measured on 8-bit
-pictures only. At 12 or 16 bits it does next to nothing, and there a channel
-with next to no signal can still make glass tissue where tiles are uneven;
-measured in the picture's own noise instead, it kept the glass and lost dim
-tissue. How Image quality and Find the cells find their tissue
-(`tissue_mask`) is another rule and stays as it was. Nothing in the app
-changes these settings; what a person can set is which channels are in use,
-the regions left out and the fields left out.
+72% of it is found, before 37 to 91%. At 12 or 16 bits a channel with next
+to no signal still makes glass tissue where tiles are uneven, and the edge
+is then further out than before. Two rules that don't depend on the bits
+were tried and left: a least rise measured in the picture's own noise kept
+the glass and lost dim tissue, and asking for some places above the
+background without the large smoothing kept the glass too. No real picture
+of 12 or 16 bits was at hand. How Image quality and Find the cells find
+their tissue (`tissue_mask`) is another rule and stays as it was. Nothing in
+the app changes these settings; what a person can set is which channels are
+in use, the regions left out and the fields left out.
 
 ## Juanjose's answers on the phase 3 screens (2026-12-02)
 

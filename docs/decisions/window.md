@@ -2204,13 +2204,15 @@ Phase 3 screen answers (Juanjose, 2026-12-02, Q532–Q543 and Q548).
     background, so that the dim tissue between nuclei counts. Near the edge
     the picture smoothed by 1 µm says where the tissue ends, so that the
     edge doesn't move out onto the glass (1.7 µm in the median of 51 real
-    fields, 4.5 µm before). A quarter of a grey level is the least that
-    counts as above the glass, so that uneven tiles of a stitched slide are
-    no tissue.
+    8-bit fields, 4.5 µm before). A quarter of a grey level is the least
+    that counts as above the glass, so that uneven tiles of a stitched 8-bit
+    slide are no tissue. At 12 or 16 bits it does next to nothing: there a
+    channel with next to no signal can still make such tiles tissue.
   - Dark gaps and holes up to 50 µm wide are tissue (a round hole of up to
-    about 2,000 µm²). Wider ones, such as tears, are not. The drawing's
-    1,000 µm² was a proposal, counted on the smoothed picture, where a hole
-    looks smaller than it is.
+    about 2,000 µm²). Wider ones, such as tears, are not. The width is
+    proposed in place of the drawing's 1,000 µm², which was counted on the
+    smoothed picture, where a hole looks smaller than it is; Juanjose has yet
+    to say (36 µm would be 1,000 µm²).
   - A vessel's lumen is tissue whatever its size: a dark place that one
     vessel's profile closes round. It is added when the vessels are
     measured. Without a vessel marker a wide open lumen can't be told from a
