@@ -2209,10 +2209,9 @@ Phase 3 screen answers (Juanjose, 2026-12-02, Q532–Q543 and Q548).
     slide are no tissue. At 12 or 16 bits it does next to nothing: there a
     channel with next to no signal can still make such tiles tissue.
   - Dark gaps and holes up to 50 µm wide are tissue (a round hole of up to
-    about 2,000 µm²). Wider ones, such as tears, are not. The width is
-    proposed in place of the drawing's 1,000 µm², which was counted on the
-    smoothed picture, where a hole looks smaller than it is; Juanjose has yet
-    to say (36 µm would be 1,000 µm²).
+    about 2,000 µm²). Wider ones, such as tears, are not. The width
+    replaces the drawing's 1,000 µm² (Juanjose, 2026-12-27), which was
+    counted on the smoothed picture, where a hole looks smaller than it is.
   - A vessel's lumen is tissue whatever its size: a dark place that one
     vessel's profile closes round. It is added when the vessels are
     measured. Without a vessel marker a wide open lumen can't be told from a

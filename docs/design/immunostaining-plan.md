@@ -1727,14 +1727,13 @@ and one mask for a whole field:
   added when the vessels are measured. Nothing else tells a lumen from a
   tear, so without a vessel marker a wide lumen is left out.
 
-**Why a width and not 1,000 µm²** (proposed 2026-12-27; Juanjose has yet to
-say). Counted on the smoothed picture, as
-drawn, a hole looks smaller than it is: on a made picture the drawing's rule
-fills round holes of up to 4,000 µm² and leaves a third of one of 6,000.
-A width of 50 µm fills round holes of up to about 2,000 µm², and a tear
-69 µm wide stays out. At 36 µm, which is 1,000 µm² for a round hole, the
-rule finds 95% of the tissue in the median core below instead of 97%, and
-under 80% of it in ten cores instead of five.
+**Why a width and not 1,000 µm²** (Juanjose, 2026-12-27: 50 µm, not 36).
+Counted on the smoothed picture, as drawn, a hole looks smaller than it is:
+on a made picture the drawing's rule fills round holes of up to 4,000 µm²
+and leaves a third of one of 6,000. A width of 50 µm fills round holes of up
+to about 2,000 µm², and a tear 69 µm wide stays out. At 36 µm, which is
+1,000 µm² for a round hole, the rule finds 95% of the tissue in the median
+core below instead of 97%, and under 80% of it in ten cores instead of five.
 
 **What it does** on DAPI and CD31 of a public human tissue array
 (S-BIAD2132, one slide, 8 bits), with Sandhill's own programs before and
