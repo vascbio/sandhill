@@ -48,6 +48,7 @@ pub enum Session {
     Failed(String),
 }
 
+mod arrivals;
 mod kept;
 mod page_results;
 mod restored;
@@ -939,14 +940,16 @@ impl Workbench {
             let terminal_wb = wb.clone();
             let mut terminals = streams.terminals;
             wb.task(async move {
-                while let Some(event) = terminals.recv().await {
+                arrivals::take_turns(&mut terminals, |event| {
                     if !current(&terminal_wb) {
-                        break;
+                        return false;
                     }
                     terminal_wb.agents.event(&event);
                     crate::agents::notify::changed(&terminal_wb, &event);
                     terminal_wb.bottom.terminal_event(&terminal_wb, event);
-                }
+                    true
+                })
+                .await;
             });
             // A project connection also carries Git questions and agent edits.
             if let Some(mut requests) = streams.requests {
