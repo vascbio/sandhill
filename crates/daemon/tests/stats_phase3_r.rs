@@ -335,8 +335,6 @@ for (q in list(list("dose4", fall, "the IC50"), list("dose3", fall, "the IC50"),
     r_code(&rscript, dir.path(), code);
 }
 
-/// Two measures of the same people give the line and the correlation
-/// together (Q1176), checked against lm and cor.test.
 /// The labels of the dashed lines (each IC50) never lie over one another,
 /// stay inside the panel and stand beside their own lines: for any lines,
 /// widths and sizes, then as drawn by grid for close IC50s, small and large
@@ -404,6 +402,108 @@ for (ic in list(c(10, 14), c(10, 10), c(6, 9, 12, 17, 25), c(400, 700))) for (si
     r_code(&rscript, dir.path(), code);
 }
 
+/// The groups' names under a figure and the colours' names over it stand
+/// whole inside it, none over another: for any names, text sizes and
+/// widths, as a PDF and a PNG, alone and on a figure page, as grid draws
+/// them (Juanjose, 2026-12-27). A longer run: `SANDHILL_FIGURES`, `SANDHILL_SEED`.
+/// Slow: it draws each figure to look where its names stand.
+#[test]
+fn names_never_lie_over_one_another_or_run_out_of_a_figure() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let code = r#"
+# Every name as it stands on the page, a quad in inches, by the words' own size.
+kept <- environment(sandhill_compare$draw)$kept
+placed <- function(wanted) {
+  grid::grid.force()
+  out <- list()
+  found <- grid::grid.grep("text", grep = TRUE, global = TRUE, viewports = TRUE)
+  for (at in found) {
+    g <- grid::grid.get(at)
+    if (!inherits(g, "text") || !length(g$label)) next
+    # A name on lines is the same name, a space of it at a line's end aside.
+    names <- wanted[match(gsub("\\s", "", as.character(g$label)), gsub("\\s", "", wanted))]
+    if (all(is.na(names))) next
+    grid::upViewport(0L)
+    if (nzchar(attr(at, "vpPath"))) grid::downViewport(attr(at, "vpPath"))
+    to <- grid::current.transform()
+    n <- length(g$label); each <- function(v, or) rep_len(if (is.null(v)) or else v, n)
+    x <- rep_len(grid::convertX(g$x, "inches", valueOnly = TRUE), n); y <- rep_len(grid::convertY(g$y, "inches", valueOnly = TRUE), n)
+    h <- each(g$hjust, 0.5); v <- each(g$vjust, 0.5); turn <- each(g$rot, 0) * pi / 180
+    for (i in which(!is.na(names))) {
+      gp <- g$gp; for (k in names(gp)) if (length(gp[[k]]) == n) gp[[k]] <- gp[[k]][i]
+      word <- grid::textGrob(g$label[i], gp = gp)
+      w <- grid::convertWidth(grid::grobWidth(word), "inches", valueOnly = TRUE); t <- grid::convertHeight(grid::grobHeight(word), "inches", valueOnly = TRUE)
+      cx <- c(-h[i], 1 - h[i], 1 - h[i], -h[i]) * w; cy <- c(-v[i], -v[i], 1 - v[i], 1 - v[i]) * t
+      quad <- cbind(x[i] + cx * cos(turn[i]) - cy * sin(turn[i]), y[i] + cx * sin(turn[i]) + cy * cos(turn[i]), 1) %*% to
+      out[[length(out) + 1L]] <- list(name = names[i], quad = quad[, 1:2] / quad[, 3])
+    }
+  }
+  grid::upViewport(0L)
+  out
+}
+# Two quads lie over one another when no side of either keeps them apart.
+over <- function(a, b) {
+  for (q in list(a, b)) for (i in 1:2) {
+    side <- q[i + 1L, ] - q[i, ]; across <- c(-side[2L], side[1L])
+    pa <- a %*% across; pb <- b %*% across
+    if (max(pa) <= min(pb) + 1e-9 || max(pb) <= min(pa) + 1e-9) return(FALSE)
+  }
+  TRUE
+}
+faults <- function(spec, wanted, width, height, png = FALSE, one_size = NULL) {
+  spec$figure <- list(format = "object", width = width, height = height, one_size = one_size)
+  r <- sandhill_compare$run(spec)
+  stopifnot(isTRUE(r$can_test))
+  if (png) grDevices::png("names.png", width * 100, height * 100, res = 100, type = "cairo") else grDevices::cairo_pdf("names.pdf", width, height)
+  on.exit(grDevices::dev.off())
+  if (inherits(kept$plot, "gtable")) grid::grid.draw(kept$plot) else print(kept$plot)
+  at <- placed(wanted)
+  bad <- setdiff(wanted, vapply(at, `[[`, "", "name"))
+  if (length(bad)) return(paste("no", bad))
+  for (p in at) if (any(p$quad < -0.005) || any(p$quad[, 1L] > width + 0.005) || any(p$quad[, 2L] > height + 0.005)) bad <- c(bad, paste(p$name, "runs out of the figure"))
+  if (length(at) > 1L) for (i in 2:length(at)) for (j in seq_len(i - 1L)) if (over(at[[i]]$quad, at[[j]]$quad)) bad <- c(bad, paste(at[[i]]$name, "lies over", at[[j]]$name))
+  bad
+}
+pool <- c("Vehicle", "R1881", "R1881 + Enza", "DMSO 0.1% and vehicle", "Enzalutamide 10 µM", "Docetaxel 5 nM for 5 days", "siAR_1/siNT", "PC-3", "C4-2B MDVR", "Lutetium-177-PSMA-617",
+          "Recurrent disease", "Progressive disease", "LPS", "22Rv1 xenograft", "Day 14", "Bicalutamide")
+draws <- list(
+  groups = function(n, o) { nm <- sample(pool, n); m <- sapply(seq_len(n), function(i) round((5 + 3 * i) * exp(rnorm(4L, 0, 0.1)), 1))
+    writeLines(c(paste(c("", nm), collapse = "\t"), paste(paste("Row", 1:4), apply(m, 1L, paste, collapse = "\t"), sep = "\t")), "n.tsv")
+    list(nm, list(table = "n.tsv", groups = as.list(nm), one_row_is = "experiment", compare = "control", control = nm[1L], compare_as = "differences", values_name = "PSA", options = o)) },
+  measures = function(n, o) { nm <- sample(pool, min(n, 4L)); d <- expand.grid(G = nm, E = 1:3); for (k in c("TNF", "IL-6")) d[[k]] <- round(20 * match(d$G, nm) * exp(rnorm(nrow(d), 0, 0.1)), 1)
+    utils::write.table(d, "n.tsv", sep = "\t", quote = FALSE, row.names = FALSE)
+    list(nm, list(table = "n.tsv", one_row_is = "experiment", block_column = "E", group_column = "G", measures = list("TNF", "IL-6"), groups = as.list(nm), control = nm[1L], compare = "control", compare_as = "ratios", options = o)) },
+  two_way = function(n, o) { nm <- sample(pool, n + 2L); rows <- nm[1:2]; cols <- nm[-(1:2)]; v <- function() paste(round(100 * exp(rnorm(2L * n, 0, 0.1)), 1), collapse = "\t")
+    writeLines(c(paste(c("", rep(cols, each = 2L)), collapse = "\t"), paste(c("", rep(c("a", "b"), n)), collapse = "\t"), paste(rows, c(v(), v()), sep = "\t")), "n.tsv")
+    list(nm, list(table = "n.tsv", layout = "two_way", rows = as.list(rows), groups = as.list(cols), repeat_is = "sample", compare = "control", control = cols[1L], options = o)) },
+  curves = function(n, o) { nm <- sample(pool, n); x <- c(0.1, 1, 10, 100, 1000)
+    writeLines(c(paste(c("Dose", nm), collapse = "\t"), apply(cbind(x, sapply(seq_len(n), function(j) round(5 + 95 / (1 + x / 2^j) + 2 * sin(j + 1:5), 1))), 1L, paste, collapse = "\t")), "n.tsv")
+    list(nm, list(table = "n.tsv", values_name = "Viability", options = o, xy = list(kind = "curve", model = "dose3", repeat_is = "experiment", x_name = "Dose", x_unit = "nM",
+      series = lapply(seq_len(n), function(j) list(name = nm[j], columns = list(j), reps = list("Exp 1")))))) },
+  survival = function(n, o) { nm <- sample(pool, n)
+    utils::write.table(data.frame(Months = round(rexp(8L * n, 0.1), 1) + 0.1, Died = rep(c(1L, 1L, 1L, 0L), 2L * n), Arm = rep(nm, each = 8L)), "n.tsv", sep = "\t", quote = FALSE, row.names = FALSE)
+    list(nm, list(table = "n.tsv", options = o, survival = list(time_column = 0L, event_column = 1L, group_column = 2L, event_value = "1", on_words = TRUE))) },
+  counts = function(n, o) { nm <- sample(pool, n + 3L); rows <- nm[1:3]
+    writeLines(c(paste(c("", nm[-(1:3)]), collapse = "\t"), apply(cbind(rows, matrix(sample(5:20, 3L * n, TRUE), 3L)), 1L, paste, collapse = "\t")), "n.tsv")
+    list(nm, list(table = "n.tsv", options = o, counts = list(each_is = "person", rows_name = "Stage", columns_name = "Response"))) })
+set.seed(as.integer(Sys.getenv("SANDHILL_SEED", "5")))
+wrong <- character()
+for (i in seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "48")))) for (what in names(draws)[(i - 1L) %% length(draws) + 1L]) {
+  n <- sample(2:6, 1L); size <- sample(c(7, 13, 16, 20, 24), 1L); page <- i %% 5L == 0L
+  d <- draws[[what]](n, list(text_size = if (page) 7 else size, kind = sample(c("dots", "bars", "violin"), 1L)))
+  # Large text asks for a figure with room for its other words too.
+  width <- if (page) 89 / 25.4 else runif(1L, if (size > 20) 5.5 else 4, 8); height <- width * runif(1L, 0.7, 0.85)
+  bad <- faults(d[[2L]], d[[1L]], width, height, i %% 2L == 0L, if (page) 7)
+  if (length(bad)) wrong <- c(wrong, sprintf("%d %s, %d names, %g pt, %.1f by %.1f in%s: %s", i, what, n, size, width, height, if (page) ", on a page" else "", paste(bad, collapse = "; ")))
+}
+if (length(wrong)) stop(length(wrong), " figures: ", paste(wrong, collapse = "\n"))
+"#;
+    r_code(&rscript, dir.path(), code);
+}
+
+/// Two measures of the same people give the line and the correlation
+/// together (Q1176), checked against lm and cor.test.
 #[test]
 fn two_measures_give_the_line_and_the_correlation() {
     let Some(rscript) = rscript() else { return };

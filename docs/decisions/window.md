@@ -2618,6 +2618,12 @@ test chosen from the design, a figure with its marks).
 - The line under a curve's figure names what its dashed line marks: the
   IC50, the half-life or the half-maximal X. A straight line has none
   (Juanjose, 2026-12-27, "Do it").
+- No name in a figure lies over another or runs out of it (Juanjose,
+  2026-12-27, "Do it"). The groups' names under it stand side by side
+  where they fit, else on lines, else at an angle; the colours' names over
+  it take as many rows as they need. They are smaller than the size asked
+  for only where they would take the figure's room, as are all the words
+  of survival curves with many groups. A name is never shortened.
 - What R can't work out is said in plain words (Juanjose, 2026-12-27, "Do
   it"): a mixed model that finds no answer, a curve that can't be fitted,
   a test of values without any scatter, a hazard ratio where a group has
