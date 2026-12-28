@@ -370,20 +370,11 @@ pub(super) fn layout_cards(
     facts: &MeasureFacts,
     grid: &crate::quick::measure::grid::Grid,
 ) -> View {
-    use crate::quick::measure::{counts, survival, xy};
+    use crate::quick::measure::layouts::{self, Layout};
+    use crate::quick::measure::{survival, xy};
     use sandhill_proto::NumbersAre;
     let p = gp();
-    let on = if facts.survival.is_some() {
-        "Time to an event"
-    } else if facts.counts.is_some() {
-        "Counts"
-    } else if facts.xy.is_some() {
-        "X and Y"
-    } else if facts.two_way.is_some() {
-        "Two things varied"
-    } else {
-        "Groups side by side"
-    };
+    let on = layouts::of(facts);
     let told = |n: NumbersAre| {
         facts
             .numbers
@@ -392,28 +383,30 @@ pub(super) fn layout_cards(
     };
     // Read from the table (Found), guessed while what the numbers are
     // waits (Guess), or picked (Q1212).
-    let tag_of = |name: &str| -> Option<&'static str> {
-        if name != on || grid.no_values() {
+    let tag_of = |layout: Layout| -> Option<&'static str> {
+        if layout != on || grid.no_values() {
             return None;
         }
         if spec::numbers_asked(facts, grid) {
             return Some("Guess");
         }
-        let picked = match name {
-            "Time to an event" => facts.survival.as_ref().is_some_and(|s| s.picked),
-            "Counts" => facts.counts.as_ref().is_some_and(|c| c.picked) || told(NumbersAre::Counts),
-            "X and Y" => facts.xy.as_ref().is_some_and(|x| x.picked),
-            "Groups side by side" => {
+        let picked = match layout {
+            Layout::Survival => facts.survival.as_ref().is_some_and(|s| s.picked),
+            Layout::Counts => {
+                facts.counts.as_ref().is_some_and(|c| c.picked) || told(NumbersAre::Counts)
+            }
+            Layout::Xy => facts.xy.as_ref().is_some_and(|x| x.picked),
+            Layout::Groups => {
                 facts.groups_picked || facts.numbers.is_none() || told(NumbersAre::Measurements)
             }
-            _ => true,
+            Layout::TwoWay => true,
         };
         (!picked).then_some("Found")
     };
-    let empty = grid.no_values();
-    // Two things varied has a column for each repeat, not for each group.
-    let two = facts.two_way.is_some();
-    let as_groups = if two && !empty {
+    let empty = layouts::untyped(facts, grid);
+    // What the table fits as read, or was read as.
+    let fits = |layout: Layout| layouts::fits(facts, grid, layout);
+    let as_groups = if !fits(Layout::Groups) && !empty {
         "Needs one column for each group."
     } else if survival::shape(grid, false).is_some_and(|sh| {
         sh.layout == sandhill_proto::SurvivalLayout::Rows
@@ -426,32 +419,27 @@ pub(super) fn layout_cards(
     } else {
         "This table: each column a group."
     };
-    // What the table fits as read (not as a pick would stretch it); the
-    // layout in use always fits.
-    let xy_fits = facts.xy.is_some() || xy::shape(grid, false).is_some();
-    let survival_fits = facts.survival.is_some() || survival::shape(grid, false).is_some();
-    let counts_fits = facts.counts.is_some() || counts::shape(grid, false).is_some();
     let mut cards = view()
         .flex_row()
         .flex_wrap()
         .items_stretch()
         .gap(px(look::GAP_8))
         .max_w(px(1000.0));
-    for (name, detail, pick, can, here, id) in [
+    for (layout, name, detail, pick, here, id) in [
         (
+            Layout::Groups,
             "Groups side by side",
             "One column for each group, one row for each sample or experiment.",
-            Some(a.groups_layout.clone()),
-            !two || empty,
+            a.groups_layout.clone(),
             as_groups,
             "measure-layout-groups",
         ),
         (
+            Layout::TwoWay,
             "Two things varied",
             "Rows are one thing, columns the other, with repeats side by side.",
-            None,
-            two || empty,
-            if two {
+            a.two_way_layout.clone(),
+            if fits(Layout::TwoWay) {
                 "This table: the repeats side by side under each column."
             } else {
                 "Needs repeats side by side under each column."
@@ -459,11 +447,11 @@ pub(super) fn layout_cards(
             "measure-layout-two-way",
         ),
         (
+            Layout::Xy,
             "X and Y",
             "A dose, a time or another measure in the first column, then each series with its repeats side by side.",
-            Some(a.xy_layout.clone()),
-            xy_fits || empty,
-            if xy_fits {
+            a.xy_layout.clone(),
+            if fits(Layout::Xy) {
                 "This table: a curve or a line through the first column."
             } else {
                 "Needs numbers down the first column."
@@ -471,11 +459,11 @@ pub(super) fn layout_cards(
             "measure-layout-xy",
         ),
         (
+            Layout::Survival,
             "Time to an event",
             "One row a person: the time, whether the event happened, the group.",
-            Some(a.survival_layout.clone()),
-            survival_fits || empty,
-            if survival_fits {
+            a.survival_layout.clone(),
+            if fits(Layout::Survival) {
                 "This table: one row a person."
             } else {
                 "Needs a time and a column of 1 and 0."
@@ -483,11 +471,11 @@ pub(super) fn layout_cards(
             "measure-layout-survival",
         ),
         (
+            Layout::Counts,
             "Counts",
             "How many fell in each box: responders by treatment, and the like.",
-            Some(a.counts_layout.clone()),
-            counts_fits || empty,
-            if counts_fits {
+            a.counts_layout.clone(),
+            if fits(Layout::Counts) {
                 "This table: how many fell in each box."
             } else {
                 "Needs whole numbers, named over the rows and columns."
@@ -495,8 +483,8 @@ pub(super) fn layout_cards(
             "measure-layout-counts",
         ),
     ] {
-        let is_on = name == on;
-        let tag_now = tag_of(name);
+        let (is_on, can) = (layout == on, fits(layout) || empty);
+        let tag_now = tag_of(layout);
         let card = view()
             .flex_1()
             .min_w(px(120.0))
@@ -516,9 +504,10 @@ pub(super) fn layout_cards(
                     .child(tag_now.map(tag))
                     .child(line(here.to_string(), if can { p.text } else { p.muted }).w_full())
             }));
-        cards = cards.child(match pick {
-            Some(pick) if !is_on && can => card.on_press(move || pick()),
-            _ => card,
+        cards = cards.child(if !is_on && can {
+            card.on_press(move || pick())
+        } else {
+            card
         });
     }
     cards

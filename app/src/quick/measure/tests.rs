@@ -173,6 +173,10 @@ fn Shown() -> impl IntoElement {
     let call = |s: String| CALLS.lock().unwrap().push(s);
     a.compare = std::rc::Rc::new(move || call("compare".into()));
     a.xy_layout = std::rc::Rc::new(move || call("xy layout".into()));
+    a.groups_layout = std::rc::Rc::new(move || call("groups layout".into()));
+    a.two_way_layout = std::rc::Rc::new(move || call("two way layout".into()));
+    a.survival_layout = std::rc::Rc::new(move || call("survival layout".into()));
+    a.counts_layout = std::rc::Rc::new(move || call("counts layout".into()));
     a.leave_out = std::rc::Rc::new(move |pos: Pos, reason: String| {
         call(format!("leave out {},{}: {reason}", pos.row, pos.col))
     });
@@ -1794,6 +1798,20 @@ fn every_card_over_the_numbers_says_what_its_layout_needs() {
         });
         let picked: &[&str] = if fits_x { &["xy layout"] } else { &[] };
         assert_eq!(calls(), picked, "{kind}");
+        if !fits_x {
+            continue;
+        }
+        // And the way back.
+        let (grid, mut f) = pasted(text);
+        f.xy = None;
+        f.two_way = Some(Default::default());
+        super::layouts::pick(&mut f, &grid, super::layouts::Layout::Xy);
+        spec::follow(&mut f, &grid.clone(), &grid);
+        assert!(f.xy.is_some());
+        look_at(Drawn::new(data(f), grid), |app| {
+            app.press("id:measure-layout-two-way").unwrap();
+        });
+        assert_eq!(calls(), ["two way layout"], "{kind}");
     }
 }
 
@@ -3668,6 +3686,33 @@ fn new_tables_x_and_y_card_lays_the_table_out_for_x_and_y() {
         app.press("id:measure-layout-xy").unwrap();
     });
     assert_eq!(calls(), ["xy layout"]);
+}
+
+/// Every other card lays an empty table out again, from any of them.
+#[test]
+fn every_card_of_an_empty_table_leads_to_the_others() {
+    use super::layouts::{self, Layout};
+    let cards = [
+        (Layout::Groups, "groups", "groups layout"),
+        (Layout::TwoWay, "two-way", "two way layout"),
+        (Layout::Xy, "xy", "xy layout"),
+        (Layout::Survival, "survival", "survival layout"),
+        (Layout::Counts, "counts", "counts layout"),
+    ];
+    for (on, ..) in cards {
+        let grid = layouts::start(on);
+        let mut f = MeasureFacts::new(Vec::new(), true, true);
+        layouts::pick(&mut f, &grid, on);
+        spec::follow(&mut f, &Grid::new(3, 5), &grid);
+        look_at(Drawn::new(data(f), grid), |app| {
+            for (to, card, _) in cards {
+                let pressed = app.press(&format!("id:measure-layout-{card}")).is_ok();
+                assert_eq!(pressed, to != on, "{on:?}: {card}");
+            }
+        });
+        let others = cards.iter().filter(|c| c.0 != on).map(|c| c.2);
+        assert_eq!(calls(), others.collect::<Vec<_>>(), "{on:?}");
+    }
 }
 
 // ---- Phase 4: time to an event, and counts ------------------------------------------

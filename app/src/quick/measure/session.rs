@@ -17,10 +17,12 @@ use sandhill_proto::{
 use serde_json::Value;
 
 use super::grid::{Grid, Pos};
+use super::layouts::Layout;
 use super::named::Followed;
 use super::view::{self, Actions, PageData};
 use super::{
-    ChooseDraft, LIVE_DELAY_MS, MeasureUi, NEW_GROUPS, NEW_ROWS, Outcome, TABLES, kept, spec,
+    ChooseDraft, LIVE_DELAY_MS, MeasureUi, NEW_GROUPS, NEW_ROWS, Outcome, TABLES, kept, layouts,
+    spec,
 };
 use crate::quick::Quick;
 use crate::workbench::Workbench;
@@ -809,86 +811,51 @@ impl Workbench {
         self.measure_settled(false);
     }
 
-    /// X and Y picked (New Table… or the layout cards, `p3-xy-table`): an
-    /// empty table gets X's column and three repeats to type into; a
-    /// table with numbers is read as X and Y, its first column X.
+    /// A layout picked (New Table…, the layout cards or What we know's
+    /// Table): a table with values is read so, as it was if it had that
+    /// layout before; one without is laid out for it.
+    fn measure_layout(&self, layout: Layout) {
+        let Some((table, ui)) = self.measure_shown() else {
+            return;
+        };
+        let Some(facts) = table.measure else {
+            return;
+        };
+        let from = layouts::of(&facts);
+        let untyped = ui.grid.with_untracked(|g| layouts::untyped(&facts, g));
+        if untyped && from != layout {
+            let mut starts = ui.starts.get_untracked();
+            starts.retain(|(of, _)| *of != from);
+            starts.push((from, ui.grid.get_untracked()));
+            let before = starts.iter().find(|(of, _)| *of == layout);
+            let grid = before.map_or_else(|| layouts::start(layout), |(_, grid)| grid.clone());
+            ui.starts.set(starts);
+            ui.grid.set(grid);
+        }
+        let grid = ui.grid.get_untracked();
+        self.measure_edit(|m| layouts::pick(m, &grid, layout));
+        ui.synced.update(Followed::picks_layout);
+        self.measure_changed();
+    }
+
+    pub fn measure_groups_layout(&self) {
+        self.measure_layout(Layout::Groups);
+    }
+
+    pub fn measure_two_way_layout(&self) {
+        self.measure_layout(Layout::TwoWay);
+    }
+
     pub fn measure_xy_layout(&self) {
-        let Some((_, ui)) = self.measure_ui() else {
-            return;
-        };
-        if ui.grid.with_untracked(Grid::no_values) {
-            ui.grid.update(|g| {
-                let mut start = Grid::new(4, 6);
-                start.names_head = String::new();
-                start.groups = ["Dose", "Exp 1", "Exp 2", "Exp 3"]
-                    .map(String::from)
-                    .to_vec();
-                start.active = super::grid::Pos::new(1, 1);
-                *g = start;
-            });
-        }
-        self.measure_edit(|m| {
-            m.two_way = None;
-            m.several = None;
-            m.groups_picked = false;
-            m.xy = Some(super::xy::picked());
-        });
-        self.measure_changed();
+        self.measure_layout(Layout::Xy);
     }
 
-    /// Time to an event picked (New Table… or the layout cards): an empty
-    /// table gets the weeks, the event and the treatment to type into; a
-    /// table with numbers is read as time to an event.
     pub fn measure_survival_layout(&self) {
-        let Some((_, ui)) = self.measure_ui() else {
-            return;
-        };
-        if ui.grid.with_untracked(Grid::no_values) {
-            ui.grid.update(|g| {
-                let mut start = Grid::new(3, 6);
-                start.names_head = String::new();
-                start.groups = ["Weeks", "Event", "Group"].map(String::from).to_vec();
-                start.active = super::grid::Pos::new(1, 1);
-                *g = start;
-            });
-        }
-        self.measure_edit(|m| {
-            m.two_way = None;
-            m.several = None;
-            m.xy = None;
-            m.counts = None;
-            m.groups_picked = false;
-            m.survival = Some(super::survival::picked());
-        });
-        self.measure_changed();
+        self.measure_layout(Layout::Survival);
     }
 
-    /// Counts picked (New Table… or the layout cards): an empty table gets
-    /// two rows and two columns to type the counts into.
     pub fn measure_counts_layout(&self) {
-        let Some((_, ui)) = self.measure_ui() else {
-            return;
-        };
-        if ui.grid.with_untracked(Grid::no_values) {
-            ui.grid.update(|g| {
-                let mut start = Grid::new(2, 2);
-                start.names_head = String::new();
-                start.groups = ["Yes", "No"].map(String::from).to_vec();
-                start.names = ["Group A", "Group B"].map(String::from).to_vec();
-                start.active = super::grid::Pos::new(1, 1);
-                *g = start;
-            });
-        }
-        self.measure_edit(|m| {
-            m.two_way = None;
-            m.several = None;
-            m.xy = None;
-            m.survival = None;
-            m.groups_picked = false;
-            m.numbers = Some(Known::told(sandhill_proto::NumbersAre::Counts));
-            m.counts = Some(super::counts::picked());
-        });
-        self.measure_changed();
+        self.measure_layout(Layout::Counts);
     }
 
     /// Time to an event: which value of the event column means it
@@ -942,24 +909,6 @@ impl Workbench {
         self.quick_new_table_from(grid, made, &format!("{name}-shares"));
     }
 
-    /// Groups side by side again, after X and Y was picked (the card's
-    /// Table fact).
-    pub fn measure_groups_layout(&self) {
-        // Groups side by side, picked (Q1212): from any layout read or
-        // picked; a table shaped for X and Y is then read turned, one for
-        // time to an event by its group's column.
-        self.measure_edit(|m| {
-            m.xy = None;
-            m.survival = None;
-            m.counts = None;
-            m.groups_picked = true;
-            if m.numbers.is_some() {
-                m.numbers = Some(Known::told(sandhill_proto::NumbersAre::Measurements));
-            }
-        });
-        self.measure_changed();
-    }
-
     /// What the numbers are, said for a table that could be counts or
     /// measurements (or the guess confirmed; Q1212).
     pub fn measure_numbers(&self, answer: sandhill_proto::NumbersAre) {
@@ -988,38 +937,6 @@ impl Workbench {
                 };
             }
         });
-        self.measure_changed();
-    }
-
-    /// New Table…'s Two things varied, picked on an empty table
-    /// (`p2-two-way-table`): two column levels of three repeats each, the
-    /// repeats' names in the first row, two rows to type into.
-    pub fn measure_two_way_layout(&self) {
-        let Some((_, ui)) = self.measure_ui() else {
-            return;
-        };
-        if !ui.grid.with_untracked(Grid::no_values) {
-            return;
-        }
-        ui.grid.update(|g| {
-            let mut start = Grid::new(6, 3);
-            start.names_head = "Columns".into();
-            start.groups = [
-                "Group A", "Group A", "Group A", "Group B", "Group B", "Group B",
-            ]
-            .map(String::from)
-            .to_vec();
-            start.names[0] = "Rows".into();
-            for (c, rep) in ["Exp 1", "Exp 2", "Exp 3", "Exp 1", "Exp 2", "Exp 3"]
-                .into_iter()
-                .enumerate()
-            {
-                start.cells[0][c].text = rep.into();
-            }
-            start.active = super::grid::Pos::new(2, 0);
-            *g = start;
-        });
-        self.measure_edit(|m| m.two_way = Some(sandhill_proto::TwoWay::default()));
         self.measure_changed();
     }
 

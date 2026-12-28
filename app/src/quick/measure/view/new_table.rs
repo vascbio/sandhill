@@ -37,8 +37,7 @@ const LAYOUTS: [(&str, &str); 5] = [
 ];
 
 /// A layout's card: a small table drawn in lines, its name and what it
-/// holds. Groups side by side is picked; Two things varied, and X and Y
-/// (phase 3), lay the grid out for themselves when pressed.
+/// holds. Each lays the grid out for itself when pressed.
 fn layout_card(name: &str, detail: &str, picked: &str, a: &Actions) -> View {
     let on = name == picked;
     let p = gp();
@@ -69,23 +68,18 @@ fn layout_card(name: &str, detail: &str, picked: &str, a: &Actions) -> View {
         .child(mini)
         .child(bold(name.to_string()))
         .child(line(detail.to_string(), p.muted));
-    if name == "Groups side by side" {
-        card.test_id("measure-layout-groups")
-    } else if name == "X and Y" {
-        let pick = a.xy_layout.clone();
-        card.on_press(move || pick()).test_id("measure-layout-xy")
-    } else if name == "Time to an event" {
-        let pick = a.survival_layout.clone();
-        card.on_press(move || pick())
-            .test_id("measure-layout-survival")
-    } else if name == "Counts" {
-        let pick = a.counts_layout.clone();
-        card.on_press(move || pick())
-            .test_id("measure-layout-counts")
+    let (id, pick) = match name {
+        "Groups side by side" => ("measure-layout-groups", &a.groups_layout),
+        "X and Y" => ("measure-layout-xy", &a.xy_layout),
+        "Time to an event" => ("measure-layout-survival", &a.survival_layout),
+        "Counts" => ("measure-layout-counts", &a.counts_layout),
+        _ => ("measure-layout-two-way", &a.two_way_layout),
+    };
+    let (card, pick) = (card.test_id(id), pick.clone());
+    if on {
+        card
     } else {
-        let pick = a.two_way_layout.clone();
         card.on_press(move || pick())
-            .test_id("measure-layout-two-way")
     }
 }
 

@@ -25,6 +25,7 @@ pub mod counts;
 pub mod grid;
 pub mod guess;
 pub mod kept;
+pub mod layouts;
 pub mod live;
 pub mod made_up;
 pub mod moved;
@@ -58,6 +59,8 @@ mod explored_tests;
 mod gaps_tests;
 #[cfg(test)]
 mod kept_tests;
+#[cfg(test)]
+mod layouts_tests;
 #[cfg(test)]
 mod named_tests;
 #[cfg(test)]
@@ -345,6 +348,8 @@ pub struct MeasureUi {
     pub pressed: Signal<Option<Pos>>,
     /// The grid as What we know last followed it, and which group is which.
     pub synced: Signal<Followed>,
+    /// A table without values as it was in the layouts picked before.
+    pub starts: Signal<Vec<(layouts::Layout, Grid)>>,
     /// Options…'s draft while its dialog is open: apart from `panel`, so a
     /// change made in it never draws the page again (Q1378).
     pub options: Signal<Option<OptionsDraft>>,
@@ -393,6 +398,7 @@ impl MeasureUi {
             composing: signal(false),
             pressed: signal(None),
             synced: signal(Followed::new(grid_copy)),
+            starts: signal(Vec::new()),
             options: signal(None),
         }
     }

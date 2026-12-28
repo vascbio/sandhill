@@ -473,6 +473,7 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
                 .as_ref()
                 .is_some_and(|m| m.typed && m.two_way.is_none()) =>
         {
+            use crate::quick::measure::layouts::{self, Layout};
             let m = table.measure.as_ref().expect("checked above");
             let grid = q.measure.as_ref().map(|(_, ui)| ui.grid.get_untracked());
             let read = match (m.xy.as_ref(), m.survival.as_ref(), m.counts.as_ref()) {
@@ -505,6 +506,15 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
                 _ => None,
             };
             let (a, b, c, d) = (wb.clone(), wb.clone(), wb.clone(), wb.clone());
+            // Two things varied where the table was that, or fits it.
+            let two = Layout::TwoWay;
+            let two = grid.as_ref().is_some_and(|g| layouts::fits(m, g, two));
+            let two = two.then(|| {
+                let wb = wb.clone();
+                pill("Two things varied", false, move || {
+                    wb.measure_two_way_layout()
+                })
+            });
             let groups = m.xy.is_none() && m.survival.is_none() && m.counts.is_none();
             view()
                 .gap(px(look::GAP_4))
@@ -516,6 +526,7 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
                         .child(pill("Groups side by side", groups, move || {
                             a.measure_groups_layout()
                         }))
+                        .child(two)
                         .child(pill("X and Y", m.xy.is_some(), move || {
                             b.measure_xy_layout()
                         }))

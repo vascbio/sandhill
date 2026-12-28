@@ -422,6 +422,10 @@ pub struct MeasureFacts {
     /// again (phase 5, Q1208).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drawn: Option<Box<CompareSpec>>,
+    /// The other layouts that the table was read as, each with what was
+    /// chosen and answered in it, for when it is picked again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layouts: Vec<MeasureFacts>,
 }
 
 /// What a table's numbers are, when it could be counts or measurements
@@ -468,6 +472,7 @@ impl MeasureFacts {
             groups_picked: false,
             numbers: None,
             drawn: None,
+            layouts: Vec::new(),
         }
     }
 }

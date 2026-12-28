@@ -2618,6 +2618,12 @@ test chosen from the design, a figure with its marks).
 - The line under a curve's figure names what its dashed line marks: the
   IC50, the half-life or the half-maximal X. A straight line has none
   (Juanjose, 2026-12-27, "Do it").
+- Every layout can be left for another and picked again, with the same
+  result (Juanjose, 2026-12-27): what was chosen and answered in a layout
+  stays with the table (`MeasureFacts::layouts`), also when Sandhill is
+  opened again. Two things varied is a card like the others where the
+  table was that or has its shape. An empty table is laid out again as it
+  was, Groups side by side too.
 - One X that is no number, mistyped (`1o`) or a name (`Vehicle`), changes
   nothing for the other rows (Juanjose, 2026-12-27, Q1665): the table is
   read by its other X's, that row is not used, and the page and the result

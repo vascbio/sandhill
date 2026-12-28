@@ -673,6 +673,12 @@ impl Followed {
         self.groups.now.said.pairs.clear();
     }
 
+    /// Another layout is picked: what was answered in the one that is left
+    /// stays with it (`layouts::pick`), and none of it goes to this one.
+    pub fn picks_layout(&mut self) {
+        self.answers = Answers::default();
+    }
+
     /// A name half typed: what goes by it follows it already. Nothing is
     /// guessed from the text as far as it goes: the first digits of a
     /// number could make the table one of another kind.
