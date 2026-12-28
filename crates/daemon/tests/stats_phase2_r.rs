@@ -410,7 +410,9 @@ no_claim("no event in A", times(c(10, 12, 14, 15, 3, 5, 8, 9), c(0, 0, 0, 0, 1, 
 # Mantel–Haenszel's too, and nowhere else.
 for (method in c("cox", "mantel_haenszel")) for (died in list(c(1, 1, 1, 0, 1, 1, 0, 0), c(1, 1, 1, 0, 0, 0, 0, 0))) {
   r <- times(c(3, 5, 8, 9, 6, 12, 14, 15), died, hazard = method)
-  if (is.finite(r$survival$pairs$cox) != (sum(died) == 5) || grepl("survfit, survdiff, coxph)", r$methods, fixed = TRUE) != (sum(died) == 5))
+  if (is.finite(r$survival$pairs$cox) != (sum(died) == 5) || grepl("(survfit, coxph); ", r$methods, fixed = TRUE) != (sum(died) == 5) ||
+      !grepl(paste0("; the log-rank test ", if (method == "cox") "was" else "and the Mantel–Haenszel hazard ratios were", " worked out by Sandhill's own R code. "), r$methods, fixed = TRUE) ||
+      grepl("survdiff", r$methods))
     wrong <- c(wrong, paste("Cox named,", method, sum(died), "deaths:", r$survival$pairs$cox, r$methods))
 }
 # Three groups: Methods except the pairs without a ratio, and no sentence

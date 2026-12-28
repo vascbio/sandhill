@@ -2852,7 +2852,9 @@ sandhill_xy <- local({
 
 # Time to an event (phase 4 of docs/design/stats-graphs-plan.md, Q1191,
 # Q1194–Q1196, Q1199): Kaplan–Meier curves, the log-rank test, the median
-# and the hazard ratio, on R's survival package (survfit, survdiff, coxph).
+# and the hazard ratio. The curves and their medians come from R's survival
+# package (survfit), and so does Cox's hazard ratio (coxph); the log-rank
+# test and Mantel–Haenszel's ratio are Sandhill's own, from the sums below.
 # Checked against the known answers in tests/fixtures/stats-phase4-answers.json
 # (Freireich's 6-MP trial, survival's lung). Which value of the event
 # column means it happened is always said by the person (Q1194). One row
@@ -2860,8 +2862,8 @@ sandhill_xy <- local({
 # holding the event's value) is read as one row a person (Q1195). The
 # hazard ratio is Cox's (Efron's ties), Mantel–Haenszel's in Change…
 # (Q1196); three groups or more are tested together, then each pair with
-# Holm's. Gehan–Breslow–Wilcoxon and the test for trend are Sandhill's own
-# few lines: the log-rank test's sums with other weights or scores.
+# Holm's. Gehan–Breslow–Wilcoxon and the test for trend are the log-rank
+# test's sums with other weights or scores.
 sandhill_survival <- local({
   `%||%` <- function(a, b) if (is.null(a) || length(a) == 0L) b else a
   NPG <- c("#E64B35", "#4DBBD5", "#00A087", "#3C5488", "#F39B7F", "#8491B4", "#91D1C2", "#DC0000", "#7E6148", "#B09C85")
@@ -2956,7 +2958,8 @@ sandhill_survival <- local({
   # The log-rank sums for k groups: each group's observed less expected
   # events, weighted at each time (1: log-rank; the number still followed:
   # Gehan–Breslow–Wilcoxon), and their hypergeometric covariance, inside
-  # each stratum and added up. With weights of 1 this is survdiff's test.
+  # each stratum and added up. With weights of 1 the test of them gives what
+  # survival's survdiff would, which Sandhill's own tests hold it to.
   sums <- function(time, event, group, levels, weight = "one", stratum = NULL) {
     k <- length(levels)
     U <- numeric(k); V <- matrix(0, k, k); O <- numeric(k); E <- numeric(k)
@@ -3306,8 +3309,12 @@ sandhill_survival <- local({
         sprintf(", except for %s, which %s none", join_and(vapply(no_ratio, `[[`, "", "pair")), if (length(no_ratio) == 1L) "has" else "have") else "") else
         if (length(no_ratio)) sprintf(" No hazard ratio is given: %s.", paste(unique(vapply(no_ratio, `[[`, "", "why")), collapse = "; ")),
       sub("^(.)", " \\1", sandhill_compare$left_out_words(long, none = "", one = person, many = people)),
-      # Cox's model by name only where the result holds a ratio of it.
-      sprintf(" Analysed with R's survival package (survfit, survdiff%s). ", if (nrow(pairs) && any(is.finite(pairs$cox))) ", coxph" else ""),
+      # Cox's model by name only where the result holds a ratio of it, and
+      # what Sandhill worked out itself as Sandhill's.
+      sprintf(" Analysed with R's survival package (survfit%s)%s. ", if (nrow(pairs) && any(is.finite(pairs$cox))) ", coxph" else "",
+              if (k == 1L) "" else sprintf("; the %s %s worked out by Sandhill's own R code",
+                paste(c(paste(test_name, "test"), if (rated && !identical(method, "cox")) "and the Mantel–Haenszel hazard ratios"), collapse = " "),
+                if (rated && !identical(method, "cox")) "were" else "was")),
       paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
     if (!is.null(s$output)) {
       dir.create(s$output, recursive = TRUE, showWarnings = FALSE)

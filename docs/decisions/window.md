@@ -2603,6 +2603,12 @@ test chosen from the design, a figure with its marks).
   only where the curve has no median, and the median never as "half had
   died": with people last seen early, the curve comes to half before half
   of them had the event.
+- The Methods, the references and "What it needs" say what did the work
+  (Juanjose, 2026-12-27, "Do it"): R's survival package draws the curves and
+  fits Cox's model, and the log-rank and the other tests of curves are
+  Sandhill's own code, with the papers of the test that was used. "The
+  tests use R alone" stands only where that is so: the mixed model names
+  nlme, and Dunnett's test mvtnorm where it needed it.
 - What R can't work out is said in plain words (Juanjose, 2026-12-27, "Do
   it"): a mixed model that finds no answer, a curve that can't be fitted,
   a test of values without any scatter, a hazard ratio where a group has

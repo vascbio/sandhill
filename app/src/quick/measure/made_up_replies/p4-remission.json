@@ -167,6 +167,6 @@
       },
       "crossing": []
     },
-    "methods": "42 people were followed for 1 to 35 weeks (30 relapses). Survival was estimated by the Kaplan–Meier method, with 95% intervals on the log scale and medians read from the curves, and compared between the groups by the log-rank test. Hazard ratios with 95% intervals came from a Cox proportional hazards model (coxph, Efron's method for ties). Analysed with R's survival package (survfit, survdiff, coxph). R 4.6.2."
+    "methods": "42 people were followed for 1 to 35 weeks (30 relapses). Survival was estimated by the Kaplan–Meier method, with 95% intervals on the log scale and medians read from the curves, and compared between the groups by the log-rank test. Hazard ratios with 95% intervals came from a Cox proportional hazards model (coxph, Efron's method for ties). Analysed with R's survival package (survfit, coxph); the log-rank test was worked out by Sandhill's own R code. R 4.6.2."
   }
 }

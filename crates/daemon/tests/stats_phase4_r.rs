@@ -195,6 +195,13 @@ if (r$sentence != "1 of 4 people died by 15 months, fewer than half, so there is
 utils::write.table(data.frame(Months = abs(half), Died = c(1, 1, 1, 0), Arm = c("A", "B", "A", "B")), "arms.tsv", sep = "\t", quote = FALSE, row.names = FALSE)
 r <- sandhill_compare$run(list(table = "arms.tsv", survival = list(time_column = 0, event_column = 1, group_column = 2, event_value = "1", time_unit = "months")))
 if (!endsWith(r$sentence, "In A, 2 of 2 had the event by 8 months (median 5.5 months); in B, 1 of 2 had the event by 9 months (median 5 months).")) stop(r$sentence)
+# R's package is named for what it did, and the tests as Sandhill's own.
+for (q in list(list(arms(half), "(survfit). R "),
+               list(arms(half, c(6, 7, 11, 15)), "(survfit, coxph); the log-rank test was worked out by Sandhill's own R code. R "),
+               list(arms(half, c(6, 7, 11, 15), test = "gehan"), "(survfit, coxph); the Gehan–Breslow–Wilcoxon test was worked out by Sandhill's own R code. R "),
+               list(arms(half, c(6, 7, 11, 15), hazard = "mantel_haenszel"),
+                    "(survfit, coxph); the log-rank test and the Mantel–Haenszel hazard ratios were worked out by Sandhill's own R code. R ")))
+  if (!grepl(paste(" Analysed with R's survival package", q[[2]]), q[[1]]$methods, fixed = TRUE)) stop(q[[1]]$methods)
 # Counts.
 te <- k$tea; f1 <- stats::fisher.test(te$table, alternative = "greater"); o <- ct$odds_ratio(te$table, level = 0.90)
 near(f1$p.value, te$p, 0.00005, "tea"); near(o[["estimate"]], te$odds_ratio, 0.000005, "tea OR"); near(o[["low"]], te$low, 0.00000005, "tea low")
