@@ -12,27 +12,33 @@ use crate::quick::guided::view::{beside_notes, bold, column, t};
 use crate::quick::measure::MeasureUi;
 use crate::quick::view::{gp, line};
 
-/// The layouts a table can start from (section 2): name and what it holds.
-const LAYOUTS: [(&str, &str); 5] = [
+/// The layouts a table can start from (section 2): name, what it holds, and
+/// how its empty grid (`layouts::start`) is filled in.
+const LAYOUTS: [(&str, &str, &str); 5] = [
     (
         "Groups side by side",
         "One column for each group, one row for each sample or experiment. For a t-test or ANOVA.",
+        "Name the groups in the top row. A row’s name (an experiment, a person) is optional.",
     ),
     (
         "Two things varied",
         "Rows are one thing (the cell line), columns the other (the drug), with repeats side by side.",
+        "Name the columns’ groups in the top row, the same name over each of its repeats, and the repeats in the row under it. The rows’ groups go in the first column.",
     ),
     (
         "X and Y",
         "A dose, a time or another measure in the first column. For a curve, a line or a correlation.",
+        "Type X in the first column and each repeat’s Y in the columns after it. The top row names them.",
     ),
     (
         "Time to an event",
         "One row for each person: the time, whether the event happened, and the group.",
+        "Type one person a row: the time they were followed, 1 if the event happened or 0 if not, and their group. A row’s name is optional.",
     ),
     (
         "Counts",
         "How many fell in each box, such as responders and non-responders by treatment.",
+        "Name the groups in the first column and the outcomes in the top row, and type how many fell in each box.",
     ),
 ];
 
@@ -110,9 +116,10 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     } else {
         "Groups side by side"
     };
-    for (name, detail) in LAYOUTS {
+    for (name, detail, _) in LAYOUTS {
         cards = cards.child(layout_card(name, detail, picked, a));
     }
+    let how = LAYOUTS.iter().find(|l| l.0 == picked).map_or("", |l| l.2);
     let results = column()
         .gap(px(look::GAP_8))
         .pt(px(look::GAP_6))
@@ -123,8 +130,8 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                 .flex_wrap()
                 .items_center()
                 .gap(px(look::GAP_8))
-                .child(bold("Groups side by side"))
-                .child(t("Name the groups in the top row. A row’s name (an experiment, a person) is optional.").text_color(p.muted)),
+                .child(bold(picked))
+                .child(t(how).text_color(p.muted)),
         )
         .child(grid_column(d, a, ui))
         .child(line(

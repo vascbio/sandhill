@@ -3927,6 +3927,59 @@ fn new_tables_x_and_y_card_lays_the_table_out_for_x_and_y() {
     assert_eq!(calls(), ["xy layout"]);
 }
 
+/// The line over an empty grid names the card picked and says how its own
+/// grid is filled in.
+#[test]
+fn the_line_under_the_cards_is_the_picked_cards() {
+    use super::layouts::{self, Layout};
+    for (on, name, how) in [
+        (
+            Layout::Groups,
+            "Groups side by side",
+            "Name the groups in the top row. A row’s name (an experiment, a person) is optional.",
+        ),
+        (
+            Layout::TwoWay,
+            "Two things varied",
+            "Name the columns’ groups in the top row, the same name over each of its repeats, and the repeats in the row under it. The rows’ groups go in the first column.",
+        ),
+        (
+            Layout::Xy,
+            "X and Y",
+            "Type X in the first column and each repeat’s Y in the columns after it. The top row names them.",
+        ),
+        (
+            Layout::Survival,
+            "Time to an event",
+            "Type one person a row: the time they were followed, 1 if the event happened or 0 if not, and their group. A row’s name is optional.",
+        ),
+        (
+            Layout::Counts,
+            "Counts",
+            "Name the groups in the first column and the outcomes in the top row, and type how many fell in each box.",
+        ),
+    ] {
+        let mut grid = layouts::start(on);
+        // With its repeats' names Two things varied is Your numbers already.
+        for cell in grid.cells.iter_mut().flatten() {
+            cell.text.clear();
+        }
+        let mut f = MeasureFacts::new(Vec::new(), true, true);
+        layouts::pick(&mut f, &grid, on);
+        spec::follow(&mut f, &Grid::new(3, 5), &grid);
+        let shown = texts(Drawn::new(data(f), grid));
+        // On its card, and again before its own words.
+        let at = shown
+            .iter()
+            .position(|t| t == how)
+            .unwrap_or_else(|| panic!("{how} in {shown:#?}"));
+        assert_eq!(shown[at - 1], name);
+        let top = "Name the groups in the top row.";
+        let others = shown.iter().filter(|t| t.starts_with(top)).count();
+        assert_eq!(others, usize::from(on == Layout::Groups), "{name}");
+    }
+}
+
 /// Every other card lays an empty table out again, from any of them.
 #[test]
 fn every_card_of_an_empty_table_leads_to_the_others() {

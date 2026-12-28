@@ -2688,3 +2688,6 @@ test chosen from the design, a figure with its marks).
   experiments with every group where R lacks the Statistics kit, or both
   where no result has shown it yet. Of several measures each is named by
   its own test. The numbers are as before.
+- New table: the line over the empty grid names the card that is picked
+  and says how that card's own grid is filled in (Juanjose, 2026-12-27);
+  it was Groups side by side's whatever was picked.
