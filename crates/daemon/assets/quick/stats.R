@@ -1,7 +1,4 @@
-# Sandhill's statistics engine for groups (docs/design/stats-graphs-plan.md,
-# section 3): phase 0's trial, checked against the known answers in
-# tests/fixtures/stats-known-answers.json and against the image Guide's
-# compare.R. Not loaded by quick.R yet; phase 1 does that.
+# Sandhill's statistics engine for groups, checked against known answers.
 #
 # One input: a long table (value, group, and block when the rows are
 # matched, sample when there are repeats) and a design. One output: the
@@ -80,7 +77,7 @@ sandhill_stats <- local({
   # Dunnett's for correlations without that form (a mixed model, a blot
   # with several samples of a group): the multivariate t from mvtnorm (the
   # Statistics kit) with a fixed seed, the session's random numbers put
-  # back, so the same table gives the same p (phase 2). NULL when
+  # back, so the same table gives the same p. NULL when
   # mvtnorm is missing.
   with_seed <- function(expr) {
     had <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
@@ -104,7 +101,7 @@ sandhill_stats <- local({
   }
 
   # ---- What can't be worked out ---------------------------------------------
-  # A model or a test that R can't finish (Juanjose, 2026-12-27): said in
+  # A model or a test that R can't finish: said in
   # plain words, what happened first, then that nothing was calculated or
   # put in its place, then what one can do; R's own words go beside them in
   # `r_words`. Nothing here tries another test.
@@ -190,7 +187,7 @@ sandhill_stats <- local({
   # nlme's own for small samples. `random`: "block" (each experiment's own
   # level: a matched table with a gap), "sample" (each sample's own level:
   # the image Guide's fields), or "nested" (each experiment's culture
-  # inside its experiment: wells, phase 2's repeats inside samples).
+  # inside its experiment: wells, repeats inside samples).
   mixed_comparisons <- function(d, groups, pairs, correction, random) {
     d$group <- factor(d$group, levels = groups)
     d$value <- d$value - mean(d$value)
@@ -225,7 +222,7 @@ sandhill_stats <- local({
   label <- function(a, b) paste(a, "-", b)
 
   # Each group described; as ratios, on the doubling (log2) scale the test
-  # sees, which phase 1 turns back for the screen.
+  # sees, which is turned back for the screen.
   describe <- function(v) {
     v <- v[is.finite(v)]
     n <- length(v)
@@ -384,7 +381,7 @@ sandhill_stats <- local({
   }
 
   # The values of one group lined up with the control's by block. A block
-  # without both is left out here; phase 1 says which (section 3).
+  # without both is left out here; the result says which.
   matched <- function(d, g, control) {
     a <- d[d$group == g, , drop = FALSE]
     b <- d[d$group == control, , drop = FALSE]
@@ -471,7 +468,7 @@ sandhill_stats <- local({
     k <- length(groups)
     test <- design$test %||% "default"
     mixed <- NULL
-    # Wells inside experiments (phase 2): averaged into their experiment
+    # Wells inside experiments: averaged into their experiment
     # first, so the experiments are what the test counts; every well with
     # each experiment's culture as a grouping is the mixed model, asked for.
     wells <- identical(design$one_row_is, "well")
@@ -613,7 +610,7 @@ sandhill_stats <- local({
     if (ratios && nrow(comparisons)) {
       for (col in c("estimate", "ci_low", "ci_high")) comparisons[[col]] <- 2^comparisons[[col]]
     }
-    # The checks of section 3, on this table.
+    # What the test assumes, checked on this table.
     if (any(n == 2L)) checks <- rbind(checks, check("two", "warn", sprintf(
       "%s %s only two values: only a large difference can show.", paste(groups[n == 2L], collapse = ", "),
       if (sum(n == 2L) == 1L) "has" else "have")))
@@ -648,7 +645,7 @@ sandhill_stats <- local({
          gap_mixed = gap_mixed, exact = exact, versions = versions)
   }
 
-  # Two things varied (phase 2): the rows are one thing (a), the columns
+  # Two things varied: the rows are one thing (a), the columns
   # the other (b), with repeats side by side. What each repeat is:
   # "sample" (its own culture), "experiment" (an experiment holding every
   # place: a block), "subject" (one subject followed down the rows of its
@@ -836,11 +833,11 @@ sandhill_stats <- local({
        no_answer = no_answer, no_test = no_test, tried = tried, NOTHING = NOTHING, AS_MEASURED = AS_MEASURED)
 })
 
-# Compare Groups as one request (docs/design/stats-graphs-plan.md, phase 1):
-# a table of measurements by group, read from its file, tested, drawn, and
-# written as values.tsv and comparisons.tsv with a sentence and a methods
-# paragraph. It needs only R and, for the figure, ggplot2; the scripts
-# Sandhill writes call it outside Sandhill too (section 5).
+# Compare Groups as one request: a table of measurements by group, read
+# from its file, tested, drawn, and written as values.tsv and
+# comparisons.tsv with a sentence and a methods paragraph. It needs only R
+# and, for the figure, ggplot2; the scripts Sandhill writes call it
+# outside Sandhill too.
 sandhill_compare <- local({
   `%||%` <- function(a, b) if (is.null(a) || length(a) == 0L) b else a
   NPG <- c("#E64B35", "#4DBBD5", "#00A087", "#3C5488", "#F39B7F", "#8491B4", "#91D1C2", "#DC0000", "#7E6148", "#B09C85")
@@ -853,7 +850,7 @@ sandhill_compare <- local({
   # As the Guides write it: three significant digits.
   num <- function(x, d = 3L) if (!is.finite(x)) "NA" else
     sub("^-", "−", format(signif(handed(x), d), big.mark = ",", scientific = FALSE, trim = TRUE, drop0trailing = TRUE))
-  # Two significant digits, keeping a last 0 (0.70), as the drawings say.
+  # Two significant digits, keeping a last 0 (0.70).
   sig2 <- function(x) {
     if (!is.finite(x)) return("NA")
     v <- signif(handed(x), 2L)
@@ -1086,7 +1083,7 @@ sandhill_compare <- local({
   }
 
   # An experiment (or a subject) with several values in one group or place:
-  # they are averaged first, so that it counts once (Juanjose, 2026-12-27).
+  # they are averaged first, so that it counts once.
   # The last of `by` names it: of values without a name nobody
   # knows whether they are of one. NULL where each has one value.
   averaged <- function(used, by, one = "experiment") {
@@ -1105,7 +1102,7 @@ sandhill_compare <- local({
     "The values of one %s in a %s are averaged first, so each %s counts once, not each value.", one, place, one), stringsAsFactors = FALSE)
 
   # Across several measures: Holm's, or Benjamini and Hochberg's from ten
-  # measures (section 3).
+  # measures.
   across_method <- function(n) if (n >= 10L) "benjamini_hochberg" else "holm"
   across_words <- function(n) if (n >= 10L) "Benjamini and Hochberg's" else "Holm's"
   join_and <- function(x) if (length(x) <= 1L) paste(x) else paste(paste(x[-length(x)], collapse = ", "), "and", x[length(x)])
@@ -1220,7 +1217,7 @@ sandhill_compare <- local({
 
   # The line across each group and its bar: the mean with its 95%
   # interval, SD or SEM, or the median with the quartiles. Unless the
-  # options say, the median for a rank test (section 4) and the mean
+  # options say, the median for a rank test and the mean
   # otherwise.
   rank_tests <- c("kruskal", "friedman", "mann_whitney", "wilcoxon")
   middle <- function(s) {
@@ -1486,7 +1483,7 @@ sandhill_compare <- local({
 
   # The figure: every value, the line and the bar the options say, one
   # bracket for each comparison with its p (or stars), the project's
-  # colours, plain text (no bold, 2026-12-07). The groups' order and names
+  # colours, plain text (no bold). The groups' order and names
   # change the figure only; the table, the test and the words keep the
   # table's own.
   figure <- function(long, res, s) {
@@ -1547,7 +1544,7 @@ sandhill_compare <- local({
       u <- if (several) used[used$measure == mm, , drop = FALSE] else used
       faint <- NULL
       if (wells) {
-        # Each well faint behind its experiment's mean (phase 2): the
+        # Each well faint behind its experiment's mean: the
         # experiments are what the test counted.
         faint <- u
         u <- stats::aggregate(value ~ row + group, data = u, FUN = mean)
@@ -1664,7 +1661,7 @@ sandhill_compare <- local({
     p
   }
 
-  # The figure page (phase 5) asks for each figure as an object, every
+  # The figure page asks for each figure as an object, every
   # word at one size, and puts the figures together itself.
   kept <- new.env(parent = emptyenv())
   draw <- function(p, f) {
@@ -1805,7 +1802,7 @@ sandhill_compare <- local({
          methods = methods_text, figures = figures, versions = as.list(versions), measures = measures, across = across)
   }
 
-  # Two things varied (phase 2): the table as New Table… writes it. Its
+  # Two things varied: the table as New Table… writes it. Its
   # first line names the column's thing over each repeat (a name over only
   # the first of its repeats, as a merged cell pastes, carries on), its
   # second the repeats' names; the first column the rows' names.
@@ -2088,9 +2085,9 @@ sandhill_compare <- local({
          versions = list(R = as.character(getRversion())))
   })
   run_any <- function(s) {
-    # X and Y (phase 3): a line, a curve or a standard curve.
+    # X and Y: a line, a curve or a standard curve.
     if (!is.null(s$xy)) return(sandhill_xy$run(s))
-    # Time to an event and counts (phase 4).
+    # Time to an event and counts.
     if (!is.null(s$survival)) return(sandhill_survival$run(s))
     if (!is.null(s$counts)) return(sandhill_counts$run(s))
     if (!is.null(s$repeat_is)) return(run_two_way(s))
@@ -2150,14 +2147,13 @@ sandhill_compare <- local({
        measured = measured, widths_of = widths_of, folded = folded, small_text = small_text, leave_room = leave_room)
 })
 
-# X and Y (phase 3 of docs/design/stats-graphs-plan.md): a
-# line and a correlation, dose and response and the other curves, and a
-# standard curve with unknowns read off. Checked against the known answers
-# in tests/fixtures/stats-phase3-answers.json (NIST's Norris and Misra1d,
-# Anscombe's four sets, nplr's and drc's fits of PC-3 with thioguanine).
+# X and Y: a line and a correlation, dose and response and the other
+# curves, and a standard curve with unknowns read off. Checked against
+# known answers (NIST's Norris and Misra1d, Anscombe's four sets, nplr's
+# and drc's fits of PC-3 with thioguanine).
 #
 # Curves are fitted by R's own nls from starting values worked out from the
-# table. The unit is the experiment (section 3): a curve is fitted to each
+# table. The unit is the experiment: a curve is fitted to each
 # experiment, then the experiments' numbers are put together, an IC50 or a
 # half-life on the log scale. An end the doses do not reach is fitted
 # anyway and said to be a guess; two curves are compared from the
@@ -2978,7 +2974,7 @@ sandhill_xy <- local({
 
   # The dashed lines' labels (each IC50, half-life...), over the axis: each
   # beside its own line, with nothing over one another at any size of the
-  # figure and its text (Juanjose, 2026-12-27). Where they stand is worked
+  # figure and its text. Where they stand is worked
   # out as the figure is drawn, from its real width: on the screen, in a
   # saved file and on a figure page. A label stands to the right of its
   # line, at the bottom, unless another label, line, curve or dot is there:
@@ -3151,18 +3147,16 @@ sandhill_xy <- local({
 })
 
 
-# Time to an event (phase 4 of docs/design/stats-graphs-plan.md):
-# Kaplan–Meier curves, the log-rank test, the median
-# and the hazard ratio. The curves and their medians come from R's survival
+# Time to an event: Kaplan–Meier curves, the log-rank test, the median and
+# the hazard ratio. The curves and their medians come from R's survival
 # package (survfit), and so does Cox's hazard ratio (coxph); the log-rank
-# test and Mantel–Haenszel's ratio are Sandhill's own, from the sums below.
-# Checked against the known answers in tests/fixtures/stats-phase4-answers.json
-# (Freireich's 6-MP trial, survival's lung). Which value of the event
-# column means it happened is always said by the person. One row
-# is a person; Prism's layout (the time, then a column for each group
-# holding the event's value) is read as one row a person. The
-# hazard ratio is Cox's (Efron's ties), Mantel–Haenszel's in Change…;
-# three groups or more are tested together, then each pair with
+# test and Mantel–Haenszel's ratio are Sandhill's own, from the sums
+# below. Checked against known answers (Freireich's 6-MP trial, survival's
+# lung). Which value of the event column means it happened is always said
+# by the person. One row is a person; Prism's layout (the time, then a
+# column for each group holding the event's value) is read as one row a
+# person. The hazard ratio is Cox's (Efron's ties), Mantel–Haenszel's in
+# Change…; three groups or more are tested together, then each pair with
 # Holm's. Gehan–Breslow–Wilcoxon and the test for trend are the log-rank
 # test's sums with other weights or scores.
 sandhill_survival <- local({
@@ -3459,7 +3453,7 @@ sandhill_survival <- local({
       if (nrow(pairs)) pairs$p_adjusted <- if (nrow(pairs) > 1L) stats::p.adjust(pairs$p, "holm") else pairs$p
     }
 
-    # Checks, warnings first (section 3).
+    # Checks, warnings first.
     for (one in no_ratio) checks <- rbind(checks, check("hazard", "warn", one$text))
     if (length(no_ratio)) out$r_words <- paste(unique(vapply(no_ratio, `[[`, "", "r")), collapse = "; ")
     rated <- k < 2L || (nrow(pairs) && any(is.finite(pairs$hazard_ratio)))
@@ -3646,7 +3640,7 @@ sandhill_survival <- local({
   beyond <- c(0.02, 0.03)
 
   # The rows of numbers under the axis, so that each number is whole and
-  # clear of the others and of its row's name (Juanjose, 2026-12-28): the
+  # clear of the others and of its row's name: the
   # figure gives the room, and no number is smaller, shortened or left out
   # for it. The names stand before their rows; where the columns would then
   # be closer than their numbers or the axis's own are wide, each stands
@@ -3835,17 +3829,16 @@ sandhill_survival <- local({
        first_in_pair = first_in_pair, in_pairs = in_pairs, figure_curves = figure_curves)
 })
 
-# Counts (phase 4 of docs/design/stats-graphs-plan.md): a
-# table of how many fell in each box. Two by two: Fisher's exact test, the
-# two shares with Wilson's intervals and their difference with Newcombe's
-# (his method 10) first, the risk ratio (Katz's log interval) and the odds
-# ratio (Fisher's conditional estimate and exact interval) after.
-# Larger: chi-square, or Fisher's exact test across the table when a box
-# expects fewer than 5, then each pair of rows by Fisher's with Holm's; the
-# test for trend (R's prop.trend.test, Cochran–Armitage) for rows in an
-# order, in Change…. What each count is is asked: counts of
+# Counts: a table of how many fell in each box. Two by two: Fisher's exact
+# test, the two shares with Wilson's intervals and their difference with
+# Newcombe's (his method 10) first, the risk ratio (Katz's log interval)
+# and the odds ratio (Fisher's conditional estimate and exact interval)
+# after. Larger: chi-square, or Fisher's exact test across the table when
+# a box expects fewer than 5, then each pair of rows by Fisher's with
+# Holm's; the test for trend (R's prop.trend.test, Cochran–Armitage) for
+# rows in an order, in Change…. What each count is is asked: counts of
 # cells or fields from a few samples are not tested here. Checked against
-# the known answers in tests/fixtures/stats-phase4-answers.json.
+# known answers.
 sandhill_counts <- local({
   `%||%` <- function(a, b) if (is.null(a) || length(a) == 0L) b else a
   NPG <- c("#E64B35", "#4DBBD5", "#00A087", "#3C5488", "#F39B7F", "#8491B4", "#91D1C2", "#DC0000", "#7E6148", "#B09C85")
@@ -4192,7 +4185,7 @@ sandhill_counts <- local({
        odds_ratio = odds_ratio)
 })
 
-# One size for every word of a figure (the figure page, phase 5): the
+# One size for every word of a figure (the figure page): the
 # theme's text and every text layer. An element left blank stays blank.
 sandhill_one_size <- function(p, pt) {
   if (!inherits(p, "ggplot")) return(p)
@@ -4213,16 +4206,16 @@ sandhill_one_size <- function(p, pt) {
   p
 }
 
-# The figure page (phase 5 of docs/design/stats-graphs-plan.md):
-# the session's figures put together on one page at a journal's width.
-# Each is drawn again by its own request at its place's size, every word at
-# one size (7 pt unless asked) and each letter at 8 pt, plain (no text in
-# a figure is bold); the lines under the figures become the page's legend.
-# patchwork puts the panels together, in order, left to right, a wide one
-# taking a row of its own; each row is as tall as its tallest panel.
+# The figure page: the session's figures put together on one page at a
+# journal's width. Each is drawn again by its own request at its place's
+# size, every word at one size (7 pt unless asked) and each letter at 8
+# pt, plain (no text in a figure is bold); the lines under the figures
+# become the page's legend. patchwork puts the panels together, in order,
+# left to right, a wide one taking a row of its own; each row is as tall
+# as its tallest panel.
 sandhill_page <- local({
   `%||%` <- function(a, b) if (is.null(a) || length(a) == 0L) b else a
-  page_depth <- 247   # Nature's page, in mm [J9]
+  page_depth <- 247   # Nature's page, in mm
   gap <- 4            # between columns, in mm: patchwork's own margins
   num <- function(x) format(round(x), big.mark = ",")
 
@@ -4319,7 +4312,7 @@ sandhill_page <- local({
   list(run = run)
 })
 
-# For scripts: a figure page, as Script and Methods… writes it (phase 5):
+# For scripts: a figure page, as Script and Methods… writes it:
 # the page's request (each panel's own) read from its JSON.
 figure_page <- function(page, file = NULL, dpi = 600) {
   if (is.character(page)) page <- jsonlite::fromJSON(page, simplifyVector = FALSE)
@@ -4330,7 +4323,7 @@ figure_page <- function(page, file = NULL, dpi = 600) {
 }
 
 # For scripts: Compare Groups with named arguments, as Script and
-# Methods… writes them (section 5). It writes into results/redrawn/ unless
+# Methods… writes them. It writes into results/redrawn/ unless
 # told otherwise, never over what Sandhill saved.
 compare_groups <- function(table, groups = NULL, one_row_is = "sample", compare_with = NULL, compare_as = "differences",
                            test = NULL, comparisons = NULL, left_out = NULL, row_names = TRUE, values_name = NULL, unit = NULL,
@@ -4362,7 +4355,7 @@ compare_groups <- function(table, groups = NULL, one_row_is = "sample", compare_
 }
 
 # For scripts: an X and Y table's line, curve or standard curve with named
-# arguments, as Script and Methods… writes them (phase 3). It writes into
+# arguments, as Script and Methods… writes them. It writes into
 # results/redrawn/ unless told otherwise, never over what Sandhill saved.
 fit_xy <- function(table, kind = "curve", x_column = 0, names_column = NULL, header_lines = 1, series = NULL,
                    each_repeat_is = "experiment", curve = NULL, bottom_fixed_at = NULL, top_fixed_at = NULL, fit = "each",
@@ -4385,7 +4378,7 @@ fit_xy <- function(table, kind = "curve", x_column = 0, names_column = NULL, hea
 }
 
 # For scripts: a table of times to an event compared, with named arguments,
-# as Script and Methods… writes them (phase 4). It writes into
+# as Script and Methods… writes them. It writes into
 # results/redrawn/ unless told otherwise, never over what Sandhill saved.
 compare_survival <- function(table, time_column = 0, event_column = 1, event_value = "1", group_column = NULL, names_column = NULL,
                              layout = "rows", groups = NULL, test = "logrank", hazard_ratio = "cox", three_or_more = "pairs",
@@ -4410,7 +4403,7 @@ compare_survival <- function(table, time_column = 0, event_column = 1, event_val
 }
 
 # For scripts: a table of counts tested, with named arguments, as Script
-# and Methods… writes them (phase 4).
+# and Methods… writes them.
 test_counts <- function(table, layout = "counts", rows = NULL, columns = NULL, row_column = NULL, column_column = NULL,
                         each_count_is = "person", compare_with = NULL, test = NULL, three_or_more = "pairs", ordered = FALSE,
                         rows_name = NULL, rows_plural = NULL, rows_word = NULL, columns_name = NULL, columns_plural = NULL,

@@ -651,15 +651,28 @@ mod tests {
     use sandhill_proto::{GroupFigureOptions, LeftOut};
 
     /// The code goes into the person's project and on to others: the numbers
-    /// of our own questions (Q1152) mean nothing there, in a comment either.
+    /// of our own questions (Q1152), our plans' files, phases and sections,
+    /// and who decided what when mean nothing there, in a comment either.
     #[test]
-    fn the_code_saved_beside_a_script_holds_no_question_numbers() {
+    fn the_code_saved_beside_a_script_holds_none_of_our_own_notes() {
         let numbered = |line: &str| {
             let mut after_q = line.split('Q').skip(1);
             after_q.any(|t| t.bytes().take_while(u8::is_ascii_digit).count() >= 3)
         };
         assert!(numbered("# (Q1152)") && !numbered("# Q1 to Q3"));
-        let found: Vec<&str> = STATS_R.lines().filter(|l| numbered(l)).collect();
+        // "phase 2", "(section 5)"; "one-phase decay" is a curve's name.
+        let ours = |line: &str| {
+            let counted = |word: &str| {
+                let mut after = line.split(word).skip(1);
+                after.any(|t| t.starts_with(|c: char| c.is_ascii_digit()))
+            };
+            let files = ["docs/", "tests/", ".rs`", "Juanjose"];
+            files.iter().any(|f| line.contains(f)) || counted("phase ") || counted("section ")
+        };
+        assert!(ours("# X and Y (phase 3 of docs/design/a-plan.md)"));
+        assert!(ours("  # (section 5)") && ours("# counts once (Juanjose, 2026-12-27)."));
+        let ours = |line: &&str| numbered(line) || ours(line);
+        let found: Vec<&str> = STATS_R.lines().filter(ours).collect();
         assert!(found.is_empty(), "{found:#?}");
     }
 
