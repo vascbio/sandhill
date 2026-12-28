@@ -1610,15 +1610,10 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
             .test_id("measure-xy-suggested")
             .on_press(move || set(ui, |d| d.curve = None))
             .child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(look::GAP_6))
-                    .child(bold(match kind {
+                super::suggested_name(match kind {
                         XyKind::Line => "A straight line, and Pearson’s correlation".to_string(),
                         _ => sug.map_or(String::new(), |m| m.label().to_string()),
-                    }))
-                    .child(tag("Suggested")),
+                    }),
             );
         for r in reasons {
             sug_card = sug_card.child(line(format!("• {r}"), p.muted));

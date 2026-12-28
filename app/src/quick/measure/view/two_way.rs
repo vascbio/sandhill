@@ -622,12 +622,7 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
             .border_color(look::accent_mark)
             .max_w(px(780.0))
             .child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(look::GAP_6))
-                    .child(bold(name))
-                    .child(tag("Suggested")),
+                super::suggested_name(name),
             );
         for w in why {
             sug = sug.child(line(format!("• {w}"), p.muted));

@@ -929,15 +929,10 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
             .test_id("measure-survival-suggested")
             .on_press(move || set(ui, |d| d.test = suggested))
             .child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(look::GAP_6))
-                    .child(bold(match &strata_word {
+                super::suggested_name(match &strata_word {
                         Some(w) => format!("Log-rank, stratified by {w}"),
                         None => "Log-rank".to_string(),
-                    }))
-                    .child(tag("Suggested")),
+                    }),
             );
         let first = match &strata_word {
             Some(w) if pairs => format!(

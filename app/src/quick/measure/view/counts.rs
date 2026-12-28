@@ -860,12 +860,7 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
             .test_id("measure-counts-suggested")
             .on_press(move || set(ui, |d| d.test = None))
             .child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(look::GAP_6))
-                    .child(bold(test_name(Some(sug))))
-                    .child(tag("Suggested")),
+                super::suggested_name(test_name(Some(sug))),
             );
         for r in reasons {
             sug_card = sug_card.child(line(format!("• {r}"), p.muted));

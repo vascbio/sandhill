@@ -303,6 +303,17 @@ pub(crate) fn tag(s: &str) -> View {
         )
 }
 
+/// The suggested test's name with its tag, the name going on over lines
+/// where the page is narrower than it (Juanjose, 2026-12-27).
+pub(crate) fn suggested_name(name: impl Into<String>) -> View {
+    view()
+        .flex_row()
+        .items_baseline()
+        .gap(px(look::GAP_6))
+        .child(bold(name).min_w(px(0.0)).flex_shrink(1.0))
+        .child(tag("Suggested").flex_none())
+}
+
 /// A round choice.
 fn radio(on: bool, usable: bool) -> View {
     // The one radio (Juanjose, 2026-12-18, Q1494 A).

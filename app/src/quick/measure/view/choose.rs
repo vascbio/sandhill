@@ -8,7 +8,7 @@ use std::rc::Rc;
 use nsh_core::prelude::*;
 use sandhill_proto::{CompareAs, CompareWith, Known, OneRowIs};
 
-use super::{Actions, PageData, choice, note, prose, tag, title, track};
+use super::{Actions, PageData, choice, note, prose, title, track};
 use crate::look;
 use crate::quick::guided::reads::view::footer_bar;
 use crate::quick::guided::view::{beside_notes, bold, column, t};
@@ -240,14 +240,7 @@ fn choices(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
                 d.correction = None;
             })
         })
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(look::GAP_6))
-                .child(bold(c.suggested.clone()))
-                .child(tag("Suggested")),
-        )
+        .child(super::suggested_name(c.suggested.clone()))
         .child(reasons);
     let mut col = view()
         .gap(px(look::GAP_8))

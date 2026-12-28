@@ -2744,6 +2744,98 @@ fn every_way_to_compare_two_things_is_whole_at_every_width() {
     }
 }
 
+/// Change… of each kind of table, the first test's name the longest it gets.
+fn every_change_page() -> Vec<(&'static str, Drawn)> {
+    use super::made_up as m;
+    let phase4 = |text, reply| p4_drawn(text, "tables/made-up.tsv", true, Some(reply));
+    let (psa, psa_facts, psa_outcome) = answered();
+    let mut groups = Drawn::new(data(psa_facts), psa);
+    groups.outcome = Some(psa_outcome);
+    let (cells, several) = cytokines(true);
+    let pairs = phase4(m::REMISSION_PAIRS, m::pairs_reply());
+    let standard = xy_answered(m::IL6_ELISA, m::il6_elisa_reply(), ("Absorbance", ""));
+    let pages = vec![
+        ("groups side by side", groups),
+        (
+            "several measures",
+            resulting(several, cells, &m::cytokines_reply()),
+        ),
+        ("two things varied", viable()),
+        (
+            "a curve",
+            xy_answered(m::DOCETAXEL, m::docetaxel_reply(), ("Viability", "%")),
+        ),
+        ("a standard curve", standard),
+        (
+            "two measures",
+            xy_answered(m::HBA1C, m::hba1c_reply(), ("Fasting glucose", "mg/dL")),
+        ),
+        ("time to an event", pairs),
+        ("counts", phase4(m::CETUXIMAB, m::cetuximab_reply())),
+    ];
+    let opened = |(what, mut s): (&'static str, Drawn)| {
+        let spec = s.outcome.as_ref().unwrap().spec.clone();
+        s.panel = Panel::Choose(ChooseDraft {
+            compare: spec.compare,
+            compare_as: spec.compare_as,
+            test: spec.test,
+            pairs: Vec::new(),
+            correction: None,
+            inside: spec.inside,
+            xy: s.d.facts.xy.is_some().then(super::XyDraft::default),
+            survival: (s.d.facts.survival.as_ref()).map(|_| super::SurvivalDraft::default()),
+            counts: (s.d.facts.counts.as_ref()).map(|_| super::CountsDraft::default()),
+        });
+        (what, s)
+    };
+    pages.into_iter().map(opened).collect()
+}
+
+/// Change… names the suggested test whole at every width of the page, for
+/// every kind of table (Juanjose, 2026-12-27: its end was cut).
+#[test]
+fn the_suggested_tests_name_is_whole_on_every_change_page() {
+    use crate::look;
+    for (what, s) in every_change_page() {
+        let mut whole = None;
+        for middle in [2400.0_f32, 336.0, 420.0, 560.0, 700.0, 1000.0] {
+            let mut s = s.clone();
+            (s.d.middle, s.d.beside) = (middle, false);
+            look_at(s, |app| {
+                app.set_viewport(nsh_core::geometry::size(
+                    px(middle + 2.0 * look::PANE_PAD_X),
+                    px(1100.),
+                ))
+                .unwrap();
+                let shown: Vec<String> =
+                    app.screen().texts().iter().map(|t| t.to_string()).collect();
+                let tag = shown.iter().position(|t| t == "Suggested").expect(what);
+                let name = &shown[tag - 1];
+                let page = frame(app, "id:measure-page");
+                let right = page.origin.x.0 + page.size.width.0 - look::PANE_PAD_X;
+                for part in [name.as_str(), "Suggested"] {
+                    let at = frame(app, &format!("text:{part}"));
+                    let end = at.origin.x.0 + at.size.width.0;
+                    assert!(
+                        end <= right - look::GAP_8 + 0.5,
+                        "{what}, {middle}: {part:?} ends at {end}, the page at {right}"
+                    );
+                }
+                // On as many lines as its words need: the box is never wider
+                // than 780 points, so the longest name takes two at best.
+                let at = frame(app, &format!("text:{name}")).size;
+                let line = frame(app, "text:How Sandhill chose").size.height.0;
+                let lines = (at.height.0 / line).round();
+                let words = *whole.get_or_insert(at.width.0 * (lines - 1.0).max(1.0));
+                assert!(
+                    at.width.0 * lines >= words - 0.5,
+                    "{what}, {middle}: {name:?} is cut: {at:?}, its words {words} long"
+                );
+            });
+        }
+    }
+}
+
 fn viable() -> Drawn {
     let (grid, mut f) = pasted(super::made_up::VIABLE);
     f.two_way.as_mut().unwrap().repeat_is = Some(Known::told(sandhill_proto::RepeatIs::Experiment));
