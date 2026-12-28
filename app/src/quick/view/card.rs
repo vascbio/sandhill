@@ -968,10 +968,12 @@ fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, ca
                 q,
                 Item::Groups,
                 "Rows",
-                Some((
-                    format!("{}: {}", tw.row_name, tw.rows.join(", ")),
-                    "found in the table: the rows’ names".into(),
-                )),
+                (!tw.rows.is_empty()).then(|| {
+                    (
+                        format!("{}: {}", tw.row_name, tw.rows.join(", ")),
+                        "found in the table: the rows’ names".into(),
+                    )
+                }),
             ))
             .child(fact_said(
                 wb,

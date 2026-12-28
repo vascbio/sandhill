@@ -580,6 +580,19 @@ fn nothing_is_still_needed_once_a_result_can_be_worked_out() {
     explored(grid, facts, |app| {
         assert!(app.screen().texts().contains(&"Still needed"));
     });
+    // So are the rows' names of two things varied with nothing typed, which
+    // read "Rows: " and nothing after it.
+    let layout = super::layouts::Layout::TwoWay;
+    let (grid, mut facts) = (super::layouts::start(layout), empty().1);
+    super::layouts::pick(&mut facts, &grid, layout);
+    spec::follow(&mut facts, &Grid::new(3, 5), &grid);
+    explored(grid, facts, |app| {
+        let screen = app.screen();
+        let shown = screen.texts();
+        let rows = shown.iter().position(|t| *t == "Rows").unwrap();
+        assert_eq!(shown[rows + 1], "Still needed", "{shown:?}");
+        assert!(shown.contains(&"Columns: Group A, Group B"), "{shown:?}");
+    });
 }
 
 /// What we know names a control only where the others are compared with it:
