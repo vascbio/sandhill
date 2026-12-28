@@ -41,8 +41,6 @@ pub struct Deleted {
     ix: usize,
     cell: notebook::Cell,
     source: String,
-    /// Its language, to make a Quarto chunk again.
-    language: String,
     by: String,
 }
 
@@ -251,7 +249,6 @@ impl CellAi {
         ix: usize,
         cell: notebook::Cell,
         source: String,
-        language: String,
         by: &str,
     ) {
         self.changes
@@ -265,7 +262,6 @@ impl CellAi {
                 ix,
                 cell,
                 source,
-                language,
                 by: by.to_owned(),
             });
         });
@@ -295,12 +291,6 @@ pub(crate) fn keep(wb: &Workbench, file: &str, id: &str) {
     }
 }
 
-fn file_is_quarto(wb: &Workbench) -> bool {
-    let quarto = |nb: &notebook::Notebook| nb.format == notebook::Format::Quarto;
-    wb.notebook
-        .with_untracked(|nb| nb.as_ref().is_some_and(quarto))
-}
-
 /// Puts back cell `id`'s text from before the agent's change, and saves.
 fn undo_change(wb: &Workbench, file: &str, id: &str) {
     let Some(change) = wb
@@ -312,11 +302,7 @@ fn undo_change(wb: &Workbench, file: &str, id: &str) {
         return;
     };
     let Some(ix) = cell_index(wb, id) else { return };
-    let mut before = change.before();
-    // A chunk's code on its page has its last line break.
-    if file_is_quarto(wb) {
-        before = before.trim_end_matches('\n');
-    }
+    let before = change.before();
     if let Some((api, _)) = wb.find.editor(ix) {
         api.set_value(before.to_owned());
     }
@@ -345,19 +331,9 @@ fn undo_delete(wb: &Workbench, n: usize) {
         }
     }
     let at = gone.ix.min(nb.cells.len());
-    if nb.format == notebook::Format::Quarto {
-        let sources: Vec<String> = nb.cells.iter().map(|c| c.source.clone()).collect();
-        let Ok((index, _)) =
-            nb.insert_quarto_cell(at, CellKind::Code, Some(&gone.language), &sources)
-        else {
-            return;
-        };
-        nb.cells[index].source = gone.source.clone();
-    } else {
-        let mut cell = gone.cell.clone();
-        cell.source = gone.source.clone();
-        nb.cells.insert(at, cell);
-    }
+    let mut cell = gone.cell.clone();
+    cell.source = gone.source.clone();
+    nb.cells.insert(at, cell);
     ai.deleted.update(|all| {
         all.remove(n);
         for other in all.iter_mut().filter(|d| d.file == gone.file && d.ix >= at) {

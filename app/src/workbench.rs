@@ -518,9 +518,6 @@ struct Inner {
     /// `NotebookHistoryEdits`): what each restore replaced.
     restore_undo: RefCell<Vec<Shape>>,
     restore_redo: RefCell<Vec<Shape>>,
-    /// The editors of the open Quarto document's other shape (one page, or
-    /// cells), when it was shown so before.
-    other_shape: RefCell<Option<kept::OtherShape>>,
     /// The last event seen of each kernel, to follow it from there again.
     seen: RefCell<HashMap<String, i64>>,
     /// Whether anything in the window has the keyboard.
@@ -571,7 +568,6 @@ struct Parked {
     /// What ⌘Z and ⇧⌘Z take back of the versions restored in a notebook.
     restore_undo: Vec<Shape>,
     restore_redo: Vec<Shape>,
-    other_shape: Option<kept::OtherShape>,
 }
 
 impl Parked {
@@ -690,7 +686,6 @@ impl Workbench {
                 parked: RefCell::default(),
                 restore_undo: RefCell::default(),
                 restore_redo: RefCell::default(),
-                other_shape: RefCell::default(),
                 seen: RefCell::default(),
                 keyboard: std::cell::Cell::default(),
                 on_closed: RefCell::default(),
@@ -1298,7 +1293,6 @@ impl Workbench {
         self.inner.runs.borrow_mut().clear();
         self.inner.restore_undo.borrow_mut().clear();
         self.inner.restore_redo.borrow_mut().clear();
-        self.inner.other_shape.take();
     }
 
     /// Opens a document from the tree, or shows its tab when it is open:
@@ -1379,7 +1373,6 @@ impl Workbench {
             selected_cell: self.selected_cell.get_untracked(),
             restore_undo: std::mem::take(&mut *self.inner.restore_undo.borrow_mut()),
             restore_redo: std::mem::take(&mut *self.inner.restore_redo.borrow_mut()),
-            other_shape: self.inner.other_shape.take(),
         };
         if parked.dirty {
             self.parked_dirty.update(|d| {
@@ -1410,7 +1403,6 @@ impl Workbench {
         *self.inner.runs.borrow_mut() = parked.runs;
         *self.inner.restore_undo.borrow_mut() = parked.restore_undo;
         *self.inner.restore_redo.borrow_mut() = parked.restore_redo;
-        self.inner.other_shape.replace(parked.other_shape);
         self.page.come_back(parked.place);
         self.find.come_back(parked.editors);
         self.page_scroll.come_back(parked.page_scroll);
@@ -2042,15 +2034,6 @@ impl Workbench {
                 Some(choice) if nb.can_recolour() => nb.recoloured(&choice),
                 _ => nb,
             };
-            // A Quarto or R Markdown document opens as one page, its
-            // results under its chunks (Juanjose, 2026-12-04,
-            // `docs/design/done/quarto-page-plan.md`).
-            let nb = if nb.format == notebook::Format::Quarto && !nb.truncated {
-                let sources: Vec<String> = nb.cells.iter().map(|c| c.source.clone()).collect();
-                crate::quarto_page::as_page(&nb, &sources)
-            } else {
-                nb
-            };
             // Its chunks, which its results are kept under.
             let page_chunks = nb
                 .quarto_source()
@@ -2667,47 +2650,6 @@ impl Workbench {
         }
     }
 
-    /// Shows the open document in another shape (a Quarto document as one
-    /// page, or as cells), its text, unsaved edits and runs kept: what was
-    /// last saved is read in the new shape, so it is unsaved only if it was.
-    pub(crate) fn reshape(&self, nb: Notebook) {
-        let saved_so = self.swap_shape();
-        let saved_text = self.notebook.with_untracked(|old| {
-            old.as_ref()
-                .and_then(|old| old.render(&self.inner.saved.borrow()).ok())
-        });
-        let sources: Vec<String> = nb.cells.iter().map(|c| c.source.clone()).collect();
-        let mut saved = saved_so
-            .or_else(|| {
-                let text = saved_text?;
-                if nb.single_editor() {
-                    return Some(vec![text]);
-                }
-                let again = notebook::parse_as(&nb.path, &text, nb.format).ok()?;
-                let ids = |n: &Notebook| n.cells.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
-                (ids(&again) == ids(&nb))
-                    .then(|| again.cells.iter().map(|c| c.source.clone()).collect())
-            })
-            .unwrap_or_default();
-        {
-            let mut all = self.inner.sources.borrow_mut();
-            for cell in &nb.cells {
-                all.insert(cell.id.clone(), cell.source.clone());
-            }
-        }
-        // As it was: a change outside every cell (a chunk's options) shows
-        // in no cell's text, and must not count as saved.
-        let dirty = self.dirty.get_untracked();
-        if dirty == (sources == saved) {
-            saved = if dirty { Vec::new() } else { sources };
-        }
-        *self.inner.saved.borrow_mut() = saved;
-        batch(|| {
-            self.focused_cell.set(None);
-            self.notebook.set(Some(nb));
-        });
-    }
-
     /// Each cell's text now, in the notebook's order.
     fn current_sources(&self) -> Vec<String> {
         let sources = self.inner.sources.borrow();
@@ -2960,8 +2902,7 @@ impl Workbench {
 
     /// What a written `edit` leaves: its cells' text as saved, and the
     /// document read back from what was written when later saves start
-    /// from that (a notebook's cells, a Quarto document's chunks moved with
-    /// the text around them); `None` where the document as it is stays.
+    /// from that. Otherwise the open document stays as it is.
     fn read_as_written(&self, edit: Edit) -> (Vec<String>, Option<Notebook>) {
         let Edit {
             path,
@@ -2970,18 +2911,15 @@ impl Workbench {
             nb,
             ..
         } = edit;
+        if nb.quarto_source() {
+            return (sources, None);
+        }
         let ids = |n: &notebook::Notebook| n.cells.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
         let read = match notebook::parse_as(&path, &text, nb.format) {
-            // A Quarto page is its text, written as it is: it
-            // stays as it is.
-            _ if nb.quarto_source() => None,
             Ok(mut again) if ids(&again) == ids(&nb) => {
                 again.language = nb.language.clone();
                 Some(again)
             }
-            // Quarto prose is named by where it starts, which
-            // moves as the code above it grows: the notebook as
-            // read still renders the right text, so it stays.
             Ok(_) if nb.can_add_cells() => None,
             _ => {
                 self.notice

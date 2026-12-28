@@ -4,9 +4,9 @@
 A and Q601 B. Drawings: [`../ui/quarto-page/quarto-page.html`](../ui/quarto-page/quarto-page.html),
 in Light and Dark.*
 
-*Built: all five phases, 2026-12-04 to 2026-12-25. One thing waits for
-Juanjose: whether the old cell view (⋯ → Show as Cells) can go, once he has
-used the page. "Phase 4 as built" says what goes with it.*
+*Built: all five phases, 2026-12-04 to 2026-12-25. Juanjose removed the
+old cell view on 2026-12-27 (Q1663). The page is the only view for
+`.qmd` and `.Rmd`. Earlier references to switching views are history.*
 
 ## What Juanjose chose (2026-12-04)
 
@@ -641,7 +641,7 @@ line again only when other marks lie on it. So what is typed or opened
 inside a block is lost when its height changes, and a line's colour is
 changed by adding a mark, not by changing one.
 
-For phase 4: when the cell view goes, so do `edits::same_chunk` and
+Removed with the cell view (2026-12-27): `edits::same_chunk` and
 `notebook/quarto_cells.rs`; `cells/chunks.rs` and `cell_ai` stay (notebooks
 use the second). New kinds of results need nothing for the AI: `get_outputs`
 reads what the daemon keeps, by its run.
@@ -668,7 +668,7 @@ reads what the daemon keeps, by its run.
   light and dark. Seen in a real window with R on the PBMC 3k cells, and
   checked by `app/tests/quarto_web_results.rs`.
 - **When it starts anew**: its own chunk runs again; the chunk is deleted
-  and brought back; the document's tab is left or closed; Show as Cells; or
+  and brought back; the document's tab is left or closed; or
   it was let go (next point).
 - **How many run** (`quarto_page/live.rs`, with a property test): a page
   starts once its block has been in view for 0.15 seconds, so scrolling past
@@ -739,10 +739,14 @@ The document of 300 chunks with text results, a little earlier in the
 phase, before and after: scrolling 10.7 and 11.0; typing 53 and 55, 58 and
 59, 71 and 70, 68 and 67; opening 245 and 232.
 
-- **What goes with the cell view**, once Juanjose says so: `edits::same_chunk`,
-  `notebook/quarto_cells.rs`, the Source switch, Show as Cells and Show as
-  Page. `cells/chunks.rs` and `cell_ai` stay: notebooks use the second.
-  Nothing in the page needs the cell view any more.
+- **Removed on 2026-12-27** (Juanjose, Q1663). Show as Cells, Show as
+  Page, the code for switching editors, `edits::same_chunk` and
+  `notebook/quarto_cells.rs` are gone. The separate Source switch was
+  already absent. The editor opens the whole text directly. Saved tabs
+  record paths and the selected file, with no view choice. Older results
+  still use the same chunk ids. Agent mentions and recorded edits can
+  still read chunks individually. Notebooks keep `cell_ai`, and the
+  shared `cells/chunks.rs` stays.
 - **For phase 5**: `shape::headings`, `qmd::fenced_blocks` and
   `qmd::front_matter_end` find what is a heading and what is not. A picture
   under its Markdown line is a block like a result: give it its height

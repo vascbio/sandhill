@@ -7,7 +7,7 @@
 //! - as the figure's own chunk runs again, also with a figure's place among
 //!   what it shows changed;
 //! - scrolled out and back, and with another tab picked and left again;
-//! - on the page and with the document shown as cells.
+//! - as the AI adds several more chunks to the page.
 //!
 //! A figure that goes takes its box along: the words are said, and are in
 //! the box again when the figure is back.
@@ -91,13 +91,6 @@ fn types_as_drawn_again(app: &mut Headless, go_on: &Path, shows: &str, words: &s
         app.press_key("backspace").unwrap();
     }
     holds(app, words, &when);
-}
-
-/// The document in its other shape, from its ⋯.
-fn shown_as(app: &mut Headless, shape: &str, shows: &str) {
-    app.press("id:jump-more").unwrap();
-    app.choose_menu_item(&format!("Show as {shape}")).unwrap();
-    wait_for(app, shows);
 }
 
 /// Waits until `what` is so, looking again whether or not anything was drawn.
@@ -203,22 +196,21 @@ fn a_caption_half_typed_stays_while_the_ai_goes_on() {
         "Its figure is the second output",
     );
 
-    // Shown as cells, which are all made again as the AI adds one.
-    shown_as(app, "Cells", "id:cells");
-    holds(app, "Mean counts in each gene", "Shown as cells");
-    call(
-        app,
-        "add_cell",
-        &json!({"file": NOTEBOOK, "code": "cat('one more')"}),
-    );
+    // Keep the figure at chunk-3 for the deletion below. Without an
+    // anchor the page inserts at the caret, which is above the figure.
+    let after_plot = |code: &str| {
+        json!({"file": NOTEBOOK, "after": "chunk-3",
+        "after_code": edited, "code": code})
+    };
+    call(app, "add_cell", &after_plot("cat('one more')"));
     wait_for(app, "text:/^one more$/");
     holds(app, "Mean counts in each gene", "The AI added a cell");
     app.type_text(
         "id:agent-composer",
         &format!(
-            "Guide tool {} | {}",
-            add("cat('two')"),
-            add("cat('three more')")
+            "Guide tool add_cell {} | add_cell {}",
+            after_plot("cat('two')"),
+            after_plot("cat('three more')")
         ),
     )
     .unwrap();
@@ -236,8 +228,7 @@ fn a_caption_half_typed_stays_while_the_ai_goes_on() {
         "text:/^three more$/",
         "Mean counts in each gene",
     );
-    shown_as(app, "Page", page);
-    holds(app, "Mean counts in each gene", "Shown as a page again");
+    holds(app, "Mean counts in each gene", "After both new chunks");
 
     // The AI deletes the chunk: the words are said, and wait for it.
     let delete = json!({"file": NOTEBOOK, "cell": "chunk-3", "old_code": edited});

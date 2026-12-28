@@ -176,10 +176,9 @@ Counted three ways.
 - **They stay: they are how the real-kernel tests drive the daemon.**
   21 `proto` client calls (`git_diff`, `subscribe_chat`, `resize_terminal`
   and others) and `crates/daemon/src/test_runtime.rs`.
-- **Already scheduled.** `as_quarto_notebook` and `restore_quarto_cell`
-  in `app/src/notebook/quarto_cells.rs` go with the old Quarto cell view
-  in phase 4 of `docs/design/done/quarto-page-plan.md`. This plan doesn't
-  count them.
+- **Removed separately on 2026-12-27** (Q1663). The old Quarto cell
+  view went with `as_quarto_notebook` and `restore_quarto_cell`. This
+  plan does not count them.
 - **To read one by one.** About 160 lines:
   - `app/src/notebook/mod.rs` `set_kind`, `move_cell`,
     `can_restructure`;
@@ -659,9 +658,9 @@ but each is kept by a decision or by `CLAUDE.md`.
 - **Zebrafish, rat and Your Own Files in Your reads.** Kept as options
   but never tested (`docs/decisions/window.md:698`). Their tests use
   made-up entries only.
-- **The old Quarto cell view.** It stays until phase 4 of the Quarto
-  page plan (`docs/decisions/editor-and-kernels.md:61`):
-  `app/src/notebook/quarto_cells.rs` and ⋯ "Show as Cells".
+- **The old Quarto cell view** was removed on 2026-12-27 (Juanjose,
+  Q1663), including `app/src/notebook/quarto_cells.rs` and both menu
+  entries. See `docs/design/done/quarto-page-plan.md`.
 - **Fallbacks:**
   - the generic mark for removed agents' conversations
     (`docs/decisions/look.md:399`);

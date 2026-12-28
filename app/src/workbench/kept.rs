@@ -1,6 +1,6 @@
 //! What a document keeps when its editors are made again, or its tab goes
 //! somewhere else, for a reason other than another tab showing
-//! ([`super::Parked`]): its cells changed, it shows in another shape, its
+//! ([`super::Parked`]): its cells changed, its
 //! file was renamed, its connection dropped (Juanjose, 2026-12-23,
 //! `docs/decisions/editor-and-kernels.md`).
 
@@ -24,14 +24,6 @@ struct Editors {
     kept: HashMap<usize, EditorKept>,
     scroll: f32,
     place: Option<crate::quarto_page::Place>,
-}
-
-/// A Quarto document's shape not shown now: its editors, and its cells'
-/// text as saved when it was left, with the time of that save.
-pub(super) struct OtherShape {
-    editors: Editors,
-    saved: Vec<String>,
-    mtime_ms: i64,
 }
 
 /// `path` is `folder`, or inside it.
@@ -153,10 +145,7 @@ impl Workbench {
             .find
             .focused_order()
             .and_then(|ix| now.get(&ix).copied());
-        let page = |nb: &Option<Notebook>| nb.as_ref().is_some_and(Notebook::quarto_source);
-        if self.notebook.with_untracked(page) && !nb.quarto_source() {
-            self.swap_shape();
-        } else {
+        {
             let mut editors = self.leave_editors();
             for (ix, kept) in std::mem::take(&mut editors.kept) {
                 let Some(&at) = now.get(&ix) else {
@@ -230,24 +219,6 @@ impl Workbench {
                 }
             }
         });
-    }
-
-    /// The open document is about to show in its other shape (a Quarto
-    /// document as one page, or as cells): this one's editors are kept for
-    /// when it shows so again, and the other's come back if it did, with
-    /// the text saved in that shape when nothing was saved since.
-    pub(super) fn swap_shape(&self) -> Option<Vec<String>> {
-        let mtime_ms = self.inner.mtime_ms.get();
-        let left = OtherShape {
-            editors: self.leave_editors(),
-            saved: self.inner.saved.borrow().clone(),
-            mtime_ms,
-        };
-        let back = self.inner.other_shape.borrow_mut().replace(left);
-        self.find.clear();
-        let back = back?;
-        self.come_back(back.editors);
-        (back.mtime_ms == mtime_ms).then_some(back.saved)
     }
 
     /// The name of a document open from `path` (or from inside it), in any
