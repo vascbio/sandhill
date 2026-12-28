@@ -725,6 +725,7 @@ impl Grid {
             let rows_head = self.names.first().cloned().unwrap_or_default();
             let named = |name: String, own: String| if name.is_empty() { own } else { name };
             self.names_head = named(whole.columns_head, std::mem::take(&mut self.names_head));
+            let typed = std::mem::take(&mut self.names);
             self.names = vec![named(whole.rows_head, rows_head)];
             let repeat = |text: String| Cell {
                 text,
@@ -733,7 +734,8 @@ impl Grid {
             self.cells = vec![whole.repeats.into_iter().map(repeat).collect()];
             self.groups = whole.groups;
             for (name, cells) in whole.rows {
-                self.names.push(name);
+                let typed = typed.get(self.names.len()).cloned();
+                self.names.push(name.or(typed).unwrap_or_default());
                 let cells = cells.iter().map(|c| Cell::read(&c.text, &c.kind));
                 self.cells.push(cells.collect());
             }

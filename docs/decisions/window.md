@@ -2716,7 +2716,10 @@ test chosen from the design, a figure with its marks).
   picked: the groups in its first row, over each repeat or once over a
   merged cell, the repeats in its second where it has them, else Exp 1,
   Exp 2…, and the rows in its first column. Headings that are only the
-  repeats' names keep the grid's Group A and Group B. A table without any
-  goes where it always did, and so does a first row of numbers beside a
-  name ("Dose, 0, 0, 10, 10") with no repeats' names under it, which could
-  as well be values.
+  repeats' names keep the grid's Group A and Group B, and rows without
+  names keep those typed. A first row of numbers names the groups where
+  each is written over every one of its repeats ("Dose, 0, 0, 10, 10"),
+  over the repeats' names, or under an empty corner; beside a name with
+  blanks after each ("Dose, 0, blank, 10, blank") it could as well be
+  values and is read as them. A table without headings goes where it
+  always did.

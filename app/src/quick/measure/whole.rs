@@ -21,8 +21,8 @@ pub(super) struct Whole {
     /// The group over each column, over every one of its repeats.
     pub groups: Vec<String>,
     pub repeats: Vec<String>,
-    /// Each row's name and values.
-    pub rows: Vec<(String, Vec<Cell>)>,
+    /// Each row's name, where the table has a column of them, and values.
+    pub rows: Vec<(Option<String>, Vec<Cell>)>,
 }
 
 /// The pasted cells without the rows that hold nothing.
@@ -122,11 +122,22 @@ pub(super) fn whole(pasted: &[Vec<Cell>], groups: &[String], repeats: &[String])
     }
 
     // The groups' names: in words, over the repeats' names, or numbers
-    // that each stand over several columns in the only row without a name.
-    let several = lengths.len() > 1 && lengths.iter().all(|&n| n > 1);
+    // that each stand over several columns: written over every one of them,
+    // or in the only row without a name, as a merged cell's blanks can be
+    // values that are missing.
+    let several = |lengths: &[usize]| lengths.len() > 1 && lengths.iter().all(|&n| n > 1);
+    let written: Vec<String> = (1..width)
+        .filter(|&c| (0..tall).any(|r| !t.empty(r, c)))
+        .map(|c| t.text(0, c))
+        .collect();
+    let written: Vec<&[String]> = written.chunk_by(|a, b| a == b).collect();
+    let over_each = t.name(0, 0)
+        && written.iter().all(|run| !run[0].is_empty())
+        && several(&written.iter().map(|run| run.len()).collect::<Vec<_>>());
     let only_unnamed = t.empty(0, 0) && (first..tall).all(|r| !t.empty(r, 0));
     let some_words = (1..width).any(|c| t.name(0, c));
-    if !(t.words(0) || named_repeats || only_unnamed && (several || some_words)) {
+    let unnamed = only_unnamed && (several(&lengths) || some_words);
+    if !(t.words(0) || named_repeats || over_each || unnamed) {
         return None;
     }
 
@@ -214,11 +225,7 @@ pub(super) fn whole(pasted: &[Vec<Cell>], groups: &[String], repeats: &[String])
     };
     whole.rows = (first..tall)
         .map(|r| {
-            let name = if rows_named {
-                t.text(r, 0)
-            } else {
-                String::new()
-            };
+            let name = rows_named.then(|| t.text(r, 0));
             let cells = cols.iter().map(|&c| t.rows[r].get(c).cloned());
             (name, cells.map(|c| c.unwrap_or_else(blank)).collect())
         })
@@ -358,6 +365,20 @@ mod tests {
         assert_eq!(two_way::groups(&grid), ["0", "10"]);
         assert_eq!(two_way::repeats(&grid), ["1", "2"]);
         assert_eq!(two_way::rows(&grid), ["LNCaP", "VCaP"]);
+
+        // Doses written over each of their columns, beside what they are.
+        let grid = pasted("Dose\t0\t0\t10\t10\nLNCaP\t5.2\t4.8\t39\t41.5\n");
+        assert_eq!(two_way::groups(&grid), ["0", "10"]);
+        assert_eq!(two_way::rows(&grid), ["LNCaP"]);
+
+        // Without a column of rows' names, those that are typed stay.
+        let (facts, mut grid) = empty();
+        grid.set(Pos::new(2, 0), "LNCaP");
+        grid.set(Pos::new(3, 0), "VCaP");
+        let text = "Vehicle\tVehicle\tR1881\tR1881\n5.2\t4.8\t39\t41.5\n2.3\t2.9\t17.8\t19\n";
+        assert!(layouts::paste(&facts, &mut grid, text));
+        assert_eq!(said(&grid).2[..2], own[..2]);
+        assert_eq!(said(&grid).2[7], "VCaP, R1881, Exp 2: 19");
 
         // Only the repeats' names: the groups keep the layout's.
         for text in [
@@ -509,8 +530,9 @@ mod tests {
             if made.repeat_names == Some("") {
                 made.rows_head = if made.rows_head.is_empty() { "" } else { "Repeat" };
             }
-            // Doses over one heading row are names under a blank corner.
-            if made.repeat_names.is_none() && made.groups[0].parse::<f64>().is_ok() {
+            // Doses in merged cells are names under a blank corner alone.
+            let doses = made.groups[0].parse::<f64>().is_ok();
+            if made.repeat_names.is_none() && made.merged && doses {
                 made.rows_head = "";
             }
             let lines = [made.headings(), made.body()].concat();
@@ -525,16 +547,28 @@ mod tests {
             prop_assert_eq!(held(&grid), held(&start));
         }
 
-        /// One without headings goes where it always did.
+        /// One without headings goes where it always did, with its rows'
+        /// names or numbers alone.
         #[test]
         fn any_table_pasted_without_headings_lands_as_before(
             made in made(),
             at in (0..5usize, 0..8usize),
+            names in any::<bool>(),
         ) {
+            // The same number again in every neighbour is a heading's.
+            let row: Vec<_> = (0..made.groups.len() * made.repeats).map(|c| made.value(0, c)).collect();
+            let runs: Vec<_> = row[usize::from(!names)..].chunk_by(|a, b| a == b || b.is_none()).collect();
+            prop_assume!(runs.len() == 1 || runs.iter().any(|run| run.len() == 1));
             let (facts, mut grid) = empty();
             grid.go(Pos::new(at.0, at.1));
             let mut before = grid.clone();
-            let text = made.body().join("\n");
+            let mut lines = made.body();
+            if !names {
+                for line in &mut lines {
+                    *line = line.split_once('\t').unwrap().1.to_string();
+                }
+            }
+            let text = lines.join("\n");
             prop_assert_eq!(layouts::paste(&facts, &mut grid, &text), before.paste(&text));
             prop_assert_eq!(held(&grid), held(&before));
             prop_assert_eq!(grid.active, before.active);
