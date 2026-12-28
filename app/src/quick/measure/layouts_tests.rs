@@ -23,7 +23,7 @@ const ALL: [Layout; 6] = [
     Layout::Counts,
 ];
 
-const TABLES: [(&str, &str); 14] = [
+pub(super) const TABLES: [(&str, &str); 14] = [
     ("PSA", m::PSA),
     ("CYTOKINES", m::CYTOKINES),
     ("VIABLE", m::VIABLE),

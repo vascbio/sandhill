@@ -389,6 +389,26 @@ fn compare_fact(
     Some(fact_said(wb, q, Item::Control, "Compare", what))
 }
 
+/// What was measured. A result needs no name for it, so without one nothing
+/// is still needed.
+fn measured_fact(
+    wb: &Workbench,
+    q: &Quick,
+    label: &'static str,
+    m: &sandhill_proto::MeasureFacts,
+    from: &str,
+) -> View {
+    let named = crate::quick::measure::words::values_label(m);
+    let value = named.map_or_else(
+        || {
+            let why = "optional: the name goes on the axis and in the words";
+            ("Not named".to_string(), why.to_string())
+        },
+        |name| (name, from.to_string()),
+    );
+    fact_said(wb, q, Item::Measured, label, Some(value))
+}
+
 /// One fact with where it came from in words of its own ("found in the
 /// table: the first column").
 fn fact_said(
@@ -909,13 +929,7 @@ fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, ca
         if known {
             card = card.children(compare_fact(wb, q, m, &groups, from.clone(), &from));
         }
-        card = card.child(fact_said(
-            wb,
-            q,
-            Item::Measured,
-            "Values",
-            words::values_label(m).map(|v| (v, from.clone())),
-        ));
+        card = card.child(measured_fact(wb, q, "Values", m, &from));
         return card.child(fact_said(
             wb,
             q,
@@ -984,13 +998,7 @@ fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, ca
             let from = words::control_from(m, &groups).to_string();
             card = card.children(compare_fact(wb, q, m, &groups, from, "you said"));
         }
-        card = card.child(fact(
-            wb,
-            q,
-            Item::Measured,
-            "Values",
-            words::values_label(m).map(|v| (v, QuickFrom::Told)),
-        ));
+        card = card.child(measured_fact(wb, q, "Values", m, "you said"));
         if m.compare_as == sandhill_proto::CompareAs::Ratios {
             card = card.child(fact(
                 wb,
@@ -1057,13 +1065,7 @@ fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, ca
         };
         card = card.children(compare_fact(wb, q, m, &groups, from, "you said"));
     }
-    card = card.child(fact(
-        wb,
-        q,
-        Item::Measured,
-        "Values",
-        words::values_label(m).map(|v| (v, QuickFrom::Told)),
-    ));
+    card = card.child(measured_fact(wb, q, "Values", m, "you said"));
     if m.compare_as == sandhill_proto::CompareAs::Ratios {
         card = card.child(fact(
             wb,
@@ -1403,13 +1405,7 @@ fn xy_facts(
                 )
             }),
         ))
-        .child(fact(
-            wb,
-            q,
-            Item::Measured,
-            "Y",
-            words::values_label(m).map(|v| (v, QuickFrom::Told)),
-        ));
+        .child(measured_fact(wb, q, "Y", m, "you said"));
     if counts.series.len() > 1 {
         card = card.child(fact_said(
             wb,
@@ -1446,18 +1442,18 @@ fn xy_facts(
             }),
         ));
     } else {
-        card = card.child(fact(
-            wb,
-            q,
-            Item::OneRow,
-            "Each repeat is",
-            x.repeat_is.as_ref().map(|k| {
-                (
-                    xy::repeat_label(k.value, x.kind, &counts.series, &x.series_name),
-                    k.from,
-                )
-            }),
-        ));
+        let said = x.repeat_is.as_ref().map(|k| {
+            let label = xy::repeat_label(k.value, x.kind, &counts.series, &x.series_name);
+            (label, from_label(k.from).to_string())
+        });
+        // Asked only where an X has more than one Y.
+        let shape = grid.as_ref().and_then(|g| xy::read(g, x));
+        let single = shape.is_some_and(|s| !xy::asks_repeat(&s));
+        let said = said.or_else(|| {
+            let from = "found in the table: one value at each X";
+            single.then(|| ("No repeats".to_string(), from.to_string()))
+        });
+        card = card.child(fact_said(wb, q, Item::OneRow, "Each repeat is", said));
     }
     if x.kind == XyKind::Standard {
         card = card

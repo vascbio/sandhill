@@ -535,6 +535,53 @@ fn a_control_that_is_gone_is_said_and_one_named_anew_is_followed() {
     });
 }
 
+/// Nothing is still needed in What we know of a table that can be worked
+/// out, whatever its layout: not a name for its values, nor what the repeats
+/// of single values are.
+#[test]
+fn nothing_is_still_needed_once_a_result_can_be_worked_out() {
+    let once = "Dose\tViability\n0.1\t98\n1\t90\n3\t71\n10\t42\n30\t18\n100\t9\n";
+    let tables = super::layouts_tests::TABLES.into_iter();
+    for (name, table) in tables.chain([("ONE VALUE EACH", once)]) {
+        let (_, mut facts) = empty();
+        let mut grid = Grid::new(3, 5);
+        grid.paste(table);
+        spec::follow(&mut facts, &Grid::new(3, 5), &grid);
+        // What it asks, answered.
+        facts.numbers = facts.numbers.map(|k| Known::told(k.value));
+        facts.one_row_is = facts.one_row_is.map(|k| Known::told(k.value));
+        if let Some(x) = facts.xy.as_mut() {
+            x.repeat_is = x.repeat_is.take().map(|k| Known::told(k.value));
+        }
+        if let Some(t) = facts.two_way.as_mut() {
+            t.repeat_is = t.repeat_is.take().map(|k| Known::told(k.value));
+        }
+        if let Some(s) = facts.survival.as_mut() {
+            s.event_value = Some(Known::told("1".into()));
+        }
+        if let Some(c) = facts.counts.as_mut() {
+            c.each_is = Some(Known::told(sandhill_proto::CountIs::Person));
+        }
+        let waits = spec::waiting(&facts, &grid);
+        assert_eq!(waits, None, "{name}");
+        let named = facts.survival.is_some() || facts.counts.is_some();
+        explored(grid, facts, |app| {
+            let screen = app.screen();
+            let shown = screen.texts();
+            assert!(!shown.contains(&"Still needed"), "{name}: {shown:?}");
+            assert_eq!(shown.contains(&"Not named"), !named, "{name}: {shown:?}");
+        });
+    }
+    // What the table does wait for is still said.
+    let (mut grid, mut facts) = empty();
+    grid.paste("\tA\n\t5\n\t6\n");
+    spec::follow(&mut facts, &Grid::new(3, 5), &grid);
+    facts.one_row_is = None;
+    explored(grid, facts, |app| {
+        assert!(app.screen().texts().contains(&"Still needed"));
+    });
+}
+
 /// What we know names a control only where the others are compared with it:
 /// else it says what is compared, and its row offers no group to pick.
 #[test]
