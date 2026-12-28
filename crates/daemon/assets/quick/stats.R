@@ -3469,8 +3469,9 @@ sandhill_survival <- local({
     else checks <- rbind(checks, check("events", "ok", sprintf("%s of %s.", plural(total_events, sub("s$", "", events_word), events_word),
       plural(nrow(used), person, people))))
     for (i in seq_len(nrow(tab))) if (tab$censored[i] > 0L) checks <- rbind(checks, check("ticks", "ok", sprintf(
-      "%s%s %s when last seen (the ticks): each counts until then.", plural(tab$censored[i], person, people),
-      if (k > 1L) paste0(" ", where(tab$group[i])) else "", still(tab$censored[i]))))
+      "%s%s %s when last seen (%s until then.", plural(tab$censored[i], person, people),
+      if (k > 1L) paste0(" ", where(tab$group[i])) else "", still(tab$censored[i]),
+      if (tab$censored[i] == 1L) "the tick): they count" else "the ticks): each counts")))
     if (k >= 2L && !length(crossing)) checks <- rbind(checks, check("cross", "ok",
       if (length(no_ratio)) "No two curves cross." else
         if (k == 2L) "The curves do not cross, so one hazard ratio describes them." else "No two curves cross, so a hazard ratio describes each pair."))

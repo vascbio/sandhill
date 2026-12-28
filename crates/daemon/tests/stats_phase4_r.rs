@@ -513,7 +513,7 @@ has <- function(r, ...) for (want in c(...)) if (!any(grepl(want, c(r$checks$tex
 lacks <- function(r, ...) for (want in c(...)) if (any(grepl(want, c(r$checks$text, r$sentence, r$methods), fixed = TRUE)))
   wrong <<- c(wrong, paste0("has ", want))
 r <- said(people(c(1L, 2L), c("Control", "Drug")), group_name = "Treatment", on_words = TRUE)
-has(r, "1 person on control was still alive when last seen (the ticks)", "2 people on drug were still alive when last seen (the ticks)")
+has(r, "1 person on control was still alive when last seen (the tick): they count until then.", "2 people on drug were still alive when last seen (the ticks): each counts until then.")
 r <- said(people(c(0L, 1L), c("Control", "Drug")), group_name = "Treatment", on_words = TRUE, without = "had not yet progressed")
 has(r, "1 person on drug had not yet progressed when last seen")
 lacks(r, "0 people on control")
