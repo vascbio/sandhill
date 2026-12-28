@@ -34,7 +34,7 @@ use sandhill_proto::{CompareAs, GroupFigureOptions, Known, MeasureFacts, OneRowI
 use self::table::{Width, full_table};
 use super::grid::Pos;
 use super::spec::{self, Used, Waiting};
-use super::{ChooseDraft, Layout, MeasureUi, OptionsDraft, Outcome, Panel, kept, words};
+use super::{ChooseDraft, Layout, MeasureUi, OptionsDraft, Outcome, Panel, kept, layouts, words};
 use crate::guide::figures;
 use crate::icons::icon;
 use crate::look;
@@ -208,7 +208,7 @@ pub fn layout(d: &PageData, ui: MeasureUi) -> Layout {
         Some(panel) if shown || asked && panel == Layout::Choose => return panel,
         _ => {}
     }
-    if ui.grid.with(|g| g.no_values()) {
+    if ui.grid.with(|g| layouts::untyped(&d.facts, g)) {
         return Layout::New;
     }
     let waits = ui.grid.with(|g| spec::waiting(&d.facts, g).is_some());

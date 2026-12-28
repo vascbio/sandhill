@@ -2690,7 +2690,9 @@ test chosen from the design, a figure with its marks).
   its own test. The numbers are as before.
 - New table: the line over the empty grid names the card that is picked
   and says how that card's own grid is filled in (Juanjose, 2026-12-27);
-  it was Groups side by side's whatever was picked.
+  it was Groups side by side's whatever was picked. Two things varied
+  stays on this page too until a number is typed, as its own names in the
+  empty grid are none.
 - What we know says "Still needed" only of what a result waits for
   (Juanjose, 2026-12-27). A name for the values or for Y is optional and
   says so ("Not named"), and a curve with one value at each X has "No

@@ -3977,15 +3977,12 @@ fn the_line_under_the_cards_is_the_picked_cards() {
             "Name the groups in the first column and the outcomes in the top row, and type how many fell in each box.",
         ),
     ] {
-        let mut grid = layouts::start(on);
-        // With its repeats' names Two things varied is Your numbers already.
-        for cell in grid.cells.iter_mut().flatten() {
-            cell.text.clear();
-        }
+        let grid = layouts::start(on);
         let mut f = MeasureFacts::new(Vec::new(), true, true);
         layouts::pick(&mut f, &grid, on);
         spec::follow(&mut f, &Grid::new(3, 5), &grid);
         let shown = texts(Drawn::new(data(f), grid));
+        assert!(shown.iter().any(|t| t == "New table"), "{shown:#?}");
         // On its card, and again before its own words.
         let at = shown
             .iter()
