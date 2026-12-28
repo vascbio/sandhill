@@ -753,7 +753,8 @@ fn change_offers_the_tests_that_fit_and_says_why_others_do_not() {
         "For when an experiment lacks a group; here every experiment has every group, so it would give the same answer as the suggested test.",
         "How Sandhill chose",
         "From four facts in What we know: how many groups (3), what one row is (one experiment), which group the others are compared with (Vehicle), and whether differences or ratios are asked for.",
-        "Nothing to install",
+        "What they need",
+        "Every test here is R’s own or Sandhill’s, run in this session’s R, but for two that need the Statistics kit: the mixed model uses its nlme, and Dunnett’s test its mvtnorm where a value is missing.",
         "Nothing changes until you choose.",
         "Cancel",
         "Use This Test",
@@ -1021,6 +1022,7 @@ fn script_and_methods_give_the_paragraph_and_the_script() {
         "What it needs",
         "R 4.6 or later. The tests use R alone; the figure needs ggplot2. It runs outside Sandhill and gives the same comparisons.tsv.",
         "References",
+        "R Core Team (2026), R: A Language and Environment for Statistical Computing. Dunnett CW (1955), A multiple comparison procedure for comparing several treatments with a control, Journal of the American Statistical Association 50:1096–1121. Wickham H (2016), ggplot2.",
         "Nothing here changes the result.",
         "Done",
     ] {

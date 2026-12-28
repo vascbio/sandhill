@@ -5,6 +5,7 @@
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
+use sandhill_proto::{HazardMethod, MeasureFacts, SurvivalTest};
 
 use super::{Actions, PageData, note, title};
 use crate::look;
@@ -136,9 +137,41 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                 ),
         )
     }));
-    // X and Y (phase 3) cites what its fits use: R's nls for a curve,
-    // Fisher's z for a line's correlation.
-    let (needs, cited) = match d.facts.xy.as_ref().map(|x| x.kind) {
+    let fd = d.clone();
+    let about = move || {
+        ui.outcome.with(|o| {
+            let (needs, references) = about(&fd.facts, o.as_ref()?);
+            Some(
+                column()
+                    .gap(px(look::GAP_8))
+                    .child(note("What it needs", needs))
+                    .child(note("References", references)),
+            )
+        })
+    };
+    let notes = view().child(dynamic(about));
+    beside_notes(d.beside, head, results, notes)
+}
+
+/// What the script needs in R, and what the result cites: R, what its kind
+/// always uses (R's nls for a curve, Fisher's z for a line's correlation),
+/// the papers of what only some results use, and the packages.
+fn about(facts: &MeasureFacts, outcome: &Outcome) -> (String, String) {
+    let r = &outcome.result;
+    let kit: Vec<String> = ["nlme", "mvtnorm"]
+        .into_iter()
+        .filter(|p| r.versions.contains_key(*p))
+        .map(String::from)
+        .collect();
+    let tests = match kit.len() {
+        0 => "The tests use R alone".to_string(),
+        n => format!(
+            "The tests use R and its {} {} (in the Statistics kit)",
+            if n == 1 { "package" } else { "packages" },
+            words::list(&kit)
+        ),
+    };
+    let (needs, cited) = match facts.xy.as_ref().map(|x| x.kind) {
         Some(sandhill_proto::XyKind::Line) => (
             "R 4.6 or later. The line and the correlation use R alone; the figure needs ggplot2. It runs outside Sandhill and gives the same line.tsv.".to_string(),
             " Fisher RA (1921), On the “probable error” of a coefficient of correlation deduced from a small sample, Metron 1:3–32.".to_string(),
@@ -155,42 +188,56 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             " Bates DM, Watts DG (1988), Nonlinear Regression Analysis and Its Applications, Wiley.".to_string(),
         ),
         // Time to an event and counts (phase 4).
-        None if d.facts.survival.is_some() => (
+        None if facts.survival.is_some() => (
             "R 4.6 or later with its survival package (in the Statistics kit); the figure needs ggplot2. It runs outside Sandhill and gives the same groups.tsv.".to_string(),
-            " Kaplan EL, Meier P (1958), Nonparametric estimation from incomplete observations, Journal of the American Statistical Association 53:457–481. Mantel N (1966), Evaluation of survival data and two new rank order statistics arising in its consideration, Cancer Chemotherapy Reports 50:163–170. Therneau T (2024), A Package for Survival Analysis in R.".to_string(),
+            " Kaplan EL, Meier P (1958), Nonparametric estimation from incomplete observations, Journal of the American Statistical Association 53:457–481.".to_string(),
         ),
-        None if d.facts.counts.is_some() => (
+        None if facts.counts.is_some() => (
             "R 4.6 or later. The tests use R alone; the figure needs ggplot2. It runs outside Sandhill and gives the same counts.tsv.".to_string(),
             " Fisher RA (1935), The logic of inductive inference, Journal of the Royal Statistical Society 98:39–82. Wilson EB (1927), Probable inference, the law of succession, and statistical inference, Journal of the American Statistical Association 22:209–212. Newcombe RG (1998), Interval estimation for the difference between independent proportions: comparison of eleven methods, Statistics in Medicine 17:873–890.".to_string(),
         ),
         None => (
-            "R 4.6 or later. The tests use R alone; the figure needs ggplot2. It runs outside Sandhill and gives the same comparisons.tsv.".to_string(),
+            format!("R 4.6 or later. {tests}; the figure needs ggplot2. It runs outside Sandhill and gives the same comparisons.tsv."),
             String::new(),
         ),
     };
-    let references = move || {
-        let papers = ui
-            .outcome
-            .with(|o| o.as_ref().map(papers_of).unwrap_or_default());
-        Some(note(
-            "References",
-            format!(
-                "R Core Team (2026), R: A Language and Environment for Statistical Computing.{papers}{cited} Wickham H (2016), ggplot2. Each package’s own citation follows when it is used."
-            ),
-        ))
-    };
-    let notes = column()
-        .gap(px(look::GAP_8))
-        .child(note("What it needs", needs))
-        .child(dynamic(references));
-    beside_notes(d.beside, head, results, notes)
+    // R's own citation of each package, with the version that ran.
+    let packages: String = [
+        (
+            "survival",
+            "Therneau T, A Package for Survival Analysis in R",
+        ),
+        (
+            "nlme",
+            "Pinheiro J, Bates D, R Core Team, nlme: Linear and Nonlinear Mixed Effects Models",
+        ),
+        (
+            "mvtnorm",
+            "Genz A, Bretz F (2009), Computation of Multivariate Normal and t Probabilities, Springer",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(package, cited)| {
+        let version = r.versions.get(package)?;
+        Some(format!(" {cited} ({package} {version})."))
+    })
+    .collect();
+    let papers = papers_of(outcome);
+    (
+        needs,
+        format!(
+            "R Core Team (2026), R: A Language and Environment for Statistical Computing.{cited}{papers}{packages} Wickham H (2016), ggplot2."
+        ),
+    )
 }
 
-/// The papers of what only some results use, each only where R used it:
+/// The papers of what only some results use, each only where it was used:
 /// Dunnett's test, Holm's adjustment (of more than one p: inside a measure
 /// or a row, across them, or between curves, survival curves or rows of
-/// counts), Benjamini and Hochberg's across ten measures or more, or Cox's
-/// model, where the result holds a hazard ratio of it.
+/// counts), Benjamini and Hochberg's across ten measures or more, the
+/// log-rank test's (whose sums Mantel–Haenszel's hazard ratio is made of),
+/// Gehan's and Breslow's for the one of their name, or Cox's model, where
+/// the result holds a hazard ratio of it.
 fn papers_of(outcome: &Outcome) -> String {
     let r = &outcome.result;
     let made = &r.comparisons;
@@ -204,8 +251,21 @@ fn papers_of(outcome: &Outcome) -> String {
     let holm = words::made_by(made) == Some("holm")
         || (across && !discoveries)
         || [curves, survival, counts].iter().any(|n| *n > 1);
+    let arms = r.survival.as_ref().filter(|s| s.p.is_some());
+    let gehan = arms.is_some_and(|s| s.test == SurvivalTest::Gehan);
+    let haenszel = arms.is_some_and(|s| {
+        s.hazard == HazardMethod::MantelHaenszel && s.pairs.iter().any(|p| p.hazard_ratio.is_some())
+    });
     let mut papers = String::new();
     for (used, paper) in [
+        (
+            arms.is_some() && !gehan || haenszel,
+            " Mantel N (1966), Evaluation of survival data and two new rank order statistics arising in its consideration, Cancer Chemotherapy Reports 50:163–170.",
+        ),
+        (
+            gehan,
+            " Gehan EA (1965), A generalized Wilcoxon test for comparing arbitrarily singly-censored samples, Biometrika 52:203–223. Breslow N (1970), A generalized Kruskal–Wallis test for comparing K samples subject to unequal patterns of censorship, Biometrika 57:579–594.",
+        ),
         (
             made.iter().any(|c| c.correction == "dunnett"),
             " Dunnett CW (1955), A multiple comparison procedure for comparing several treatments with a control, Journal of the American Statistical Association 50:1096–1121.",
@@ -247,4 +307,108 @@ pub(super) fn footer(ui: MeasureUi) -> View {
             .test_id("measure-methods-done"),
         ],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use sandhill_proto::{Known, QuickResult, RepeatIs, SurvivalResult};
+
+    use super::*;
+    use crate::quick::measure::made_up as m;
+
+    /// "What it needs" and the references name every package of R's and
+    /// every paper that the result used, and no other.
+    #[test]
+    fn the_notes_name_what_the_result_used() {
+        const ALONE: &str = "The tests use R alone;";
+        const NLME: &str = "The tests use R and its package nlme (in the Statistics kit);";
+        const BOTH: &str =
+            "The tests use R and its packages nlme and mvtnorm (in the Statistics kit);";
+        const SURVIVAL: &str = "with its survival package (in the Statistics kit);";
+        let versions = |mut r: QuickResult, more: &[&str]| {
+            for p in more {
+                r.facts["versions"][*p] = "1.2.3".into();
+            }
+            r
+        };
+        let arms = |change: fn(&mut SurvivalResult)| {
+            let mut r = versions(m::remission_reply(), &["survival"]);
+            let mut s: SurvivalResult =
+                serde_json::from_value(r.facts["survival"].clone()).unwrap();
+            change(&mut s);
+            r.facts["survival"] = serde_json::to_value(s).expect("a result");
+            r
+        };
+        let papers = [
+            "Dunnett CW (1955)",
+            "Mantel N (1966)",
+            "Gehan EA (1965)",
+            "Breslow N (1970)",
+            "Cox DR (1972)",
+            "Therneau T, A Package for Survival Analysis in R (survival 1.2.3).",
+            "R Core Team, nlme: Linear and Nonlinear Mixed Effects Models (nlme ",
+            "Genz A, Bretz F (2009), Computation of Multivariate Normal and t Probabilities, Springer (mvtnorm 1.2.3).",
+        ];
+        for (what, text, reply, needs, cited) in [
+            ("no gap", m::VIABLE, m::two_way_reply(), ALONE, "10000000"),
+            ("a gap", m::CRP, m::gap_reply(), NLME, "10000010"),
+            (
+                "one that Dunnett’s needs more for",
+                m::CRP,
+                versions(m::gap_reply(), &["mvtnorm"]),
+                BOTH,
+                "10000011",
+            ),
+            (
+                "several measures, one with a gap",
+                m::CYTOKINES,
+                versions(m::cytokines_reply(), &["nlme"]),
+                NLME,
+                "10000010",
+            ),
+            ("two arms", m::REMISSION, arms(|_| ()), SURVIVAL, "01001100"),
+            (
+                "Gehan’s test",
+                m::REMISSION,
+                arms(|s| s.test = SurvivalTest::Gehan),
+                SURVIVAL,
+                "00111100",
+            ),
+            (
+                "Gehan’s with Mantel–Haenszel’s ratio",
+                m::REMISSION,
+                arms(|s| {
+                    (s.test, s.hazard) = (SurvivalTest::Gehan, HazardMethod::MantelHaenszel);
+                    s.pairs[0].cox = None;
+                }),
+                SURVIVAL,
+                "01110100",
+            ),
+            (
+                "one curve",
+                m::REMISSION,
+                arms(|s| {
+                    (s.p, s.statistic) = (None, None);
+                    s.pairs.clear();
+                }),
+                SURVIVAL,
+                "00000100",
+            ),
+        ] {
+            let (grid, mut facts) = m::answered(text, "made-up");
+            if let Some(t) = facts.two_way.as_mut() {
+                t.repeat_is = Some(Known::told(RepeatIs::Experiment));
+            }
+            let spec = spec::compare_spec("tables/made-up.tsv", &facts, &grid, "0.1.0");
+            let read = (facts.clone(), grid);
+            let outcome = Outcome::from_reply(spec.expect(what), read, 1, &reply).unwrap();
+            let (said, references) = about(&facts, &outcome);
+            assert!(said.contains(needs), "{what}: {said}");
+            let found: String = papers
+                .iter()
+                .map(|p| if references.contains(p) { '1' } else { '0' })
+                .collect();
+            assert_eq!(found, cited, "{what}: {references}");
+        }
+    }
 }

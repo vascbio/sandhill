@@ -201,6 +201,7 @@ case <- function(what, gaps, test = NULL, repeated = FALSE) {
   for (t in test_line) if (!grepl(t, r$test, fixed = TRUE)) add("the test's line lacks ", t)
   says("fitted by REML with nlme", length(mixed) > 0L)
   says(paste("nlme", utils::packageDescription("nlme")$Version), length(mixed) > 0L)
+  if (("nlme" %in% names(r$versions)) != (length(mixed) > 0L)) add("the versions are ", and(names(r$versions)))
   says("was compared alike", !both)
   for (m in gaps) says(if (length(mixed)) paste0(m, ": Exp 3 has no value for R1881") else sprintf("Exp 3 (%s) was left out of the test", m))
   n <- if (repeated) 3L else 4L

@@ -1451,6 +1451,10 @@ pub struct GroupResult {
     pub spread: Option<GroupSpread>,
     #[serde(default)]
     pub methods: String,
+    /// R's version and each package's that the result used, by name: nlme
+    /// and mvtnorm only where a test of it did.
+    #[serde(default, deserialize_with = "named_versions")]
+    pub versions: std::collections::BTreeMap<String, String>,
     /// Two things varied: the two-way ANOVA's lines.
     #[serde(default)]
     pub anova: Vec<AnovaTerm>,
@@ -1463,6 +1467,19 @@ pub struct GroupResult {
     /// Counts (phase 4).
     #[serde(default)]
     pub counts: Option<CountsResult>,
+}
+
+/// R writes an empty list for no versions, an object otherwise.
+fn named_versions<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<std::collections::BTreeMap<String, String>, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Object(all) => all
+            .into_iter()
+            .filter_map(|(name, v)| Some((name, v.as_str()?.to_string())))
+            .collect(),
+        _ => Default::default(),
+    })
 }
 
 /// The rows a matched table leaves out of the test (Q1102), as `stats.R`

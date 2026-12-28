@@ -103,6 +103,11 @@
     },
     "left_out_blocks": [],
     "left_out": [],
-    "methods": "CRP in the blood was measured in 6 independent experiments. Values were compared as ratios (log2). Groups were compared with Before by a mixed model with each experiment's own level, then Dunnett's test (two-sided; its p-values and intervals worked out exactly, by numerical integration). The mixed model was fitted by REML with nlme, its degrees of freedom nlme's own. Person 4 has no value for Day 7; the mixed model used every other value. Figures show every value, the mean and its 95% confidence interval. No value was left out. R 4.6.2."
+    "methods": "CRP in the blood was measured in 6 independent experiments. Values were compared as ratios (log2). Groups were compared with Before by a mixed model with each experiment's own level, then Dunnett's test (two-sided; its p-values and intervals worked out exactly, by numerical integration). The mixed model was fitted by REML with nlme, its degrees of freedom nlme's own. Person 4 has no value for Day 7; the mixed model used every other value. Figures show every value, the geometric mean and its 95% confidence interval. No value was left out. R 4.6.2; ggplot2 4.0.5; nlme 3.1-173.",
+    "versions": {
+      "R": "4.6.2",
+      "ggplot2": "4.0.5",
+      "nlme": "3.1-173"
+    }
   }
 }

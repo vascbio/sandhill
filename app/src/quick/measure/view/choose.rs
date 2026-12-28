@@ -66,8 +66,8 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                 words::how_chosen(k, one_row, compare, &control),
             ))
             .child(note(
-                "Nothing to install",
-                "Every test here is R’s own or Sandhill’s, run in this session’s R.",
+                "What they need",
+                "Every test here is R’s own or Sandhill’s, run in this session’s R, but for two that need the Statistics kit: the mixed model uses its nlme, and Dunnett’s test its mvtnorm where a value is missing.",
             ))
             .child(note(
                 "The words",
