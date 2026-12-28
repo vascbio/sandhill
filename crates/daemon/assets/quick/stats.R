@@ -1224,14 +1224,13 @@ sandhill_compare <- local({
   kind_words <- function(kind) switch(kind,
     box = " Box: the quartiles and the median of the dots, its whiskers to the last dot within 1.5 times its height.",
     violin = " Violin: how the dots spread.", "")
-  # The figure in the methods' words. `kinds`: the figure has the kinds that
-  # Options… offers; two things varied has dots alone.
-  figures_show <- function(s, ratios, kinds = TRUE) {
+  # The figure in the methods' words.
+  figures_show <- function(s, ratios) {
     m <- middle(s)
     said <- middle_words(m, axis_of(s, ratios))
     paste0(" Figures show every value, ", said[1L], " and ", if (m$line == "mean" && m$bar %in% c("sd", "sem")) sub("^the ", "its ", said[2L]) else
              sub("95% interval", "95% confidence interval", said[2L], fixed = TRUE),
-           if (kinds) switch(s$options$kind %||% "dots", box = ", over a box of the quartiles and the median", violin = ", over a violin of their spread", ""), ". ")
+           switch(s$options$kind %||% "dots", box = ", over a box of the quartiles and the median", violin = ", over a violin of their spread", ""), ". ")
   }
 
   # A caption's words, wrapped to the figure's width, so none runs past its
@@ -1838,7 +1837,8 @@ sandhill_compare <- local({
   }
 
   # Grouped dots: a cluster for each row, a colour for each column, a
-  # bracket for each comparison inside its cluster.
+  # bracket for each comparison inside its cluster; bars, boxes or violins
+  # behind the dots as Options… says.
   figure_two_way <- function(long, res, s) {
     o <- s$options %||% list()
     rows <- unlist(s$rows) %||% unique(long$row)
@@ -1866,16 +1866,19 @@ sandhill_compare <- local({
       if (!length(v)) return(NULL)
       if (m$line == "median") {
         q <- stats::quantile(v, c(0.25, 0.5, 0.75), names = FALSE)
-        return(data.frame(x = pos(r, g), mean = back(q[2L]), low = back(q[1L]), high = back(q[3L])))
+        return(data.frame(group = g, x = pos(r, g), mean = back(q[2L]), low = back(q[1L]), high = back(q[3L])))
       }
       sdv <- if (length(v) > 1L) stats::sd(v) else 0
       half <- switch(m$bar, sd = sdv, sem = sdv / sqrt(length(v)), if (length(v) > 1L) stats::qt(0.975, length(v) - 1L) * sdv / sqrt(length(v)) else 0)
-      data.frame(x = pos(r, g), mean = back(mean(v)), low = back(mean(v) - half), high = back(mean(v) + half))
+      data.frame(group = g, x = pos(r, g), mean = back(mean(v)), low = back(mean(v) - half), high = back(mean(v) + half))
     }))))
     cmp <- res$comparisons
     marks <- o$marks %||% "p"
     p_mark <- if (!is.null(cmp$p_across)) "p_across" else "p_adjusted"
     marked <- nrow(cmp) > 0L && marks != "none" && all(nzchar(cmp$row))
+    kind <- o$kind %||% "dots"
+    # What the x axis shows past the middles of the first and last cluster.
+    beyond <- if (kind == "dots") 0.74 else 0.78
     words <- two_way_words(s)
     said <- middle_words(m, scale)
     n <- counted(used, s)
@@ -1883,13 +1886,14 @@ sandhill_compare <- local({
                    experiment = sprintf(if (is.null(one)) "every value of the %d experiments" else "the %d experiments' means", n$experiments),
                    subject = sprintf("%s, %s in each %s", if (is.null(one)) "every subject" else "each subject's mean", n$subjects, words$column),
                    sprintf("every value, %s in each place", n$place))
-    caption <- sprintf("%sDots: %s%s. Line: %s. Bar: %s.%s", if (is.null(one)) "" else "Faint dots: every value. ", each,
-                       if ((s$repeat_is %||% "sample") %in% c("experiment", "subject") && !isFALSE(o$join)) ", joined" else "", said[1L], said[2L],
+    caption <- sprintf("%sDots: %s%s. %s: %s. Bar: %s.%s%s", if (is.null(one)) "" else "Faint dots: every value. ", each,
+                       if ((s$repeat_is %||% "sample") %in% c("experiment", "subject") && !isFALSE(o$join)) ", joined" else "",
+                       if (kind == "bars") "Column and line" else "Line", said[1L], said[2L], kind_words(kind),
                        if (marked) sprintf(" p: inside each %s, then Holm's across the %s.", words$row, words$rows) else "")
     high <- tr(range(used$value, faint$value))
     words_of <- function(s) {
-      at <- along_x(s, back(high[2L] + diff(high) / 2), length(rows), 0.74, 1L, 6)
-      under <- names_under(rows, s, at, 0.74, 1L, 0.3)
+      at <- along_x(s, back(high[2L] + diff(high) / 2), length(rows), beyond, 1L, 6)
+      under <- names_under(rows, s, at, beyond, 1L, 0.3)
       over <- names_over(unname(shown_names(o, groups)), s, at$left, 6, under$margin)
       # The keys of the colours over the axis stay as tall with small words.
       list(under = under, over = over, caption = caption_lines(caption, s, 6, under$margin),
@@ -1909,10 +1913,15 @@ sandhill_compare <- local({
       # Over every place, so that its brackets stand level with the others'.
       top <- tr(max(c(used$value, faint$value, stat$high)))
       bottom <- tr(min(c(used$value, faint$value, stat$low)))
+      # A column stands on 0 (on 1 of an axis in steps), and so does the axis.
+      if (kind == "bars") {
+        top <- max(top, 0)
+        bottom <- min(bottom, 0)
+      }
       ends <- cbind(pos(cmp$row, cmp$against), pos(cmp$row, cmp$group))
       br <- data.frame(x = pmin(ends[, 1L], ends[, 2L]) + 0.01, xend = pmax(ends[, 1L], ends[, 2L]) - 0.01,
                        label = if (marks == "stars") vapply(cmp[[p_mark]], stars, "") else vapply(cmp[[p_mark]], pword, ""))
-      br <- brackets(br, s, c(bottom, top), back, length(rows), 0.74, 1L, 0.12, length(caption), around$around, 6)
+      br <- brackets(br, s, c(bottom, top), back, length(rows), beyond, 1L, 0.12, length(caption), around$around, 6)
     }
     p <- ggplot2::ggplot()
     if ((s$repeat_is %||% "sample") %in% c("experiment", "subject") && !isFALSE(o$join)) {
@@ -1922,9 +1931,20 @@ sandhill_compare <- local({
     if (!is.null(faint))
       p <- p + ggplot2::geom_point(data = faint, ggplot2::aes(x = x, y = value, colour = group), size = 1.1, alpha = 0.45) +
         ggplot2::scale_colour_manual(values = colours, guide = "none")
+    # Each at its own place in the cluster, touching none beside it. The
+    # colours over the figure stay the dots'.
+    if (kind == "bars")
+      p <- p + ggplot2::geom_col(data = stat, ggplot2::aes(x = x, y = mean, fill = group), alpha = 0.45, width = w * 0.84, colour = "black",
+                                 linewidth = 0.3, show.legend = FALSE)
+    if (kind == "box")
+      p <- p + ggplot2::geom_boxplot(data = used, ggplot2::aes(x = pos(row, group), y = value, group = pos(row, group)), width = w * 0.8,
+                                     outlier.shape = NA, fill = NA)
+    if (kind == "violin")
+      p <- p + ggplot2::geom_violin(data = used, ggplot2::aes(x = pos(row, group), y = value, group = pos(row, group)), width = w * 0.94, fill = NA)
     p <- p +
       ggplot2::geom_errorbar(data = stat, ggplot2::aes(x = x, ymin = low, ymax = high), width = w * 0.25, linewidth = 0.4) +
-      ggplot2::geom_errorbar(data = stat, ggplot2::aes(x = x, ymin = mean, ymax = mean), width = w * 0.8, linewidth = 0.7) +
+      ggplot2::geom_errorbar(data = stat, ggplot2::aes(x = x, ymin = mean, ymax = mean), width = w * (if (kind %in% c("box", "violin")) 0.5 else 0.8),
+                             linewidth = 0.7) +
       ggplot2::geom_point(data = used, ggplot2::aes(x = x, y = value, fill = group), shape = 21,
                           size = switch(o$dot_size %||% "medium", small = 1.8, large = 3.6, 2.6), stroke = 0.4) +
       ggplot2::scale_fill_manual(values = colours, breaks = groups, labels = over$labels, name = NULL)
@@ -2012,7 +2032,7 @@ sandhill_compare <- local({
       if (isFALSE(res$exact)) "; Dunnett's p-values and intervals from the multivariate t, mvtnorm, with a fixed seed" else
         if (grepl("Dunnett", two_way_test(s))) "; Dunnett's p-values and intervals worked out exactly, by numerical integration" else "", ").",
       if (identical(s$repeat_is, "subject")) " The mixed model was fitted by REML with nlme, its degrees of freedom nlme's own." else "",
-      figures_show(s, ratios, kinds = FALSE), left_out_words(long), " ",
+      figures_show(s, ratios), left_out_words(long), " ",
       paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
     list(can_test = res$can_test, why = res$why %||% "", test = two_way_test(s), sentence = sentence, overall = overall,
          anova = ov, comparisons = cmp, groups = res$groups, checks = res$checks, spread = NULL,

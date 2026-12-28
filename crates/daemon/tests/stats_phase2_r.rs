@@ -984,7 +984,10 @@ for (test in c("anova", "kruskal")) {
                  compare_as = "differences", options = list(), figure = list(format = "object")), g)
   stopifnot(grepl(if (test == "anova") "the mean and its 95% confidence interval" else "the median and the quartiles", r$methods))
 }
-# Two things varied: dots alone, whatever the kind says.
+# Two things varied has the same kinds (the plan's section 4), each shape at
+# its own place in the cluster, apart from the one beside it; columns stand
+# on 0, or on 1 of an axis in steps.
+drew <- character()
 two <- list("LNCaP shNC" = c(100, 130, 82, 111, 95), "LNCaP shAR" = c(31, 44, 25, 38, 52), "PC3 shNC" = c(97, 118, 105, 88, 140), "PC3 shAR" = c(90, 81, 122, 76, 101))
 writeLines(c(paste(c("", rep(c("shNC", "shAR"), each = 5)), collapse = "\t"), paste(c("", rep(paste("Exp", 1:5), 2)), collapse = "\t"),
              paste(c("LNCaP", two[[1]], two[[2]]), collapse = "\t"), paste(c("PC3", two[[3]], two[[4]]), collapse = "\t")), "two.tsv")
@@ -993,8 +996,18 @@ for (axis in list(NULL, "even", "doubling", "tenfold")) for (pick in picks) {
   look(list(table = "two.tsv", layout = "two_way", rows = list("LNCaP", "PC3"), groups = list("shNC", "shAR"), row_name = "Cell line", column_name = "Knockdown", repeat_is = "experiment",
             compare = "control", control = "shNC", compare_as = if (is.null(axis) || n %% 2L) "ratios" else "differences",
             options = c(pick, list(kind = kinds[1L + (n %/% 2L) %% 4L], axis = axis)), figure = list(format = "object")), two)
+  geoms <- vapply(kept$plot$layers, function(l) class(l$geom)[1L], "")
+  shape <- which(geoms %in% c("GeomCol", "GeomBoxplot", "GeomViolin"))
+  drew <- c(drew, geoms[shape])
+  if (length(shape)) {
+    d <- ggplot2::layer_data(kept$plot, shape)
+    d <- d[order(d$x), ]
+    at <- unique(data.frame(from = as.numeric(d$xmin), to = as.numeric(d$xmax)))
+    if (nrow(at) != 4L || any(at$from[-1L] <= at$to[-4L])) stop(geoms[shape], ": the places touch")
+    if (geoms[shape] == "GeomCol" && any(pmin(abs(d$ymin), abs(d$ymax)) > 1e-9)) stop("a column off its foot")
+  }
 }
-stopifnot(n == 80L)
+stopifnot(n == 80L, setequal(drew, c("GeomCol", "GeomBoxplot", "GeomViolin")))
 "#,
     );
 }

@@ -2704,3 +2704,8 @@ test chosen from the design, a figure with its marks).
 - The line under survival's figure stands over the figure's whole width,
   not under the curves alone, so that the groups' names beside the numbers
   at risk never push it out at the right (Juanjose, 2026-12-27).
+- Two things varied draws the kind picked in Options…, as the plan's
+  table of figures says (Juanjose, 2026-12-27): bars, boxes or violins
+  behind the dots, one for each group in each row's cluster; a column
+  stands on 0, or on 1 of an axis in steps. The line under the figure and
+  Methods say which. Dots stay the first.
