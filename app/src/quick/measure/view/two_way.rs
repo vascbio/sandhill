@@ -360,7 +360,7 @@ pub(super) fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View 
                     .gap(px(look::GAP_4))
                     .child(prose(result_prose(&outcome, &tw)))
                     .child(
-                        t(words::typographic(&outcome.sentence))
+                        t(words::sentence(&outcome.sentence))
                             .text_color(if dim { p.muted } else { p.text })
                             .w_full()
                             .max_w(|| px(look::reading_measure()))

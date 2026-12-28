@@ -462,7 +462,7 @@ pub(super) fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View 
                     .comparisons
                     .iter()
                     .filter(|c| c.measure.as_deref() == Some(m.as_str()))
-                    .map(|c| words::typographic(&c.sentence))
+                    .map(|c| words::sentence(&c.sentence))
                     .collect();
                 col = col.child(
                     t(format!("{m}: {}", said.join(" ")))
@@ -508,7 +508,7 @@ pub(super) fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View 
             column()
                 .gap(px(look::GAP_6))
                 .opacity(if dim { 0.45 } else { 1.0 })
-                .child(prose(words::overall(&outcome)))
+                .child(prose(words::sentence(&words::overall(&outcome))))
                 .child(comparisons_table(&outcome)),
         )
     });

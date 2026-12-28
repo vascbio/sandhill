@@ -229,7 +229,7 @@ pub(crate) fn card(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         .child(dynamic(move || {
             let sentence = ui
                 .outcome
-                .with(|o| o.as_ref().map(|o| words::typographic(&o.sentence)))
+                .with(|o| o.as_ref().map(|o| words::sentence(&o.sentence)))
                 .unwrap_or_default();
             line(
                 format!(

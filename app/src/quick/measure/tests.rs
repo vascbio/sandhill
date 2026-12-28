@@ -268,6 +268,7 @@ fn look_at_by<T>(
 }
 
 fn texts(s: Drawn) -> Vec<String> {
+    let outcome = s.outcome.clone();
     let texts: Vec<String> = look_at(s, |app| {
         app.screen()
             .texts()
@@ -275,6 +276,17 @@ fn texts(s: Drawn) -> Vec<String> {
             .map(str::to_string)
             .collect()
     });
+    // No line of a result's sentence ends inside "p < 0.0001". The spaces
+    // that see to it read as any other in what follows.
+    if let Some(o) = &outcome {
+        let measures = o.result.comparisons.iter().map(|c| &c.sentence);
+        for said in measures.chain([&o.sentence, &o.result.overall]) {
+            let loose = super::words::typographic(said);
+            let shown = texts.iter().any(|t| t.contains(&loose));
+            assert!(!shown || loose == super::words::sentence(said), "{loose}");
+        }
+    }
+    let texts: Vec<String> = texts.iter().map(|t| t.replace('\u{a0}', " ")).collect();
     // The numbers of the questions behind the design stay in the code.
     let asked = |w: &str| w.len() >= 4 && w.starts_with('Q') && w[1..].parse::<u32>().is_ok();
     for t in &texts {

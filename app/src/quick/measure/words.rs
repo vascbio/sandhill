@@ -187,6 +187,27 @@ pub fn typographic(text: &str) -> String {
         .replace("Hodges-Lehmann", "Hodges–Lehmann")
 }
 
+/// A result's sentence as the page shows it: no line ends inside
+/// "p < 0.0001", "F(2, 8) = 54.6" or "95% interval", as under the figure
+/// (Juanjose, 2026-12-28). Only for the screen: what is copied or saved keeps
+/// its ordinary spaces.
+pub fn sentence(text: &str) -> String {
+    let words = typographic(text);
+    let words: Vec<&str> = words.split(' ').collect();
+    let mut out = String::new();
+    for (i, word) in words.iter().enumerate() {
+        let next = words.get(i + 1).copied().unwrap_or_default();
+        let sign = |w: &str| matches!(w, "=" | "<" | ">" | "≤" | "≥");
+        let whole =
+            sign(word) || sign(next) || (word.ends_with('%') && next.starts_with("interval"));
+        out.push_str(word);
+        if i + 1 < words.len() {
+            out.push(if whole { '\u{a0}' } else { ' ' });
+        }
+    }
+    out
+}
+
 /// "Exp 1", "Exp 1 and Exp 2", "Exp 1 to Exp 5".
 /// A thing's name as a plural in a sentence: "Cell line" → "cell lines".
 pub fn lower_plural(name: &str) -> String {
@@ -1866,6 +1887,24 @@ pub fn how_chosen(k: usize, one_row: OneRowIs, compare: CompareWith, control: &s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sentences_numbers_stay_with_their_signs() {
+        for (said, shown) in [
+            (
+                "R1881 is 24.4 ng/mL above Vehicle (95% interval 17.9 to 30.9, p < 0.0001).",
+                "R1881 is 24.4 ng/mL above Vehicle (95%_interval 17.9 to 30.9, p_<_0.0001).",
+            ),
+            (
+                "Among the 3 groups: F(2, 8) = 54.6, p = 0.01.",
+                "Among the 3 groups: F(2, 8)_=_54.6, p_=_0.01.",
+            ),
+            ("p > 0.99", "p_>_0.99"),
+            ("", ""),
+        ] {
+            assert_eq!(sentence(said), shown.replace('_', "\u{a0}"));
+        }
+    }
 
     #[test]
     fn numbers_and_p_values_are_written_as_the_guides_write_them() {

@@ -1303,7 +1303,7 @@ fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                 .gap(px(look::GAP_4))
                 .child(prose(words::result_prose(&outcome.spec, &outcome)))
                 .child(
-                    t(words::typographic(&outcome.sentence))
+                    t(words::sentence(&outcome.sentence))
                         .text_color(if dim { p.muted } else { p.text })
                         .w_full()
                         .max_w(|| px(look::reading_measure()))
@@ -1362,7 +1362,7 @@ fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             column()
                 .gap(px(look::GAP_6))
                 .opacity(if dim { 0.45 } else { 1.0 })
-                .child(prose(words::overall(&outcome)))
+                .child(prose(words::sentence(&words::overall(&outcome))))
                 .child(comparisons_table(&outcome)),
         )
     });
