@@ -16,10 +16,12 @@ use nsh_core::element::desktop::{MenuItem, popup_menu};
 use nsh_core::prelude::*;
 use sandhill_proto::{GroupFigureOptions, Known, OKABE_ITO_GROUPS, OneRowIs};
 
+use super::grid::group_colour;
 use super::{Actions, PageData, track};
 use crate::guide::figures;
 use crate::icons::icon;
 use crate::look;
+use crate::quick::guided::images::view::swatch;
 use crate::quick::guided::view::{bold, column, t};
 use crate::quick::measure::{MeasureUi, OptionsDraft, words};
 use crate::quick::measure::{colours, spec};
@@ -339,9 +341,9 @@ fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
         .gap(px(look::GAP_6));
     let shown = (ui.grid).with(|g| colours::shown(&d.facts_with(&o), g));
     for (i, g) in coloured.iter().enumerate() {
-        let colour = super::grid::group_colour(&d.facts, &shown, g, i);
+        let colour = group_colour(&d.facts, &shown, g, i);
         swatches = swatches
-            .child(crate::quick::guided::images::view::swatch(colour))
+            .child(swatch(colour).test_id(&format!("measure-colour-{i}")))
             .child(t(g.clone()));
     }
     // Each track as wide as its choices, not the column.
@@ -615,7 +617,15 @@ fn names(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
         (groups, draft(ui).map(|d| d.options))
     });
     let now = now?;
-    let shown = untracked(|| ui.grid.with(|g| colours::shown(&d.facts_with(&now), g)));
+    // The colours as the options have them now: the squares follow, and the
+    // fields stay as they are.
+    let sd = d.clone();
+    let shown = computed(move || {
+        draft(ui).map(|now| {
+            ui.grid
+                .with(|g| colours::shown(&sd.facts_with(&now.options), g))
+        })
+    });
     let mut col = column().gap(px(look::GAP_4));
     for (i, g) in groups.iter().enumerate() {
         let text = signal(now.names.get(g).cloned().unwrap_or_default());
@@ -636,14 +646,20 @@ fn names(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
                 });
             }
         });
-        let colour = super::grid::group_colour(&d.facts, &shown, g, i);
+        let (group, sd) = (g.clone(), d.clone());
+        let square = view().flex_none().child(dynamic(move || {
+            shown.with(|shown| {
+                let colour = group_colour(&sd.facts, shown.as_ref()?, &group, i);
+                Some(swatch(colour).test_id(&format!("measure-name-colour-{i}")))
+            })
+        }));
         col = col.child(option_row(
             if i == 0 { "Names" } else { "" },
             view()
                 .flex_row()
                 .items_center()
                 .gap(px(look::GAP_6))
-                .child(crate::quick::guided::images::view::swatch(colour))
+                .child(square)
                 .child(
                     field(text, g)
                         .w(px(180.0))

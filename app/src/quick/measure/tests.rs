@@ -1591,6 +1591,46 @@ fn typed_names_ends_and_the_marks_box_reach_the_kept_options() {
     assert!(kept.significant_only);
 }
 
+/// The squares before the names take the colours that are picked, as the ones
+/// over them and the figure do; a name being typed stays as it is.
+#[test]
+fn the_squares_before_the_names_follow_the_colours() {
+    let two_way = viable();
+    let (grid, f, outcome) = answered();
+    let mut one = Drawn::new(data(f), grid);
+    one.outcome = Some(outcome);
+    for (table, s) in [("groups", one), ("two things varied", two_way)] {
+        look_at(s, |app| {
+            let wait = Duration::from_secs(5);
+            app.press("id:measure-options").unwrap();
+            app.wait_for_within("text:Names", wait).unwrap();
+            let colours = |app: &nsh_testing::Headless, which: &str| -> Vec<_> {
+                (0..3)
+                    .map(|i| {
+                        let square = format!("id:measure-{which}-{i}");
+                        let style = app.screen().view_style(&square).unwrap();
+                        style.expect(&square).background_color.expect("a colour")
+                    })
+                    .collect()
+            };
+            let before = colours(app, "colour");
+            assert_eq!(colours(app, "name-colour"), before, "{table}");
+            app.type_text("id:measure-name-1", "Androg").unwrap();
+            for scheme in ["Colour-blind safe", "Sandhill’s"] {
+                app.press("id:measure-colours").unwrap();
+                app.choose_menu_item(scheme).unwrap();
+                app.wait_for_within(&format!("id:measure-colours >> text:{scheme}"), wait)
+                    .unwrap();
+                let now = colours(app, "colour");
+                assert_eq!(now == before, scheme == "Sandhill’s", "{table}: {scheme}");
+                assert_eq!(colours(app, "name-colour"), now, "{table}: {scheme}");
+            }
+            let typed = app.screen().input_text("id:measure-name-1").unwrap();
+            assert_eq!(typed, Some("Androg"), "{table}");
+        });
+    }
+}
+
 #[test]
 fn the_picked_cell_stays_in_view_past_the_grids_edge() {
     let grid = Grid::new(3, 5);
