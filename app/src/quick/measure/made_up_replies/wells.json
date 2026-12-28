@@ -97,6 +97,6 @@
     },
     "left_out_blocks": [],
     "left_out": [],
-    "methods": "Luciferase was measured in 3 independent experiments, 27 wells in all, each experiment's wells averaged. Values were compared as ratios (log2). Groups were compared with Vehicle by the wells averaged, then ANOVA with the experiment as a block, then Dunnett's test (two-sided; its p-values and intervals worked out exactly, by numerical integration). Figures show every value, the mean and its 95% confidence interval. No value was left out. R 4.6.2."
+    "methods": "Luciferase was measured in 3 independent experiments, 27 wells in all, each experiment's wells averaged. Values were compared as ratios (log2). Groups were compared with Vehicle by the wells averaged, then ANOVA with the experiment as a block, then Dunnett's test (two-sided; its p-values and intervals worked out exactly, by numerical integration). Figures show every value, the geometric mean and its 95% confidence interval. No value was left out. R 4.6.2."
   }
 }

@@ -1183,9 +1183,7 @@ sandhill_compare <- local({
     control <- if ((s[["compare"]] %||% "control") == "control") paste(" with", s$control %||% unlist(s$groups)[1L] %||%
       as.character(per[[1L]]$groups$group[1L])) else ""
     paste0(what, ". Values were compared ", if (ratios) "as ratios (log2)" else "as measured",
-           ". Groups were compared", control, by, ".", model, " Figures show every value, ",
-           if (middle(s)$line == "median") "the median and the quartiles" else paste("the mean and its",
-             switch(middle(s)$bar, sd = "SD", sem = "SEM", "95% confidence interval")), ". ", left_out_words(long), paste(gaps, collapse = ""), " ",
+           ". Groups were compared", control, by, ".", model, figures_show(s, ratios), left_out_words(long), paste(gaps, collapse = ""), " ",
            paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
   }
 
@@ -1199,8 +1197,31 @@ sandhill_compare <- local({
     line <- o$line_at %||% (if ((s$test %||% "") %in% rank_tests) "median" else "mean")
     if (identical(line, "median")) list(line = "median", bar = "quartiles") else list(line = "mean", bar = o$bar %||% "ci")
   }
-  middle_words <- function(m) if (m$line == "median") c("the median", "the quartiles") else
-    c("the mean", switch(m$bar, sd = "the SD", sem = "the SEM", "its 95% interval"))
+  # The figure's axis: `even`, `doubling` or `tenfold`, the one of ratios
+  # unless the options say. (Not s$options$axis, which would match axis_name.)
+  axis_of <- function(s, ratios) s$options[["axis"]] %||% (if (isTRUE(ratios)) "doubling" else "even")
+  # What the line and its bar are, in words. On an axis of doublings or tens
+  # both are worked out on that scale: a geometric mean, its bar as far up
+  # as down.
+  middle_words <- function(m, scale) {
+    logs <- scale != "even"
+    if (m$line == "median") c("the median", "the quartiles") else
+      c(if (logs) "the geometric mean" else "the mean",
+        switch(m$bar, sd = paste0("the SD", if (logs) " on the log scale"), sem = paste0("the SEM", if (logs) " on the log scale"), "its 95% interval"))
+  }
+  # What stands behind the dots, in words.
+  kind_words <- function(kind) switch(kind,
+    box = " Box: the quartiles and the median of the dots, its whiskers to the last dot within 1.5 times its height.",
+    violin = " Violin: how the dots spread.", "")
+  # The figure in the methods' words. `kinds`: the figure has the kinds that
+  # Options… offers; two things varied has dots alone.
+  figures_show <- function(s, ratios, kinds = TRUE) {
+    m <- middle(s)
+    said <- middle_words(m, axis_of(s, ratios))
+    paste0(" Figures show every value, ", said[1L], " and ", if (m$line == "mean" && m$bar %in% c("sd", "sem")) sub("^the ", "its ", said[2L]) else
+             sub("95% interval", "95% confidence interval", said[2L], fixed = TRUE),
+           if (kinds) switch(s$options$kind %||% "dots", box = ", over a box of the quartiles and the median", violin = ", over a violin of their spread", ""), ". ")
+  }
 
   # A caption's words, wrapped to the figure's width, so none runs past its
   # edges; `width`: the figure's own, in inches.
@@ -1283,8 +1304,7 @@ sandhill_compare <- local({
     measures <- if (!is.null(used$measure)) unique(long$measure) else NA_character_
     several <- !anyNA(measures)
     ratios <- isTRUE(res$ratios)
-    # An unset axis must not partially match axis_name, axis_from or axis_to.
-    scale <- o[["axis"]] %||% (if (ratios) "doubling" else "even")
+    scale <- axis_of(s, ratios)
     tr <- switch(scale, doubling = log2, tenfold = log10, identity)
     back <- switch(scale, doubling = function(x) 2^x, tenfold = function(x) 10^x, identity)
     # Each group keeps its colour whatever the order.
@@ -1300,6 +1320,19 @@ sandhill_compare <- local({
     p_mark <- if (several) "p_across" else "p_adjusted"
     hidden <- 0L
     wells <- identical(s$one_row_is, "well")
+    kind <- o$kind %||% "dots"
+    # The line under the figure: the dots, then what the options have drawn.
+    caption_of <- function(hidden) {
+      matched <- (s$one_row_is %||% "sample") %in% c("experiment", "well")
+      said <- middle_words(m, scale)
+      sprintf("%sDots: every %s%s. %s: %s. Bar: %s.%s%s%s", if (wells) "Faint dots: every well. " else
+                if (!is.null(s$faint_words)) paste0("Faint dots: ", s$faint_words, ". ") else "",
+              s$each %||% if (matched) "experiment" else "value", if (matched && !isFALSE(o$join)) ", joined" else "",
+              if (kind == "bars") "Column and line" else "Line", said[1L], said[2L], kind_words(kind),
+              if (several && marks != "none") sprintf(" p: adjusted across the %d measures with %s.", length(measures),
+                                                      across_words(length(measures))) else "",
+              if (hidden && marks != "none") " Marked: the comparisons below p = 0.05." else "")
+    }
     panel <- function(mm) {
       u <- if (several) used[used$measure == mm, , drop = FALSE] else used
       faint <- NULL
@@ -1345,7 +1378,8 @@ sandhill_compare <- local({
         br <- data.frame(x = pmin(ends[, 1L], ends[, 2L]) + 0.04, xend = pmax(ends[, 1L], ends[, 2L]) - 0.04, label = lab)
         # Panels side by side are shorter: their brackets further apart.
         br <- brackets(br, s, c(bottom, top), back, length(groups), 0.36, length(measures), if (several) 0.2 else 0.12,
-                       length(caption_lines(strrep("nine words ", 16L), s, 5)), if (several) 4.2 else 2.7, 5)
+                       max(length(caption_lines(strrep("nine words ", 16L), s, 5)), length(caption_lines(caption_of(isTRUE(o$significant_only)), s, 5))),
+                       if (several) 4.2 else 2.7, 5)
       }
       tag <- function(d) {
         if (several && !is.null(d) && nrow(d)) d$measure <- factor(mm, levels = measures)
@@ -1377,7 +1411,6 @@ sandhill_compare <- local({
       p <- p + ggplot2::geom_point(data = faint, ggplot2::aes(x = x, y = value, colour = group), size = 1.1, alpha = 0.45) +
         ggplot2::scale_colour_manual(values = colours, guide = "none")
     }
-    kind <- o$kind %||% "dots"
     if (kind == "bars")
       p <- p + ggplot2::geom_col(data = stat, ggplot2::aes(x = x, y = mean, fill = groups[x]), alpha = 0.45, width = 0.6, colour = "black", linewidth = 0.3)
     if (kind == "box")
@@ -1398,17 +1431,7 @@ sandhill_compare <- local({
         ggplot2::geom_text(data = br, ggplot2::aes(x = (x + xend) / 2, y = y, label = label), vjust = -0.4,
                            size = min(br$words) / ggplot2::.pt)
     }
-    each <- if ((s$one_row_is %||% "sample") %in% c("experiment", "well")) "experiment" else "value"
-    said <- middle_words(m)
-    if (!is.null(s$each)) each <- s$each
-    caption <- sprintf("%sDots: every %s%s. Line: %s. Bar: %s.%s%s", if (wells) "Faint dots: every well. " else
-                         if (!is.null(s$faint_words)) paste0("Faint dots: ", s$faint_words, ". ") else "", each,
-                       if ((s$one_row_is %||% "sample") %in% c("experiment", "well") && !isFALSE(o$join)) ", joined" else "",
-                       said[1L], said[2L],
-                       if (several && marks != "none") sprintf(" p: adjusted across the %d measures with %s.", length(measures),
-                                                               across_words(length(measures))) else "",
-                       if (hidden > 0L && marks != "none") " Marked: the comparisons below p = 0.05." else "")
-    caption <- paste(caption_lines(caption, s, 5), collapse = "\n")
+    caption <- paste(caption_lines(caption_of(hidden > 0L), s, 5), collapse = "\n")
     p <- p + ggplot2::scale_x_continuous(breaks = seq_along(groups), labels = shown, expand = ggplot2::expansion(add = 0.5)) +
       ggplot2::labs(x = NULL, y = o$axis_name %||% paste0(s$values_name %||% "Value", if (nzchar(s$unit %||% "")) paste0(" (", s$unit, ")") else ""),
                     title = o$title, caption = if (isFALSE(o$caption)) NULL else caption) +
@@ -1637,8 +1660,7 @@ sandhill_compare <- local({
     one <- averaged_places(used, s)
     faint <- if (!is.null(one)) used
     used <- one %||% used
-    ratios <- isTRUE(res$ratios)
-    scale <- o[["axis"]] %||% (if (ratios) "doubling" else "even")
+    scale <- axis_of(s, res$ratios)
     tr <- switch(scale, doubling = log2, tenfold = log10, identity)
     back <- switch(scale, doubling = function(x) 2^x, tenfold = function(x) 10^x, identity)
     colours <- colours_of(o, groups)
@@ -1668,7 +1690,7 @@ sandhill_compare <- local({
     p_mark <- if (!is.null(cmp$p_across)) "p_across" else "p_adjusted"
     marked <- nrow(cmp) > 0L && marks != "none" && all(nzchar(cmp$row))
     words <- two_way_words(s)
-    said <- middle_words(m)
+    said <- middle_words(m, scale)
     n <- counted(used, s)
     each <- switch(s$repeat_is %||% "sample",
                    experiment = sprintf(if (is.null(one)) "every value of the %d experiments" else "the %d experiments' means", n$experiments),
@@ -1786,8 +1808,7 @@ sandhill_compare <- local({
       if (isFALSE(res$exact)) "; Dunnett's p-values and intervals from the multivariate t, mvtnorm, with a fixed seed" else
         if (grepl("Dunnett", two_way_test(s))) "; Dunnett's p-values and intervals worked out exactly, by numerical integration" else "", ").",
       if (identical(s$repeat_is, "subject")) " The mixed model was fitted by REML with nlme, its degrees of freedom nlme's own." else "",
-      " Figures show every value, the mean and its 95% confidence interval. ",
-      left_out_words(long), " ",
+      figures_show(s, ratios, kinds = FALSE), left_out_words(long), " ",
       paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
     list(can_test = res$can_test, why = res$why %||% "", test = two_way_test(s), sentence = sentence, overall = overall,
          anova = ov, comparisons = cmp, groups = res$groups, checks = res$checks, spread = NULL,

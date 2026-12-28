@@ -217,7 +217,7 @@
     "spread": null,
     "left_out_blocks": [],
     "left_out": [],
-    "methods": "Viable cells after 5 days was measured in 2 cell lines and 3 treatment groups, in 3 independent experiments, each with every place. Values were compared as ratios (log2) by two-way ANOVA with the experiment as a block, then Dunnett's test inside each cell line; Holm's across the cell lines (two-sided; Dunnett's p-values and intervals worked out exactly, by numerical integration). Figures show every value, the mean and its 95% confidence interval. No value was left out. R 4.6.2.",
+    "methods": "Viable cells after 5 days was measured in 2 cell lines and 3 treatment groups, in 3 independent experiments, each with every place. Values were compared as ratios (log2) by two-way ANOVA with the experiment as a block, then Dunnett's test inside each cell line; Holm's across the cell lines (two-sided; Dunnett's p-values and intervals worked out exactly, by numerical integration). Figures show every value, the geometric mean and its 95% confidence interval. No value was left out. R 4.6.2.",
     "two_way": true
   }
 }

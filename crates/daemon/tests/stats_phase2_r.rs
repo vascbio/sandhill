@@ -893,6 +893,93 @@ fn the_image_guides_numbers_stay_within_the_gate() {
     }
 }
 
+/// The line under a figure and the Methods say what the figure draws: every
+/// kind, line, bar and axis of Options…, each read back from the drawn
+/// figure and worked out again from the numbers (Juanjose, 2026-12-27).
+#[test]
+fn the_words_about_a_figure_say_what_it_draws() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    r_code(
+        &rscript,
+        dir.path(),
+        r#"
+kept <- environment(sandhill_compare$draw)$kept
+line_of <- list("the mean" = mean, "the geometric mean" = function(v) exp(mean(log(v))), "the median" = stats::median)
+spread <- function(v, k) mean(v) + c(-1, 1) * k * sd(v)
+t95 <- function(v) qt(0.975, length(v) - 1) / sqrt(length(v))
+on_logs <- function(f) function(v) exp(f(log(v)))
+bar_of <- list("the SD" = function(v) spread(v, 1), "the SEM" = function(v) spread(v, 1 / sqrt(length(v))),
+  "its 95% interval" = function(v) spread(v, t95(v)), "the quartiles" = function(v) quantile(v, c(0.25, 0.75), names = FALSE))
+said_of <- function(text, line, bar) {
+  m <- regmatches(text, regexec(paste0(line, " (.+?)", bar, " (.+?)[.,]"), text, perl = TRUE))[[1L]]
+  if (length(m) != 3L || !m[2L] %in% names(line_of)) stop("no line or bar in: ", text)
+  logs <- m[2L] == "the geometric mean"
+  words <- sub("^its S", "the S", sub("confidence interval", "interval", m[3L]))
+  if (grepl("SD|SEM", words)) { if (logs != endsWith(words, " on the log scale")) stop("which scale? ", text); words <- sub(" on the log scale", "", words) }
+  if (!words %in% names(bar_of)) stop("no such bar: ", text)
+  list(line = line_of[[m[2L]]], bar = if (logs) on_logs(bar_of[[words]]) else bar_of[[words]])
+}
+`%||%` <- function(a, b) if (is.null(a)) b else a
+close <- function(a, b) length(a) == length(b) && all(is.finite(a)) && max(abs(a - b)) < 1e-6 * max(abs(b))
+look <- function(s, values) {
+  r <- sandhill_compare$run(s)
+  stopifnot(isTRUE(r$can_test))
+  p <- kept$plot
+  geoms <- vapply(p$layers, function(l) class(l$geom)[1L], "")
+  back <- switch(if (inherits(p$scales$get_scales("y"), "Scale")) p$scales$get_scales("y")$trans$name %||% p$scales$get_scales("y")$transformation$name else "even",
+                 "log-2" = , log2 = function(x) 2^x, "log-10" = , log10 = function(x) 10^x, identity)
+  bars <- lapply(which(geoms == "GeomErrorbar"), function(i) { d <- ggplot2::layer_data(p, i); d <- d[order(d$x), ]; cbind(back(d$ymin), back(d$ymax)) })
+  cap <- gsub("\n", " ", p$labels$caption)
+  about <- paste0(paste(unlist(s$options), collapse = ", "), " | ", cap, " | ", r$methods)
+  for (said in list(said_of(cap, "ine:", "\\. Bar:"), said_of(r$methods, "Figures show every value,", " and"))) {
+    if (!close(bars[[1L]], t(vapply(values, said$bar, numeric(2))))) stop("the bar isn't that: ", about)
+    if (!close(bars[[2L]][, 1L], vapply(values, said$line, 1))) stop("the line isn't that: ", about)
+  }
+  has <- function(w, text) grepl(w, text, fixed = TRUE)
+  drawn <- c(GeomCol = "Column and line:", GeomBoxplot = "Box:", GeomViolin = "Violin:", GeomLine = ", joined")
+  for (g in names(drawn)) if ((g %in% geoms) != has(drawn[[g]], cap)) stop(g, ": ", about)
+  if (("GeomBoxplot" %in% geoms) != has("over a box", r$methods) || ("GeomViolin" %in% geoms) != has("over a violin", r$methods)) stop("Methods: ", about)
+  if ("GeomBoxplot" %in% geoms) {
+    d <- ggplot2::layer_data(p, which(geoms == "GeomBoxplot"))
+    box <- function(v) { q <- quantile(v, c(0.25, 0.5, 0.75), names = FALSE); far <- 1.5 * (q[3L] - q[1L]); c(min(v[v >= q[1L] - far]), q, max(v[v <= q[3L] + far])) }
+    to <- if (identical(back, identity)) identity else if (back(1) == 2) log2 else log10
+    if (!close(unlist(d[order(d$x), c("ymin", "lower", "middle", "upper", "ymax")]), c(t(vapply(values, function(v) box(to(v)), numeric(5)))))) stop("the box isn't that: ", about)
+  }
+  r
+}
+g <- list(Vehicle = c(4.1, 9.7, 5.2, 7.9, 6.3), R1881 = c(88, 131, 60, 97, 240), Enza = c(14, 31, 22, 17, 90))
+writeLines(c("\tVehicle\tR1881\tEnza", sprintf("Exp %d\t%s\t%s\t%s", 1:5, g[[1]], g[[2]], g[[3]])), "groups.tsv")
+picks <- c(list(list(line_at = "median")), lapply(c("ci", "sd", "sem"), function(b) list(bar = b)))
+kinds <- c("dots", "bars", "box", "violin")
+n <- 0L
+for (axis in list(NULL, "even", "doubling", "tenfold")) for (pick in picks) for (kind in kinds) {
+  n <- n + 1L
+  look(list(table = "groups.tsv", groups = as.list(names(g)), one_row_is = c("sample", "experiment")[1L + (n %/% 3L) %% 2L], compare = "control", control = "Vehicle",
+            compare_as = if (is.null(axis) || n %% 2L) "ratios" else "differences", values_name = "PSA",
+            options = c(pick, list(kind = kind, axis = axis, join = n %% 5L > 1L)), figure = list(format = "object")), g)
+}
+# As measured, the axis is even; a rank test's line is the median unless picked.
+for (test in c("anova", "kruskal")) {
+  r <- look(list(table = "groups.tsv", groups = as.list(names(g)), one_row_is = "sample", compare = "control", control = "Vehicle", test = test,
+                 compare_as = "differences", options = list(), figure = list(format = "object")), g)
+  stopifnot(grepl(if (test == "anova") "the mean and its 95% confidence interval" else "the median and the quartiles", r$methods))
+}
+# Two things varied: dots alone, whatever the kind says.
+two <- list("LNCaP shNC" = c(100, 130, 82, 111, 95), "LNCaP shAR" = c(31, 44, 25, 38, 52), "PC3 shNC" = c(97, 118, 105, 88, 140), "PC3 shAR" = c(90, 81, 122, 76, 101))
+writeLines(c(paste(c("", rep(c("shNC", "shAR"), each = 5)), collapse = "\t"), paste(c("", rep(paste("Exp", 1:5), 2)), collapse = "\t"),
+             paste(c("LNCaP", two[[1]], two[[2]]), collapse = "\t"), paste(c("PC3", two[[3]], two[[4]]), collapse = "\t")), "two.tsv")
+for (axis in list(NULL, "even", "doubling", "tenfold")) for (pick in picks) {
+  n <- n + 1L
+  look(list(table = "two.tsv", layout = "two_way", rows = list("LNCaP", "PC3"), groups = list("shNC", "shAR"), row_name = "Cell line", column_name = "Knockdown", repeat_is = "experiment",
+            compare = "control", control = "shNC", compare_as = if (is.null(axis) || n %% 2L) "ratios" else "differences",
+            options = c(pick, list(kind = kinds[1L + (n %/% 2L) %% 4L], axis = axis)), figure = list(format = "object")), two)
+}
+stopifnot(n == 80L)
+"#,
+    );
+}
+
 /// RT-qPCR's and Western blot's Compare groups on the engine (Q1149): the
 /// gate against main's qpcr.R (`tests/fixtures/qpcr-compare-gate.json`,
 /// recorded from it with `SANDHILL_RECORD_GATE=1` before qpcr.R moved).

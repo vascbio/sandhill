@@ -177,7 +177,7 @@ pub fn cytokines_reply() -> QuickResult {
                 {"measure": "IL-6", "group": "LPS + Dex", "n": 4}
             ],
             "left_out_blocks": [],
-            "methods": "IL-6, TNF and IL-1β (In the medium) were measured in 4 independent experiments, each with every group. Values were compared as ratios (log2). Groups were compared with Vehicle by ANOVA with the experiment as a block, then Dunnett's test (two-sided; its p-values and intervals worked out exactly, by numerical integration). Figures show every value, the mean and its 95% confidence interval. No value was left out. R 4.6.2; ggplot2 4.0.5. Each of the 3 measures was compared alike, and the p-values of all 6 comparisons were adjusted across the measures with Holm's method."
+            "methods": "IL-6, TNF and IL-1β (In the medium) were measured in 4 independent experiments, each with every group. Values were compared as ratios (log2). Groups were compared with Vehicle by ANOVA with the experiment as a block, then Dunnett's test (two-sided; its p-values and intervals worked out exactly, by numerical integration). Figures show every value, the geometric mean and its 95% confidence interval. No value was left out. R 4.6.2; ggplot2 4.0.5. Each of the 3 measures was compared alike, and the p-values of all 6 comparisons were adjusted across the measures with Holm's method."
         }),
         figures: vec![sandhill_proto::GuidedFigure {
             file: "results/figures/cytokines-by-group.png".into(),

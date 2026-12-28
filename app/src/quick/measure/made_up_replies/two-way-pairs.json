@@ -32,7 +32,7 @@
         {"kind": "interplay", "level": "ok", "text": "The interplay first. It asks whether the columns differ alike in every row; here they do not, so each row is compared on its own."}
       ],
       "left_out": [],
-      "methods": "Viable cells after 5 days was measured in 2 cell lines and 3 treatment groups, in 3 independent experiments, each with every place. Values were compared as ratios (log2) by two-way ANOVA with the experiment as a block, then Tukey's test inside each cell line; Holm's across the cell lines (two-sided). Figures show every value, the mean and its 95% confidence interval. No value was left out. R 4.6.2."
+      "methods": "Viable cells after 5 days was measured in 2 cell lines and 3 treatment groups, in 3 independent experiments, each with every place. Values were compared as ratios (log2) by two-way ANOVA with the experiment as a block, then Tukey's test inside each cell line; Holm's across the cell lines (two-sided). Figures show every value, the geometric mean and its 95% confidence interval. No value was left out. R 4.6.2."
     }
   },
   "chosen": {
@@ -64,7 +64,7 @@
         {"kind": "interplay", "level": "ok", "text": "The interplay first. It asks whether the columns differ alike in every row; here they do not, so each row is compared on its own."}
       ],
       "left_out": [],
-      "methods": "Viable cells after 5 days was measured in 2 cell lines and 3 treatment groups, in 3 independent experiments, each with every place. Values were compared as ratios (log2) by two-way ANOVA with the experiment as a block, then the chosen pair inside each cell line; Holm's across the cell lines (two-sided). Figures show every value, the mean and its 95% confidence interval. No value was left out. R 4.6.2."
+      "methods": "Viable cells after 5 days was measured in 2 cell lines and 3 treatment groups, in 3 independent experiments, each with every place. Values were compared as ratios (log2) by two-way ANOVA with the experiment as a block, then the chosen pair inside each cell line; Holm's across the cell lines (two-sided). Figures show every value, the geometric mean and its 95% confidence interval. No value was left out. R 4.6.2."
     }
   },
   "cells": {
@@ -109,7 +109,7 @@
         {"kind": "interplay", "level": "ok", "text": "The interplay first. It asks whether the columns differ alike in every row; here they do not."}
       ],
       "left_out": [],
-      "methods": "Viable cells after 5 days was measured in 2 cell lines and 3 treatment groups, in 3 independent experiments, each with every place. Values were compared as ratios (log2) by two-way ANOVA with the experiment as a block, then every place with every other (Tukey's test) (two-sided). Figures show every value, the mean and its 95% confidence interval. No value was left out. R 4.6.2."
+      "methods": "Viable cells after 5 days was measured in 2 cell lines and 3 treatment groups, in 3 independent experiments, each with every place. Values were compared as ratios (log2) by two-way ANOVA with the experiment as a block, then every place with every other (Tukey's test) (two-sided). Figures show every value, the geometric mean and its 95% confidence interval. No value was left out. R 4.6.2."
     }
   },
   "main": {
@@ -138,7 +138,7 @@
       ],
       "checks": [],
       "left_out": [],
-      "methods": "Viable cells after 5 days was measured in 2 cell lines and 3 treatment groups, in 3 independent experiments, each with every place. Values were compared as ratios (log2) by two-way ANOVA with the experiment as a block, without the interplay, then Dunnett's test on the treatment (two-sided; Dunnett's p-values and intervals worked out exactly, by numerical integration). Figures show every value, the mean and its 95% confidence interval. No value was left out. R 4.6.2."
+      "methods": "Viable cells after 5 days was measured in 2 cell lines and 3 treatment groups, in 3 independent experiments, each with every place. Values were compared as ratios (log2) by two-way ANOVA with the experiment as a block, without the interplay, then Dunnett's test on the treatment (two-sided; Dunnett's p-values and intervals worked out exactly, by numerical integration). Figures show every value, the geometric mean and its 95% confidence interval. No value was left out. R 4.6.2."
     }
   }
 }

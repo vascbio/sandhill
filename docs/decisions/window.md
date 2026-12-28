@@ -2609,6 +2609,10 @@ test chosen from the design, a figure with its marks).
   Sandhill's own code, with the papers of the test that was used. "The
   tests use R alone" stands only where that is so: the mixed model names
   nlme, and Dunnett's test mvtnorm where it needed it.
+- The words about a figure follow Options… (Juanjose, 2026-12-27, "Do it"):
+  the line under it and the Methods name the line, the bar and the box or
+  violin as they are drawn. On an axis of doublings or tens the line is
+  "the geometric mean", with an SD or SEM "on the log scale".
 - What R can't work out is said in plain words (Juanjose, 2026-12-27, "Do
   it"): a mixed model that finds no answer, a curve that can't be fitted,
   a test of values without any scatter, a hazard ratio where a group has
