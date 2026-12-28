@@ -2633,7 +2633,9 @@ test chosen from the design, a figure with its marks).
   and waits for that cell; so are standards known by their steps alone when
   the smallest is the one mistyped, or there are only four. Groups side by
   side picked for such a table makes each row a group, as for any X and Y.
-  A result made before of the X's as a group is out of date.
+  A result made before that did not read that column as X is out of date;
+  where the cell was left out with a reason, the column stays the group it
+  was, with its result.
 - No name in a figure, nor the p of a bracket, lies over another or runs
   out of it (Juanjose, 2026-12-27, "Do it"). The groups' names under it stand side by side
   where they fit, else on lines, else at an angle; the colours' names over
