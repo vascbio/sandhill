@@ -18,6 +18,7 @@ use sandhill_proto::{
 };
 
 use super::grid::{Grid, Pos};
+use super::layouts::{self, Layout as Read};
 use super::spec::{self, Turn};
 use super::{moved, several, survival, two_way, xy};
 
@@ -573,6 +574,19 @@ pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
         }
     }
     facts.left_out = waiting;
+    // One X that was no number made them all a group, or the rows' names
+    // (Q1665). Left out with a reason, it is the group's value still.
+    let picked = facts.groups_picked || facts.counts.as_ref().is_some_and(|c| c.picked);
+    let by_its_shape = [Read::Groups, Read::Counts].contains(&layouts::of(facts));
+    if by_its_shape
+        && !picked
+        && xy::shape(grid, false).is_some_and(|x| xy::not_x(grid, &x).is_some())
+    {
+        spec::follow(facts, &Grid::new(0, 0), grid);
+        if facts.xy.is_some() && (facts.drawn.is_some() || facts.recorded) {
+            facts.outdated = Some(super::words::X_A_GROUP.into());
+        }
+    }
     if older && facts.unnamed.is_some() && facts.outdated.is_none() {
         facts.outdated = used.and_then(|used| used_others(facts, &used, &read, grid));
     }

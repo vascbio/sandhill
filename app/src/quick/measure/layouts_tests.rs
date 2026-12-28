@@ -14,8 +14,9 @@ use super::made_up as m;
 use super::named::Followed;
 use super::{kept, spec};
 
-const ALL: [Layout; 5] = [
+const ALL: [Layout; 6] = [
     Layout::Groups,
+    Layout::Several,
     Layout::TwoWay,
     Layout::Xy,
     Layout::Survival,
@@ -104,6 +105,15 @@ impl Page {
         self.followed.follow(&mut self.facts, &self.grid);
     }
 
+    /// Closed and opened again, from its file and What we know's.
+    fn open_again(&mut self) {
+        let card = serde_json::to_string(&self.facts).unwrap();
+        self.facts = serde_json::from_str(&card).unwrap();
+        self.grid = Grid::from_tsv(&self.grid.tsv());
+        kept::open(&mut self.facts, &mut self.grid);
+        self.followed = Followed::new(self.grid.clone());
+    }
+
     /// What is kept but for the other layouts, what waits, and the request.
     fn seen(&self) -> (MeasureFacts, String) {
         let mut facts = self.facts.clone();
@@ -131,7 +141,8 @@ fn every_layout_picked_back_is_as_it_was() {
             assert_eq!(from == Layout::TwoWay, [2, 14].contains(&i), "{name}");
             for to in ALL.into_iter().filter(|to| *to != from) {
                 let mut page = start();
-                if to == Layout::TwoWay && !layouts::fits(&page.facts, &page.grid, to) {
+                let by_shape = [Layout::TwoWay, Layout::Several].contains(&to);
+                if by_shape && !layouts::fits(&page.facts, &page.grid, to) {
                     continue;
                 }
                 page.pick(to);
@@ -150,6 +161,10 @@ fn every_layout_picked_back_is_as_it_was() {
                     want.1 = page.seen().1;
                 }
                 assert_eq!(page.seen(), want, "{name} to {to:?} and back");
+                // So it is with the table closed in between.
+                let was = page.seen();
+                page.open_again();
+                assert_eq!(page.seen(), was, "{name} from {to:?}, opened again");
                 page.pick(to);
                 assert_eq!(page.seen(), there, "{name} to {to:?} again");
             }
@@ -183,12 +198,34 @@ fn what_changes_in_another_layout_is_there_in_the_one_before() {
     assert!(page.facts.groups_picked);
 }
 
+/// A table read as several measures can be groups side by side, each column
+/// one, and several measures again.
+#[test]
+fn several_measures_can_be_groups_side_by_side_and_back() {
+    let text = "Cells\tVehicle\tR1881\nLNCaP\t7.4\t20.5\nLNCaP\t9.1\t31.2\nC4-2\t8.8\t27.7\nC4-2\t10.2\t25.1";
+    let mut page = Page::new(text, false);
+    assert_eq!(layouts::of(&page.facts), Layout::Several);
+    let was = page.seen();
+    page.pick(Layout::Groups);
+    assert_eq!(layouts::of(&page.facts), Layout::Groups);
+    assert!(
+        page.facts
+            .groups
+            .value
+            .ends_with(&["Vehicle".into(), "R1881".into()])
+    );
+    page.pick(Layout::Several);
+    assert_eq!(page.seen(), was);
+}
+
 /// An empty table: each card lays it out, and Groups side by side is the
 /// table that New Table… began with.
 #[test]
 fn an_empty_tables_layouts_are_there_to_type_into() {
     let mut facts = MeasureFacts::new(Vec::new(), true, true);
-    for layout in ALL.into_iter().rev().chain(ALL) {
+    // Several measures are found in a table's shape, never picked for none.
+    let empty = |l: &Layout| *l != Layout::Several;
+    for layout in ALL.into_iter().rev().chain(ALL).filter(empty) {
         let grid = layouts::start(layout);
         layouts::pick(&mut facts, &grid, layout);
         assert!(layouts::untyped(&facts, &grid), "{layout:?}");
@@ -230,7 +267,8 @@ proptest! {
             if answer {
                 page.answer(n);
             }
-            if to == from || to == Layout::TwoWay && !layouts::fits(&page.facts, &page.grid, to) {
+            let by_shape = [Layout::TwoWay, Layout::Several].contains(&to);
+            if to == from || by_shape && !layouts::fits(&page.facts, &page.grid, to) {
                 continue;
             }
             left.retain(|(l, _)| *l != from);

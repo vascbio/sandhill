@@ -10,11 +10,11 @@ use sandhill_proto::{
 use super::grid::{Grid, Pos};
 use super::{counts, spec, survival, two_way, xy};
 
-/// The layouts as their cards name them. Several measures in one table are
-/// groups side by side.
+/// The layouts as their cards name them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layout {
     Groups,
+    Several,
     TwoWay,
     Xy,
     Survival,
@@ -31,6 +31,8 @@ pub fn of(facts: &MeasureFacts) -> Layout {
         Layout::Xy
     } else if facts.two_way.is_some() {
         Layout::TwoWay
+    } else if facts.several.is_some() {
+        Layout::Several
     } else {
         Layout::Groups
     }
@@ -58,6 +60,12 @@ pub fn fits(facts: &MeasureFacts, grid: &Grid, layout: Layout) -> bool {
             // Two things varied has a column for each repeat, not for each
             // group.
             Layout::Groups => of(facts) != Layout::TwoWay,
+            // It is found in the table's shape, never stretched to it.
+            Layout::Several => {
+                let mut new = MeasureFacts::new(Vec::new(), facts.row_names, facts.typed);
+                spec::follow_layout(&mut new, grid);
+                of(&new) == Layout::Several
+            }
             Layout::TwoWay => {
                 let named = |r: usize| !grid.names[r].trim().is_empty();
                 two_way::shape(grid) && xy::data_rows(grid).into_iter().all(named)
@@ -72,9 +80,6 @@ pub fn fits(facts: &MeasureFacts, grid: &Grid, layout: Layout) -> bool {
 /// the table still can be; else read so whatever its shape.
 pub fn pick(facts: &mut MeasureFacts, grid: &Grid, layout: Layout) {
     let from = of(facts);
-    if from == layout && facts.several.is_some() {
-        return;
-    }
     let mut others = std::mem::take(&mut facts.layouts);
     let before = others.iter().position(|f| of(f) == layout);
     let before = before.map(|i| others.remove(i));
@@ -112,7 +117,7 @@ pub fn pick(facts: &mut MeasureFacts, grid: &Grid, layout: Layout) {
     facts.groups_picked = layout == Layout::Groups && !grid.no_values();
     let picked = true;
     match layout {
-        Layout::Groups => {}
+        Layout::Groups | Layout::Several => {}
         Layout::TwoWay => facts.two_way = Some(two_way.unwrap_or_default()),
         Layout::Xy => {
             let xy = xy.unwrap_or_default();
@@ -167,7 +172,8 @@ pub fn start(layout: Layout) -> Grid {
         start
     };
     match layout {
-        Layout::Groups => Grid::new(super::NEW_GROUPS, super::NEW_ROWS),
+        // Several measures are never typed into an empty table.
+        Layout::Groups | Layout::Several => Grid::new(super::NEW_GROUPS, super::NEW_ROWS),
         // X's column and three repeats.
         Layout::Xy => laid(4, 6, &["Dose", "Exp 1", "Exp 2", "Exp 3"]),
         Layout::Survival => laid(3, 6, &["Weeks", "Event", "Group"]),

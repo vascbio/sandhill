@@ -2621,16 +2621,19 @@ test chosen from the design, a figure with its marks).
 - Every layout can be left for another and picked again, with the same
   result (Juanjose, 2026-12-27): what was chosen and answered in a layout
   stays with the table (`MeasureFacts::layouts`), also when Sandhill is
-  opened again. Two things varied is a card like the others where the
-  table was that or has its shape. An empty table is laid out again as it
-  was, Groups side by side too.
+  opened again. Two things varied and Several measures can be picked where
+  the table was that or has its shape. An empty table is laid out again as
+  it was, Groups side by side too.
 - One X that is no number, mistyped (`1o`) or a name (`Vehicle`), changes
   nothing for the other rows (Juanjose, 2026-12-27, Q1665): the table is
   read by its other X's, that row is not used, and the page and the result
   name it. Two or more make the column names, unless X and Y was picked.
   A first column whose one cell in words could as well be a value of a
   group (no steps, unit or repeats beside it that say X) is a group still,
-  and waits for that cell.
+  and waits for that cell; so are standards known by their steps alone when
+  the smallest is the one mistyped, or there are only four. Groups side by
+  side picked for such a table makes each row a group, as for any X and Y.
+  A result made before of the X's as a group is out of date.
 - No name in a figure, nor the p of a bracket, lies over another or runs
   out of it (Juanjose, 2026-12-27, "Do it"). The groups' names under it stand side by side
   where they fit, else on lines, else at an angle; the colours' names over

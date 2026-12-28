@@ -316,6 +316,31 @@ fn one_x_in_words_keeps_the_layout_and_its_row_is_not_used() {
             "Standard 3 has “1oo” for X, which is not a number: its values are not used. A sample has no X at all."
         )
     );
+    // Found by the property test below: with an X empty too, four X's in
+    // even steps, or in no order but picked, are still read by the others.
+    for (text, row, picked) in [
+        (
+            "Glucose (mM)\tExp 1\n0\t1\n1\t5.43\n2\t9.86\n3\t14.29\n4\t18.71\n\t23.14",
+            1,
+            false,
+        ),
+        (
+            "\tGlucose (mM)\tExp 1\nS 1\t0\t1\nS 2\t1\t5.43\nS 3\t2\t9.86\nS 4\t3\t14.29\nS 5\t\t18.71",
+            2,
+            true,
+        ),
+        (
+            "\tGlucose (mM)\tExp 1\nS 1\t373.9\t1\nS 2\t0.1\t5.43\nS 3\t151.6\t9.86\nS 4\t88.5\t14.29\nS 5\t\t18.71",
+            2,
+            true,
+        ),
+    ] {
+        let col = usize::from(text.starts_with('\t'));
+        let read = layout(&pasted(text, picked).1);
+        assert!(read.starts_with("x and y"), "{read}: {text}");
+        let one = with_x(text, row, col, "o");
+        assert_eq!(layout(&pasted(&one, picked).1), read, "{text}");
+    }
     // Two are names, or a table that was picked as X and Y.
     let two = with_x(&with_x(numbered, 4, 0, "4b"), 2, 0, "2a");
     assert_eq!(
@@ -398,6 +423,68 @@ fn an_older_table_taken_for_a_standard_curve_is_read_again() {
         let out = (!kept).then_some(super::words::NO_SAMPLES);
         assert_eq!(f.outdated.as_deref(), out, "{text}");
     }
+}
+
+/// Until 27 December 2026 one X that was no number made all of them a group.
+/// Opened again, such a table is read by its other X's, and its result said
+/// to be out of date; groups that were picked stay.
+#[test]
+fn an_older_table_with_an_x_in_words_is_read_again() {
+    let (_, drawn) = super::made_up::answered(PSA, "table-1");
+    let wrong = with_x(ENZA_DOSE, 4, 0, "1o");
+    for (text, picked, result, read, out) in [
+        (
+            &*wrong,
+            false,
+            true,
+            "x and y",
+            Some(super::words::X_A_GROUP),
+        ),
+        (&*wrong, false, false, "x and y", None),
+        (&*wrong, true, true, "groups", None),
+        (PSA, false, true, "groups", None),
+    ] {
+        let (mut g, mut f) = pasted(text, false);
+        // As an older Sandhill left it.
+        f.xy = None;
+        f.groups = Known::found(g.groups.clone());
+        f.groups_picked = picked;
+        f.typed = true;
+        (f.averaged, f.adjusted) = (true, true);
+        f.drawn = drawn.drawn.clone().filter(|_| result);
+        super::kept::open(&mut f, &mut g);
+        assert!(layout(&f).starts_with(read), "{}", layout(&f));
+        assert_eq!(f.outdated.as_deref(), out, "{text}");
+    }
+    // The cell left out with a reason is a value of that group, as the
+    // person said, and their result stands.
+    let mut g = Grid::from_tsv(&pasted(&wrong, false).0.tsv());
+    let mut f = MeasureFacts::new(Vec::new(), true, true);
+    (f.averaged, f.adjusted) = (true, true);
+    f.unnamed = Some((1..=9).collect());
+    f.drawn = drawn.drawn.clone();
+    f.groups = Known::found(g.groups.clone());
+    f.left_out = vec![
+        serde_json::from_value(serde_json::json!({
+            "row": "4", "group": "Enzalutamide (nM)", "reason": "typo",
+            "at": { "line": 4, "column": 1, "text": "1o" }
+        }))
+        .unwrap(),
+    ];
+    super::kept::open(&mut f, &mut g);
+    assert!(layout(&f).starts_with("groups"), "{}", layout(&f));
+    assert_eq!(f.outdated, None);
+    assert!(super::kept::unsettled(&f).is_empty());
+    assert_eq!(super::spec::open_marks(&f, &g), 0);
+    // The doses as the rows' names: the result was of the repeats as groups.
+    let mut g = Grid::from_tsv(&wrong);
+    let mut f = MeasureFacts::new(Vec::new(), true, true);
+    (f.averaged, f.adjusted, f.unnamed) = (true, true, Some(Vec::new()));
+    f.groups = Known::found(g.groups.clone());
+    f.drawn = drawn.drawn.clone();
+    super::kept::open(&mut f, &mut g);
+    assert!(layout(&f).starts_with("x and y"), "{}", layout(&f));
+    assert_eq!(f.outdated.as_deref(), Some(super::words::X_A_GROUP));
 }
 
 const DAYS: &str = "\tDays\tDied\tArm\tAge\nPatient 1\t310\t1\tA\t61\nPatient 2\t95\t1\tA\t58\nPatient 3\t420\t0\tB\t70\nPatient 4\t211\t1\tB\t49\nPatient 5\t388\t0\tB\t66\nPatient 6\t150\t1\tA\t73";

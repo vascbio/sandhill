@@ -341,6 +341,7 @@ impl Workbench {
             two_way_layout: w(Workbench::measure_two_way_layout),
             xy_layout: w(Workbench::measure_xy_layout),
             groups_layout: w(Workbench::measure_groups_layout),
+            several_layout: w(Workbench::measure_several_layout),
             numbers: {
                 let wb = self.clone();
                 Rc::new(move |n| wb.measure_numbers(n))
@@ -840,6 +841,10 @@ impl Workbench {
 
     pub fn measure_groups_layout(&self) {
         self.measure_layout(Layout::Groups);
+    }
+
+    pub fn measure_several_layout(&self) {
+        self.measure_layout(Layout::Several);
     }
 
     pub fn measure_two_way_layout(&self) {

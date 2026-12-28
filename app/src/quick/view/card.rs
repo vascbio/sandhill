@@ -506,16 +506,21 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
                 _ => None,
             };
             let (a, b, c, d) = (wb.clone(), wb.clone(), wb.clone(), wb.clone());
-            // Two things varied where the table was that, or fits it.
-            let two = Layout::TwoWay;
-            let two = grid.as_ref().is_some_and(|g| layouts::fits(m, g, two));
-            let two = two.then(|| {
+            // These two where the table was that, or fits it.
+            let on = layouts::of(m);
+            let fits = |l: Layout| grid.as_ref().is_some_and(|g| layouts::fits(m, g, l));
+            let several = fits(Layout::Several).then(|| {
+                let wb = wb.clone();
+                pill("Several measures", on == Layout::Several, move || {
+                    wb.measure_several_layout()
+                })
+            });
+            let two = fits(Layout::TwoWay).then(|| {
                 let wb = wb.clone();
                 pill("Two things varied", false, move || {
                     wb.measure_two_way_layout()
                 })
             });
-            let groups = m.xy.is_none() && m.survival.is_none() && m.counts.is_none();
             view()
                 .gap(px(look::GAP_4))
                 .child(
@@ -523,17 +528,22 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
                         .flex_row()
                         .flex_wrap()
                         .gap(px(look::GAP_4))
-                        .child(pill("Groups side by side", groups, move || {
-                            a.measure_groups_layout()
-                        }))
+                        .child(pill(
+                            "Groups side by side",
+                            on == Layout::Groups,
+                            move || a.measure_groups_layout(),
+                        ))
+                        .child(several)
                         .child(two)
-                        .child(pill("X and Y", m.xy.is_some(), move || {
+                        .child(pill("X and Y", on == Layout::Xy, move || {
                             b.measure_xy_layout()
                         }))
-                        .child(pill("Time to an event", m.survival.is_some(), move || {
-                            c.measure_survival_layout()
-                        }))
-                        .child(pill("Counts", m.counts.is_some(), move || {
+                        .child(pill(
+                            "Time to an event",
+                            on == Layout::Survival,
+                            move || c.measure_survival_layout(),
+                        ))
+                        .child(pill("Counts", on == Layout::Counts, move || {
                             d.measure_counts_layout()
                         })),
                 )

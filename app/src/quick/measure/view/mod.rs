@@ -76,6 +76,7 @@ pub struct Actions {
     /// and a table of each sample's share made from counts of cells.
     pub survival_layout: Act,
     pub counts_layout: Act,
+    pub several_layout: Act,
     pub event_value: Rc<dyn Fn(String)>,
     pub each_count: Rc<dyn Fn(sandhill_proto::CountIs)>,
     pub make_shares: Act,
@@ -135,6 +136,7 @@ impl Actions {
             xy_repeat: Rc::new(|_| {}),
             survival_layout: nothing.clone(),
             counts_layout: nothing.clone(),
+            several_layout: nothing.clone(),
             event_value: Rc::new(|_| {}),
             each_count: Rc::new(|_| {}),
             make_shares: nothing.clone(),
@@ -399,7 +401,7 @@ pub(super) fn layout_cards(
             Layout::Groups => {
                 facts.groups_picked || facts.numbers.is_none() || told(NumbersAre::Measurements)
             }
-            Layout::TwoWay => true,
+            Layout::TwoWay | Layout::Several => true,
         };
         (!picked).then_some("Found")
     };
@@ -433,6 +435,14 @@ pub(super) fn layout_cards(
             a.groups_layout.clone(),
             as_groups,
             "measure-layout-groups",
+        ),
+        (
+            Layout::Several,
+            "Several measures",
+            "A column for each measure, another naming each row's group.",
+            a.several_layout.clone(),
+            "This table: each measure compared between the groups.",
+            "measure-layout-several",
         ),
         (
             Layout::TwoWay,
@@ -484,6 +494,10 @@ pub(super) fn layout_cards(
         ),
     ] {
         let (is_on, can) = (layout == on, fits(layout) || empty);
+        // Read from a table's shape alone: no other has this card.
+        if layout == Layout::Several && (empty || !can) {
+            continue;
+        }
         let tag_now = tag_of(layout);
         let card = view()
             .flex_1()

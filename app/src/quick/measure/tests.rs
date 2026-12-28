@@ -173,6 +173,7 @@ fn Shown() -> impl IntoElement {
     let call = |s: String| CALLS.lock().unwrap().push(s);
     a.compare = std::rc::Rc::new(move || call("compare".into()));
     a.xy_layout = std::rc::Rc::new(move || call("xy layout".into()));
+    a.several_layout = std::rc::Rc::new(move || call("several layout".into()));
     a.groups_layout = std::rc::Rc::new(move || call("groups layout".into()));
     a.two_way_layout = std::rc::Rc::new(move || call("two way layout".into()));
     a.survival_layout = std::rc::Rc::new(move || call("survival layout".into()));
@@ -1813,6 +1814,18 @@ fn every_card_over_the_numbers_says_what_its_layout_needs() {
         });
         assert_eq!(calls(), ["two way layout"], "{kind}");
     }
+    // Several measures read as groups side by side have their own way back,
+    // which no other table shows.
+    let (grid, mut f) = pasted(m::CYTOKINES);
+    super::layouts::pick(&mut f, &grid, super::layouts::Layout::Groups);
+    spec::follow(&mut f, &grid.clone(), &grid);
+    assert!(f.several.is_none());
+    look_at(Drawn::new(data(f), grid), |app| {
+        app.press("id:measure-layout-several").unwrap();
+    });
+    assert_eq!(calls(), ["several layout"]);
+    let (grid, f) = pasted(m::REMISSION);
+    lacks(&texts(Drawn::new(data(f), grid)), "Several measures");
 }
 
 /// The page counts the empty cells: a column that is wholly blank is none,

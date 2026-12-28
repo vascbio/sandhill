@@ -51,6 +51,10 @@ pub fn read_and_missing(numbers: usize, missing: usize) -> String {
 /// Why a result of a standard curve that was none is out of date.
 pub const NO_SAMPLES: &str = "The result made before read this table as a standard curve, and each row with no number in its first column as a sample. That number is only missing.";
 
+/// Why a result of groups side by side is out of date: one of the doses is
+/// no number, so all of them were a group or the rows' names.
+pub const X_A_GROUP: &str = "The result made before did not read the first column as X, because one of its cells is not a number. The table is now read by the numbers in that column, and that row is not used.";
+
 /// Why a result of times to an event is out of date: a time below 0, or one
 /// missing, had made another column the time.
 pub const OTHER_COLUMNS: &str = "The result made before read the times, the events or the groups from the wrong columns, because of a time that was below 0 or missing.";
