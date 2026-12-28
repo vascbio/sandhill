@@ -2731,6 +2731,13 @@ test chosen from the design, a figure with its marks).
   varied too, as the approved drawing of Options… has it under Kind
   (Juanjose, 2026-12-28): "Join each experiment's dots", or "each
   subject's" where the same one is followed down its column; on at first.
+- Survival's curves may be low (large text, long names, many groups): the
+  axis's name and its numbers stay whole and apart (Juanjose, 2026-12-28).
+  A name longer than the room beside the curves goes on two lines, down past
+  the time axis at most to over "Number at risk", and on three only when two
+  would be much smaller; numbers that would touch are left out (0, 50, 100,
+  then 0, 100), and every tick stays. A figure with room for them looks as
+  before, and a figure page gives each figure the height it needs instead.
 - An axis's end typed in Options… keeps the brackets and their p-values clear
   of one another (Juanjose, 2026-12-28): their steps are measured on the axis
   as it is shown, not on the values alone. A high "To" leaves them the size

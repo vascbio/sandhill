@@ -3662,6 +3662,65 @@ sandhill_survival <- local({
     (sum(high) + max(6.6 * pt, sandhill_compare$widths_of(name, pt) - 2 * min(over, under))) / 72
   }
 
+  # How the curves' axis and its name are written in `both`, the figure drawn
+  # `high` inches high with `size` points of text, so that curves that are low
+  # leave them whole: the name, `whole`, stays on one line beside the middle
+  # of the curves (`up`, 0.5) where that is clear of the other words, else it
+  # stands on up to three (`label`), beside the curves alone or from their top
+  # down past the time axis (1), a little smaller (`size`) before it takes the
+  # third. `numbers`: those that the axis writes; it keeps each of its ticks.
+  # `was`: how they are in `both`, none for a first look. A name never gets
+  # fewer lines or larger again, nor the axis more numbers: that would move the
+  # other words too, and take the room away that it was given for.
+  beside_curves <- function(both, whole, wide, high, size, small, was) {
+    at <- both$layout
+    panels <- range(at$t[grepl("^panel", at$name)])
+    titles <- at$t[at$name == "title" & at$t > panels[1L]]
+    keys <- which(grepl("^guide-box", at$name) & at$t < panels[1L] & vapply(both$grobs, inherits, NA, "gtable"))
+    # In points; the curves, at `free`, take what the others leave of `all`.
+    taken <- function(sizes, to, free = 0L, all = 0) {
+      got <- sandhill_compare$measured(vapply(seq_along(sizes), function(i) if (i == free) 0 else to(sizes[i], "bigpts", valueOnly = TRUE), 1))
+      if (free > 0L) got[free] <- all - sum(got)
+      got
+    }
+    tall <- taken(both$heights, grid::convertHeight, panels[1L], high * 72)
+    across <- taken(both$widths, grid::convertWidth, at$l[grepl("^panel", at$name)][1L], wide * 72)
+    curves <- tall[panels[1L]]
+    # Nothing helps where the other words leave the curves no height at all.
+    if (curves < small / 2) return(was %||% list(label = whole, lines = 1L, up = 0.5, size = size, numbers = c(0, 25, 50, 75, 100)))
+    rows <- seq_along(tall)
+    under <- sum(tall[rows > panels[1L] & rows < min(titles, panels[2L])])
+    over <- sum(tall[rows < panels[1L]])
+    if (length(keys)) {
+      # The colours' names stand in the middle over the curves, or over all.
+      k <- at[keys[1L], ]
+      box <- sum(taken(both$grobs[[keys[1L]]]$widths, grid::convertWidth))
+      left <- sum(across[seq_len(k$l - 1L)]) + (sum(across[k$l:k$r]) - box) / 2
+      if (left < sum(across[seq_len(max(at$r[grepl("^ylab-l", at$name)]))])) over <- sum(tall[rows > k$b & rows < panels[1L]])
+    }
+    apart <- curves / 1.02 / 4
+    numbers <- if (apart >= 0.85 * small) c(0, 25, 50, 75, 100) else if (2 * apart >= 0.85 * small) c(0, 50, 100) else c(0, 100)
+    if (length(was$numbers) %in% seq_along(numbers)) numbers <- was$numbers
+    least <- was$lines %||% 1L
+    way <- list(label = whole, lines = 1L, up = 0.5, size = size, numbers = numbers)
+    if (least == 1L && sandhill_compare$widths_of(whole, size) <= curves + 2 * min(over, under)) return(way)
+    below <- curves + under
+    fits <- function(label, lines, up, part) {
+      if (part > 0.4 && part * size > (was$size %||% size) + 0.01) return(NULL)
+      parts <- strsplit(label, "\n", fixed = TRUE)[[1L]]
+      if (length(parts) %in% lines && max(sandhill_compare$widths_of(parts, part * size)) <= (if (up == 1) below else curves))
+        utils::modifyList(way, list(label = label, lines = length(parts), up = up, size = part * size))
+    }
+    for (most in max(2L, least):3) for (part in seq(1, if (most == 2L) 0.85 else 0.4, -0.05)) for (lines in least:most) for (up in c(0.5, 1))
+      # As even as they get: "Still in" over "remission (%)", never "(%)" alone.
+      for (each in seq(0.5, 1, 0.05) * (if (up == 1) below else curves)) {
+        found <- fits(sandhill_compare$folded(whole, each, part * size), lines, up, part)
+        if (!is.null(found)) return(found)
+      }
+    # A name of many words: as many lines as it takes.
+    fits(sandhill_compare$folded(whole, below, 0.4 * size), 1:99, 1, 0.4) %||% way
+  }
+
   # What the time axis shows beyond its two ends, of its length.
   beyond <- c(0.02, 0.03)
 
@@ -3676,8 +3735,8 @@ sandhill_survival <- local({
   # and the panel; `right`, the margin after it; `high`, a row; `least`, the
   # least that it takes; `at` and `name_at`, how far over the row's middle
   # each of its `lines` and its name are; `time_high`, what the times' other
-  # lines take.
-  rows_under <- function(groups, risk, breaks, limits, row_high, s) {
+  # lines take. `axis_wide`: what the other lines of the curves' axis's name do.
+  rows_under <- function(groups, risk, breaks, limits, row_high, s, axis_wide = 0) {
     base <- s$options$text_size %||% 13
     small <- sandhill_compare$small_text(s)
     number <- s$figure$one_size %||% (0.7 * base)
@@ -3692,8 +3751,8 @@ sandhill_survival <- local({
     # Over the ends of the panel, `panel` points wide.
     before <- function(panel) numbers[1L] / 2 - beyond[1L] / (1 + sum(beyond)) * panel
     after <- function(panel) wide[n] / 2 - (limits[2L] * (1 + beyond[2L]) - breaks[n]) / span * panel
-    axis <- sandhill_compare$along_x(s, 100, 1L, 0, 1L, 5)$left
-    names_wide <- max(sandhill_compare$widths_of(groups, named)) + base / 2
+    axis <- sandhill_compare$along_x(s, 100, 1L, 0, 1L, 5)$left + axis_wide
+    names_wide <- max(sandhill_compare$widths_of(groups, named)) + base / 2 + axis_wide
     place <- function(beside) {
       gap <- 6
       right <- base / 2
@@ -3741,7 +3800,9 @@ sandhill_survival <- local({
 
   # The figure: a stepped line for each group, a tick for each person last
   # seen without the event, and the numbers still followed under the axis.
-  figure_curves <- function(curves, used, groups, risk, s) {
+  # `axis`: beside_curves's, once a figure drawn without it was too low.
+  figure_curves <- function(curves, used, groups, risk, s, axis = NULL, tries = 5L) {
+    asked <- s
     o <- s$options %||% list()
     sv <- s$survival
     k <- length(groups)
@@ -3750,7 +3811,7 @@ sandhill_survival <- local({
     risk$label <- format(risk$n, scientific = FALSE, trim = TRUE)
     # The rows under the axis, which give every number its place.
     row_high <- min(18.7, 2 * (o$text_size %||% 13))
-    rows_of <- function(s) rows_under(groups, risk, breaks, limits, row_high, s)
+    rows_of <- function(s) rows_under(groups, risk, breaks, limits, row_high, s, 1.1 * ((axis$lines %||% 1L) - 1L) * (axis$size %||% 0))
     # The names of the rows under the axis stand before the panel too.
     named <- function(s, rows) {
       if (k < 2L) return(list(labels = groups, lines = -1.4))
@@ -3805,10 +3866,13 @@ sandhill_survival <- local({
     main <- ggplot2::ggplot() +
       ggplot2::geom_step(data = steps, ggplot2::aes(x = time, y = surv, colour = group), linewidth = 0.7) +
       ggplot2::scale_colour_manual(values = colours, breaks = groups, labels = over$labels) +
-      ggplot2::scale_y_continuous(limits = c(0, 100), breaks = seq(0, 100, 25), expand = ggplot2::expansion(mult = c(0, 0.02))) + x_scale
+      ggplot2::scale_y_continuous(limits = c(0, 100), breaks = seq(0, 100, 25),
+                                  labels = function(at) ifelse(at %in% (axis$numbers %||% at), at, ""), expand = ggplot2::expansion(mult = c(0, 0.02))) + x_scale
     if (!is.null(ticks)) main <- main + ggplot2::geom_point(data = ticks, ggplot2::aes(x = time, y = surv, colour = group), shape = 3, size = 1.8,
                                                             stroke = 0.6, show.legend = FALSE)
-    main <- main + ggplot2::labs(x = xl, y = o$axis_name %||% paste0(sv$y_name %||% "Without the event", " (%)"), title = o$title) + theme
+    name <- o$axis_name %||% paste0(sv$y_name %||% "Without the event", " (%)")
+    main <- main + ggplot2::labs(x = xl, y = axis$label %||% name, title = o$title) + theme
+    if (!is.null(axis)) main <- main + ggplot2::theme(axis.title.y = ggplot2::element_text(size = axis$size, hjust = axis$up))
     if (!is.null(over$guide)) main <- main + ggplot2::guides(colour = over$guide) + over$theme
     # The numbers still followed: a block of their own under the axis,
     # its columns lined up with the axis's ticks. A number may be wider than
@@ -3844,6 +3908,12 @@ sandhill_survival <- local({
     g1$widths <- w; g2$widths <- w
     g2$heights[unique(g2$layout$t[grepl("^panel", g2$layout$name)])] <- grid::unit(k * rows$high, "pt")
     both <- rbind(g1, g2, size = "first")
+    # A figure page gives each figure the height that its words need.
+    if (is.null(s$figure$one_size) && tries > 0L) {
+      now <- beside_curves(both, name, s$figure$width %||% 5, s$figure$height %||% 4, size, sandhill_compare$small_text(s), axis)
+      as_drawn <- axis %||% list(label = name, lines = 1L, up = 0.5, size = size, numbers = seq(0, 100, 25))
+      if (!isTRUE(all.equal(now, as_drawn))) return(figure_curves(curves, used, groups, risk, asked, now, tries - 1L))
+    }
     # The line under the figure, for a figure page's legend, and the height
     # that its words need there: each keeps the page's one size.
     attr(both, "sandhill_caption") <- cap

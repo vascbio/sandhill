@@ -551,7 +551,8 @@ if (length(wrong)) stop(paste(wrong, collapse = "
 
 /// Every number at risk under survival's curves is whole: not cut by the
 /// curves' panel, not over another number, a name or a time, and inside the
-/// figure; so are the times, the groups' names and the line under them.
+/// figure; so are the times, the groups' names, the line under them, and the
+/// curves' own axis and its name, however low the curves are.
 /// Measured where R puts them, for one to twelve groups with short and long
 /// names, one to four digits, the text sizes of Options… and the sizes of
 /// Save…, in a picture and in a PDF, and at a figure page's one size. Before
@@ -591,8 +592,6 @@ look <- function(what, f, width, height, devices = "pdf") for (as in devices) {
   w <- words_in(f$drawn, function() if (as == "pdf") grDevices::pdf(NULL, width = width, height = height) else
     grDevices::png("at.png", width = width * 100, height = height * 100, res = 100, type = "cairo"))
   said <- not_whole(w, width, height)
-  # The curves' own axis and its name are not the numbers' doing.
-  said <- said[grepl("number|caption", said)]
   if (sum(w$kind == "number" & grepl("^[0-9]+$", w$word)) != f$numbers) said <- c(said, "a number at risk is missing")
   if (length(said)) wrong <<- c(wrong, sprintf("%s, %s: %s", what, as, paste(utils::head(said, 4L), collapse = "; ")))
 }
