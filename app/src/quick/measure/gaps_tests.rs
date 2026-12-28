@@ -245,6 +245,97 @@ fn a_page_says_which_rows_have_no_x() {
     assert_eq!(said(&g, &f), None);
 }
 
+/// `text` with the X of row `row` (from 1, under the headings) as `x`.
+fn with_x(text: &str, row: usize, col: usize, x: &str) -> String {
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let mut cells: Vec<&str> = lines[row].split('\t').collect();
+    cells[col] = x;
+    lines[row] = cells.join("\t");
+    lines.join("\n")
+}
+
+/// What the page says of the rows whose X is no number.
+fn not_a_number(g: &Grid, f: &MeasureFacts) -> Option<String> {
+    let x = f.xy.as_ref().expect("X and Y");
+    xy::not_x(g, &xy::read(g, x).expect("its layout"))
+}
+
+/// One X that is no number, mistyped or a name, changes no other row
+/// (Juanjose, 2026-12-27, Q1665): the table is read by its other X's, and
+/// that row is not used and said. It had made the table groups side by
+/// side, the doses one of them.
+#[test]
+fn one_x_in_words_keeps_the_layout_and_its_row_is_not_used() {
+    let curve = "x and y Curve, X in the column 1";
+    let numbered = "Dose\tA\tB\n1\t9\t8\n2\t7\t7\n3\t5\t6\n4\t4\t3\n5\t2\t2";
+    let vehicle =
+        "Docetaxel (nM)\tExp 1\tExp 2\n0\t100\t98\n0.1\t99\t97\n1\t80\t84\n10\t41\t38\n100\t9\t12";
+    for (text, rows, typed, read) in [
+        (ENZA_DOSE, 1..=9, "1o", curve),
+        (VIABILITY4, 1..=4, "l0", curve),
+        (MYC_ACTD, 1..=7, "3O", curve),
+        (DOCETAXEL, 2..=9, "0.o1", curve),
+        (numbered, 1..=5, "4b", curve),
+        (vehicle, 1..=1, "Vehicle", curve),
+        (
+            IL6_ELISA,
+            1..=7,
+            "1oo",
+            "x and y Standard, X in the column 1",
+        ),
+    ] {
+        let col = usize::from(text == IL6_ELISA);
+        for row in rows {
+            let one = with_x(text, row, col, typed);
+            for picked in [false, true] {
+                let (g, f) = pasted(&one, picked);
+                assert_eq!(layout(&f), read, "row {row} of {text}");
+                let said = not_a_number(&g, &f).expect("said");
+                assert!(said.contains(&format!("“{typed}” for X")), "{said}");
+                assert_eq!(super::spec::open_marks(&f, &g), 0, "row {row} of {text}");
+                let (all, whole) = pasted(text, picked);
+                let used = xy::values(&g, &f).len();
+                let per_row = xy::values(&all, &whole).len() - used;
+                let cells = text.lines().nth(row).unwrap().split('\t');
+                let ys = cells.skip(col + 1).filter(|c| !c.is_empty()).count();
+                assert_eq!(per_row, ys, "row {row} of {text}");
+            }
+        }
+    }
+    let said = |text: &str, picked: bool| {
+        let (g, f) = pasted(text, picked);
+        not_a_number(&g, &f)
+    };
+    assert_eq!(
+        said(&with_x(numbered, 4, 0, "4b"), false).as_deref(),
+        Some("Row 4 has “4b” for X, which is not a number: its values are not used.")
+    );
+    assert_eq!(
+        said(&with_x(IL6_ELISA, 3, 1, "1oo"), false).as_deref(),
+        Some(
+            "Standard 3 has “1oo” for X, which is not a number: its values are not used. A sample has no X at all."
+        )
+    );
+    // Two are names, or a table that was picked as X and Y.
+    let two = with_x(&with_x(numbered, 4, 0, "4b"), 2, 0, "2a");
+    assert_eq!(
+        layout(&pasted(&two, false).1),
+        r#"groups ["Dose", "A", "B"]"#
+    );
+    assert_eq!(
+        said(&two, true).as_deref(),
+        Some(
+            "Row 2 (“2a”) and Row 4 (“4b”) have an X that is not a number: their values are not used."
+        )
+    );
+    // A value of the first group that could not be measured is none.
+    let groups = "Vehicle\tR1881\n7.4\t20.5\nn/a\t31.2\n9.1\t27.7\n10.2\t25.1";
+    assert_eq!(
+        layout(&pasted(groups, false).1),
+        r#"groups ["Vehicle", "R1881"]"#
+    );
+}
+
 /// What the table can't show, the person says in Change…: a line for a
 /// standard curve, a standard curve for a line. It stays said.
 #[test]
@@ -443,7 +534,9 @@ fn an_older_table_read_by_the_wrong_column_is_read_again() {
 #[derive(Debug, Clone)]
 struct Made {
     text: String,
+    /// The rows with an X, and all under the headings.
     rows: usize,
+    lines: usize,
     picked: bool,
 }
 
@@ -469,6 +562,42 @@ fn any_x() -> impl Strategy<Value = Vec<String>> {
             .collect::<Vec<_>>()
     });
     prop_oneof![steps, even, measures]
+}
+
+/// How a number goes wrong: a letter for a digit, one too many, or a name.
+#[derive(Debug, Clone)]
+enum Slip {
+    Letter(usize, char),
+    More(&'static str),
+    Name(&'static str),
+}
+
+impl Slip {
+    fn of(&self, x: &str) -> String {
+        match self {
+            Slip::Letter(at, letter) => {
+                let at = at % x.len();
+                let letters = x.chars().enumerate();
+                letters
+                    .map(|(i, c)| if i == at { *letter } else { c })
+                    .collect()
+            }
+            Slip::More(more) => format!("{x}{more}"),
+            Slip::Name(name) => name.to_string(),
+        }
+    }
+}
+
+fn slip() -> impl Strategy<Value = Slip> {
+    prop_oneof![
+        (
+            0..8usize,
+            prop::sample::select(vec!['o', 'O', 'l', 'I', 'b'])
+        )
+            .prop_map(|(at, letter)| Slip::Letter(at, letter)),
+        prop::sample::select(vec!["b", "?", " nM", ".."]).prop_map(Slip::More),
+        prop::sample::select(vec!["Vehicle", "DMSO", "n/a", "x"]).prop_map(Slip::Name),
+    ]
 }
 
 fn made() -> impl Strategy<Value = Made> {
@@ -516,6 +645,7 @@ fn made() -> impl Strategy<Value = Made> {
             Made {
                 text: lines.join("\n"),
                 rows: xs.len(),
+                lines: xs.len() + samples,
                 picked,
             }
         })
@@ -623,7 +753,7 @@ proptest! {
             empty_x(&mut g, &mut f, &gone);
         }
         prop_assert_eq!(layout(&f), read.clone());
-        prop_assert_eq!(xy::read(&g, f.xy.as_ref().unwrap()), before);
+        prop_assert_eq!(xy::read(&g, f.xy.as_ref().unwrap()), before.clone());
         prop_assert_eq!(missing(&g, &f), lacked + gone.len());
         // Undone, one after another: as it was.
         while missing(&g, &f) > lacked {
@@ -632,6 +762,112 @@ proptest! {
             spec::follow(&mut f, &was, &g);
             prop_assert_eq!(layout(&f), read.clone());
         }
+    }
+
+    /// Any one X mistyped or a name, in a table read or picked as X and Y,
+    /// pasted so, opened from a file with the X's as its rows' names, or
+    /// typed in the page: the same kind, series and columns, every other
+    /// row's values as they were, and that row not used and said.
+    #[test]
+    fn an_x_in_words_never_changes_the_layout(
+        made in made(),
+        row in 0..16usize,
+        slip in slip(),
+        heading in prop::sample::select(vec!["Glucose (mM)", "Docetaxel (nM)", "Time (h)", "Dose"]),
+        repeats in prop::sample::select(vec!["Exp", "Well", "Rep"]),
+        whole in any::<bool>(),
+        how in 0..3usize,
+    ) {
+        let text = made.text.replace("Glucose (mM)", heading).replace("Exp ", &format!("{repeats} "));
+        let named = text.lines().last().unwrap().starts_with(|c: char| c.is_alphabetic());
+        let first = text.lines().count() - made.lines;
+        // Y in whole numbers too: such a table could be counts.
+        let cut = |(r, line): (usize, &str)| {
+            let cells = line.split('\t').enumerate().map(|(c, t)| match c > usize::from(named) && r >= first && whole {
+                true => t.split('.').next().unwrap(),
+                false => t,
+            });
+            cells.collect::<Vec<_>>().join("\t")
+        };
+        let text = text.lines().enumerate().map(cut).collect::<Vec<_>>().join("\n");
+        let row = first + row % made.rows;
+        let was = text.lines().nth(row).unwrap().split('\t').nth(usize::from(named)).unwrap().to_string();
+        let slipped = slip.of(&was);
+        prop_assume!(slipped.parse::<f64>().is_err());
+        let wrong = with_x(&text, row, usize::from(named), &slipped);
+        // A file's first column is the rows' names.
+        let in_names = how == 1 && !named;
+        let read = |text: &str, picked: bool| {
+            if !in_names {
+                return pasted(text, picked);
+            }
+            let g = Grid::from_tsv(text);
+            let mut f = MeasureFacts::new(Vec::new(), true, true);
+            f.xy = picked.then(xy::picked);
+            spec::follow(&mut f, &Grid::new(3, 5), &g);
+            (g, f)
+        };
+        let mut picked = made.picked;
+        let (mut g, mut f) = read(&text, picked);
+        if f.xy.is_none() {
+            picked = true;
+            (g, f) = read(&text, picked);
+        }
+        let (kind, before) = (layout(&f), xy::read(&g, f.xy.as_ref().unwrap()));
+        // Standards known by their steps alone are multiples of the smallest,
+        // four at least: without that they are groups, which wait for that
+        // cell, or the line picked, whose page names it and the samples.
+        let x_of = |r: usize| text.lines().nth(first + r).unwrap().split('\t').nth(usize::from(named)).unwrap().parse::<f64>().unwrap();
+        let above = (0..made.rows).map(x_of).filter(|x| *x > 0.0).fold(f64::INFINITY, f64::min);
+        let by_steps = kind.contains("Standard") && !text.contains("Standard ");
+        prop_assume!(!(by_steps && how != 2 && (made.rows == 4 || was.parse::<f64>().ok() == Some(above))));
+        let (all, lacked, said_before) = (xy::values(&g, &f), missing(&g, &f), said(&g, &f));
+        if how == 2 {
+            let was = g.clone();
+            g.set(Pos::new(row, 1), &slipped);
+            spec::follow(&mut f, &was, &g);
+        } else {
+            (g, f) = read(&wrong, picked);
+        }
+        prop_assert_eq!(layout(&f), kind);
+        prop_assert_eq!(xy::read(&g, f.xy.as_ref().unwrap()), before.clone());
+        prop_assert_eq!(missing(&g, &f), lacked);
+        prop_assert_eq!(said(&g, &f), said_before);
+        prop_assert_eq!(spec::open_marks(&f, &g), 0);
+        let told = not_a_number(&g, &f).unwrap_or_default();
+        let place = if named { text.lines().nth(row).unwrap().split('\t').next().unwrap().to_string() } else { format!("Row {}", row) };
+        prop_assert!(told.starts_with(&format!("{place} has “{slipped}” for X")), "{told}");
+        // The others' values, in their order: that row's are gone.
+        let x = was.parse::<f64>().ok();
+        let mut left = all.clone();
+        let ys = before.unwrap().series.iter().map(|s| s.cols.len()).sum::<usize>();
+        let from = (row - first) * ys;
+        prop_assert!(left.drain(from..from + ys).all(|v| v.1 == x));
+        prop_assert_eq!(xy::values(&g, &f), left);
+    }
+
+    /// Two groups side by side with a value in the first that could not be
+    /// measured are groups still, in any order.
+    #[test]
+    fn a_marked_value_of_a_group_is_no_x(
+        values in prop::collection::vec((500..1000u32, 500..5000u32), 4..12),
+        at in 0..12usize,
+        mark in prop::sample::select(vec!["n/a", "<5", "ND", "7.o1", "undetermined"]),
+        heads in prop::sample::select(vec!["Vehicle\tR1881", "Before\tDay 7", "siCtrl\tsiKRAS", "Before (ng/mL)\tAfter (ng/mL)"]),
+    ) {
+        let at = at % values.len();
+        let there: Vec<(usize, u32)> = values.iter().map(|v| v.0).enumerate().filter(|(i, _)| *i != at).collect();
+        // By as much from each to the next, it could be X.
+        let step = |a: (usize, u32), b: (usize, u32)| (f64::from(b.1) - f64::from(a.1)) / (b.0 - a.0) as f64;
+        prop_assume!(there.windows(3).any(|w| (step(w[0], w[1]) - step(w[1], w[2])).abs() > 1e-6));
+        let line = |(i, (a, b)): (usize, &(u32, u32))| {
+            let a = if i == at { mark.to_string() } else { format!("{:.2}", f64::from(*a) / 100.0) };
+            format!("{a}\t{:.2}", f64::from(*b) / 100.0)
+        };
+        let text = std::iter::once(heads.to_string()).chain(values.iter().enumerate().map(line)).collect::<Vec<_>>().join("\n");
+        let (g, f) = pasted(&text, false);
+        prop_assert!(layout(&f).starts_with("groups"), "{}", layout(&f));
+        prop_assert_eq!(spec::open_marks(&f, &g), 1);
     }
 
     /// Measures of the same rows in any order but a standard curve's (one

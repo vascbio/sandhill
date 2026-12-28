@@ -383,13 +383,14 @@ pub(super) fn numbers_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View
 
 fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let x = xy(d);
-    let (waiting, values, missing, no_x, xs, kind) = ui.grid.with(|g| {
+    let (waiting, values, missing, no_x, not_x, xs, kind) = ui.grid.with(|g| {
         let shape = model::read(g, &x);
         (
             spec::waiting(&d.facts, g),
             model::values(g, &d.facts).len(),
             shape.as_ref().map_or(0, |s| model::missing(g, s)),
             shape.as_ref().and_then(|s| model::no_x(g, s)),
+            shape.as_ref().and_then(|s| model::not_x(g, s)),
             shape
                 .as_ref()
                 .map(|s| model::x_values(g, s))
@@ -416,6 +417,7 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         }
         _ => {}
     }
+    warnings.extend(not_x.map(|said| check(said, true)));
     if let Some(said) = no_x {
         let samples = match kind {
             XyKind::Line => {

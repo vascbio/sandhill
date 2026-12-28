@@ -1924,6 +1924,25 @@ fn the_other_tables_count_their_empty_cells_too() {
                 "Row 3 has no X: its values are not used.",
             ],
         ),
+        // One mistyped, or a name among the doses: read by the others.
+        (
+            m::ENZA_DOSE,
+            "0.1\t99.3",
+            "o.1\t99.3",
+            &[
+                "24 numbers read, none missing.",
+                "Row 3 has “o.1” for X, which is not a number: its values are not used.",
+            ],
+        ),
+        (
+            m::IL6_ELISA,
+            "Standard 3\t100",
+            "Standard 3\t1oo",
+            &[
+                "32 numbers read, none missing.",
+                "Standard 3 has “1oo” for X, which is not a number: its values are not used. A sample has no X at all.",
+            ],
+        ),
         // A standard curve's samples have no X, and miss nothing.
         (m::IL6_ELISA, "", "", &["34 numbers read, none missing."]),
         (

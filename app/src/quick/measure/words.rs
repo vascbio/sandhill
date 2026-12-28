@@ -140,6 +140,27 @@ pub fn no_x(rows: &[String], standards: bool) -> Option<String> {
     })
 }
 
+/// The rows whose X is no number, each with what stands there (Q1665): they
+/// are not used, a standard curve's samples neither.
+pub fn not_x(rows: &[(String, String)], standards: bool) -> Option<String> {
+    let sample = match standards {
+        true => " A sample has no X at all.",
+        false => "",
+    };
+    let said = match rows {
+        [] => return None,
+        [(row, x)] => {
+            format!("{row} has “{x}” for X, which is not a number: its values are not used.")
+        }
+        _ => {
+            let each: Vec<String> = rows.iter().map(|(r, x)| format!("{r} (“{x}”)")).collect();
+            let who = rows_named(&each, MOST_ROWS);
+            format!("{who} have an X that is not a number: their values are not used.")
+        }
+    };
+    Some(said + sample)
+}
+
 /// The same where every cell was looked at for a date or text.
 pub fn read_as_numbers(numbers: usize, missing: usize) -> String {
     let and = if missing == 0 { "," } else { ";" };

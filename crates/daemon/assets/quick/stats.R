@@ -2234,8 +2234,10 @@ sandhill_xy <- local({
     lines <- sandhill_compare$lines_of(t)
     if (head2) lines <- lines[-1L]
     x <- suppressWarnings(as.numeric(xs_text))
-    bad <- which(nzchar(xs_text) & !is.finite(x))
-    if (length(bad)) stop(sprintf("Row %d: X “%s” is not a number.", bad[1L], xs_text[bad[1L]]))
+    # A number as the app reads one: R takes 0x5 for one too.
+    x[!grepl("^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$", xs_text)] <- NA_real_
+    # Rows whose X is no number are not used, whatever the table is.
+    wrong <- lines[nzchar(xs_text) & !is.finite(x)]
     long <- do.call(rbind, lapply(xy$series, function(se) {
       cols <- as.integer(unlist(se$columns)) + 1L
       reps <- unlist(se$reps) %||% names(t)[cols]
@@ -2249,30 +2251,46 @@ sandhill_xy <- local({
     long <- sandhill_compare$leave_out(long, s, function(long, o) long$row == o$row & paste(long$series, long$rep, sep = " · ") == o$group)
     # The rows with a value and no X, by their names or their places.
     no_x <- unique(long$.line[long$used & !is.finite(long$x) & is.finite(long$value)])
-    no_x <- if (is.null(ncol)) sprintf("Row %s", no_x) else names_col[match(no_x, lines)]
+    not_x <- intersect(no_x, wrong)
+    no_x <- setdiff(no_x, wrong)
+    place <- function(at) if (is.null(ncol)) sprintf("Row %s", at) else names_col[match(at, lines)]
+    no_x <- place(no_x)
+    not_x <- data.frame(row = place(not_x), x = xs_text[match(not_x, lines)], stringsAsFactors = FALSE)
     long <- long[nzchar(long$row) | is.finite(long$x), , drop = FALSE]
     bad <- which(long$used & !is.finite(long$value))
     if (length(bad)) stop(sprintf("%s, %s · %s: “%s” is not a number. Type a number, or leave it out with a reason.",
                                   long$row[bad[1L]], long$series[bad[1L]], long$rep[bad[1L]], long$.text[bad[1L]]))
     rownames(long) <- NULL
+    in_words <- long$.line %in% wrong
     long <- sandhill_compare$read_cells_done(long)
     attr(long, "no_x") <- no_x[nzchar(no_x)]
+    attr(long, "not_x") <- not_x
+    attr(long, "in_words") <- in_words
     long
   }
 
   # Rows by their names, 12 at most, as the app's page names them.
   named_rows <- function(rows) if (length(rows) <= 12L) join_and(rows) else
     sprintf("%s and %d more", paste(rows[1:11], collapse = ", "), length(rows) - 11L)
-  # What a line or a curve can't use for want of an X (words::no_x in the
-  # app), and the values as they are written: those not used.
+  # What a line or a curve can't use for want of an X, and the rows whose X
+  # is no number (words::no_x and words::not_x in the app), and the values
+  # as they are written: those not used.
   no_x_check <- function(rows) {
     if (!length(rows)) return(NULL)
     check("no_x", "warn", paste(named_rows(rows), if (length(rows) == 1L) "has no X: its values are not used." else "have no X: their values are not used."))
   }
-  written <- function(long) {
-    none <- long$used & !is.finite(long$x)
+  not_x_check <- function(rows, standards = FALSE) {
+    if (!nrow(rows)) return(NULL)
+    said <- if (nrow(rows) == 1L) sprintf("%s has “%s” for X, which is not a number: its values are not used.", rows$row, rows$x) else
+      paste(named_rows(sprintf("%s (“%s”)", rows$row, rows$x)), "have an X that is not a number: their values are not used.")
+    check("not_x", "warn", paste0(said, if (standards) " A sample has no X at all."))
+  }
+  # `samples`: a standard curve's, which have no X, are used.
+  written <- function(long, samples = FALSE) {
+    words <- attr(long, "in_words")
+    none <- long$used & (if (samples) words else !is.finite(long$x))
     long$used <- long$used & !none
-    long$reason[none] <- "no X"
+    long$reason[none] <- ifelse(words[none], "X is not a number", "no X")
     long
   }
 
@@ -2456,7 +2474,8 @@ sandhill_xy <- local({
     xy <- s$xy
     long <- read_xy(s)
     no_x <- attr(long, "no_x")
-    used <- long[long$used, , drop = FALSE]
+    not_x <- attr(long, "not_x")
+    used <- long[long$used & !attr(long, "in_words"), , drop = FALSE]
     kind <- xy$kind %||% "curve"
     x_name <- xy$x_name %||% "X"
     x_unit <- xy$x_unit %||% ""
@@ -2490,7 +2509,7 @@ sandhill_xy <- local({
         sig2(l$slope_low), sig2(l$slope_high), per_unit(x_unit), lower_first(x_name),
         if (abs(rho) >= 0.7) "closely" else if (abs(rho) >= 0.4) "loosely" else "hardly",
         said_r, plural(l$n, xy$row_word %||% "row", xy$rows_word %||% "rows"))
-      checks <- rbind(checks, no_x_check(no_x))
+      checks <- rbind(checks, not_x_check(not_x), no_x_check(no_x))
       checks <- rbind(checks, check("rows", "ok", sprintf("%s, one row each: each counts once.", plural(l$n, xy$row_word %||% "row", xy$rows_word %||% "rows"))))
       checks <- rbind(checks, if (is.finite(l$bend_p) && l$bend_p < 0.05) check("bend", "warn", sprintf(
         "The dots bend away from the line (a curve fits better, p = %s): a straight line may not describe them; look at the dots before the slope.",
@@ -2575,6 +2594,7 @@ sandhill_xy <- local({
         if (length(hi_rows)) sprintf(" %s %s above the highest: dilute %s more and run %s again.", paste(hi_rows, collapse = ", "),
                                      if (length(hi_rows) == 1L) "is" else "are", if (length(hi_rows) == 1L) "it" else "them",
                                      if (length(hi_rows) == 1L) "it" else "them") else "")
+      checks <- rbind(checks, not_x_check(not_x, standards = TRUE))
       for (r in hi_rows) checks <- rbind(checks, check("above", "warn", sprintf(
         "%s is above the highest standard (%s against %s at %s%s): its value is not read off. Dilute it more and run it again.",
         r, sprintf("%.3f", unk$mean[unk$row == r]), sprintf("%.3f", y_high), num(highest, 6L), xu)))
@@ -2614,7 +2634,7 @@ sandhill_xy <- local({
         left_words, paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
       if (!is.null(s$output)) {
         dir.create(s$output, recursive = TRUE, showWarnings = FALSE)
-        utils::write.table(long, file.path(s$output, "values.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
+        utils::write.table(written(long, samples = TRUE), file.path(s$output, "values.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
         utils::write.table(out$xy$unknowns, file.path(s$output, "unknowns.tsv"), sep = "\t", row.names = FALSE, quote = FALSE, na = "")
         utils::write.table(out$xy$standards, file.path(s$output, "standards.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
       }
@@ -2626,7 +2646,7 @@ sandhill_xy <- local({
     }
 
     # Curves.
-    checks <- rbind(checks, no_x_check(no_x))
+    checks <- rbind(checks, not_x_check(not_x), no_x_check(no_x))
     model <- xy$model %||% "dose4"
     series <- vapply(xy$series, function(se) se$name, "")
     u <- used[is.finite(used$x) & (!models[[model]]$log_x | used$x > 0), , drop = FALSE]

@@ -532,6 +532,19 @@ stopifnot(rg$xy$line$n == 23L, abs(rg$xy$line$slope - coef(lm(a[-5L] ~ g[-5L]))[
           rg$checks$text[1L] == "Person 5 has no X: its values are not used.", rg$checks$level[1L] == "warn", !any(r$checks$kind == "no_x"))
 v <- read.delim("out/values.tsv")
 stopifnot(identical(v$row[!v$used], "Person 5"), v$reason[!v$used] == "no X")
+# A standard whose X is mistyped is neither a standard nor a sample read off.
+elisa <- function(third) {
+  writeLines(c("Sample\tIL-6\tWell 1\tWell 2", sprintf("Standard %d\t%s\t%s\t%s", 1:7, replace(c(400, 200, 100, 50, 25, 12.5, 6.25), 3L, third),
+    c(2.17, 1.53, 1.05, 0.62, 0.4, 0.23, 0.14), c(2.14, 1.63, 1.05, 0.65, 0.4, 0.24, 0.15)), "Donor 1\t\t0.81\t0.79", "Donor 2\t\t0.31\t0.33"), "el.tsv")
+  sandhill_compare$run(list(table = "el.tsv", values_name = "OD", output = "elisa", xy = list(kind = "standard", x_column = 1L, names_column = 0L,
+    x_name = "IL-6", repeat_is = "wells", series = list(list(name = "OD", columns = 2:3, reps = c("Well 1", "Well 2"))))))
+}
+full <- elisa("100"); rs <- elisa("1oo")
+stopifnot(identical(rs$xy$unknowns$row, c("Donor 1", "Donor 2")), nrow(rs$xy$standards) == 6L, nrow(full$xy$standards) == 7L,
+          rs$checks$text[1L] == "Standard 3 has “1oo” for X, which is not a number: its values are not used. A sample has no X at all.",
+          !any(full$checks$kind == "not_x"))
+v <- read.delim("elisa/values.tsv")
+stopifnot(identical(unique(v$row[!v$used]), "Standard 3"), all(v$reason[!v$used] == "X is not a number"), sum(v$used) == 16L)
 # Doses with one empty: the curves are the other doses'.
 dose <- 10^seq(-1, 2.5, length.out = 8L)
 y <- function(e) round(10 + 90 / (1 + dose / 5) + sin(seq_along(dose) * e), 2)
@@ -544,6 +557,15 @@ fit <- function(rows, file) {
 gap <- fit(replace(rows, 4L, sub("^[^\t]*", "", rows[4L])), "dose-gap.tsv"); less <- fit(rows[-4L], "dose-less.tsv")
 stopifnot(identical(gap$xy$params$estimate, less$xy$params$estimate), gap$checks$text[1L] == "Row 4 has no X: its values are not used.",
           !any(less$checks$kind == "no_x"))
+# One mistyped, or a name (Q1665): the others' curves too, and the row said.
+for (typed in c("1o", "Vehicle", "0x5")) {
+  odd <- fit(replace(rows, 4L, sub("^[^\t]*", typed, rows[4L])), "dose-odd.tsv")
+  stopifnot(identical(odd$xy$params$estimate, less$xy$params$estimate),
+            odd$checks$text[1L] == sprintf("Row 4 has “%s” for X, which is not a number: its values are not used.", typed),
+            !any(odd$checks$kind == "no_x"), odd$sentence == less$sentence, odd$methods == less$methods)
+}
+two <- fit(replace(rows, c(2L, 4L), sub("^[^\t]*", "1o", rows[c(2L, 4L)])), "dose-two.tsv")
+stopifnot(two$checks$text[1L] == "Row 2 (“1o”) and Row 4 (“1o”) have an X that is not a number: their values are not used.")
 # What is left over growing along the line is said (a spread that fans out).
 set.seed(7); fx <- seq(1, 40, length.out = 30); fy <- 2 * fx + rnorm(30, sd = fx * 0.4)
 writeLines(c("Sample\tX\tY", sprintf("S%d\t%s\t%s", seq_along(fx), signif(fx, 4), signif(fy, 4))), "fan.tsv")

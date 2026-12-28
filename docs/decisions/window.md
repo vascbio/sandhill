@@ -2618,6 +2618,13 @@ test chosen from the design, a figure with its marks).
 - The line under a curve's figure names what its dashed line marks: the
   IC50, the half-life or the half-maximal X. A straight line has none
   (Juanjose, 2026-12-27, "Do it").
+- One X that is no number, mistyped (`1o`) or a name (`Vehicle`), changes
+  nothing for the other rows (Juanjose, 2026-12-27, Q1665): the table is
+  read by its other X's, that row is not used, and the page and the result
+  name it. Two or more make the column names, unless X and Y was picked.
+  A first column whose one cell in words could as well be a value of a
+  group (no steps, unit or repeats beside it that say X) is a group still,
+  and waits for that cell.
 - No name in a figure lies over another or runs out of it (Juanjose,
   2026-12-27, "Do it"). The groups' names under it stand side by side
   where they fit, else on lines, else at an angle; the colours' names over

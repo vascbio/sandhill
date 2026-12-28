@@ -492,8 +492,8 @@ pub fn open_marks(facts: &MeasureFacts, grid: &Grid) -> usize {
     if facts.counts.is_some() {
         return 0;
     }
-    if facts.xy.is_some() {
-        return super::xy::open_marks(grid);
+    if let Some(x) = &facts.xy {
+        return super::xy::read(grid, x).map_or(0, |shape| super::xy::open_marks(grid, &shape));
     }
     if let Some(s) = &facts.several {
         return super::several::open_marks(grid, s);
