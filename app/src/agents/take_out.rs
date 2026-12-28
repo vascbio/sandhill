@@ -724,7 +724,7 @@ pub(crate) fn undo(path: &str, now: &str, changes: &[Change]) -> Result<Back, Wh
         }
         text = match cell_of(&change.diff) {
             Some(cell) => {
-                let nb = crate::notebook::parse(path, &text).map_err(|_| Why::Unable)?;
+                let nb = crate::notebook::parse_for_agent(path, &text).map_err(|_| Why::Unable)?;
                 let ix = nb
                     .cells
                     .iter()
@@ -827,7 +827,7 @@ pub(crate) fn redo(path: &str, now: Option<&str>, changes: &[Change]) -> Result<
         }
         text = Some(match cell_of(&change.diff) {
             Some(cell) => {
-                let nb = crate::notebook::parse(path, before).map_err(|_| Why::Unable)?;
+                let nb = crate::notebook::parse_for_agent(path, before).map_err(|_| Why::Unable)?;
                 let ix = nb
                     .cells
                     .iter()

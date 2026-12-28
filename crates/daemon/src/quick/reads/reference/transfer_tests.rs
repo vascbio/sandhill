@@ -407,6 +407,9 @@ fn the_full_pipeline_receives_only_its_genome_and_gtf_while_it_isnt_running() {
         "{refused:#}"
     );
     let running = crate::quick::reads::pipeline::try_lock(&project).unwrap();
+    // A program that starts now holds a copy of the open lock file until it
+    // runs, and may still have it once the lock is let go.
+    let _inherited = running.0.try_clone().unwrap();
     let busy = send(GTF).unwrap_err();
     assert_eq!(
         busy.to_string(),

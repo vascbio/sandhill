@@ -469,20 +469,9 @@ fn more_menu(wb: &Workbench, parts: &Parts, tools: bool) {
                 .checked(suggesting)
                 .on_select(move || crate::settings::save_flag("ghostCells", !suggesting)),
         );
-        // A Quarto document shown as cells goes back to its page.
-        if wb.notebook.with_untracked(|n| {
-            n.as_ref()
-                .is_some_and(|n| n.format == notebook::Format::Quarto)
-        }) {
-            let page = wb.clone();
-            own.push(
-                MenuItem::new("Show as Page")
-                    .on_select(move || crate::quarto_page::show_as_page(&page)),
-            );
-        }
     }
     if parts.kind == Kind::Page {
-        let (clear, insert, cells) = (wb.clone(), wb.clone(), wb.clone());
+        let (clear, insert) = (wb.clone(), wb.clone());
         own.push(
             MenuItem::new("Clear All Results")
                 .on_select(move || crate::quarto_page::clear_all(&clear)),
@@ -491,11 +480,6 @@ fn more_menu(wb: &Workbench, parts: &Parts, tools: bool) {
             MenuItem::new("Insert Chunk")
                 .shortcut(crate::quarto_page::INSERT_CHUNK)
                 .on_select(move || crate::quarto_page::code::insert_chunk(&insert)),
-        );
-        // Today's cell view, until phase 4 of the plan.
-        own.push(
-            MenuItem::new("Show as Cells")
-                .on_select(move || crate::quarto_page::show_as_cells(&cells)),
         );
     }
     if parts.job {

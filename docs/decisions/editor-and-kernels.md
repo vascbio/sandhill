@@ -60,8 +60,9 @@ by sentence); where an older plan differs, this wins.
   header, text and chunks, with line numbers); each chunk sits on the
   chunk colour, and under its closing fence come its run line and its
   results, which follow it as you type. `.ipynb` keeps its cells. All
-  five phases are built (2026-12-25); the old Quarto cells stay under ⋯
-  "Show as Cells" until Juanjose has used the page and says they can go. His answers
+  five phases were built by 2026-12-25. Juanjose removed the old Quarto
+  cell view on 2026-12-27 (Q1663). The page opens saved results from
+  either view. His answers
   (2026-12-04):
   - ⌘↵ on a line inside a chunk (Q600 A): its result shows under the
     chunk, in place of the chunk's last result, as in RStudio, and the
@@ -149,8 +150,7 @@ by sentence); where an older plan differs, this wins.
   change one more step of undo. Closing a tab forgets all of it, and so
   does quitting.
 - A document also stays as it is, in the same way, when it is coloured as
-  another kind of file, when a Quarto document is shown as cells and as a
-  page again, when its file or folder is renamed, and when an agent adds,
+  another kind of file, when its file or folder is renamed, and when an agent adds,
   changes or deletes a cell of a notebook: the other cells keep their
   caret, folds and undo (Juanjose, 2026-12-23).
 - While a document is out of sight (its history, the Guide, a Git diff, a

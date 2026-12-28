@@ -48,7 +48,7 @@ mod atac_tests;
 mod golden_tests;
 
 use std::collections::BTreeMap;
-use std::fs::{self, File};
+use std::fs;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -59,7 +59,7 @@ use sandhill_proto::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::samples;
+use super::{FileLock, samples};
 use crate::quick::guided;
 
 const CONTROL: &str = ".sandhill/pipeline";
@@ -272,7 +272,7 @@ fn save_work(project: &Path, work: &Work) -> Result<()> {
 
 /// The analysis's own lock for the pipeline, held by the worker for the
 /// whole run and briefly by every change to its files.
-pub(crate) fn try_lock(project: &Path) -> Result<File> {
+pub(crate) fn try_lock(project: &Path) -> Result<FileLock> {
     ensure!(
         project.join(".sandhill").symlink_metadata()?.is_dir(),
         "The analysis record folder has moved."
@@ -286,7 +286,7 @@ pub(crate) fn try_lock(project: &Path) -> Result<File> {
         .open(project.join(LOCK))?;
     file.try_lock()
         .context("This analysis is already running the full pipeline.")?;
-    Ok(file)
+    Ok(FileLock(file))
 }
 
 /// The settled reserve for a disk of this size.

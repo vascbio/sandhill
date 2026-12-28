@@ -427,7 +427,6 @@ fn cell_list(wb: &Workbench) -> impl IntoElement {
         list = list.child(crate::agents::cell_ai::deleted_lines(wb, i));
         list = list.child(match cell.kind {
             CellKind::Code => {
-                // A Quarto chunk's own language ({python} in an R document).
                 let lang = nb.cell_language(i).unwrap_or(&language).to_string();
                 view()
                     .gap(px(4.0))

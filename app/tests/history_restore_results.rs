@@ -7,7 +7,7 @@
 //!   one not run since has the one it had;
 //! - one still at work at the restore shows its whole result after ⌘Z;
 //! - cells the version has at other places keep theirs;
-//! - in a Quarto document shown as cells, where a cell's name is its
+//! - on a Quarto page, where an unlabelled chunk is named by its
 //!   place, no result shows under other code.
 //!
 //! The results are made up and name human genes. Skips (with a message)
@@ -206,8 +206,8 @@ fn at_other_places(open: &mut Open) {
     assert_eq!(open.results(), ["TP53 once", "EGFR once"]);
 }
 
-/// A cell of a Quarto document is named by its place.
-fn quarto_as_cells(open: &mut Open) {
+/// An unlabelled Quarto chunk is named by its place.
+fn quarto_page(open: &mut Open) {
     const FILE: &str = "report.qmd";
     let page = |genes: &[&str]| {
         let chunk = |gene: &&str| format!("```{{python}}\n{}\n```\n\n", code(gene, "once"));
@@ -219,33 +219,41 @@ fn quarto_as_cells(open: &mut Open) {
     let mut at = SystemTime::now();
     let now = page(&["MYC", "TP53", "EGFR"]);
     write_later(&open.project.join(FILE), &now, &mut at);
-    open.s.wait_for("text:print('ran', 'MYC', 'once')");
-    open.s.app.press("id:jump-more").unwrap();
-    open.s.app.choose_menu_item("Show as Cells").unwrap();
-    let texts = |open: &Open| open.s.app.screen().count("text:/^print/").unwrap();
-    open.s.wait_for("id:cells");
-    let index = |open: &mut Open, gene: &str| {
-        let line = format!("text:{}", code(gene, "once"));
-        open.s.wait_for(&line);
-        (0..8)
-            .find(|index| open.s.shows(&format!("id:cell-{index} >> {line}")))
-            .unwrap()
-    };
-    let myc = index(open, "MYC");
-    open.run(myc);
+    let myc = "text:print('ran', 'MYC', 'once')";
+    let tp53 = "text:print('ran', 'TP53', 'once')";
+    open.s.wait_for(myc);
+    open.s.wait_for("text:/^#3$/");
+    open.s.app.press(myc).unwrap();
+    open.s.keys("shift+enter", 1);
     open.ran("MYC once");
-    assert_eq!(texts(open), 3);
+    assert_eq!(open.s.app.screen().count("text:/^print/").unwrap(), 3);
 
     // The first chunk is TP53's there: its result is not MYC's.
     open.restore(FILE);
     open.s.app.wait_for_gone("text:ran MYC once", RUN).unwrap();
-    let tp53 = index(open, "TP53");
-    open.run(tp53);
+    open.s.app.wait_for_gone(myc, RUN).unwrap();
+    open.s.app.press(tp53).unwrap();
+    open.s.keys("shift+enter", 1);
     open.ran("TP53 once");
-    open.undo("mod+z", myc, &code("MYC", "once"));
-    assert_eq!(open.results(), ["MYC once"]);
-    open.undo("shift+mod+z", tp53, &code("TP53", "once"));
-    assert_eq!(open.results(), ["TP53 once"]);
+    for (keys, back) in [("mod+z", true), ("shift+mod+z", false)] {
+        open.s.app.type_text("id:quarto-page", "").unwrap();
+        open.s.keys(keys, 1);
+        if back {
+            open.s.wait_for(myc);
+        } else {
+            open.s.app.wait_for_gone(myc, RUN).unwrap();
+            // The result blocks follow the text after the page rereads it.
+            open.s.app.wait_for_gone("text:ran MYC once", RUN).unwrap();
+        }
+        open.s.wait_for(tp53);
+        open.ran("TP53 once");
+        if back {
+            open.ran("MYC once");
+            assert_eq!(open.results(), ["MYC once", "TP53 once"]);
+        } else {
+            assert_eq!(open.results(), ["TP53 once"]);
+        }
+    }
 }
 
 #[test]
@@ -267,7 +275,7 @@ fn results_of_cells_run_since_a_restore_stay() {
     let mut open = Open { s, project };
     a_notebook(&mut open);
     at_other_places(&mut open);
-    quarto_as_cells(&mut open);
+    quarto_page(&mut open);
     drop(open);
     let _ = serve.kill();
     let _ = serve.wait();

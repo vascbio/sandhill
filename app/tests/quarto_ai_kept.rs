@@ -125,20 +125,19 @@ fn what_an_agent_changed_stays_until_kept_or_undone() {
     page.gone("id:agent-deleted");
     page.saves("report.qmd", &changed);
 
-    // Shown as cells and as a page again: Undo is still there.
+    // Back from another tab: Undo is still there.
     let highest = "print(\"highest:\", max(counts))";
     let with = json!({"file": "report.qmd", "cell": "chunk-2", "old_code": highest,
                       "code": TOP, "run": false});
     let answer = page.call("edit_cell", &with);
     assert!(!answer.error, "{}", answer.text);
     page.s.wait_for("id:agent-change");
-    page.choose("Show as Cells");
-    page.gone(quarto_agent::PAGE);
+    page.s.say("open other.txt");
+    page.s.wait_for("id:document >> text:nothing here");
+    page.s.say("open report.qmd");
     page.s.wait_for("id:agent-change");
-    page.choose("Show as Page");
-    page.s.wait_for(quarto_agent::PAGE);
     page.press("id:agent-undo");
-    page.becomes("Undo after the cell view", &changed);
+    page.becomes("Undo after returning to the page", &changed);
     page.saves("report.qmd", &changed);
 
     // Changed on disk under the page: nothing goes over it, while the page
