@@ -1440,7 +1440,7 @@
       "id": "chip-control-input", "kind": "chip-cut", "setting": "control",
       "when": [{"method": ["cut-run", "cut-tag"], "control": ["input-dna"]}],
       "suggest": "An Input DNA for each group: MACS2 finds each sample’s peaks against it, as for ChIP-seq; never IgG and Input DNA in one study",
-      "why": "Sandhill’s own rule (Q1229, Q1234): nf-core/cutandrun finds a whole study’s peaks one way, against IgG with SEACR or against Input DNA with MACS2.",
+      "why": "Sandhill’s own rule: nf-core/cutandrun finds a whole study’s peaks one way, against IgG with SEACR or against Input DNA with MACS2.",
       "short": "an Input DNA for each group", "rail": "Input DNA", "sources": [], "rule_of_thumb": false, "own": true, "checked": "2026-12-11"
     },
     {"id": "chip-control-none", "kind": "chip-cut", "setting": "control", "when": [{}], "show": false, "checked": "2026-12-11"},

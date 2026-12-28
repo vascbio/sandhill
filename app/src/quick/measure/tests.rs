@@ -263,13 +263,20 @@ fn look_at_by<T>(
 }
 
 fn texts(s: Drawn) -> Vec<String> {
-    look_at(s, |app| {
+    let texts: Vec<String> = look_at(s, |app| {
         app.screen()
             .texts()
             .into_iter()
             .map(str::to_string)
             .collect()
-    })
+    });
+    // The numbers of the questions behind the design stay in the code.
+    let asked = |w: &str| w.len() >= 4 && w.starts_with('Q') && w[1..].parse::<u32>().is_ok();
+    for t in &texts {
+        let mut words = t.split(|c: char| !c.is_ascii_alphanumeric());
+        assert!(!words.any(asked), "a question's number in {t:?}");
+    }
+    texts
 }
 
 fn has(texts: &[String], want: &str) {
@@ -488,7 +495,7 @@ fn an_experiment_lacking_a_group_is_said_and_the_rest_tested() {
     for want in [
         "14 numbers: Exp 4 has none for R1881 + Enza.",
         "Exp 4 lacks R1881 + Enza",
-        "With the Statistics kit in R, a mixed model keeps every value, so Exp 4’s other values still count (Q1152). Without it, the test uses the 4 experiments that have every group; Exp 4 still shows in the figure, and the methods say why it was left out.",
+        "With the Statistics kit in R, a mixed model keeps every value, so Exp 4’s other values still count. Without it, the test uses the 4 experiments that have every group; Exp 4 still shows in the figure, and the methods say why it was left out.",
         "1 warning",
         "Exp 4 has no value for R1881 + Enza. With the Statistics kit in R the mixed model keeps its other values; without it, 4 experiments are tested, not 5. Type the value if it exists.",
         "Every other experiment has every group.",

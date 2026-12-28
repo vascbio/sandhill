@@ -98,6 +98,12 @@ fn every_rule_names_a_setting_and_sources_that_exist_and_every_source_is_used() 
         if rule.show {
             assert!(!rule.suggest.is_empty(), "{}", rule.id);
         }
+        // The numbers of Sandhill's own questions (Q1229) stay out of it.
+        let question = |w: &str| w.len() > 4 && w.starts_with('Q') && w[1..].parse::<u32>().is_ok();
+        for said in [&rule.suggest, &rule.why] {
+            let mut words = said.split(|c: char| !c.is_ascii_alphanumeric());
+            assert!(!words.any(question), "{}: {said}", rule.id);
+        }
         // Read quality compares the median with each reads rule's bound,
         // and Your reads the reads with each layout rule's.
         assert_eq!(

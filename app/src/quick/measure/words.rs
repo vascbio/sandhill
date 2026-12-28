@@ -858,7 +858,7 @@ pub fn gap_box(row: &str, lacks: &[String], tested: usize) -> (String, String) {
     (
         format!("{row} lacks {}", list(lacks)),
         format!(
-            "With the Statistics kit in R, a mixed model keeps every value, so {row}’s other values still count (Q1152). Without it, the test uses the {tested} experiments that have every group; {row} still shows in the figure, and the methods say why it was left out."
+            "With the Statistics kit in R, a mixed model keeps every value, so {row}’s other values still count. Without it, the test uses the {tested} experiments that have every group; {row} still shows in the figure, and the methods say why it was left out."
         ),
     )
 }

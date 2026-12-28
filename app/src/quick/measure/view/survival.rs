@@ -1050,7 +1050,7 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
         ))
         .child(note(
             "Nothing to install",
-            "The survival package comes in the Statistics kit (Q1084).",
+            "The survival package comes in the Statistics kit.",
         ))
         .child(note(
             "The words",
