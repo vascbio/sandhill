@@ -293,7 +293,8 @@ pub(crate) fn close(a: &Actions, ui: MeasureUi, keep: bool) {
 }
 
 /// Whose dots the figure joins by a line, if any: those of an experiment
-/// that holds every group, or of a subject followed down its column.
+/// that holds every group (the means of its wells, where each row is one),
+/// or of a subject followed down its column.
 fn joined(facts: &sandhill_proto::MeasureFacts) -> Option<&'static str> {
     if facts.two_way.is_some() {
         return match two_way::repeat_is(facts)? {
@@ -303,7 +304,7 @@ fn joined(facts: &sandhill_proto::MeasureFacts) -> Option<&'static str> {
         };
     }
     let one = facts.one_row_is.as_ref().and_then(Known::usable)?;
-    (*one == OneRowIs::Experiment).then_some("experiment")
+    matches!(one, OneRowIs::Experiment | OneRowIs::Well).then_some("experiment")
 }
 
 /// The options' left column, drawn again as the options change.

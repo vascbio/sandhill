@@ -1692,28 +1692,46 @@ fn a_colours_square_and_its_name_stay_on_one_line() {
 #[test]
 fn the_lines_between_dots_have_a_switch_where_they_are_drawn() {
     use sandhill_proto::RepeatIs;
-    for (each, label) in [
-        (RepeatIs::Experiment, Some("Join each experiment’s dots")),
-        (RepeatIs::Subject, Some("Join each subject’s dots")),
-        (RepeatIs::Sample, None),
-    ] {
+    let experiment = Some("Join each experiment’s dots");
+    let two = |each| {
         let mut s = viable();
-        let two_way = s.d.facts.two_way.as_mut().unwrap();
-        two_way.repeat_is = Some(Known::told(each));
+        s.d.facts.two_way.as_mut().unwrap().repeat_is = Some(Known::told(each));
+        s
+    };
+    let one = |each| {
+        let (grid, mut f) = pasted(super::made_up::LUCIFERASE);
+        f.one_row_is = Some(Known::told(each));
+        resulting(f, grid, &super::made_up::wells_reply())
+    };
+    for (what, s, label) in [
+        (
+            "two things, experiments",
+            two(RepeatIs::Experiment),
+            experiment,
+        ),
+        (
+            "two things, subjects",
+            two(RepeatIs::Subject),
+            Some("Join each subject’s dots"),
+        ),
+        ("two things, samples", two(RepeatIs::Sample), None),
+        ("wells of experiments", one(OneRowIs::Well), experiment),
+        ("samples", one(OneRowIs::Sample), None),
+    ] {
         *KEPT.lock().unwrap() = None;
         look_at(s, |app| {
             app.press("id:measure-options").unwrap();
             app.wait_for_within("text:Names", Duration::from_secs(5))
                 .unwrap();
             let offered = |of: &str| app.screen().texts().iter().any(|t| t.contains(of));
-            assert_eq!(offered("Join each"), label.is_some(), "{each:?}");
+            assert_eq!(offered("Join each"), label.is_some(), "{what}");
             if let Some(label) = label {
                 app.press(&format!("text:{label}")).unwrap();
             }
             app.press("id:measure-options-keep").unwrap();
         });
         let kept = KEPT.lock().unwrap().clone().expect("Keep kept the options");
-        assert_eq!(kept.join, label.is_none(), "{each:?}");
+        assert_eq!(kept.join, label.is_none(), "{what}");
     }
 }
 

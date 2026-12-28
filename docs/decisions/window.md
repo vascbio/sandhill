@@ -2731,6 +2731,8 @@ test chosen from the design, a figure with its marks).
   varied too, as the approved drawing of Options… has it under Kind
   (Juanjose, 2026-12-28): "Join each experiment's dots", or "each
   subject's" where the same one is followed down its column; on at first.
+  A table of several wells an experiment has it as well, for the lines
+  between its experiments' means.
 - Two things varied marks its other two comparisons as well (Juanjose,
   2026-12-28); one bracket for each comparison (Q1069) stays the rule inside
   each row.

@@ -1047,6 +1047,13 @@ for (axis in list(NULL, "even", "doubling", "tenfold")) for (pick in picks) for 
             compare_as = if (is.null(axis) || n %% 2L) "ratios" else "differences", values_name = "PSA",
             options = c(pick, list(kind = kind, axis = axis, join = n %% 5L > 1L)), figure = list(format = "object")), g)
 }
+# Two wells an experiment: the lines join their means, and may be left out.
+writeLines(c("\tVehicle\tR1881\tEnza", unlist(lapply(c(0.9, 1.1), function(k) sprintf("Exp %d\t%s\t%s\t%s", 1:5, k * g[[1]], k * g[[2]], k * g[[3]])))), "wells.tsv")
+for (join in c(TRUE, FALSE)) {
+  look(list(table = "wells.tsv", row_names = TRUE, groups = as.list(names(g)), one_row_is = "well", compare = "control", control = "Vehicle", compare_as = "ratios", values_name = "PSA",
+            options = list(join = join), figure = list(format = "object")), g)
+  stopifnot(join == any(vapply(kept$plot$layers, function(l) inherits(l$geom, "GeomLine"), NA)))
+}
 # As measured, the axis is even; a rank test's line is the median unless picked.
 for (test in c("anova", "kruskal")) {
   r <- look(list(table = "groups.tsv", groups = as.list(names(g)), one_row_is = "sample", compare = "control", control = "Vehicle", test = test,
