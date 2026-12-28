@@ -3655,7 +3655,9 @@ sandhill_survival <- local({
       ggplot2::theme(axis.line = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank(), axis.text.x = ggplot2::element_blank(),
                      axis.text.y = ggplot2::element_text(size = ggplot2::rel(0.8), colour = "black", margin = ggplot2::margin(r = 6)),
                      plot.title = ggplot2::element_text(size = ggplot2::rel(0.75), hjust = 0), plot.title.position = "plot",
-                     legend.position = "none")
+                     # Over the figure's whole width, to which it is wrapped:
+                     # the groups' names leave the panel less.
+                     plot.caption.position = "plot", legend.position = "none")
     if (!is.null(s$figure$one_size)) {
       main <- sandhill_one_size(main, s$figure$one_size)
       under <- sandhill_one_size(under, s$figure$one_size)

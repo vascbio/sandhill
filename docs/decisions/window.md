@@ -2701,3 +2701,6 @@ test chosen from the design, a figure with its marks).
   people last seen without it, nor of ticks under the figure. A group
   named by a number alone is said with its column's name, else as "group
   1", after "on" too.
+- The line under survival's figure stands over the figure's whole width,
+  not under the curves alone, so that the groups' names beside the numbers
+  at risk never push it out at the right (Juanjose, 2026-12-27).

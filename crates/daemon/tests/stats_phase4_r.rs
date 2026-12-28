@@ -549,6 +549,51 @@ if (length(wrong)) stop(paste(wrong, collapse = "
     );
 }
 
+/// The line under survival's figure is whole however wide the groups' names
+/// beside the numbers at risk are, at the usual text size and at a large
+/// one, in a picture and in a PDF: its lines lie inside the figure.
+#[test]
+fn the_line_under_survivals_figure_stays_inside_it() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    r_code(
+        &rscript,
+        dir.path(),
+        r#"
+wrong <- character()
+arms <- list(c("6-MP", "Placebo"), c("Standard chemotherapy", "Chemotherapy + bevacizumab", "Pembrolizumab"),
+             c("Vehicle", "Docetaxel 75 mg/m2", "Enzalutamide", "Abiraterone + prednisone", "Olaparib"))
+# Where the caption's words begin and end across the figure, in inches.
+reach <- function(g, device) {
+  device(); on.exit(grDevices::dev.off())
+  said <- which(g$layout$name == "caption" & vapply(g$grobs, inherits, NA, "titleGrob"))
+  at <- g$layout[said, ]
+  grid::pushViewport(grid::viewport(layout = grid::grid.layout(nrow(g), ncol(g), widths = g$widths, heights = g$heights)))
+  grid::pushViewport(grid::viewport(layout.pos.row = at$t:at$b, layout.pos.col = at$l:at$r))
+  vapply(c(180, 0), function(side) grid::convertX(grid::deviceLoc(grid::grobX(g$grobs[[said]]$children[[1L]], side),
+    grid::unit(0, "npc"))$x, "in", valueOnly = TRUE), 1)
+}
+for (groups in arms) for (size in c(13, 20)) for (width in c(5, 7.2)) {
+  k <- length(groups)
+  used <- data.frame(time = rep(c(2, 5, 9, 14, 20, 31), k), event = rep(c(TRUE, TRUE, FALSE, TRUE, FALSE, TRUE), k), group = rep(groups, each = 6L))
+  curves <- lapply(split(used, factor(used$group, groups)), function(u) sandhill_survival$curve_of(u$time, u$event))
+  risk <- expand.grid(at = c(0, 10, 20, 30), group = groups, n = 6L, stringsAsFactors = FALSE)
+  s <- list(options = list(text_size = size), figure = list(width = width, height = 4.4),
+            survival = list(groups = groups, without_word = "were still in remission", y_name = "Still in remission"))
+  g <- sandhill_survival$figure_curves(curves, used, groups, risk, s)
+  for (as in c("png", "pdf")) {
+    at <- reach(g, function() if (as == "pdf") grDevices::pdf(NULL, width = width, height = 4.4) else
+      grDevices::png("at.png", width = width * 100, height = 440, res = 100, type = "cairo"))
+    if (at[1L] < 0.05 || at[2L] > width - 0.05 || at[2L] - at[1L] < 1)
+      wrong <- c(wrong, sprintf("%d groups, %g points, %g in, %s: from %.2f to %.2f", k, size, width, as, at[1L], at[2L]))
+  }
+}
+if (length(wrong)) stop(paste(wrong, collapse = "
+"))
+"#,
+    );
+}
+
 /// The drawing's two-by-two table (KRAS by response to cetuximab) and a
 /// table with an empty box: the request and its script give the same
 /// counts and measures; an odds ratio of 0 or one without an end comes
