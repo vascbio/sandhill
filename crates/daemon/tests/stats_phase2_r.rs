@@ -395,7 +395,7 @@ times <- function(time, event, ...) sandhill_compare$run(list(table = tab(c("Mon
 r <- times(c(3, 5, 8, 9, 10, 12, 14, 15), c(1, 1, 1, 0, 0, 0, 0, 0))
 own <- tryCatch(survival::coxph(survival::Surv(c(3, 5, 8, 9, 10, 12, 14, 15), c(1, 1, 1, 0, 0, 0, 0, 0)) ~ rep(c("A", "B"), each = 4)), warning = conditionMessage)
 said <- r$checks$text[r$checks$kind == "hazard"]
-if (!isTRUE(r$can_test) || length(said) != 1L || !grepl("A and B have no hazard ratio: no one in b died, and Cox's model needs events in both. The log-rank test does not need it; Mantel–Haenszel's ratio, in Change…, can be worked out here.", said, fixed = TRUE) ||
+if (!isTRUE(r$can_test) || length(said) != 1L || !grepl("A and B have no hazard ratio: no one in B died, and Cox's model needs events in both. The log-rank test does not need it; Mantel–Haenszel's ratio, in Change…, can be worked out here.", said, fixed = TRUE) ||
     !identical(trimws(r$r_words), trimws(own)) || any(grepl("one hazard ratio describes them", r$checks$text))) wrong <- c(wrong, paste("no event in B:", said, "|", r$r_words, "|", own))
 # Nothing on the page or in Methods claims a ratio that is not there, with
 # the group without an event first as well.
@@ -404,8 +404,8 @@ no_claim <- function(what, r, why) {
       !grepl(paste0("by the log-rank test. No hazard ratio is given: ", why, "."), r$methods, fixed = TRUE) || grepl("coxph|NA", r$methods))
     wrong <<- c(wrong, paste0(what, ": ", paste(r$checks$text, collapse = " / "), " | ", r$methods))
 }
-no_claim("no event in B", r, "no one in b died, and Cox's model needs events in both")
-no_claim("no event in A", times(c(10, 12, 14, 15, 3, 5, 8, 9), c(0, 0, 0, 0, 1, 1, 1, 0)), "no one in a died, and Cox's model needs events in both")
+no_claim("no event in B", r, "no one in B died, and Cox's model needs events in both")
+no_claim("no event in A", times(c(10, 12, 14, 15, 3, 5, 8, 9), c(0, 0, 0, 0, 1, 1, 1, 0)), "no one in A died, and Cox's model needs events in both")
 # Cox's model is named where one of its ratios is in the result, beside
 # Mantel–Haenszel's too, and nowhere else.
 for (method in c("cox", "mantel_haenszel")) for (died in list(c(1, 1, 1, 0, 1, 1, 0, 0), c(1, 1, 1, 0, 0, 0, 0, 0))) {

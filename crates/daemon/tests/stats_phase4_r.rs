@@ -162,6 +162,39 @@ r <- rows(put(f$time, 2L, 0), f$event)
 stopifnot(startsWith(said(r, "zero"), "A time of 0 counts (Patient 2): "), sum(r$survival$groups$n) == 42)
 want <- survival::survdiff(survival::Surv(put(f$time, 2L, 0), f$event) ~ f$group)
 near(r$survival$statistic, want$chisq, 1e-9, "a time of 0")
+# Who had the event by when, in words that may go into a paper: said for
+# each group, whether nobody, fewer than half or half and more had it, and
+# never as if half of a group had when the curve alone comes to half.
+arms <- function(a, b = NULL, ...) {
+  one <- function(g, name) if (length(g)) data.frame(Months = abs(g), Died = as.integer(g > 0), Arm = name)
+  utils::write.table(rbind(one(a, "Control"), one(b, "Drug")), "arms.tsv", sep = "\t", quote = FALSE, row.names = FALSE)
+  sandhill_compare$run(list(table = "arms.tsv", survival = c(list(time_column = 0, event_column = 1, event_value = "1", event_word = "died", events_word = "deaths",
+                                                                time_unit = "months", on_words = TRUE, ...), if (length(b)) list(group_column = 2))))
+}
+# A time below 0 here: last seen then, alive.
+half <- c(3, 5, 8, -9)
+for (one in list(list(c(-10, -12, -14, -15), "on drug, none of the 4 died by 15 months", "Drug has no median: no one died in the 15 months followed."),
+                 list(c(6, -12, -14, -15), "on drug, 1 of 4 died by 15 months, fewer than half", "Drug has no median: fewer than half died in the 15 months followed."),
+                 list(c(6, 7, -15, -15), "on drug, 2 of 4 died by 15 months (median 7 months)", NULL),
+                 list(c(6, -7, -8, 9, 15), "on drug, 3 of 5 died by 15 months (median 9 months)", NULL),
+                 # Fewer than half seen to die, and yet the curve comes to half.
+                 list(c(-1, -2, -3, 6, 7, -15), "on drug, 2 of 6 died by 15 months (median 7 months)", NULL),
+                 list(c(6, 7, 11, 15), "on drug, 4 of 4 died by 15 months (median 9 months)", NULL))) {
+  r <- arms(half, one[[1]])
+  # Whoever died faster is said first.
+  each <- strsplit(sub("\\.$", "", tolower(sub("^.*[0-9]\\)?\\. ", "", r$sentence))), "; ")[[1]]
+  if (!setequal(each, c("on control, 3 of 4 died by 9 months (median 6.5 months)", one[[2]])) || !identical(said(r, "median")[grepl("no median", said(r, "median"))], as.character(one[[3]])))
+    stop(paste(c(r$sentence, said(r, "median")), collapse = "\n"))
+}
+r <- arms(half)
+if (r$sentence != "3 of 4 people died by 9 months: median 6.5 months (95% interval 3 to not reached).") stop(r$sentence)
+r <- arms(c(6, -12, -14, -15))
+if (r$sentence != "1 of 4 people died by 15 months, fewer than half, so there is no median." || said(r, "median") != "The curve has no median: fewer than half died in the 15 months followed.")
+  stop(paste(c(r$sentence, said(r, "median")), collapse = "\n"))
+# Groups named by a letter or a number, and an event without a word.
+utils::write.table(data.frame(Months = abs(half), Died = c(1, 1, 1, 0), Arm = c("A", "B", "A", "B")), "arms.tsv", sep = "\t", quote = FALSE, row.names = FALSE)
+r <- sandhill_compare$run(list(table = "arms.tsv", survival = list(time_column = 0, event_column = 1, group_column = 2, event_value = "1", time_unit = "months")))
+if (!endsWith(r$sentence, "In A, 2 of 2 had the event by 8 months (median 5.5 months); in B, 1 of 2 had the event by 9 months (median 5 months).")) stop(r$sentence)
 # Counts.
 te <- k$tea; f1 <- stats::fisher.test(te$table, alternative = "greater"); o <- ct$odds_ratio(te$table, level = 0.90)
 near(f1$p.value, te$p, 0.00005, "tea"); near(o[["estimate"]], te$odds_ratio, 0.000005, "tea OR"); near(o[["low"]], te$low, 0.00000005, "tea low")

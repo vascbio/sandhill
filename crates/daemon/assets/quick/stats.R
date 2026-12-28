@@ -2879,7 +2879,7 @@ sandhill_survival <- local({
   pword <- function(p) vapply(p, function(p) if (is.finite(p) && p < 1e-4) "p < 0.0001" else paste("p =", pval(p)), "", USE.NAMES = FALSE)
   check <- function(kind, level, text) data.frame(kind = kind, level = level, text = text, stringsAsFactors = FALSE)
   plural <- function(n, one, many) sprintf("%s %s", format(n, big.mark = ","), if (n == 1L) one else many)
-  lower_first <- function(x) if (nzchar(x %||% "") && !grepl("^[A-Z]{2}", x) && !grepl("^[A-Z][^a-z]", x))
+  lower_first <- function(x) if (nchar(x %||% "") > 1L && !grepl("^[A-Z]{2}", x) && !grepl("^[A-Z][^a-z]", x))
     paste0(tolower(substr(x, 1L, 1L)), substr(x, 2L, nchar(x))) else x
   join_and <- function(x) if (length(x) <= 1L) paste(x) else paste(paste(x[-length(x)], collapse = ", "), "and", x[length(x)])
   upper_first <- function(x) paste0(toupper(substr(x, 1L, 1L)), substr(x, 2L, nchar(x)))
@@ -3199,7 +3199,8 @@ sandhill_survival <- local({
         if (k == 2L) "The curves do not cross, so one hazard ratio describes them." else "No two curves cross, so a hazard ratio describes each pair."))
     for (i in seq_len(nrow(tab))) {
       if (!is.finite(tab$median[i])) checks <- rbind(checks, check("median", "ok", sprintf(
-        "%s has no median: fewer than half %s in the %s%s followed.", if (k > 1L) tab$group[i] else "The curve", happened, num(tab$last[i]), tu)))
+        "%s has no median: %s %s in the %s%s followed.", if (k > 1L) tab$group[i] else "The curve", if (tab$events[i]) "fewer than half" else "no one",
+        happened, num(tab$last[i]), tu)))
       else if (!is.finite(tab$high[i])) checks <- rbind(checks, check("median", "ok", sprintf(
         "%s median has no upper limit: the top of its curve's 95%% interval stays above half through the %s%s followed.",
         if (k > 1L) paste0(tab$group[i], "’s") else "The", num(tab$last[i]), tu)))
@@ -3233,20 +3234,23 @@ sandhill_survival <- local({
     tail_at <- breaks[at_risk(lt, breaks) <= 5 & breaks > 0]
     tail <- if (length(tail_at)) list(group = longest, at = tail_at[1L], n = at_risk(lt, tail_at[1L])) else NULL
 
-    # The sentence.
-    medians <- function(gs) paste(vapply(gs, function(g) {
+    # The sentence. A group's own part: how many had the event by when the
+    # last of them was followed, and the curve's median. With people last
+    # seen early the curve comes to half before half of them had it, so the
+    # median is never said as half of the group.
+    by_last <- function(r) paste0(happened, if (nzchar(tu)) " by " else " by time ", num(r$last), tu)
+    so_far <- function(r) paste(if (r$events || r$n == 1L) sprintf("%d of %d", r$events, r$n) else sprintf("none of the %d", r$n), by_last(r))
+    each_group <- function(gs) paste(vapply(gs, function(g) {
       r <- tab[tab$group == g, ]
-      if (is.finite(r$median)) sprintf("by %s%s %s", num(r$median), tu, where(g))
-      else sprintf("%s, fewer than half by %s%s", where(g), num(r$last), tu)
-    }, ""), collapse = ", ")
+      paste0(where(g), ", ", so_far(r), if (is.finite(r$median)) sprintf(" (median %s%s)", num(r$median), tu) else if (r$events) ", fewer than half")
+    }, ""), collapse = "; ")
     test_w <- c(logrank = "log-rank", gehan = "Gehan–Breslow–Wilcoxon", stratified = sprintf("log-rank stratified by %s", lower_first(sv$strata_name %||% "stratum")),
                 trend = "log-rank for trend")[[test]]
     sentence <- if (k == 1L) {
       r <- tab[1L, ]
-      if (is.finite(r$median)) sprintf("Half had %s by %s%s (95%% interval %s to %s; %s, %s).", sub("^had ", "", happened), num(r$median), tu,
-        num(r$low), if (is.finite(r$high)) num(r$high) else "not reached", plural(r$n, person, people), plural(r$events, sub("s$", "", events_word), events_word))
-      else sprintf("Fewer than half had %s by %s%s, the last followed (%s, %s).", sub("^had ", "", happened), num(r$last), tu,
-        plural(r$n, person, people), plural(r$events, sub("s$", "", events_word), events_word))
+      paste0(sprintf("%d of %s %s", r$events, plural(r$n, person, people), by_last(r)),
+             if (is.finite(r$median)) sprintf(": median %s%s (95%% interval %s to %s).", num(r$median), tu, num(r$low), if (is.finite(r$high)) num(r$high) else "not reached") else
+               ", fewer than half, so there is no median.")
     } else if (k == 2L) {
       pr <- pairs[1L, ]
       if (paired && is.finite(pr$hazard_ratio)) {
@@ -3260,7 +3264,7 @@ sandhill_survival <- local({
         hr_txt <- if (is.finite(pr$hazard_ratio)) sprintf("%s %s %s times as fast as %s (hazard ratio %s, 95%% interval %s to %s; %s %s)",
           who(pr$group), happened, sig2(pr$hazard_ratio), who(pr$against, FALSE), sig2(pr$hazard_ratio), sig2(pr$low), sig2(pr$high), test_w, pword(pr$p))
           else sprintf("%s and %s compared by the %s test, %s", named(pr$group), named(pr$against), test_w, pword(pr$p))
-        sprintf("%s: half had %s %s.", hr_txt, sub("^had ", "", happened), medians(c(pr$group, pr$against)))
+        sprintf("%s. %s.", hr_txt, upper_first(each_group(c(pr$group, pr$against))))
       }
     } else {
       # The trend's sign: more events than expected in the later groups

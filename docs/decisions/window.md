@@ -2596,6 +2596,13 @@ test chosen from the design, a figure with its marks).
   columns says so and is out of date. A row with neither a time nor an
   event is not counted, and the page and the result say which. A time of 0
   counts, as R's survival counts it, and both say who has one.
+- Survival's sentence says of each group how many had the event by when
+  (Juanjose, 2026-12-27, "Do it"): "On placebo, 21 of 21 relapsed by 23
+  weeks (median 8 weeks); on drug, none of the 4 died by 15 months." The
+  time is that of the group's last person seen. "Fewer than half" is said
+  only where the curve has no median, and the median never as "half had
+  died": with people last seen early, the curve comes to half before half
+  of them had the event.
 - What R can't work out is said in plain words (Juanjose, 2026-12-27, "Do
   it"): a mixed model that finds no answer, a curve that can't be fitted,
   a test of values without any scatter, a hazard ratio where a group has

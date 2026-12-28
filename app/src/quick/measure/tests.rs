@@ -3628,7 +3628,7 @@ fn two_survival_curves_show_the_medians_and_the_hazard_ratio() {
     for want in [
         "Compare survival",
         "42 people, one row each, by treatment. A Kaplan–Meier curve for each treatment, the two compared by the log-rank test.",
-        "People on placebo relapsed 4.8 times as fast as those on 6-MP (hazard ratio 4.8, 95% interval 2.1 to 11; log-rank p < 0.0001): half had relapsed by 8 weeks on placebo, by 23 weeks on 6-MP.",
+        "People on placebo relapsed 4.8 times as fast as those on 6-MP (hazard ratio 4.8, 95% interval 2.1 to 11; log-rank p < 0.0001). On placebo, 21 of 21 relapsed by 23 weeks (median 8 weeks); on 6-MP, 9 of 21 relapsed by 35 weeks (median 23 weeks).",
         "Log-rank",
         "the hazard ratio from Cox’s model",
         "Still in remission by treatment",
