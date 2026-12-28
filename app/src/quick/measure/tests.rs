@@ -1599,15 +1599,18 @@ fn options_say_what_the_figure_cuts_off_and_how_small_its_text_is() {
     let below = "4 dots are below 3: the figure cuts them off.";
     let above = "2 p-values are above 40: the figure cuts them off.";
     let size = "28 points would leave the figure too little room: its words are drawn at 18.6.";
+    let no_place = "This axis has no place for 0 or less: 1 value and 1 bar are not drawn.";
     let (grid, mut f, mut outcome) = answered();
     for o in [&mut f.options, &mut outcome.spec.options] {
         (o.axis_from, o.axis_to, o.text_size) = (Some(3.0), Some(40.0), 28.0);
     }
     outcome.result.drawn = Some(sandhill_proto::FigureAsDrawn {
         size: size.into(),
+        no_place: no_place.into(),
         below: below.into(),
         above: above.into(),
     });
+    let no_place = "This axis has no place for 0 or less: 1 value and 1 bar are not drawn. Even draws them all.";
     let mut s = Drawn::new(data(f.clone()), grid.clone());
     s.outcome = Some(outcome.clone());
     look_at(s, |app| {
@@ -1616,19 +1619,25 @@ fn options_say_what_the_figure_cuts_off_and_how_small_its_text_is() {
             .unwrap();
         // Each key goes on after what the field holds: 40, 400, 40.
         for (field, key, said) in [
-            ("id:measure-axis-to", "", vec![below, above, size]),
-            ("id:measure-axis-to", "0", vec![size]),
-            ("id:measure-axis-to", "backspace", vec![below, above, size]),
-            ("id:measure-text-size", ".5", vec![below, above]),
-            ("id:measure-axis-from", "0", vec![]),
+            ("id:measure-axis-to", "", vec![no_place, below, above, size]),
+            ("id:measure-axis-to", "0", vec![no_place, size]),
+            (
+                "id:measure-axis-to",
+                "backspace",
+                vec![no_place, below, above, size],
+            ),
+            ("id:measure-text-size", ".5", vec![no_place, below, above]),
+            ("id:measure-axis-from", "0", vec![no_place]),
+            ("text:Tenfold", "press", vec![]),
         ] {
             match key {
                 "" => {}
+                "press" => app.press(field).unwrap(),
                 "backspace" => app.press_key(key).unwrap(),
                 _ => app.type_text(field, key).unwrap(),
             }
             let texts = app.screen().texts();
-            for note in [below, above, size] {
+            for note in [no_place, below, above, size] {
                 let there = texts.iter().any(|t| t == &note);
                 assert_eq!(there, said.contains(&note), "{key} in {field}: {note}");
             }
@@ -1645,6 +1654,46 @@ fn options_say_what_the_figure_cuts_off_and_how_small_its_text_is() {
         let texts = app.screen().texts();
         let said = |t: &&&str| t.contains(" the figure ") && t.ends_with('.');
         assert_eq!(texts.iter().filter(said).count(), 0, "{texts:?}");
+    });
+}
+
+/// A number typed for the axis's ends that the figure is drawn without is said
+/// under them as it is typed, before any Preview: 0 or less on an axis in
+/// steps, and what would cut columns off their foot.
+#[test]
+fn options_say_which_typed_end_is_not_used() {
+    let (grid, f, outcome) = answered();
+    let mut s = Drawn::new(data(f), grid);
+    s.outcome = Some(outcome);
+    look_at(s, |app| {
+        app.press("id:measure-options").unwrap();
+        app.wait_for_within("text:Names", Duration::from_secs(5))
+            .unwrap();
+        for (at, typed, said) in [
+            ("text:Even", "", None),
+            ("id:measure-axis-from", "4", None),
+            ("text:Bars", "", Some("Columns start at 0: 4 is not used.")),
+            ("text:Doubling", "", None),
+            (
+                "id:measure-axis-to",
+                "-5",
+                Some("This axis has no 0 or less: −5 is not used."),
+            ),
+            // From −5 to 4, whichever field holds which: 0 is between them.
+            ("text:Even", "", None),
+        ] {
+            if typed.is_empty() {
+                app.press(at).unwrap();
+            } else {
+                app.type_text(at, typed).unwrap();
+            }
+            let texts = app.screen().texts();
+            let notes: Vec<_> = (texts.iter())
+                .copied()
+                .filter(|t| t.ends_with(" not used."))
+                .collect();
+            assert_eq!(notes, Vec::from_iter(said), "{typed} at {at}");
+        }
     });
 }
 

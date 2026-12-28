@@ -2770,6 +2770,27 @@ test chosen from the design, a figure with its marks).
   To: "3 p-values and 1 dot are above 230: the figure cuts them off." It counts
   p-values that are not whole, dots, and the ends of bars, and writes the end
   as it was typed. A figure page says it in its notes, for each panel.
+  Bars are the one exception: see the next rule.
+- Columns always start at 0 (Juanjose, 2026-12-28): a "From" above 0, or a
+  "To" below 0 over columns that hang down, would cut their foot and show
+  heights in a false proportion, so it is not used, and a line under From and
+  To says so as it is typed: "Columns start at 0: 40 is not used." Doubling
+  and Tenfold have no 0: there the ends are used as typed, and the line under
+  the figure says "The columns do not start at 0: this axis has none."
+- What an axis's end cuts off a figure is also said under the figure itself
+  (Juanjose, 2026-12-28), only when something is cut: "2 p-values, 2 dots and
+  the end of 1 bar lie above 150, where the axis ends." It is there on the
+  screen and in every saved format, counted at the size that is saved, also
+  with the line about the dots switched off. On a figure page it goes into the
+  figure's legend, and Methods says it too.
+- Doubling and Tenfold have no place for 0 or less (Juanjose, 2026-12-28).
+  Every p-value that the table gives stays on the figure. A value of 0 or
+  less, and the mean, bar, column, box or violin of a group that holds one,
+  are left out, never worked out from the others, and counted under the
+  figure, in Methods and under Scale: "This axis has no place for 0 or less:
+  1 value, 1 line and 1 bar are not drawn." A median and its quartiles stand
+  wherever they are above 0 themselves. An end of 0 or less typed for such an
+  axis is not used, and the line under From and To says so.
 - Where a Size would leave the figure too little room, all its words are
   smaller, and a line under Size says so, only then (Juanjose, 2026-12-28):
   "28 points would leave the figure too little room: its words are drawn at

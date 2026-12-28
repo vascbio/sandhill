@@ -294,6 +294,39 @@ pub(crate) fn close(a: &Actions, ui: MeasureUi, keep: bool) {
     }
 }
 
+/// The figure's axis with these options: `even`, `doubling` or `tenfold`, that
+/// of ratios unless they say.
+fn scale<'a>(o: &'a GroupFigureOptions, facts: &sandhill_proto::MeasureFacts) -> &'a str {
+    let ratios = facts.compare_as == sandhill_proto::CompareAs::Ratios;
+    let own = if ratios { "doubling" } else { "even" };
+    o.axis.as_deref().unwrap_or(own)
+}
+
+/// Why the figure is drawn without an end that is typed for its axis, as
+/// `stats.R`'s `typed_ends` has it: an axis in steps has no 0 or less, and no
+/// end cuts columns off their foot at 0 (Juanjose, 2026-12-28).
+fn ends_not_used(o: &GroupFigureOptions, scale: &str) -> Option<String> {
+    let mut ends: Vec<f64> = [o.axis_from, o.axis_to].into_iter().flatten().collect();
+    let why = if scale != "even" {
+        ends.retain(|end| *end <= 0.0);
+        "This axis has no 0 or less"
+    } else if o.kind == "bars" {
+        // The lower of two is the one that would cut a foot under columns
+        // that stand up, the higher one over those that hang down.
+        let lowest = o.axis_from.unwrap_or(f64::NEG_INFINITY);
+        let highest = o.axis_to.unwrap_or(f64::INFINITY);
+        let (lowest, highest) = (lowest.min(highest), lowest.max(highest));
+        ends.retain(|end| (*end == lowest && *end > 0.0) || (*end == highest && *end < 0.0));
+        "Columns start at 0"
+    } else {
+        return None;
+    };
+    let said: Vec<String> = ends.iter().map(|end| super::number_text(*end)).collect();
+    let be = if said.len() == 1 { "is" } else { "are" };
+    (!said.is_empty())
+        .then(|| format!("{why}: {} {be} not used.", said.join(" and ")).replace('-', "−"))
+}
+
 /// Whose dots the figure joins by a line, if any: those of an experiment
 /// that holds every group (the means of its wells, where each row is one),
 /// or of a subject followed down its column.
@@ -515,11 +548,7 @@ fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let (sd, sa) = (d.clone(), a.clone());
     let scale = view().child(dynamic(move || {
         let o = draft(ui)?.options;
-        let ratios = sd.facts.compare_as == sandhill_proto::CompareAs::Ratios;
-        let scale = o
-            .axis
-            .clone()
-            .unwrap_or_else(|| if ratios { "doubling" } else { "even" }.into());
+        let scale = scale(&o, &sd.facts);
         let mut row = track();
         for (label, key) in [
             ("Doubling", "doubling"),
@@ -534,7 +563,8 @@ fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         Some(row)
     }));
     let (oa, nd, na, od) = (a.clone(), d.clone(), a.clone(), d.clone());
-    let ca = a.clone();
+    let (ca, ed) = (a.clone(), d.clone());
+    let ends = d.facts.several.is_none() && !xy;
     let caption = view().child(dynamic(move || {
         let o = draft(ui)?.options;
         let ca = ca.clone();
@@ -549,6 +579,13 @@ fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         .w(px(330.0))
         .child(bold("Axis"))
         .child((!xy).then(|| option_row("Scale", scale)))
+        .child(view().child(dynamic(move || {
+            let same = |now: &GroupFigureOptions, then: &GroupFigureOptions| {
+                (&now.axis, &now.kind, &now.line_at) == (&then.axis, &then.kind, &then.line_at)
+            };
+            let said = as_drawn(ui, same)?.no_place;
+            (!said.is_empty()).then(|| super::check(format!("{said} Even draws them all."), true))
+        })))
         .child(option_row(
             "Name",
             field(ui.axis_name, &axis_placeholder(&d.facts))
@@ -556,7 +593,7 @@ fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                 .test_id("measure-axis-name"),
         ))
         // Several measures keep each panel's own axis: no ends to type.
-        .child((d.facts.several.is_none() && !xy).then(|| {
+        .child(ends.then(|| {
             option_row(
                 "From, to",
                 view()
@@ -575,6 +612,14 @@ fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                     ),
             )
         }))
+        .child(view().child(dynamic(move || {
+            // Of the numbers as they are typed: no figure need be drawn first.
+            let o = draft(ui).filter(|_| ends)?.options;
+            Some(super::check(
+                ends_not_used(&o, self::scale(&o, &ed.facts))?,
+                true,
+            ))
+        })))
         .child(view().child(dynamic(move || {
             let same = |now: &GroupFigureOptions, then: &GroupFigureOptions| {
                 (&now.axis, now.axis_from, now.axis_to)
@@ -790,4 +835,74 @@ fn foot(a: &Actions, ui: MeasureUi) -> View {
             close(&keep, ui, true)
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_end_that_the_figure_has_no_use_for_is_named() {
+        for (kind, scale, from, to, said) in [
+            ("dots", "even", Some(40.0), Some(-1.0), ""),
+            (
+                "bars",
+                "even",
+                Some(40.0),
+                Some(200.0),
+                "Columns start at 0: 40 is not used.",
+            ),
+            // The higher of two is the axis's top, whichever field holds it.
+            (
+                "bars",
+                "even",
+                Some(200.0),
+                Some(40.0),
+                "Columns start at 0: 40 is not used.",
+            ),
+            (
+                "bars",
+                "even",
+                None,
+                Some(-0.5),
+                "Columns start at 0: −0.5 is not used.",
+            ),
+            (
+                "bars",
+                "even",
+                Some(-10.0),
+                Some(-5.0),
+                "Columns start at 0: −5 is not used.",
+            ),
+            ("bars", "even", Some(-10.0), Some(5.0), ""),
+            ("bars", "even", Some(0.0), None, ""),
+            ("bars", "tenfold", Some(40.0), None, ""),
+            (
+                "dots",
+                "doubling",
+                Some(0.0),
+                Some(9.0),
+                "This axis has no 0 or less: 0 is not used.",
+            ),
+            (
+                "box",
+                "tenfold",
+                Some(-2.0),
+                Some(0.0),
+                "This axis has no 0 or less: −2 and 0 are not used.",
+            ),
+        ] {
+            let o = GroupFigureOptions {
+                kind: kind.into(),
+                axis_from: from,
+                axis_to: to,
+                ..Default::default()
+            };
+            assert_eq!(
+                ends_not_used(&o, scale).unwrap_or_default(),
+                said,
+                "{kind}, {scale}, {from:?} to {to:?}"
+            );
+        }
+    }
 }

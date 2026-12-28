@@ -850,9 +850,10 @@ for (case in list(list(mm = 183, columns = 3, panels = 3), list(mm = 89, columns
 cut <- r$spec$panels[[1]]
 cut$spec <- utils::modifyList(jsonlite::fromJSON("requests.json", simplifyVector = FALSE)[[1]]$spec$panels[[3]]$spec, list(options = list(axis_to = 20)))
 r$spec$panels <- list(curves, cut)
-notes <- sandhill_page$run(r$spec)$checks
-said <- notes$text[notes$level == "warn"]
+typed <- sandhill_page$run(r$spec)
+said <- typed$checks$text[typed$checks$level == "warn"]
 if (!identical(said, "Panel b: 1 p-value, 4 dots and the end of 1 bar are above 20: the figure cuts them off.")) stop("cut off on a page: ", paste(said, collapse = " | "))
+if (!grepl(" 1 p-value, 4 dots and the end of 1 bar lie above 20, where the axis ends.", typed$legend, fixed = TRUE)) stop("and not in its legend: ", typed$legend)
 for (spec in lapply(jsonlite::fromJSON("requests.json", simplifyVector = FALSE)[[1]]$spec$panels[c(2, 4)], `[[`, "spec")) for (size in c(13, 40)) {
   spec$options$text_size <- size
   spec$figure$format <- "object"

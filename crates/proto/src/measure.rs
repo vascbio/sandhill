@@ -1440,6 +1440,10 @@ pub struct FigureAsDrawn {
     /// The text is smaller than its size asks for: how large, and why.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub size: String,
+    /// What an axis in steps has no place for: values of 0 or less, and the
+    /// lines and bars that would hold them.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub no_place: String,
     /// How many dots, bars and p-values lie below the axis's typed end.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub below: String,

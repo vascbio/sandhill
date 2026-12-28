@@ -541,7 +541,7 @@ brackets_wrong <- function(plot, width, height, places) {
     by_place <- split(round(b$y, 6), floor((b$x + b$xend) / 2 + 0.5))
     add(places && length(unique(lapply(unname(by_place), sort))) > 1L, "places unalike")
     dots <- unlist(lapply(built$data[kinds %in% c("GeomPoint", "GeomErrorbar")], function(d) { d <- own(d); c(d$y, d$ymax) }))
-    add(max(dots) >= min(own(lines[[2L]])$yend), "a line through a dot")
+    add(max(dots, na.rm = TRUE) >= min(own(lines[[2L]])$yend), "a line through a dot")
   }
   said
 }
@@ -785,7 +785,7 @@ typed <- function(i) {
   spec <- tables[[what]]
   on_page <- i %% 4L == 0L
   size <- if (on_page) 8 else pick(c(6, 13, 20))
-  spec$options <- list(text_size = size, kind = pick(c("dots", "bars", "box", "violin")), axis = pick(c("even", "doubling", "tenfold")))
+  spec$options <- list(text_size = size, kind = pick(c("dots", "bars", "box", "violin")), axis = pick(c("even", "doubling", "tenfold")), caption = runif(1L) < 0.7)
   spec$figure <- c(if (runif(1L) < 0.5) list(width = 10, height = 8) else spec$figure[c("width", "height")], list(format = "object", one_size = if (on_page) size))
   spec$output <- NULL
   run <- function(from = NULL, to = NULL) {
@@ -795,7 +795,7 @@ typed <- function(i) {
     stopifnot(isTRUE(r$can_test))
     p <- sandhill_compare$kept$plot
     y <- ggplot2::ggplot_build(p)$layout$panel_params[[1L]]$y.range
-    list(plot = p, ends = y + c(1, -1) * diff(y) / 22, shown = y, said = r$drawn)
+    list(plot = p, ends = y + c(1, -1) * diff(y) / 22, shown = y, said = r$drawn, methods = r$methods)
   }
   # A few times the values, or on an axis in steps, a thousand times.
   steps <- c(even = NA, doubling = 2, tenfold = 10)[[spec$options$axis]]
@@ -823,6 +823,14 @@ typed <- function(i) {
   ends <- c(below = from %||% NA, above = to)
   if (length(ends) == 2L && !anyNA(ends) && from > to) ends[] <- rev(ends)
   for (end in names(ends)) if (nzchar(notes[[end]]) && !grepl(sprintf("(is|are) %s %s: the figure cuts (it|them) off[.]$", end, written(ends[[end]])), notes[[end]])) said <- c(said, paste0("the end is written otherwise: “", notes[[end]], "”"))
+  # The same for a reader, in Methods and under the figure of any size (a page
+  # says it in its legend), with or without the line about the dots.
+  read <- sub(" (is|are) (above|below) (.*): the figure cuts (it|them) off[.]$", " \\1 \\2 \\3, where the axis \\2.", notes[nzchar(notes)])
+  read <- sub("below[.]$", "starts.", sub("above[.]$", "ends.", sub(" is (above|below) ", " lies \\1 ", sub(" are (above|below) ", " lie \\1 ", read))))
+  cap <- gsub("\n", " ", drawn$plot$labels$caption %||% "")
+  if (on_page && grepl("where the axis", cap) || !on_page && !identical(paste(regmatches(cap, gregexpr("([0-9]+ (p-value|dot)s?|the ends? of [0-9]+ bars?)( |, )(?:(?!axis).)*where the axis (starts|ends)[.]", cap, perl = TRUE))[[1L]], collapse = " "), paste(read, collapse = " ")))
+    said <- c(said, paste0("under it stands “", cap, "”"))
+  for (words in sub("where the axis", "where the figure's axis", read)) if (!grepl(words, drawn$methods, fixed = TRUE)) said <- c(said, paste0("Methods: ", drawn$methods))
   if (!identical(own, cut)) said <- c(said, sprintf("%s dots are cut off, and it says “%s”", paste(cut, collapse = " and "), paste(notes, collapse = " ")))
   if (!fits) said <- setdiff(said, "a p is cut off")
   if (length(said)) sprintf("%d %s, %s, %s, words of %g points%s, from %s to %g: %s", i, what, spec$options$kind, spec$options$axis, size,
@@ -833,14 +841,93 @@ typed <- function(i) {
 written <- function(x) sub("^-", "−", format(x, big.mark = ",", digits = 15L, scientific = FALSE, trim = TRUE))
 wrong <- unlist(lapply(seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "12"))), typed))
 if (length(wrong)) stop(length(wrong), " figures with typed ends:\n", paste(wrong, collapse = "\n"))
-# A 0 or less has no place on an axis in steps: the answer is there all the
-# same, and what stands outside a typed end is counted without them.
-writeLines(c("\tA\tB\tC", "1\t0\t4\t100", "2\t5\t-2\t3", "3\t30\t60\t12"), "zero.tsv")
-for (axis in c("doubling", "tenfold")) for (kind in c("dots", "bars", "box", "violin")) for (ends in list(list(axis_to = 20.5), list(axis_from = 10.5))) {
-  r <- suppressWarnings(sandhill_compare$run(list(table = "zero.tsv", groups = list("A", "B", "C"), one_row_is = "sample", compare = "every pair", compare_as = "differences",
-    options = c(list(axis = axis, kind = kind), ends), figure = list(format = "object"))))
-  if (!isTRUE(r$can_test) || !grepl(if (is.null(ends$axis_to)) "4 dots.* below 10.5:" else "3 dots.* above 20.5:", c(r$drawn$below, r$drawn$above)))
-    stop("a 0 on a ", axis, " axis, ", kind, ": ", paste(unlist(r$drawn), collapse = " "))
+# A 0 or less has no place on an axis in steps. Any table with some, of any
+# figure: every p of the even axis stands over it, no line, column or shape is
+# drawn without a value it is of, and what is missing is counted under it, in
+# Methods and beside Scale as the table has it.
+steps_with <- function(i) {
+  set.seed(1000 * as.integer(Sys.getenv("SANDHILL_SEED", "3")) + i)
+  tables <- list("one thing varied" = one, "two things varied" = two, "wells of experiments" = wells, "three measures" = many,
+                 "two things varied, wells" = two_wells, "three measures, wells" = many_wells)
+  what <- names(tables)[(i - 1L) %% length(tables) + 1L]
+  spec <- tables[[what]]
+  lines <- strsplit(readLines(spec$table), "\t", fixed = TRUE)
+  first <- if (is.null(spec$measures)) 1L else 2L
+  places <- expand.grid(line = seq(if (is.null(spec$rows)) 2L else 3L, length(lines)), column = seq(first + 1L, length(lines[[1L]])))
+  for (k in sample.int(nrow(places), pick(c(1L, 2L, 6L)))) lines[[places$line[k]]][places$column[k]] <- pick(c("0", "-1.5", "-300"))
+  writeLines(vapply(lines, paste, "", collapse = "\t"), "absent.tsv")
+  spec$table <- "absent.tsv"
+  spec$compare_as <- "differences"
+  # The table's own answer: each place's dots, a mean of its wells.
+  said <- do.call(rbind, lapply(seq_len(nrow(places)), function(k) {
+    line <- lines[[places$line[k]]]
+    column <- places$column[k]
+    data.frame(value = as.numeric(line[column]), place = if (!is.null(spec$measures)) paste(line[2L], column) else if (is.null(spec$rows)) lines[[1L]][column] else paste(line[1L], lines[[1L]][column]),
+               rep = if (is.null(spec$rows)) line[1L] else lines[[2L]][column])
+  }))
+  dots <- stats::aggregate(value ~ rep + place, said, mean)
+  dots <- split(dots$value, dots$place)
+  spec$options <- list(kind = pick(c("dots", "bars", "box", "violin")), axis = pick(c("doubling", "tenfold")), line_at = pick(c("mean", "median")),
+                       order = pick(c("table", "mean_up", "mean_down")), caption = pick(c(TRUE, FALSE)))
+  spec$figure$format <- "object"
+  spec$output <- NULL
+  kind <- spec$options$kind
+  # A median stands where the values it is of do, and so do the quartiles.
+  low <- function(v, part) sort(v)[floor((length(v) - 1L) * part + 1)] <= 0
+  held <- vapply(dots, function(v) any(v <= 0), NA)
+  no_line <- if (spec$options$line_at == "mean") held else vapply(dots, low, NA, 0.5)
+  no_bar <- if (spec$options$line_at == "mean") held else no_line | vapply(dots, low, NA, 0.25)
+  n <- c(value = sum(said$value <= 0), column = if (kind == "bars") sum(no_line), line = sum(no_line), bar = sum(no_bar), if (kind %in% c("box", "violin")) stats::setNames(sum(held), kind))
+  n <- n[n > 0L]
+  words <- paste(n, ifelse(n == 1L, names(n), sub("boxs", "boxes", paste0(names(n), "s"))))
+  if (length(n) > 1L) words <- paste(paste(words[-length(n)], collapse = ", "), "and", words[length(n)])
+  words <- sprintf("This axis has no place for 0 or less: %s %s not drawn.", words, if (sum(n) == 1L) "is" else "are")
+  about <- paste0(i, " ", what, ", ", paste(unlist(spec$options), collapse = ", "), ": ")
+  labels <- function(p) sort(ggplot2::layer_data(p, which(vapply(p$layers, function(l) inherits(l$geom, "GeomText"), NA)))$label)
+  r <- sandhill_compare$run(spec)
+  p <- sandhill_compare$kept$plot
+  cap <- gsub("\n", " ", p$labels$caption)
+  if (!identical(r$drawn$no_place, words) || !endsWith(cap, words) || (cap == words) == spec$options$caption) return(paste0(about, "not “", words, "” but “", r$drawn$no_place, "” and “", cap, "”"))
+  if (!grepl(" Figures show the values, ", r$methods, fixed = TRUE) || !grepl(sub("^This", "The figure's", words), r$methods, fixed = TRUE)) return(paste0(about, r$methods))
+  geoms <- vapply(p$layers, function(l) class(l$geom)[1L], "")
+  drawn <- function(geom, column) unlist(lapply(which(geoms == geom), function(k) ggplot2::layer_data(p, k)[[column]]))
+  of <- function(geom, k, column) sum(!is.na(ggplot2::layer_data(p, which(geoms == geom)[k])[[column]]))
+  faint <- if (grepl("wells", what)) sum(said$value > 0) else 0L
+  if (sum(!is.na(drawn("GeomPoint", "y"))) != faint + sum(unlist(dots) > 0)) return(paste0(about, "other dots"))
+  if (of("GeomErrorbar", 1L, "ymin") != sum(!no_bar) || of("GeomErrorbar", 2L, "ymin") != sum(!no_line)) return(paste0(about, "other lines or bars"))
+  shapes <- switch(kind, bars = sum(!is.na(drawn("GeomCol", "ymax"))), box = length(drawn("GeomBoxplot", "middle")), violin = length(unique(paste(drawn("GeomViolin", "PANEL"), drawn("GeomViolin", "group")))), 0L)
+  if (shapes != switch(kind, dots = 0L, bars = sum(!no_line), sum(!held))) return(paste0(about, "other shapes: ", shapes))
+  if (any(is.infinite(c(drawn("GeomPoint", "y"), drawn("GeomLine", "y"), drawn("GeomErrorbar", "ymin"))))) return(paste0(about, "drawn at the axis's edge"))
+  wrong <- brackets_wrong(p, spec$figure$width, spec$figure$height, !is.null(spec$rows))
+  if (length(wrong)) return(paste0(about, paste(wrong, collapse = "; ")))
+  p_values <- labels(p)
+  spec$options$axis <- "even"
+  even <- sandhill_compare$run(spec)
+  if (!identical(p_values, labels(sandhill_compare$kept$plot)) || !identical(even$comparisons, r$comparisons)) return(paste0(about, "other p-values"))
+  if (!is.null(even$drawn$no_place) || !grepl(" Figures show every value, ", even$methods, fixed = TRUE)) paste0(about, "an even axis has a place for all")
+}
+wrong <- unlist(lapply(seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "12"))), steps_with))
+if (length(wrong)) stop(length(wrong), " figures of 0 or less on an axis in steps:\n", paste(wrong, collapse = "\n"))
+# None above 0: the answer and its p-values are there all the same.
+writeLines(c("\tA\tB\tC", "1\t0\t-4\t-1", "2\t-5\t-2\t-3", "3\t-30\t-6\t-12"), "none.tsv")
+for (marks in c("p", "none")) for (kind in c("dots", "bars", "box", "violin")) for (ends in list(list(), list(axis_from = 2, axis_to = 9))) {
+  r <- sandhill_compare$run(list(table = "none.tsv", groups = list("A", "B", "C"), one_row_is = "sample", compare = "every pair", compare_as = "differences",
+                                 options = c(list(axis = "doubling", kind = kind, marks = marks), ends), figure = list(format = "object")))
+  stopifnot(isTRUE(r$can_test), grepl(": 9 values, ", r$drawn$no_place))
+  invisible(ggplot2::ggplotGrob(sandhill_compare$kept$plot))
+}
+# Columns stand on 0 whatever ends are typed (Juanjose, 2026-12-28): one that
+# would cut them off it is not used, so nothing is cut there.
+writeLines(c("\tA\tB\tC", "1\t-10\t-40\t-31", "2\t-15\t-52\t-33", "3\t-13\t-60\t-42"), "minus.tsv")
+for (case in list(list("tables/psa.tsv", 4, 50), list("tables/psa.tsv", 50, 4), list("tables/psa.tsv", 4, NULL), list("minus.tsv", NULL, -5), list("minus.tsv", -100, -5), list("minus.tsv", -5, -100))) {
+  spec <- one
+  if (case[[1L]] == "minus.tsv") spec[c("table", "groups")] <- list("minus.tsv", list("A", "B", "C"))
+  spec$compare_as <- "differences"
+  spec$options <- list(kind = "bars", marks = "none", axis_from = case[[2L]], axis_to = case[[3L]])
+  spec$figure$format <- "object"
+  r <- sandhill_compare$run(spec)
+  shown <- ggplot2::ggplot_build(sandhill_compare$kept$plot)$layout$panel_params[[1L]]$y.range
+  if (shown[1L] > 0 || shown[2L] < 0 || !is.null(r$drawn)) stop("columns cut off their foot: ", paste(case, collapse = " "), ", ", paste(unlist(r$drawn), collapse = " "))
 }
 # Text larger than a figure has room for: Options… says how large it is drawn.
 for (spec in list(one, two, many)) for (size in c(9, 13, 28.25)) {
@@ -1067,6 +1154,7 @@ look <- function(s, values) {
   has <- function(w, text) grepl(w, text, fixed = TRUE)
   drawn <- c(GeomCol = "Column and line:", GeomBoxplot = "Box:", GeomViolin = "Violin:", GeomLine = ", joined")
   for (g in names(drawn)) if ((g %in% geoms) != has(drawn[[g]], cap)) stop(g, ": ", about)
+  if (("GeomCol" %in% geoms && !identical(back, identity)) != has("The columns do not start at 0: this axis has none.", cap)) stop("the columns' foot: ", about)
   if (("GeomBoxplot" %in% geoms) != has("over a box", r$methods) || ("GeomViolin" %in% geoms) != has("over a violin", r$methods)) stop("Methods: ", about)
   if ("GeomBoxplot" %in% geoms) {
     d <- ggplot2::layer_data(p, which(geoms == "GeomBoxplot"))

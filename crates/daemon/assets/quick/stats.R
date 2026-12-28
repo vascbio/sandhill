@@ -1167,8 +1167,8 @@ sandhill_compare <- local({
 
   # The methods in a paper's words. `per`: the results by measure, or the one
   # result of a table without: how many were measured and the test are said
-  # for each measure, together where they are the same.
-  methods <- function(s, per, long, k, ratios, versions) {
+  # for each measure, together where they are the same. `p`: the figure.
+  methods <- function(s, per, long, k, ratios, versions, p = NULL) {
     together <- function(words, one) {
       said <- split(names(per), factor(words, levels = unique(words)))
       paste(vapply(names(said), function(w) paste0(one(said[[w]]), w), ""), collapse = "; ")
@@ -1211,7 +1211,7 @@ sandhill_compare <- local({
     control <- if ((s[["compare"]] %||% "control") == "control") paste(" with", s$control %||% unlist(s$groups)[1L] %||%
       as.character(per[[1L]]$groups$group[1L])) else ""
     paste0(what, ". Values were compared ", if (ratios) "as ratios (log2)" else "as measured",
-           ". Groups were compared", control, by, ".", model, figures_show(s, ratios), left_out_words(long), paste(gaps, collapse = ""), " ",
+           ". Groups were compared", control, by, ".", model, figures_show(s, ratios, p), left_out_words(long), paste(gaps, collapse = ""), " ",
            paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
   }
 
@@ -1242,12 +1242,15 @@ sandhill_compare <- local({
     box = " Box: the quartiles and the median of the dots, its whiskers to the last dot within 1.5 times its height.",
     violin = " Violin: how the dots spread.", "")
   # The figure in the methods' words.
-  figures_show <- function(s, ratios) {
+  # `p`: the figure as it was drawn, which may not show every value.
+  figures_show <- function(s, ratios, p = NULL) {
     m <- middle(s)
     said <- middle_words(m, axis_of(s, ratios))
-    paste0(" Figures show every value, ", said[1L], " and ", if (m$line == "mean" && m$bar %in% c("sd", "sem")) sub("^the ", "its ", said[2L]) else
+    unseen <- missing_words(p)
+    paste0(" Figures show ", if (any(grepl("(^| )[0-9,]+ (dot|value)s?\\b", unseen))) "the values, " else "every value, ", said[1L], " and ", if (m$line == "mean" && m$bar %in% c("sd", "sem")) sub("^the ", "its ", said[2L]) else
              sub("95% interval", "95% confidence interval", said[2L], fixed = TRUE),
-           switch(s$options$kind %||% "dots", box = ", over a box of the quartiles and the median", violin = ", over a violin of their spread", ""), ". ")
+           switch(s$options$kind %||% "dots", box = ", over a box of the quartiles and the median", violin = ", over a violin of their spread", ""), ". ",
+           if (length(unseen)) paste0(sub(", where the axis", ", where the figure's axis", sub("^This axis", "The figure's axis", unseen)), " ", collapse = ""))
   }
 
   # A caption's words, wrapped to the figure's width, so none runs past its
@@ -1428,13 +1431,62 @@ sandhill_compare <- local({
     }
   }
 
+  # The figure's axis: `to` it and `back`. One in steps has no place for 0 or
+  # less, which stand under all of it there (-Inf); `on` it they are NA.
+  axis_fns <- function(scale) {
+    if (scale == "even") return(list(to = identity, back = identity, on = identity))
+    steps <- if (scale == "doubling") log2 else log10
+    list(to = function(x) steps(pmax(x, 0)), back = if (scale == "doubling") function(x) 2^x else function(x) 10^x,
+         on = function(x) ifelse(x > 0, x, NA_real_))
+  }
+  # The lowest and the highest of `x` that the axis `ax` shows, on it.
+  ends_on <- function(x, ax) {
+    x <- ax$to(x)
+    x <- x[is.finite(x)]
+    if (length(x)) range(x) else c(0, 1)
+  }
   # The axis's ends as typed in Options…; none is at 0 or below on an axis in
-  # steps.
+  # steps, and none cuts a column off its foot at 0, or the columns' heights
+  # would not compare.
   typed_ends <- function(o, scale) {
     ends <- c(o$axis_from %||% NA_real_, o$axis_to %||% NA_real_)
     if (scale != "even") ends[!is.na(ends) & ends <= 0] <- NA_real_
+    else if (identical(o$kind, "bars")) {
+      if (!anyNA(ends)) ends <- sort(ends)
+      ends[c(isTRUE(ends[1L] > 0), isTRUE(ends[2L] < 0))] <- NA_real_
+    }
     ends
   }
+  # The middle of the values `v` and the ends of its bar, as `m` says, worked
+  # out on the axis `ax`. NA where it has no place for them: no mean goes over
+  # a value that it has none for, but a median may lie over it.
+  middle_at <- function(v, m, ax) {
+    v <- ax$to(v)
+    n <- length(v)
+    at <- if (m$line == "median") stats::quantile(v, c(0.5, 0.25, 0.75), names = FALSE) else {
+      sdv <- if (n > 1L) stats::sd(v) else 0
+      half <- switch(m$bar, sd = sdv, sem = sdv / sqrt(n), if (n > 1L) stats::qt(0.975, n - 1L) * sdv / sqrt(n) else 0)
+      mean(v) + c(0, -1, 1) * half
+    }
+    if (!is.finite(at[1L])) at[] <- NA_real_
+    if (!all(is.finite(at[2:3]))) at[2:3] <- NA_real_
+    data.frame(mean = ax$back(at[1L]), low = ax$back(at[2L]), high = ax$back(at[3L]))
+  }
+  # `n` things of each of `what`, those there are, in words.
+  counted_words <- function(n, what) {
+    many <- c(box = "boxes", stats::setNames(paste0(what, "s"), what))
+    join_and(sprintf("%s %s", format(n, big.mark = ",", trim = TRUE), ifelse(n == 1L, what, many[what]))[n > 0L])
+  }
+  # What an axis in steps has no place for, in words: `values`, those of the
+  # table that the dots show, and what `stat` has no middle or bar for;
+  # `shapes`, how many boxes or violins would hold such a value.
+  no_place <- function(values, stat, kind, shapes) {
+    n <- c(value = sum(values <= 0), if (kind == "bars") c(column = sum(is.na(stat$mean))), line = sum(is.na(stat$mean)), bar = sum(is.na(stat$low)),
+           if (kind %in% c("box", "violin")) stats::setNames(shapes, kind))
+    if (sum(n)) sprintf("This axis has no place for 0 or less: %s %s not drawn.", counted_words(n, names(n)), if (sum(n) == 1L) "is" else "are")
+  }
+  # The words under a figure, on their lines: none without words.
+  lines_under <- function(words, ...) if (length(words)) caption_lines(paste(words, collapse = " "), ...)
 
   # The brackets over a figure, `br` with a row for each (x, xend, label):
   # how high each stands (y; tick, its ends; room, the top of its words) and
@@ -1442,7 +1494,7 @@ sandhill_compare <- local({
   # the highest of what is drawn, on the axis that `back` leads back from;
   # `places`: the groups or rows along the x axis, which shows `beyond` more;
   # `panels`: those side by side in the figure; `least`: the least step, as a
-  # part of `ends`; `caption`: its lines; `around`: the other lines of words
+  # part of `ends`; `caption`: how many lines are under it; `around`: the other lines of words
   # over and under the axis; `width`: the figure's own, in inches; `view`: the
   # axis's typed ends, as `ends` (NA: automatic). Also `at`, where along the
   # x axis its words stand: over its middle, and on a figure page further in
@@ -1491,7 +1543,7 @@ sandhill_compare <- local({
     # or at a large size, they take more of its axis; where they would take
     # too much, they are smaller, so that no bracket crosses another's.
     levels <- max(level)
-    lines <- around + 0.9 * (if (isFALSE(o$caption)) 0 else caption) + (if (is.null(o$title)) 0 else 1.7)
+    lines <- around + 0.9 * caption + (if (is.null(o$title)) 0 else 1.7)
     # ggplot2 leaves a twentieth of the axis empty at each end.
     axis <- (if (is.null(panel)) max((s$figure$height %||% 4) * 72 - size * lines, 1.5 * size) else panel[2L]) / 1.1
     # A line of words and the space under it, up to the next bracket's ends.
@@ -1527,25 +1579,21 @@ sandhill_compare <- local({
     attr(br, "narrow") <- !is.null(s$figure$panel) && max(widths_of(br$label, s$figure$one_size)) / 1.05 > s$figure$panel[1L]
     br
   }
-  # What Options… says of a figure as it is drawn. `p` with it: its text's size,
-  # asked for in `asked` and drawn in `s`, and the ends typed for its axis.
-  drawn_with <- function(p, asked, s, ends = NULL) {
+  # What is said of a figure as it is drawn. `p` with it: its text's size,
+  # asked for in `asked` and drawn in `s`, the ends typed for its axis, and the
+  # sentence about what the axis has no place for.
+  drawn_with <- function(p, asked, s, ends = NULL, no_place = NULL) {
     attr(p, "sandhill_drawn") <- list(asked = asked$options$text_size %||% 13, size = s$options$text_size %||% 13,
-                                      ends = if (any(!is.na(ends))) ends, marks = s$options$marks %||% "p")
+                                      ends = if (any(!is.na(ends))) ends, marks = s$options$marks %||% "p", no_place = no_place)
     p
   }
-  # Its words: `size`, why its text is smaller than asked; `below` and `above`,
-  # what lies outside the typed ends, which the figure cuts off. `figure`: its
-  # width and height, in inches; `panel`: its panel's, in points, where known.
-  # Nothing where all is as asked.
-  as_drawn <- function(p, figure, panel = NULL) {
+  # What lies outside the figure's typed ends, `below` and `above`, which the
+  # figure cuts off: how many (`n`), `what` they are, and the end as it was
+  # typed. `figure`: its width and height, in inches; `panel`: its panel's, in
+  # points, where known.
+  cut_off <- function(p, figure, panel = NULL) {
     d <- attr(p, "sandhill_drawn")
-    said <- list()
-    # A number of Options…, with every digit that was typed.
-    typed <- function(x) sub("^-", "−", format(x, big.mark = ",", digits = 15L, scientific = FALSE, trim = TRUE))
-    if (isTRUE(d$size < d$asked - 0.05))
-      said$size <- sprintf("%s points would leave the figure too little room: its words are drawn at %s.", typed(d$asked), num(round(d$size, 1L)))
-    if (is.null(d$ends)) return(if (length(said)) said)
+    if (is.null(d$ends)) return(NULL)
     look <- suppressWarnings(measured({
       built <- ggplot2::ggplot_build(p)
       high <- if (!is.null(panel)) panel[2L] else {
@@ -1566,18 +1614,51 @@ sandhill_compare <- local({
     marks <- do.call(rbind, of("GeomText"))
     if (!is.null(marks)) marks$high <- marks$high + 1.4 * look$word * marks$size * ggplot2::.pt
     ends <- if (anyNA(d$ends)) d$ends else sort(d$ends)
-    outside <- function(end, where, beyond) {
+    outside <- function(end, beyond) {
       if (is.na(end)) return(NULL)
       n <- vapply(list(marks, dots, bars), function(x) if (is.null(x)) 0L else sum(beyond(x), na.rm = TRUE), integer(1))
       if (!sum(n)) return(NULL)
-      what <- c(if (n[1L]) sprintf("%d %s", n[1L], if (d$marks == "stars") (if (n[1L] == 1L) "mark" else "marks") else if (n[1L] == 1L) "p-value" else "p-values"),
-                if (n[2L]) sprintf("%d %s", n[2L], if (n[2L] == 1L) "dot" else "dots"),
-                if (n[3L]) sprintf(if (n[3L] == 1L) "the end of %d bar" else "the ends of %d bars", n[3L]))
-      one <- sum(n) == 1L
-      sprintf("%s %s %s %s: the figure cuts %s off.", join_and(what), if (one) "is" else "are", where, typed(end), if (one) "it" else "them")
+      list(n = sum(n), what = join_and(c(if (n[1L]) counted_words(n[1L], if (d$marks == "stars") "mark" else "p-value"), if (n[2L]) counted_words(n[2L], "dot"),
+                                         if (n[3L]) sprintf(if (n[3L] == 1L) "the end of %d bar" else "the ends of %d bars", n[3L]))), end = typed(end))
     }
-    said$below <- outside(ends[1L], "below", function(x) x$low < 0)
-    said$above <- outside(ends[2L], "above", function(x) x$high > look$high)
+    list(below = outside(ends[1L], function(x) x$low < 0), above = outside(ends[2L], function(x) x$high > look$high))
+  }
+  # A number of Options…, with every digit that was typed.
+  typed <- function(x) sub("^-", "−", format(x, big.mark = ",", digits = 15L, scientific = FALSE, trim = TRUE))
+  # `cut`, what a figure cuts off, in its reader's words.
+  cut_words <- function(cut) unlist(lapply(c("below", "above"), function(where) if (!is.null(x <- cut[[where]]))
+    sprintf("%s %s %s %s, where the axis %s.", x$what, if (x$n == 1L) "lies" else "lie", where, x$end, if (where == "below") "starts" else "ends")))
+  # What the figure `p` doesn't show, in its reader's words.
+  missing_words <- function(p) {
+    d <- attr(p, "sandhill_drawn")
+    c(d$no_place, cut_words(d$cut))
+  }
+  # The figure that `once` draws with the words under it about what its typed
+  # ends cut off. They take room, and with less of it more may be cut off: it
+  # is drawn again until they are true of it. A figure page has its own size
+  # for it, and says there what it cuts off.
+  as_cut <- function(s, once) {
+    words <- NULL
+    for (try in 1:5) {
+      p <- once(words)
+      cut <- cut_off(p, s$figure)
+      attr(p, "sandhill_drawn")$cut <- cut
+      if (!is.null(s$figure$one_size) || identical(cut_words(cut), words)) break
+      words <- cut_words(cut)
+    }
+    p
+  }
+  # What Options… says of the figure: `size`, why its text is smaller than
+  # asked; `no_place`, what its axis has no place for; `below` and `above`, what
+  # lies outside its typed ends. Nothing where all is as asked. `cut`: cut_off's.
+  as_drawn <- function(p, cut = attr(p, "sandhill_drawn")$cut) {
+    d <- attr(p, "sandhill_drawn")
+    said <- list()
+    if (isTRUE(d$size < d$asked - 0.05))
+      said$size <- sprintf("%s points would leave the figure too little room: its words are drawn at %s.", typed(d$asked), num(round(d$size, 1L)))
+    said$no_place <- d$no_place
+    for (where in c("below", "above")) if (!is.null(x <- cut[[where]]))
+      said[[where]] <- sprintf("%s %s %s %s: the figure cuts %s off.", x$what, if (x$n == 1L) "is" else "are", where, x$end, if (x$n == 1L) "it" else "them")
     if (length(said)) said
   }
   # Words `wide` (in places) over `middle`, moved in to where the panel shows
@@ -1605,7 +1686,8 @@ sandhill_compare <- local({
   # colours, plain text (no bold). The groups' order and names
   # change the figure only; the table, the test and the words keep the
   # table's own.
-  figure <- function(long, res, s) {
+  figure <- function(long, res, s) as_cut(s, function(cut) figure_once(long, res, s, cut))
+  figure_once <- function(long, res, s, cut) {
     asked <- s
     o <- s$options %||% list()
     groups <- unlist(s$groups) %||% unique(long$group)
@@ -1616,14 +1698,13 @@ sandhill_compare <- local({
     several <- !anyNA(measures)
     ratios <- isTRUE(res$ratios)
     scale <- axis_of(s, ratios)
-    tr <- switch(scale, doubling = log2, tenfold = log10, identity)
-    back <- switch(scale, doubling = function(x) 2^x, tenfold = function(x) 10^x, identity)
+    ax <- axis_fns(scale)
     # Each group keeps its colour whatever the order.
     colours <- colours_of(o, groups)
     # The order by the mean is the first measure's when there are several.
     first <- if (several) used[used$measure == measures[1L], , drop = FALSE] else used
-    means <- vapply(groups, function(g) mean(tr(first$value[first$group == g])), numeric(1))
-    groups <- switch(o$order %||% "table", mean_up = groups[order(means)], mean_down = groups[order(-means)], groups)
+    means <- vapply(groups, function(g) { v <- first$value[first$group == g]; c(mean(ax$to(v)), mean(v)) }, numeric(2))
+    groups <- switch(o$order %||% "table", mean_up = groups[order(means[1L, ], means[2L, ])], mean_down = groups[order(-means[1L, ], -means[2L, ])], groups)
     shown <- shown_names(o, groups)
     m <- middle(s)
     marks <- o$marks %||% "p"
@@ -1636,56 +1717,59 @@ sandhill_compare <- local({
     caption_of <- function(hidden) {
       matched <- (s$one_row_is %||% "sample") %in% c("experiment", "well")
       said <- middle_words(m, scale)
-      sprintf("%sDots: every %s%s. %s: %s. Bar: %s.%s%s%s", if (wells) "Faint dots: every well. " else
+      sprintf("%sDots: every %s%s. %s: %s. Bar: %s.%s%s%s%s", if (wells) "Faint dots: every well. " else
                 if (!is.null(s$faint_words)) paste0("Faint dots: ", s$faint_words, ". ") else "",
               s$each %||% if (matched) "experiment" else "value", if (matched && !isFALSE(o$join)) ", joined" else "",
               if (kind == "bars") "Column and line" else "Line", said[1L], said[2L], kind_words(kind),
               if (several && marks != "none") sprintf(" p: adjusted across the %d measures with %s.", length(measures),
                                                       across_words(length(measures))) else "",
-              if (hidden && marks != "none") " Marked: the comparisons below p = 0.05." else "")
+              if (hidden && marks != "none") " Marked: the comparisons below p = 0.05." else "",
+              if (kind == "bars" && scale != "even") " The columns do not start at 0: this axis has none." else "")
     }
+    # The dots of a measure (of the only one, NA): the values, or the mean of
+    # each experiment's wells, which the test counted, with each well `faint`
+    # behind it.
+    dots_of <- function(mm) {
+      u <- if (several) used[used$measure == mm, , drop = FALSE] else used
+      if (!wells) return(list(u = u))
+      one <- stats::aggregate(value ~ row + group, data = u, FUN = mean)
+      one$used <- TRUE
+      list(u = one, faint = u)
+    }
+    stat_of <- function(u) do.call(rbind, lapply(seq_along(groups), function(i) data.frame(x = i, middle_at(u$value[u$group == groups[i]], m, ax))))
+    # What no figure on this axis can show, and what its typed ends cut off, is
+    # said under it, with or without the line about the dots.
+    absent <- if (scale != "even") {
+      all <- lapply(if (several) measures else NA_character_, dots_of)
+      no_place(unlist(lapply(all, function(d) (d$faint %||% s[["faint"]] %||% d$u)$value)), do.call(rbind, lapply(all, function(d) stat_of(d$u))), kind,
+               sum(vapply(all, function(d) length(unique(d$u$group[d$u$value <= 0])), 1L)))
+    }
+    words_under <- function(hidden) c(if (!isFALSE(o$caption)) caption_of(hidden), absent, cut)
     # The names under the figure: beside numbers as high as the brackets take
     # the axis.
-    high <- tr(range(used$value, s[["faint"]]$value, na.rm = TRUE))
+    high <- ends_on(c(used$value, s[["faint"]]$value), ax)
     beyond <- if (kind %in% c("bars", "violin")) 0.7 else 0.5
-    highest <- max(back(high[2L] + diff(high) / 2), if (!several) typed_ends(o, scale)[2L], na.rm = TRUE)
+    highest <- max(ax$back(high[2L] + diff(high) / 2), if (!several) typed_ends(o, scale)[2L], na.rm = TRUE)
     under_of <- function(s) names_under(shown, s, along_x(s, highest, length(groups), beyond, length(measures), 5), beyond, length(measures))
     caption_high <- function(s, under)
-      max(length(caption_lines(strrep("nine words ", 16L), s, 5, under$margin)),
-          length(caption_lines(caption_of(isTRUE(o$significant_only)), s, 5, under$margin)))
+      max(length(lines_under(if (!isFALSE(o$caption)) strrep("nine words ", 16L), s, 5, under$margin)),
+          length(lines_under(words_under(isTRUE(o$significant_only)), s, 5, under$margin)))
     around <- if (several) 4.2 else 2.7
     s <- leave_room(s, function(s) {
       under <- under_of(s)
-      around + under$lines + (if (isFALSE(o$caption)) 0 else 0.9 * caption_high(s, under)) + (if (is.null(o$title)) 0 else 1.7)
+      around + under$lines + 0.9 * caption_high(s, under) + (if (is.null(o$title)) 0 else 1.7)
     })
     o <- s$options %||% list()
     under <- under_of(s)
     panel <- function(mm) {
-      u <- if (several) used[used$measure == mm, , drop = FALSE] else used
-      faint <- NULL
-      if (wells) {
-        # Each well faint behind its experiment's mean: the
-        # experiments are what the test counted.
-        faint <- u
-        u <- stats::aggregate(value ~ row + group, data = u, FUN = mean)
-        u$used <- TRUE
-      }
+      d <- dots_of(mm)
+      u <- d$u
+      faint <- d$faint
       u$x <- match(u$group, groups)
       u$x <- u$x + stats::ave(seq_along(u$x), u$group, FUN = function(i) (seq_along(i) - (length(i) + 1) / 2) * 0.05)
       if (wells) faint$x <- u$x[match(paste(faint$row, faint$group, sep = "\r"), paste(u$row, u$group, sep = "\r"))] +
         stats::ave(seq_along(faint$value), faint$row, faint$group, FUN = function(i) (seq_along(i) - (length(i) + 1) / 2) * 0.012)
-      stat <- do.call(rbind, lapply(seq_along(groups), function(i) {
-        v <- tr(u$value[u$group == groups[i]])
-        n <- length(v)
-        if (m$line == "median") {
-          q <- stats::quantile(v, c(0.25, 0.5, 0.75), names = FALSE)
-          return(data.frame(x = i, mean = back(q[2L]), low = back(q[1L]), high = back(q[3L])))
-        }
-        mid <- mean(v)
-        sdv <- if (n > 1L) stats::sd(v) else 0
-        half <- switch(m$bar, sd = sdv, sem = sdv / sqrt(n), if (n > 1L) stats::qt(0.975, n - 1L) * sdv / sqrt(n) else 0)
-        data.frame(x = i, mean = back(mid), low = back(mid - half), high = back(mid + half))
-      }))
+      stat <- stat_of(u)
       cmp <- if (several && nrow(cmp_all)) cmp_all[cmp_all$measure == mm, , drop = FALSE] else cmp_all
       # Leave out those above 0.05: only the comparisons below it are
       # marked, and the line under the figure says so.
@@ -1697,14 +1781,9 @@ sandhill_compare <- local({
       br <- NULL
       if (nrow(cmp) && marks != "none") {
         # The faint dots too: no bracket goes through one.
-        dots <- c(u$value, if (wells) faint$value, if (!wells) s[["faint"]]$value)
-        top <- tr(max(c(dots, stat$high), na.rm = TRUE))
-        bottom <- tr(min(c(dots, stat$low), na.rm = TRUE))
+        drawn <- ends_on(c(u$value, if (wells) faint$value, if (!wells) s[["faint"]]$value, stat$low, stat$high), ax)
         # A column stands on 0 (on 1 of an axis in steps), and so does the axis.
-        if (kind == "bars") {
-          top <- max(top, 0)
-          bottom <- min(bottom, 0)
-        }
+        if (kind == "bars") drawn <- range(drawn, 0)
         lab <- if (marks == "stars") vapply(cmp[[p_mark]], stars, "") else vapply(cmp[[p_mark]], pword, "")
         ends <- cbind(match(cmp$against, groups), match(cmp$group, groups))
         br <- data.frame(x = pmin(ends[, 1L], ends[, 2L]) + 0.04, xend = pmax(ends[, 1L], ends[, 2L]) - 0.04, label = lab)
@@ -1712,8 +1791,8 @@ sandhill_compare <- local({
         # for a panel of a known width, by how wide each kind's shapes are.
         past <- if (is.null(s$figure$panel)) 0.36 else c(dots = 0.36, bars = 0.6, box = 0.5, violin = 0.7)[[kind]]
         # Panels side by side are shorter: their brackets further apart.
-        br <- brackets(br, s, c(bottom, top), back, length(groups), past, length(measures), if (several) 0.2 else 0.12,
-                       caption_high(s, under), around + under$lines, 5, if (several) NA_real_ else tr(typed_ends(o, scale)))
+        br <- brackets(br, s, drawn, ax$back, length(groups), past, length(measures), if (several) 0.2 else 0.12,
+                       caption_high(s, under), around + under$lines, 5, if (several) NA_real_ else ax$to(typed_ends(o, scale)))
       }
       tag <- function(d) {
         if (several && !is.null(d) && nrow(d)) d$measure <- factor(mm, levels = measures)
@@ -1727,9 +1806,13 @@ sandhill_compare <- local({
     stat <- gather("stat")
     br <- gather("br")
     faint <- gather("faint")
+    # No box or violin of only some of its values.
+    shaped <- if (scale == "even") used else used[stats::ave(used$value, paste(used$measure, used$group, sep = "\r"), FUN = min) > 0, , drop = FALSE]
+    used$value <- ax$on(used$value)
+    if (!is.null(faint)) faint$value <- ax$on(faint$value)
     p <- ggplot2::ggplot()
     if ((s$one_row_is %||% "sample") %in% c("experiment", "well") && !isFALSE(o$join))
-      p <- p + ggplot2::geom_line(data = used, ggplot2::aes(x = x, y = value, group = row), colour = "grey62", linewidth = 0.3)
+      p <- p + ggplot2::geom_line(data = used, ggplot2::aes(x = x, y = value, group = row), colour = "grey62", linewidth = 0.3, na.rm = TRUE)
     fields <- s[["faint"]]
     if (!wells && !is.null(fields) && nrow(fields)) {
       # The image Guide's fields, each faint at its sample's place.
@@ -1737,25 +1820,27 @@ sandhill_compare <- local({
       key <- paste(used$row, used$group, sep = "\r")
       faint$x <- used$x[match(paste(faint$row, faint$group, sep = "\r"), key)] +
         stats::ave(seq_along(faint$value), faint$row, faint$group, FUN = function(i) (seq_along(i) - (length(i) + 1) / 2) * 0.006)
+      faint$value <- ax$on(faint$value)
       faint <- faint[is.finite(faint$x), , drop = FALSE]
-      p <- p + ggplot2::geom_point(data = faint, ggplot2::aes(x = x, y = value, colour = group), size = 1.1, alpha = 0.45) +
+      p <- p + ggplot2::geom_point(data = faint, ggplot2::aes(x = x, y = value, colour = group), size = 1.1, alpha = 0.45, na.rm = TRUE) +
         ggplot2::scale_colour_manual(values = colours, guide = "none")
     }
     if (wells && !is.null(faint)) {
-      p <- p + ggplot2::geom_point(data = faint, ggplot2::aes(x = x, y = value, colour = group), size = 1.1, alpha = 0.45) +
+      p <- p + ggplot2::geom_point(data = faint, ggplot2::aes(x = x, y = value, colour = group), size = 1.1, alpha = 0.45, na.rm = TRUE) +
         ggplot2::scale_colour_manual(values = colours, guide = "none")
     }
     if (kind == "bars")
-      p <- p + ggplot2::geom_col(data = stat, ggplot2::aes(x = x, y = mean, fill = groups[x]), alpha = 0.45, width = 0.6, colour = "black", linewidth = 0.3)
+      # (Not stacked: ggplot2 before 3.5 warns of a column without a height.)
+      p <- p + ggplot2::geom_col(data = stat, ggplot2::aes(x = x, y = mean, fill = groups[x]), position = "identity", alpha = 0.45, width = 0.6, colour = "black", linewidth = 0.3, na.rm = TRUE)
     if (kind == "box")
-      p <- p + ggplot2::geom_boxplot(data = used, ggplot2::aes(x = match(group, groups), y = value, group = group), width = 0.5, outlier.shape = NA, fill = NA)
+      p <- p + ggplot2::geom_boxplot(data = shaped, ggplot2::aes(x = match(group, groups), y = value, group = group), width = 0.5, outlier.shape = NA, fill = NA)
     if (kind == "violin")
-      p <- p + ggplot2::geom_violin(data = used, ggplot2::aes(x = match(group, groups), y = value, group = group), width = 0.7, fill = NA)
+      p <- p + ggplot2::geom_violin(data = shaped, ggplot2::aes(x = match(group, groups), y = value, group = group), width = 0.7, fill = NA)
     p <- p +
-      ggplot2::geom_errorbar(data = stat, ggplot2::aes(x = x, ymin = low, ymax = high), width = 0.1, linewidth = 0.4) +
-      ggplot2::geom_errorbar(data = stat, ggplot2::aes(x = x, ymin = mean, ymax = mean), width = 0.36, linewidth = 0.7) +
+      ggplot2::geom_errorbar(data = stat, ggplot2::aes(x = x, ymin = low, ymax = high), width = 0.1, linewidth = 0.4, na.rm = TRUE) +
+      ggplot2::geom_errorbar(data = stat, ggplot2::aes(x = x, ymin = mean, ymax = mean), width = 0.36, linewidth = 0.7, na.rm = TRUE) +
       ggplot2::geom_point(data = used, ggplot2::aes(x = x, y = value, fill = group), shape = 21,
-                          size = switch(o$dot_size %||% "medium", small = 1.8, large = 3.6, 2.6), stroke = 0.4) +
+                          size = switch(o$dot_size %||% "medium", small = 1.8, large = 3.6, 2.6), stroke = 0.4, na.rm = TRUE) +
       ggplot2::scale_fill_manual(values = colours, guide = "none")
     if (!is.null(br) && nrow(br)) {
       p <- p + ggplot2::geom_blank(data = br, ggplot2::aes(x = x, y = room)) +
@@ -1765,10 +1850,10 @@ sandhill_compare <- local({
         ggplot2::geom_text(data = br, ggplot2::aes(x = at, y = y, label = label), vjust = -0.4,
                            size = min(br$words) / ggplot2::.pt)
     }
-    caption <- paste(caption_lines(caption_of(hidden > 0L), s, 5, under$margin), collapse = "\n")
+    caption <- lines_under(words_under(hidden > 0L), s, 5, under$margin)
     p <- p + ggplot2::scale_x_continuous(breaks = seq_along(groups), labels = under$labels, expand = ggplot2::expansion(add = 0.5)) +
       ggplot2::labs(x = NULL, y = o$axis_name %||% paste0(s$values_name %||% "Value", if (nzchar(s$unit %||% "")) paste0(" (", s$unit, ")") else ""),
-                    title = o$title, caption = if (isFALSE(o$caption)) NULL else caption) +
+                    title = o$title, caption = if (length(caption)) paste(caption, collapse = "\n")) +
       ggplot2::theme_classic(base_size = o$text_size %||% 13) +
       ggplot2::theme(text = ggplot2::element_text(face = "plain"), plot.title = ggplot2::element_text(face = "plain"),
                      plot.caption = ggplot2::element_text(hjust = 0.5, size = ggplot2::rel(0.75)),
@@ -1780,7 +1865,7 @@ sandhill_compare <- local({
     # automatic. Several measures each keep their own axis.
     ends <- typed_ends(o, scale)
     if (!several && any(!is.na(ends))) p <- p + ggplot2::coord_cartesian(ylim = ends)
-    p <- drawn_with(p, asked, s, if (!several) ends)
+    p <- drawn_with(p, asked, s, if (!several) ends, absent)
     marked_for_page(p, asked, lapply(panels, `[[`, "br"), function(s) figure(long, res, s))
   }
 
@@ -1882,12 +1967,12 @@ sandhill_compare <- local({
     }
     can <- vapply(per, function(r) isTRUE(r$can_test), logical(1))
     why <- if (all(can)) "" else paste(sprintf("%s: %s", measures[!can], vapply(per[!can], function(r) r$why %||% "", "")), collapse = " ")
-    drawn <- NULL
+    p <- drawn <- NULL
     figures <- list()
     if (all(can) && !is.null(s$figure) && requireNamespace("ggplot2", quietly = TRUE)) {
       p <- figure(long, list(ratios = ratios, comparisons = cmp), s)
       draw(p, s$figure)
-      drawn <- as_drawn(p, s$figure)
+      drawn <- as_drawn(p)
       figures <- list(list(file = s$figure$relative %||% s$figure$file,
                            label = s$figure$label %||% paste(s$values_name %||% join_and(measures), "by group")))
     }
@@ -1916,7 +2001,7 @@ sandhill_compare <- local({
     if (!is.null(one)) checks <- rbind(checks, averaged_check("experiment", "group"))
     tests <- vapply(per, function(r) the_test(s, k, r$mixed %||% ""), "")
     alike <- length(unique(tests)) == 1L
-    methods_text <- paste0(methods(s, per, long, k, ratios, versions),
+    methods_text <- paste0(methods(s, per, long, k, ratios, versions, p),
                            sprintf(" Each of the %d measures was compared %s, and the p-values of all %d comparisons were adjusted across the measures with %s method.",
                                    length(measures), if (alike) "alike" else "on its own", nrow(cmp), across_words(length(measures))))
     list(can_test = all(can), why = why,
@@ -2006,7 +2091,8 @@ sandhill_compare <- local({
   # where they are few, or the p-values after the columns' names where these
   # are compared over every row; bars, boxes or violins behind the dots as
   # Options… says.
-  figure_two_way <- function(long, res, s) {
+  figure_two_way <- function(long, res, s) as_cut(s, function(cut) figure_two_way_once(long, res, s, cut))
+  figure_two_way_once <- function(long, res, s, cut) {
     asked <- s
     o <- s$options %||% list()
     rows <- unlist(s$rows) %||% unique(long$row)
@@ -2016,13 +2102,12 @@ sandhill_compare <- local({
     faint <- if (!is.null(one)) used
     used <- one %||% used
     scale <- axis_of(s, res$ratios)
-    tr <- switch(scale, doubling = log2, tenfold = log10, identity)
-    back <- switch(scale, doubling = function(x) 2^x, tenfold = function(x) 10^x, identity)
+    ax <- axis_fns(scale)
     colours <- colours_of(o, groups)
     # The order by the mean: over the rows, each counting the same, and
     # alike in every cluster.
-    means <- vapply(groups, function(g) { d <- used[used$group == g, , drop = FALSE]; mean(tapply(tr(d$value), d$row, mean)) }, numeric(1))
-    groups <- switch(o$order %||% "table", mean_up = groups[order(means)], mean_down = groups[order(-means)], groups)
+    means <- vapply(groups, function(g) { d <- used[used$group == g, , drop = FALSE]; c(mean(tapply(ax$to(d$value), d$row, mean)), mean(tapply(d$value, d$row, mean))) }, numeric(2))
+    groups <- switch(o$order %||% "table", mean_up = groups[order(means[1L, ], means[2L, ])], mean_down = groups[order(-means[1L, ], -means[2L, ])], groups)
     m <- middle(s)
     nc <- length(groups)
     w <- 0.8 / nc
@@ -2034,15 +2119,8 @@ sandhill_compare <- local({
     if (!is.null(faint)) faint$x <- x_of(faint) +
       stats::ave(seq_along(faint$value), faint$row, faint$group, faint$rep, FUN = function(i) (seq_along(i) - (length(i) + 1) / 2) * 0.008)
     stat <- do.call(rbind, lapply(rows, function(r) do.call(rbind, lapply(groups, function(g) {
-      v <- tr(used$value[used$row == r & used$group == g])
-      if (!length(v)) return(NULL)
-      if (m$line == "median") {
-        q <- stats::quantile(v, c(0.25, 0.5, 0.75), names = FALSE)
-        return(data.frame(group = g, x = pos(r, g), mean = back(q[2L]), low = back(q[1L]), high = back(q[3L])))
-      }
-      sdv <- if (length(v) > 1L) stats::sd(v) else 0
-      half <- switch(m$bar, sd = sdv, sem = sdv / sqrt(length(v)), if (length(v) > 1L) stats::qt(0.975, length(v) - 1L) * sdv / sqrt(length(v)) else 0)
-      data.frame(group = g, x = pos(r, g), mean = back(mean(v)), low = back(mean(v) - half), high = back(mean(v) + half))
+      v <- used$value[used$row == r & used$group == g]
+      if (length(v)) data.frame(group = g, x = pos(r, g), middle_at(v, m, ax))
     }))))
     cmp <- res$comparisons
     marks <- o$marks %||% "p"
@@ -2075,24 +2153,29 @@ sandhill_compare <- local({
         sprintf("each%s %s with %s", if (length(unique(res$comparisons$group)) == length(groups) - 1L) "" else " marked", words$column,
                 shown_names(o, cmp$against[1L])), words$row),
       sprintf(" p: inside each %s, then Holm's across the %s.", words$row, words$rows))
-    caption <- sprintf("%sDots: %s%s. %s: %s. Bar: %s.%s%s%s", if (is.null(one)) "" else "Faint dots: every value. ", each,
+    # What no figure on this axis can show, and what its typed ends cut off, is
+    # said under it, with or without the line about the dots.
+    held <- if (scale != "even") stats::ave(used$value, paste(used$row, used$group, sep = "\r"), FUN = min) <= 0
+    absent <- if (scale != "even") no_place((faint %||% used)$value, stat, kind, sum(!duplicated(paste(used$row, used$group, sep = "\r")[held])))
+    caption <- c(if (!isFALSE(o$caption)) sprintf("%sDots: %s%s. %s: %s. Bar: %s.%s%s%s%s", if (is.null(one)) "" else "Faint dots: every value. ", each,
                        if ((s$repeat_is %||% "sample") %in% c("experiment", "subject") && !isFALSE(o$join)) ", joined" else "",
                        if (kind == "bars") "Column and line" else "Line", said[1L], said[2L], kind_words(kind),
                        what_p,
-                       if (hidden) " Marked: the comparisons below p = 0.05." else "")
-    high <- tr(range(used$value, faint$value))
-    highest <- max(back(high[2L] + diff(high) / 2), typed_ends(o, scale)[2L], na.rm = TRUE)
+                       if (hidden) " Marked: the comparisons below p = 0.05." else "",
+                       if (kind == "bars" && scale != "even") " The columns do not start at 0: this axis has none." else ""), absent, cut)
+    high <- ends_on(c(used$value, faint$value), ax)
+    highest <- max(ax$back(high[2L] + diff(high) / 2), typed_ends(o, scale)[2L], na.rm = TRUE)
     words_of <- function(s) {
       at <- along_x(s, highest, length(rows), beyond, 1L, 6)
       under <- names_under(rows, s, at, beyond, 1L, 0.3)
       over <- names_over(names_over_all, s, at$left, 6, under$margin)
       # The keys of the colours over the axis stay as tall with small words.
-      list(under = under, over = over, caption = caption_lines(caption, s, 6, under$margin),
+      list(under = under, over = over, caption = lines_under(caption, s, 6, under$margin),
            around = 4.2 + 20 / (s$options$text_size %||% 13) + under$lines + over$lines)
     }
     s <- leave_room(s, function(s) {
       w <- words_of(s)
-      w$around + (if (isFALSE(o$caption)) 0 else 0.9 * length(w$caption)) + (if (is.null(o$title)) 0 else 1.7)
+      w$around + 0.9 * length(w$caption) + (if (is.null(o$title)) 0 else 1.7)
     })
     o <- s$options %||% list()
     around <- words_of(s)
@@ -2102,44 +2185,44 @@ sandhill_compare <- local({
     br <- NULL
     if (marked && !in_names) {
       # Over every place, so that its brackets stand level with the others'.
-      top <- tr(max(c(used$value, faint$value, stat$high)))
-      bottom <- tr(min(c(used$value, faint$value, stat$low)))
+      drawn <- ends_on(c(used$value, faint$value, stat$low, stat$high), ax)
       # A column stands on 0 (on 1 of an axis in steps), and so does the axis.
-      if (kind == "bars") {
-        top <- max(top, 0)
-        bottom <- min(bottom, 0)
-      }
+      if (kind == "bars") drawn <- range(drawn, 0)
       # A place's name is its row's and its column's.
       place <- outer(rows, groups, paste, sep = " · ")
       at <- function(side) if (inside == "cells") outer(rows, groups, pos)[match(side, place)] else pos(cmp$row, side)
       ends <- cbind(at(cmp$against), at(cmp$group))
       br <- data.frame(x = pmin(ends[, 1L], ends[, 2L]) + 0.01, xend = pmax(ends[, 1L], ends[, 2L]) - 0.01, label = said_p)
-      br <- brackets(br, s, c(bottom, top), back, length(rows), beyond, 1L, 0.12, length(caption), around$around, 6, tr(typed_ends(o, scale)))
+      br <- brackets(br, s, drawn, ax$back, length(rows), beyond, 1L, 0.12, length(caption), around$around, 6, ax$to(typed_ends(o, scale)))
     }
+    # No box or violin of only some of its values.
+    shaped <- if (scale == "even") used else used[!held, , drop = FALSE]
+    used$value <- ax$on(used$value)
+    if (!is.null(faint)) faint$value <- ax$on(faint$value)
     p <- ggplot2::ggplot()
     if ((s$repeat_is %||% "sample") %in% c("experiment", "subject") && !isFALSE(o$join)) {
       join <- if (identical(s$repeat_is, "subject")) paste(used$group, used$rep) else paste(used$row, used$rep)
-      p <- p + ggplot2::geom_line(data = transform(used, j = join), ggplot2::aes(x = x, y = value, group = j), colour = "grey62", linewidth = 0.3)
+      p <- p + ggplot2::geom_line(data = transform(used, j = join), ggplot2::aes(x = x, y = value, group = j), colour = "grey62", linewidth = 0.3, na.rm = TRUE)
     }
     if (!is.null(faint))
-      p <- p + ggplot2::geom_point(data = faint, ggplot2::aes(x = x, y = value, colour = group), size = 1.1, alpha = 0.45) +
+      p <- p + ggplot2::geom_point(data = faint, ggplot2::aes(x = x, y = value, colour = group), size = 1.1, alpha = 0.45, na.rm = TRUE) +
         ggplot2::scale_colour_manual(values = colours, guide = "none")
     # Each at its own place in the cluster, touching none beside it. The
     # colours over the figure stay the dots'.
     if (kind == "bars")
-      p <- p + ggplot2::geom_col(data = stat, ggplot2::aes(x = x, y = mean, fill = group), alpha = 0.45, width = w * 0.84, colour = "black",
-                                 linewidth = 0.3, show.legend = FALSE)
+      p <- p + ggplot2::geom_col(data = stat, ggplot2::aes(x = x, y = mean, fill = group), position = "identity", alpha = 0.45, width = w * 0.84, colour = "black",
+                                 linewidth = 0.3, show.legend = FALSE, na.rm = TRUE)
     if (kind == "box")
-      p <- p + ggplot2::geom_boxplot(data = used, ggplot2::aes(x = pos(row, group), y = value, group = pos(row, group)), width = w * 0.8,
+      p <- p + ggplot2::geom_boxplot(data = shaped, ggplot2::aes(x = pos(row, group), y = value, group = pos(row, group)), width = w * 0.8,
                                      outlier.shape = NA, fill = NA)
     if (kind == "violin")
-      p <- p + ggplot2::geom_violin(data = used, ggplot2::aes(x = pos(row, group), y = value, group = pos(row, group)), width = w * 0.94, fill = NA)
+      p <- p + ggplot2::geom_violin(data = shaped, ggplot2::aes(x = pos(row, group), y = value, group = pos(row, group)), width = w * 0.94, fill = NA)
     p <- p +
-      ggplot2::geom_errorbar(data = stat, ggplot2::aes(x = x, ymin = low, ymax = high), width = w * 0.25, linewidth = 0.4) +
+      ggplot2::geom_errorbar(data = stat, ggplot2::aes(x = x, ymin = low, ymax = high), width = w * 0.25, linewidth = 0.4, na.rm = TRUE) +
       ggplot2::geom_errorbar(data = stat, ggplot2::aes(x = x, ymin = mean, ymax = mean), width = w * (if (kind %in% c("box", "violin")) 0.5 else 0.8),
-                             linewidth = 0.7) +
+                             linewidth = 0.7, na.rm = TRUE) +
       ggplot2::geom_point(data = used, ggplot2::aes(x = x, y = value, fill = group), shape = 21,
-                          size = switch(o$dot_size %||% "medium", small = 1.8, large = 3.6, 2.6), stroke = 0.4) +
+                          size = switch(o$dot_size %||% "medium", small = 1.8, large = 3.6, 2.6), stroke = 0.4, na.rm = TRUE) +
       ggplot2::scale_fill_manual(values = colours, breaks = groups, labels = over$labels, name = NULL)
     if (!is.null(over$guide)) p <- p + ggplot2::guides(fill = over$guide)
     if (!is.null(br) && nrow(br)) {
@@ -2152,14 +2235,14 @@ sandhill_compare <- local({
     }
     p <- p + ggplot2::scale_x_continuous(breaks = seq_along(rows), labels = under$labels, expand = ggplot2::expansion(add = 0.5)) +
       ggplot2::labs(x = NULL, y = o$axis_name %||% paste0(s$values_name %||% "Value", if (nzchar(s$unit %||% "")) paste0(" (", s$unit, ")") else ""),
-                    title = o$title, caption = if (isFALSE(o$caption)) NULL else paste(caption, collapse = "\n")) +
+                    title = o$title, caption = if (length(caption)) paste(caption, collapse = "\n")) +
       ggplot2::theme_classic(base_size = o$text_size %||% 13) +
       ggplot2::theme(text = ggplot2::element_text(face = "plain"), plot.title = ggplot2::element_text(face = "plain"),
                      plot.caption = ggplot2::element_text(hjust = 0.5, size = ggplot2::rel(0.75)), legend.position = "top") + under$theme + over$theme
     if (scale != "even") p <- p + stretched_axis(scale)
     ends <- typed_ends(o, scale)
     if (any(!is.na(ends))) p <- p + ggplot2::coord_cartesian(ylim = ends)
-    p <- drawn_with(p, asked, s, ends)
+    p <- drawn_with(p, asked, s, ends, absent)
     marked_for_page(p, asked, list(br), function(s) figure_two_way(long, res, s))
   }
 
@@ -2195,12 +2278,12 @@ sandhill_compare <- local({
       utils::write.table(cmp, file.path(out, "comparisons.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
       if (nrow(res$overall)) utils::write.table(res$overall, file.path(out, "anova.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
     }
-    drawn <- NULL
+    p <- drawn <- NULL
     figures <- list()
     if (res$can_test && !is.null(s$figure) && requireNamespace("ggplot2", quietly = TRUE)) {
       p <- figure_two_way(long, res, s)
       draw(p, s$figure)
-      drawn <- as_drawn(p, s$figure)
+      drawn <- as_drawn(p)
       figures <- list(list(file = s$figure$relative %||% s$figure$file,
                            label = s$figure$label %||% paste(s$values_name %||% "Values", "by", words$row, "and", words$column)))
     }
@@ -2228,7 +2311,7 @@ sandhill_compare <- local({
       if (isFALSE(res$exact)) "; Dunnett's p-values and intervals from the multivariate t, mvtnorm, with a fixed seed" else
         if (grepl("Dunnett", two_way_test(s))) "; Dunnett's p-values and intervals worked out exactly, by numerical integration" else "", ").",
       if (identical(s$repeat_is, "subject")) " The mixed model was fitted by REML with nlme, its degrees of freedom nlme's own." else "",
-      figures_show(s, ratios), left_out_words(long), " ",
+      figures_show(s, ratios, p), left_out_words(long), " ",
       paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
     list(can_test = res$can_test, why = res$why %||% "", test = two_way_test(s), sentence = sentence, overall = overall,
          anova = ov, comparisons = cmp, groups = res$groups, checks = res$checks, spread = NULL,
@@ -2284,12 +2367,12 @@ sandhill_compare <- local({
                          row.names = FALSE, quote = FALSE)
       utils::write.table(cmp, file.path(out, "comparisons.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
     }
-    drawn <- NULL
+    p <- drawn <- NULL
     figures <- list()
     if (res$can_test && !is.null(s$figure) && requireNamespace("ggplot2", quietly = TRUE)) {
       p <- figure(long, res, s)
       draw(p, s$figure)
-      drawn <- as_drawn(p, s$figure)
+      drawn <- as_drawn(p)
       figures <- list(list(file = s$figure$relative %||% s$figure$file, label = s$figure$label %||% paste(s$values_name %||% "Values", "by group")))
     }
     sentence <- if (!res$can_test) res$why else paste(cmp$sentence, collapse = " ")
@@ -2302,14 +2385,14 @@ sandhill_compare <- local({
     list(can_test = res$can_test, why = res$why, test = the_test(s, k, res$mixed %||% ""), sentence = sentence, overall = overall,
          comparisons = cmp, groups = res$groups, checks = res$checks, spread = res$spread,
          left_out_blocks = res$left_out_blocks, left_out = long[!long$used, c("row", "group", "reason")],
-         methods = methods(s, list(res), long, k, ratios, versions), figures = figures, drawn = drawn, versions = as.list(versions))
+         methods = methods(s, list(res), long, k, ratios, versions, p), figures = figures, drawn = drawn, versions = as.list(versions))
   }
 
   list(run = run, figure = figure, draw = draw, kept = kept, num = num, sig2 = sig2, fixed = fixed, per_cent = per_cent, pct = pct,
        pval = pval, sentences = sentences, pword = pword, read_cells = read_cells, lines_of = lines_of, row_names_of = row_names_of, leave_out = leave_out, read_cells_done = read_cells_done,
        left_out_words = left_out_words, colours_of = colours_of, along_x = along_x, names_under = names_under, names_over = names_over,
        measured = measured, widths_of = widths_of, folded = folded, small_text = small_text, leave_room = leave_room,
-       inside_panel = inside_panel, for_page = for_page, marked_for_page = marked_for_page, drawn_with = drawn_with, as_drawn = as_drawn, caption_lines = caption_lines)
+       inside_panel = inside_panel, for_page = for_page, marked_for_page = marked_for_page, drawn_with = drawn_with, cut_off = cut_off, cut_words = cut_words, as_drawn = as_drawn, caption_lines = caption_lines)
 })
 
 # X and Y: a line and a correlation, dose and response and the other
@@ -3780,7 +3863,7 @@ sandhill_survival <- local({
     if (!is.null(s$figure) && requireNamespace("ggplot2", quietly = TRUE)) {
       p <- figure_curves(curves, used, groups, risk, s)
       sandhill_compare$draw(p, s$figure)
-      out$drawn <- sandhill_compare$as_drawn(p, s$figure)
+      out$drawn <- sandhill_compare$as_drawn(p)
       out$figures <- list(list(file = s$figure$relative %||% s$figure$file,
                                label = s$figure$label %||% if (k > 1L) paste(sv$event_name %||% "Survival", "by", lower_first(sv$group_name %||% "group")) else
                                  (sv$event_name %||% "Survival")))
@@ -4356,7 +4439,7 @@ sandhill_counts <- local({
       } else NULL
       p <- figure_shares(m, marks, s)
       sandhill_compare$draw(p, s$figure)
-      out$drawn <- sandhill_compare$as_drawn(p, s$figure)
+      out$drawn <- sandhill_compare$as_drawn(p)
       out$figures <- list(list(file = s$figure$relative %||% s$figure$file,
                                label = s$figure$label %||% paste(first, "by", lower_first(ct$rows_name %||% "row"))))
     }
@@ -4608,11 +4691,15 @@ sandhill_page <- local({
     }
     checks <- data.frame(kind = character(), level = character(), text = character(), stringsAsFactors = FALSE)
     add <- function(kind, level, text) checks <<- rbind(checks, data.frame(kind = kind, level = level, text = text, stringsAsFactors = FALSE))
-    # An axis's typed end cuts what lies outside it, as in the figure itself.
+    # An axis's typed end cuts what lies outside it, as in the figure itself,
+    # and the legend says so to its reader.
     ended <- which(vapply(plots, function(p) !is.null(attr(p, "sandhill_drawn")$ends), NA))
     size <- if (length(ended)) panel_sizes(pg, at, width / 25.4 * 72, total / 25.4 * 72)
-    for (i in if (!is.null(size)) ended) for (said in sandhill_compare$as_drawn(plots[[i]], NULL, size$panel[i, ]))
-      add("cut", "warn", sprintf("Panel %s: %s", tags[i], said))
+    for (i in seq_along(plots)) {
+      cut <- if (i %in% ended && !is.null(size)) sandhill_compare$cut_off(plots[[i]], NULL, size$panel[i, ])
+      caption[i] <- trimws(paste(c(caption[i], sandhill_compare$cut_words(cut)), collapse = " "))
+      for (said in sandhill_compare$as_drawn(plots[[i]], cut)) add("cut", "warn", sprintf("Panel %s: %s", tags[i], sub("^This axis", "its axis", said)))
+    }
     # No height helps a panel narrower than a p-value: its edges cut them.
     for (i in which(vapply(marks, function(m) isTRUE(m$narrow), NA))) {
       ways <- c(if (at[[i]][["from"]] > 1L || at[[i]][["to"]] < cols) c("give it the whole width", "use fewer columns") else
