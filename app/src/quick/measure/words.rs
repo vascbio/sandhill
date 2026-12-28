@@ -12,6 +12,7 @@ use super::Outcome;
 use super::grid::{Grid, Mark, Pos};
 use super::guess;
 use super::spec::{Used, Waiting};
+pub use super::written::{fixed, num, p_value, p_words, per_cent, sig, sig_kept};
 
 /// A number in words up to ten ("three groups"), else in digits.
 pub fn number_word(n: usize) -> String {
@@ -173,75 +174,6 @@ pub fn read_as_numbers(numbers: usize, missing: usize) -> String {
     let and = if missing == 0 { "," } else { ";" };
     let read = read_and_missing(numbers, missing);
     format!("{read}{and} none turned into a date or text.")
-}
-
-/// A number as the Guides write it: three significant digits, a real
-/// minus, thousands marked (`24.4`, `−0.7`, `1,250`).
-pub fn num(x: f64) -> String {
-    sig(x, 3)
-}
-
-/// A number to `digits` significant digits, as [`num`] writes it.
-pub fn sig(x: f64, digits: i32) -> String {
-    if !x.is_finite() {
-        return "NA".into();
-    }
-    if x == 0.0 {
-        return "0".into();
-    }
-    let magnitude = x.abs().log10().floor() as i32;
-    let decimals = (digits - 1 - magnitude).max(0) as usize;
-    let scale = 10f64.powi(digits - 1 - magnitude);
-    let rounded = (x * scale).round() / scale;
-    let mut text = format!("{:.*}", decimals, rounded.abs());
-    if text.contains('.') {
-        text = text.trim_end_matches('0').trim_end_matches('.').to_string();
-    }
-    let (whole, frac) = match text.split_once('.') {
-        Some((w, f)) => (w.to_string(), Some(f.to_string())),
-        None => (text.clone(), None),
-    };
-    let mut grouped = String::new();
-    for (i, c) in whole.chars().enumerate() {
-        if i > 0 && (whole.len() - i) % 3 == 0 {
-            grouped.push(',');
-        }
-        grouped.push(c);
-    }
-    let body = match frac {
-        Some(f) => format!("{grouped}.{f}"),
-        None => grouped,
-    };
-    if rounded < 0.0 {
-        format!("−{body}")
-    } else {
-        body
-    }
-}
-
-/// A p-value as the Guides write it: two decimals, more when small,
-/// "< 0.0001" below that.
-pub fn p_value(p: f64) -> String {
-    if !p.is_finite() {
-        "NA".into()
-    } else if p < 1e-4 {
-        "< 0.0001".into()
-    } else if p < 0.001 {
-        format!("{p:.4}")
-    } else if p < 0.01 {
-        format!("{p:.3}")
-    } else {
-        format!("{p:.2}")
-    }
-}
-
-/// "p < 0.0001" or "p = 0.08".
-pub fn p_words(p: f64) -> String {
-    if p.is_finite() && p < 1e-4 {
-        "p < 0.0001".into()
-    } else {
-        format!("p = {}", p_value(p))
-    }
 }
 
 /// R's words as the screen writes them: curly apostrophes and the

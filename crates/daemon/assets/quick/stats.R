@@ -845,12 +845,32 @@ sandhill_compare <- local({
   `%||%` <- function(a, b) if (is.null(a) || length(a) == 0L) b else a
   NPG <- c("#E64B35", "#4DBBD5", "#00A087", "#3C5488", "#F39B7F", "#8491B4", "#91D1C2", "#DC0000", "#7E6148", "#B09C85")
 
-  # A number as the Guides write it: three significant digits.
-  num <- function(x) if (!is.finite(x)) "NA" else
-    sub("^-", "−", format(signif(x, 3), big.mark = ",", scientific = FALSE, trim = TRUE, drop0trailing = TRUE))
+  # How a number is written in the sentences, on the figures and in Methods.
+  # Sandhill's tables write the same numbers the same way: both round what R
+  # hands over, a number's 15 digits, and one halfway between two goes where
+  # R's own signif and round put it.
+  handed <- function(x) as.numeric(sprintf("%.15g", x))
+  # As the Guides write it: three significant digits.
+  num <- function(x, d = 3L) if (!is.finite(x)) "NA" else
+    sub("^-", "−", format(signif(handed(x), d), big.mark = ",", scientific = FALSE, trim = TRUE, drop0trailing = TRUE))
+  # Two significant digits, keeping a last 0 (0.70), as the drawings say.
+  sig2 <- function(x) {
+    if (!is.finite(x)) return("NA")
+    v <- signif(handed(x), 2L)
+    out <- if (abs(v) >= 10) format(round(v), big.mark = ",", trim = TRUE, scientific = FALSE) else
+      sub("\\.$", "", formatC(v, digits = 2L, format = "fg", flag = "#"))
+    sub("^-", "−", out)
+  }
+  # To so many decimals: a correlation, an absorbance.
+  fixed <- function(x, d) sprintf("%.*f", as.integer(d), handed(x))
+  # A share in whole per cents, and a difference of two in whole points.
+  per_cent <- function(x) round(100 * handed(x))
+  pct <- function(x) sprintf("%d%%", as.integer(per_cent(x)))
   # p: two decimals, more when small, "< 0.0001" below that.
-  pval <- function(p) if (!is.finite(p)) "NA" else if (p < 1e-4) "< 0.0001" else
-    if (p < 0.001) sprintf("%.4f", p) else if (p < 0.01) sprintf("%.3f", p) else sprintf("%.2f", p)
+  pval <- function(p) {
+    p <- if (is.finite(p)) handed(p) else return("NA")
+    if (p < 1e-4) "< 0.0001" else if (p < 0.001) sprintf("%.4f", p) else if (p < 0.01) sprintf("%.3f", p) else sprintf("%.2f", p)
+  }
   pword <- function(p) vapply(p, function(p) if (is.finite(p) && p < 1e-4) "p < 0.0001" else paste("p =", pval(p)), "", USE.NAMES = FALSE)
   stars <- function(p) if (!is.finite(p)) "" else if (p < 1e-4) "****" else if (p < 1e-3) "***" else
     if (p < 0.01) "**" else if (p < 0.05) "*" else "ns"
@@ -2124,8 +2144,8 @@ sandhill_compare <- local({
          methods = methods(s, list(res), long, k, ratios, versions), figures = figures, versions = as.list(versions))
   }
 
-  list(run = run, figure = figure, draw = draw, kept = kept, pval = pval, sentences = sentences, pword = pword, read_cells = read_cells,
-       lines_of = lines_of, row_names_of = row_names_of, leave_out = leave_out, read_cells_done = read_cells_done,
+  list(run = run, figure = figure, draw = draw, kept = kept, num = num, sig2 = sig2, fixed = fixed, per_cent = per_cent, pct = pct,
+       pval = pval, sentences = sentences, pword = pword, read_cells = read_cells, lines_of = lines_of, row_names_of = row_names_of, leave_out = leave_out, read_cells_done = read_cells_done,
        left_out_words = left_out_words, colours_of = colours_of, along_x = along_x, names_under = names_under, names_over = names_over,
        measured = measured, widths_of = widths_of, folded = folded, small_text = small_text, leave_room = leave_room)
 })
@@ -2148,20 +2168,12 @@ sandhill_compare <- local({
 sandhill_xy <- local({
   `%||%` <- function(a, b) if (is.null(a) || length(a) == 0L) b else a
   NPG <- c("#E64B35", "#4DBBD5", "#00A087", "#3C5488", "#F39B7F", "#8491B4", "#91D1C2", "#DC0000", "#7E6148", "#B09C85")
-  num <- function(x, d = 3L) if (!is.finite(x)) "NA" else
-    sub("^-", "−", format(signif(x, d), big.mark = ",", scientific = FALSE, trim = TRUE, drop0trailing = TRUE))
-  pword <- function(p) if (is.finite(p) && p < 1e-4) "p < 0.0001" else paste("p =", if (!is.finite(p)) "NA" else
-    if (p < 0.001) sprintf("%.4f", p) else if (p < 0.01) sprintf("%.3f", p) else sprintf("%.2f", p))
+  num <- sandhill_compare$num
+  sig2 <- sandhill_compare$sig2
+  fixed <- sandhill_compare$fixed
+  pword <- sandhill_compare$pword
   check <- function(kind, level, text) data.frame(kind = kind, level = level, text = text, stringsAsFactors = FALSE)
   plural <- function(n, one, many) sprintf("%d %s", n, if (n == 1L) one else many)
-  # Two significant digits, keeping a last 0 (0.70), as the drawings say.
-  sig2 <- function(x) {
-    if (!is.finite(x)) return("NA")
-    v <- signif(x, 2L)
-    out <- if (abs(v) >= 10) format(round(v), big.mark = ",", trim = TRUE, scientific = FALSE) else
-      sub("\\.$", "", formatC(v, digits = 2L, format = "fg", flag = "#"))
-    sub("^-", "−", out)
-  }
   # A unit after a number: "%" for a per cent ("98%"), else a space first.
   unit_after <- function(u) if (startsWith(u %||% "", "%")) "%" else if (nzchar(u %||% "")) paste0(" ", u) else ""
   # A difference between two per cents is in points.
@@ -2588,8 +2600,8 @@ sandhill_xy <- local({
       t_unit <- if (nzchar(y_unit)) y_unit else ""
       spearman <- identical(xy$correlation, "spearman")
       rho <- if (spearman) l$spearman else l$r
-      said_r <- if (spearman) sprintf("Spearman's ρ = %.2f (%s)", l$spearman, pword(l$spearman_p)) else
-        sprintf("Pearson's r = %.2f (%.2f to %.2f, %s)", l$r, l$r_low, l$r_high, pword(l$p))
+      said_r <- if (spearman) sprintf("Spearman's ρ = %s (%s)", fixed(l$spearman, 2L), pword(l$spearman_p)) else
+        sprintf("Pearson's r = %s (%s to %s, %s)", fixed(l$r, 2L), fixed(l$r_low, 2L), fixed(l$r_high, 2L), pword(l$p))
       sentence <- sprintf("%s %s %s%s (95%% interval %s to %s) with each 1%s of %s, and the two go together %s: %s, %s.",
         y_name, if (l$slope >= 0) "rises" else "falls", sig2(abs(l$slope)), if (identical(t_unit, "%")) " percentage points" else per_unit(t_unit),
         sig2(l$slope_low), sig2(l$slope_high), per_unit(x_unit), lower_first(x_name),
@@ -2612,10 +2624,10 @@ sandhill_xy <- local({
         if (length(l$moves) == 1L) "its" else "their")) else check("one", "ok", sprintf(
         "No one %s moves the line: left out in turn, the slope stays between %s and %s.", xy$row_word %||% "row", sig2(l$loo_low), sig2(l$loo_high))))
       checks <- rbind(checks, if (spearman) check("spearman", "ok", sprintf(
-        "Spearman's ρ uses only the ranks: a few values far from the rest weigh no more than the others. Pearson's r here is %.2f.", l$r))
+        "Spearman's ρ uses only the ranks: a few values far from the rest weigh no more than the others. Pearson's r here is %s.", fixed(l$r, 2L)))
         else check("spearman", "ok", sprintf(
-        "Spearman's ρ, from the ranks alone, %s (%.2f): it is in Change… for values with a few far from the rest.",
-        if (abs(l$spearman - l$r) < 0.1) "agrees" else "differs", l$spearman)))
+        "Spearman's ρ, from the ranks alone, %s (%s): it is in Change… for values with a few far from the rest.",
+        if (abs(l$spearman - l$r) < 0.1) "agrees" else "differs", fixed(l$spearman, 2L))))
       out$test <- if (spearman) "A straight line, and Spearman's correlation" else "A straight line, and Pearson's correlation"
       out$sentence <- sentence
       out$checks <- checks
@@ -2683,7 +2695,7 @@ sandhill_xy <- local({
       checks <- rbind(checks, not_x_check(not_x, standards = TRUE))
       for (r in hi_rows) checks <- rbind(checks, check("above", "warn", sprintf(
         "%s is above the highest standard (%s against %s at %s%s): its value is not read off. Dilute it more and run it again.",
-        r, sprintf("%.3f", unk$mean[unk$row == r]), sprintf("%.3f", y_high), num(highest, 6L), xu)))
+        r, fixed(unk$mean[unk$row == r], 3L), sprintf("%.3f", y_high), num(highest, 6L), xu)))
       for (r in lo_rows) checks <- rbind(checks, check("below", "warn", sprintf(
         "%s is below the lowest standard: under %s%s on the plate, %s in the sample. It is said as that, never as 0.",
         r, num(lowest, 6L), xu, num(lowest * dil, 6L))))
@@ -2697,8 +2709,8 @@ sandhill_xy <- local({
       if (length(cvs)) {
         worst <- unk$row[which.max(unk$cv)]
         checks <- rbind(checks, if (max(cvs) >= 15) check("cv", "warn", sprintf(
-          "%s's wells differ by %.0f%% (a warning from 15%%): one well may be off.", worst, max(cvs))) else check("cv", "ok", sprintf(
-          "Each sample's wells agree: they differ by at most %.0f%% (a warning from 15%%).", max(cvs))))
+          "%s's wells differ by %s%% (a warning from 15%%): one well may be off.", worst, fixed(max(cvs), 0L))) else check("cv", "ok", sprintf(
+          "Each sample's wells agree: they differ by at most %s%% (a warning from 15%%).", fixed(max(cvs), 0L))))
       }
       blank <- stdm$mean[stdm$x == 0]
       if (length(blank)) checks <- rbind(checks, check("blank", "ok", sprintf(
@@ -2880,8 +2892,8 @@ sandhill_xy <- local({
     } else if (model == "saturating") {
       nm <- names(per)[1L]
       hf <- pv(nm, "half"); tp <- pv(nm, "top")
-      sprintf("%s reaches half its plateau (%s) at %s%s (95%% interval %s to %s).", y_name, num(tp$estimate), num(hf$estimate, 2L), xu,
-              num(hf$low, 2L), num(hf$high, 2L))
+      sprintf("%s reaches half its plateau (%s) at %s%s (95%% interval %s to %s).", y_name, num(tp$estimate), sig2(hf$estimate), xu,
+              sig2(hf$low), sig2(hf$high))
     } else {
       nm <- names(per)[1L]
       sl <- pv(nm, "slope")
@@ -3070,7 +3082,7 @@ sandhill_xy <- local({
       r <- params[params$series == nm & params$parameter == what, ]
       p <- per[[nm]]$curve
       data.frame(x = r$estimate, y = models[[model]]$f(r$estimate, p), series = factor(nm, levels = all),
-                 label = sprintf("%s %s%s", if (what == "ic50") "IC50" else if (what == "half_life") "half-life" else "half", num(r$estimate, 2L),
+                 label = sprintf("%s %s%s", if (what == "ic50") "IC50" else if (what == "half_life") "half-life" else "half", sig2(r$estimate),
                                  per_unit(s$xy$x_unit)))
     }))
     # The dashed lines go under the curves and the dots, their labels over.
@@ -3156,18 +3168,9 @@ sandhill_xy <- local({
 sandhill_survival <- local({
   `%||%` <- function(a, b) if (is.null(a) || length(a) == 0L) b else a
   NPG <- c("#E64B35", "#4DBBD5", "#00A087", "#3C5488", "#F39B7F", "#8491B4", "#91D1C2", "#DC0000", "#7E6148", "#B09C85")
-  num <- function(x, d = 3L) if (!is.finite(x)) "NA" else
-    sub("^-", "−", format(signif(x, d), big.mark = ",", scientific = FALSE, trim = TRUE, drop0trailing = TRUE))
-  sig2 <- function(x) {
-    if (!is.finite(x)) return("NA")
-    v <- signif(x, 2L)
-    out <- if (abs(v) >= 10) format(round(v), big.mark = ",", trim = TRUE, scientific = FALSE) else
-      sub("\\.$", "", formatC(v, digits = 2L, format = "fg", flag = "#"))
-    sub("^-", "−", out)
-  }
-  pval <- function(p) if (!is.finite(p)) "NA" else if (p < 1e-4) "< 0.0001" else
-    if (p < 0.001) sprintf("%.4f", p) else if (p < 0.01) sprintf("%.3f", p) else sprintf("%.2f", p)
-  pword <- function(p) vapply(p, function(p) if (is.finite(p) && p < 1e-4) "p < 0.0001" else paste("p =", pval(p)), "", USE.NAMES = FALSE)
+  num <- sandhill_compare$num
+  sig2 <- sandhill_compare$sig2
+  pword <- sandhill_compare$pword
   check <- function(kind, level, text) data.frame(kind = kind, level = level, text = text, stringsAsFactors = FALSE)
   plural <- function(n, one, many) sprintf("%s %s", format(n, big.mark = ","), if (n == 1L) one else many)
   lower_first <- function(x) if (nchar(x %||% "") > 1L && !grepl("^[A-Z]{2}", x) && !grepl("^[A-Z][^a-z]", x))
@@ -3846,19 +3849,11 @@ sandhill_survival <- local({
 sandhill_counts <- local({
   `%||%` <- function(a, b) if (is.null(a) || length(a) == 0L) b else a
   NPG <- c("#E64B35", "#4DBBD5", "#00A087", "#3C5488", "#F39B7F", "#8491B4", "#91D1C2", "#DC0000", "#7E6148", "#B09C85")
-  num <- function(x, d = 3L) if (!is.finite(x)) "NA" else
-    sub("^-", "−", format(signif(x, d), big.mark = ",", scientific = FALSE, trim = TRUE, drop0trailing = TRUE))
-  sig2 <- function(x) {
-    if (!is.finite(x)) return("NA")
-    v <- signif(x, 2L)
-    out <- if (abs(v) >= 10) format(round(v), big.mark = ",", trim = TRUE, scientific = FALSE) else
-      sub("\\.$", "", formatC(v, digits = 2L, format = "fg", flag = "#"))
-    sub("^-", "−", out)
-  }
-  pval <- function(p) if (!is.finite(p)) "NA" else if (p < 1e-4) "< 0.0001" else
-    if (p < 0.001) sprintf("%.4f", p) else if (p < 0.01) sprintf("%.3f", p) else sprintf("%.2f", p)
-  pword <- function(p) vapply(p, function(p) if (is.finite(p) && p < 1e-4) "p < 0.0001" else paste("p =", pval(p)), "", USE.NAMES = FALSE)
-  pct <- function(x) sprintf("%d%%", as.integer(round(100 * x)))
+  num <- sandhill_compare$num
+  sig2 <- sandhill_compare$sig2
+  per_cent <- sandhill_compare$per_cent
+  pct <- sandhill_compare$pct
+  pword <- sandhill_compare$pword
   check <- function(kind, level, text) data.frame(kind = kind, level = level, text = text, stringsAsFactors = FALSE)
   plural <- function(n, one, many) sprintf("%s %s", format(n, big.mark = ","), if (n == 1L) one else many)
   lower_first <- function(x) if (nzchar(x %||% "") && !grepl("^[A-Z]{2}", x) && !grepl("^[A-Z][^a-z]", x))
@@ -4070,11 +4065,11 @@ sandhill_counts <- local({
       sn <- stats::setNames(short_names(rows), rows)
       a <- m[of, 1L]; na <- sum(m[of, ]); b <- m[control, 1L]; nb <- sum(m[control, ])
       dd <- measures[measures$measure == "difference", ]
-      pts <- round(100 * abs(dd$estimate))
+      pts <- per_cent(abs(dd$estimate))
       sprintf("%d of %d %s %s %s (%s) against %d of %d %s (%s): %s (95%% interval %s to %s; Fisher’s exact test, %s).",
               a, na, of, unit_many, outcome, pct(a / na), b, nb, sn[[control]], pct(b / nb),
               if (pts == 0) "no difference in percentage points" else sprintf("%d percentage points %s", pts, if (dd$estimate < 0) "fewer" else "more"),
-              round(100 * if (dd$estimate < 0) -dd$high else dd$low), round(100 * if (dd$estimate < 0) -dd$low else dd$high), pword(dd$p))
+              per_cent(if (dd$estimate < 0) -dd$high else dd$low), per_cent(if (dd$estimate < 0) -dd$low else dd$high), pword(dd$p))
     } else if (cc == 2L) {
       sh <- m[, 1L] / rowSums(m)
       ord <- isTRUE(ct$ordered)

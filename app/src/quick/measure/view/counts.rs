@@ -32,11 +32,11 @@ fn facts(d: &PageData) -> CountsFacts {
 }
 
 fn pct(v: f64) -> String {
-    format!("{}%", (100.0 * v).round() as i64)
+    format!("{}%", words::per_cent(v))
 }
 
 fn sig2(v: f64) -> String {
-    words::sig(v, 2)
+    words::sig_kept(v, 2)
 }
 
 /// "Did not respond" shortened for a narrow table: "Did not".
@@ -442,7 +442,7 @@ fn measures_table(outcome: &Outcome) -> Option<View> {
         shortname(&d.against)
     );
     let fmt_points = |v: f64| {
-        let p = (100.0 * v).round() as i64;
+        let p = words::per_cent(v);
         if p < 0 {
             format!("−{}", -p)
         } else {

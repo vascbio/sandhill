@@ -58,17 +58,7 @@ fn sig(v: f64, d: i32) -> String {
     if !v.is_finite() {
         return "—".into();
     }
-    if v == 0.0 {
-        return "0".into();
-    }
-    let mag = v.abs().log10().floor() as i32;
-    let dec = (d - 1 - mag).max(0) as usize;
-    let s = format!("{:.*}", dec, v);
-    if v < 0.0 {
-        format!("−{}", s.trim_start_matches('-'))
-    } else {
-        s
-    }
+    words::sig_kept(v, d)
 }
 
 fn sig2(v: f64) -> String {
@@ -849,7 +839,7 @@ fn line_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
         ],
         vec![
             "R²".into(),
-            l.r_squared.map_or(String::new(), |v| format!("{v:.2}")),
+            l.r_squared.map_or(String::new(), |v| words::fixed(v, 2)),
             String::new(),
             format!("the share of {y}’s spread the line accounts for"),
         ],
@@ -857,7 +847,7 @@ fn line_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
     if spearman {
         rows.push(vec![
             "Spearman’s ρ".into(),
-            l.spearman.map_or(String::new(), |v| format!("{v:.2}")),
+            l.spearman.map_or(String::new(), |v| words::fixed(v, 2)),
             String::new(),
             format!(
                 "how closely their ranks go together; {}",
@@ -867,9 +857,9 @@ fn line_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
     } else {
         rows.push(vec![
             "Pearson’s r".into(),
-            l.r.map_or(String::new(), |v| format!("{v:.2}")),
+            l.r.map_or(String::new(), |v| words::fixed(v, 2)),
             match (l.r_low, l.r_high) {
-                (Some(a), Some(b)) => format!("{a:.2} to {b:.2}"),
+                (Some(a), Some(b)) => format!("{} to {}", words::fixed(a, 2), words::fixed(b, 2)),
                 _ => String::new(),
             },
             format!(
@@ -910,11 +900,15 @@ fn unknowns_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
         .iter()
         .map(|u| {
             // The standards' ends as typed (3.125, not 3.13), as drawn.
+            let ends = |v: f64| words::sig(v, 6);
             let (plate, sample) = match u.status.as_str() {
-                "below" => (format!("below {lowest}"), format!("under {}", lowest * dil)),
+                "below" => (
+                    format!("below {}", ends(lowest)),
+                    format!("under {}", ends(lowest * dil)),
+                ),
                 "above" => (
-                    format!("above {highest}"),
-                    format!("over {}: dilute more", highest * dil),
+                    format!("above {}", ends(highest)),
+                    format!("over {}: dilute more", ends(highest * dil)),
                 ),
                 _ => (
                     u.plate.map_or(String::new(), num),
@@ -923,8 +917,8 @@ fn unknowns_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
             };
             vec![
                 u.row.clone(),
-                u.mean.map_or(String::new(), |m| format!("{m:.3}")),
-                u.cv.map_or(String::new(), |c| format!("{c:.0}%")),
+                u.mean.map_or(String::new(), |m| words::fixed(m, 3)),
+                u.cv.map_or(String::new(), |c| format!("{}%", words::fixed(c, 0))),
                 plate,
                 sample,
             ]

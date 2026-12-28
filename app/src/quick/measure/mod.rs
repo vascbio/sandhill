@@ -39,6 +39,7 @@ pub mod two_way;
 pub mod view;
 mod whole;
 pub mod words;
+pub mod written;
 pub mod xy;
 
 /// What a typed table's run says while it goes on.

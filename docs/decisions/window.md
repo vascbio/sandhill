@@ -2727,6 +2727,12 @@ test chosen from the design, a figure with its marks).
   on its steps). The marks go by the p-value they show, Holm's across the
   rows, and the line under the figure says that only those below 0.05 are
   marked.
+- A number reads the same in the tables of a result as in its sentence, on
+  its figure and in Methods (Juanjose, 2026-12-28): R writes those, Sandhill
+  the tables, both from the 15 digits that R hands over and both rounding
+  as R does, so 4.425 is 4.42 in each. Where a drawing gives a table more
+  digits than its sentence (a hazard ratio to three, a slope to three), it
+  keeps them.
 - A table copied whole and pasted into the empty grid of Two things varied
   is named by its own headings (Juanjose, 2026-12-27), whatever cell is
   picked: the groups in its first row, over each repeat or once over a

@@ -2593,6 +2593,14 @@ fn two_things_varied_say_what_was_compared_and_by_which_test() {
         for want in [first, note, footer, &look] {
             has(&shown, want);
         }
+        // Each F reads as in R's own line (35, not 35.0).
+        let facts = &reply.facts;
+        for a in facts["anova"].as_array().unwrap() {
+            let f = super::words::num(a["statistic"].as_f64().unwrap());
+            let said = facts["overall"].as_str().unwrap();
+            assert!(said.contains(&format!(" = {f}, p ")), "{f}: {said}");
+            assert!(shown.contains(&f), "{f}: {shown:?}");
+        }
         // The p across the rows where there is one, not a column of dashes.
         let across = shown.iter().any(|t| t == "p, 2 cell lines (Holm’s)");
         assert_eq!(across, inside == Inside::Rows, "{shown:?}");

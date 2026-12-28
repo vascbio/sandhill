@@ -254,7 +254,7 @@ fn anova_table(outcome: &Outcome, tw: &TwoWay) -> View {
         };
         rows.push(vec![
             name,
-            a.statistic.map_or("—".into(), |f| format!("{f:.1}")),
+            a.statistic.map_or("—".into(), words::num),
             df,
             a.p.map_or("—".into(), words::p_value),
         ]);

@@ -760,8 +760,8 @@ fn result_notes(ui: MeasureUi) -> Option<View> {
     let look_at = match (paired, outcome.result.survival.as_ref().and_then(|r| r.tail.clone())) {
         (Some((word, pr)), _) => format!(
             "the hazard ratio’s interval ({} to {}). Inside each {} only which one had the event first counts, not how much later, so it is wider than the one from every person’s {}.",
-            pr.low.map_or("—".into(), |v| words::sig(v, 2)),
-            pr.high.map_or("—".into(), |v| words::sig(v, 2)),
+            pr.low.map_or("—".into(), |v| words::sig_kept(v, 2)),
+            pr.high.map_or("—".into(), |v| words::sig_kept(v, 2)),
             word.to_lowercase(),
             if unit.is_empty() { "times".to_string() } else { unit.clone() }
         ),

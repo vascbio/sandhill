@@ -919,10 +919,22 @@ fn the_image_guides_numbers_stay_within_the_gate() {
 fn the_words_about_a_figure_say_what_it_draws() {
     let Some(rscript) = rscript() else { return };
     let dir = common::tempdir().unwrap();
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/written-numbers.json"),
+        dir.path().join("written.json"),
+    )
+    .unwrap();
     r_code(
         &rscript,
         dir.path(),
         r#"
+# A number is written as Sandhill's tables write it (the app's `written.rs`
+# holds the same list).
+for (case in jsonlite::fromJSON("written.json", simplifyVector = FALSE)) with(sandhill_compare, {
+  x <- case[[1L]]
+  own <- c(num(x), num(x, 2L), num(x, 6L), sig2(x), fixed(x, 2L), fixed(x, 0L), if (abs(x) <= 1) pct(x) else "no share", pword(x))
+  if (!identical(own, unlist(case[[2L]]))) stop("written otherwise in a table: ", paste(own, collapse = " | "), " / ", paste(unlist(case[[2L]]), collapse = " | "))
+})
 kept <- environment(sandhill_compare$draw)$kept
 line_of <- list("the mean" = mean, "the geometric mean" = function(v) exp(mean(log(v))), "the median" = stats::median)
 spread <- function(v, k) mean(v) + c(-1, 1) * k * sd(v)
