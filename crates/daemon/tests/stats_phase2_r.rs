@@ -728,12 +728,12 @@ stopifnot(identical(transform$name, "log-2"))
 # Every pair's brackets, with small and large words: the figure of two things
 # varied (alike in each cell line), of one, its wells, and of three measures.
 source("brackets.R")
-drawn <- function(what, spec, size, marks = "p") {
+drawn <- function(what, spec, size, marks = "p", places = !is.null(spec$rows)) {
   spec$options <- list(text_size = size, marks = marks)
   spec$figure$format <- "object"
   spec$output <- NULL
   if (!isTRUE(sandhill_compare$run(spec)$can_test)) stop(what, " could not be compared")
-  said <- brackets_wrong(sandhill_compare$kept$plot, spec$figure$width, spec$figure$height, !is.null(spec$rows))
+  said <- brackets_wrong(sandhill_compare$kept$plot, spec$figure$width, spec$figure$height, places)
   if (length(said)) stop(sprintf("%s, words of %g points: %s", what, size, paste(said, collapse = "; ")))
 }
 two <- requests[[2L]]$spec
@@ -767,6 +767,22 @@ for (size in c(6, 13, 20)) {
   drawn("three measures", many, size)
 }
 drawn("two things varied, in stars", two, 13, "stars")
+# Every place with every other, of the most places that are marked: 15 p's.
+six <- two
+six$inside <- "cells"
+stopifnot(length(six$rows) * length(six$groups) == 6L)
+for (size in c(6, 13, 20)) drawn("every place", six, size, places = FALSE)
+drawn("every place, in stars", six, 13, "stars", places = FALSE)
+# On a figure page the words keep its one size, and the figure has the height
+# that they need: a page of 183 mm in two and in three columns.
+for (mm in c(89.5, 58.3)) {
+  six$figure <- list(width = mm / 25.4, height = 0.6 * mm / 25.4, one_size = 7, format = "object")
+  six$options <- list(text_size = 7)
+  stopifnot(isTRUE(sandhill_compare$run(six)$can_test))
+  plot <- sandhill_compare$kept$plot
+  said <- brackets_wrong(plot, six$figure$width, attr(plot, "sandhill_least"), FALSE)
+  if (length(said)) stop(sprintf("every place, on a page, %g mm: %s", mm, paste(said, collapse = "; ")))
+}
 # The axis's ends typed in Options…, any: a low one, and a high one far over
 # the brackets, draw them as clear of one another. Only one that leaves them
 # too little place cuts them, as the axis cuts dots. A longer run:
@@ -1086,6 +1102,78 @@ for (order in c("table", "mean_up")) {
   left <- marks_of()
   stopifnot(nrow(left) == 1L, left$x < 1.5, left$label == marked$label[marked$x < 1.5], endsWith(gsub("\n", " ", kept$plot$labels$caption), "Marked: the comparisons below p = 0.05."))
 }
+# Compared otherwise in Change…: of every place with every other, each p over
+# the two places it is of, up to six; over every row, each p after its column's
+# name. The line under the figure says which, and nothing of what isn't drawn.
+values <- function(row, column) round(c(100, 104, 91) * c(0.4, 1, 1.1)[row] * c(1, 2.1, 0.7, 1.4)[column] * (1 + sin(1:3 * row + column) / 9), 1)
+as_table <- function(rows, columns) {
+  file <- sprintf("places-%d-%d.tsv", rows, columns)
+  row <- function(r) paste(c(paste("Line", r), sapply(seq_len(columns), function(k) values(r, k))), collapse = "\t")
+  writeLines(c(paste(c("", rep(LETTERS[seq_len(columns)], each = 3)), collapse = "\t"), paste(c("", rep(paste("Exp", 1:3), columns)), collapse = "\t"),
+               vapply(seq_len(rows), row, "")), file)
+  file
+}
+other <- function(inside, rows, columns, options = list(), ...) {
+  r <- sandhill_compare$run(utils::modifyList(list(table = as_table(rows, columns), rows = as.list(paste("Line", seq_len(rows))), groups = as.list(LETTERS[seq_len(columns)]),
+    row_name = "Cell line", column_name = "Drug", repeat_is = "experiment", inside = inside, compare = if (inside == "cells") "every pair" else "control", control = "A",
+    compare_as = "differences", options = options, figure = list(format = "object")), list(...)))
+  stopifnot(isTRUE(r$can_test))
+  r$said <- gsub("\n", " ", kept$plot$labels$caption)
+  r$over <- ggplot2::ggplot_build(kept$plot)$plot$scales$get_scales("fill")$labels
+  r
+}
+ends_with <- function(r, words) if (!endsWith(r$said, words)) stop("not “", words, "”: ", r$said)
+shown_p <- function(p, stars) vapply(p, if (stars) environment(sandhill_compare$draw)$stars else sandhill_compare$pword, "")
+for (size in list(c(2L, 2L), c(2L, 3L), c(3L, 2L), c(2L, 4L), c(3L, 3L))) for (options in list(list(), list(marks = "stars", order = "mean_down"), list(significant_only = TRUE), list(marks = "none"))) {
+  r <- other("cells", size[1L], size[2L], options)
+  what <- paste(paste(size, collapse = " by "), paste(names(options), options, collapse = ", "))
+  p <- marks_of()
+  if (prod(size) > 6L || identical(options$marks, "none")) {
+    if (!is.null(p)) stop("marked: ", what)
+    ends_with(r, "Bar: its 95% interval.")
+    next
+  }
+  ends_with(r, paste0(" p: every place with every other, Tukey's.", if (isTRUE(options$significant_only)) " Marked: the comparisons below p = 0.05."))
+  geoms <- vapply(kept$plot$layers, function(l) class(l$geom)[1L], "")
+  line <- ggplot2::layer_data(kept$plot, which(geoms == "GeomSegment")[1L])
+  mean <- ggplot2::layer_data(kept$plot, which(geoms == "GeomErrorbar")[2L])
+  at <- expand.grid(row = seq_len(size[1L]), column = seq_len(size[2L]))
+  at$name <- paste0("Line ", at$row, " · ", LETTERS[at$column])
+  at$x <- mapply(function(row, column) { i <- which.min(abs(mean$ymin - base::mean(values(row, column)))); (mean$xmin[i] + mean$xmax[i]) / 2 }, at$row, at$column)
+  of <- vapply(c(line$x, line$xend), function(x) at$name[which.min(abs(at$x - x))], "")
+  pairs <- function(a, b) paste(pmin(a, b), pmax(a, b))
+  cmp <- r$comparisons
+  if (isTRUE(options$significant_only)) cmp <- cmp[cmp$p_adjusted < 0.05, ]
+  own <- match(pairs(of[seq_len(nrow(line))], of[-seq_len(nrow(line))]), pairs(cmp$group, cmp$against))
+  if (nrow(p) != nrow(cmp) || !setequal(own, seq_len(nrow(cmp)))) stop("not each pair once: ", what)
+  over <- match(paste(round((line$x + line$xend) / 2, 6), round(line$y, 6)), paste(round(p$x, 6), round(p$y, 6)))
+  if (!identical(p$label[over], unname(shown_p(cmp$p_adjusted[own], identical(options$marks, "stars"))))) stop("another pair's p: ", what)
+}
+for (options in list(list(), list(marks = "stars", order = "mean_down"), list(marks = "none"), list(significant_only = TRUE), list(names = list(A = "Vehicle", B = "R1881")))) {
+  r <- other("main", 3L, 3L, options)
+  if (!is.null(marks_of())) stop("a bracket for what is over every row")
+  names <- c(A = "A", B = "B", C = "C")
+  names[names(options$names)] <- unlist(options$names)
+  # Dunnett's p of a table of two is the t test's; of three, R's own answer here.
+  p <- stats::setNames(r$comparisons$p_adjusted, r$comparisons$group)
+  stopifnot(identical(names(p), c("B", "C")), (p < 0.05) == c(TRUE, FALSE))
+  drawn <- if (identical(options$marks, "none")) character() else if (isTRUE(options$significant_only)) "B" else c("B", "C")
+  plain <- names
+  names[drawn] <- paste0(names[drawn], ", ", shown_p(p[drawn], identical(options$marks, "stars")))
+  if (!identical(unname(r$over), unname(names[if (is.null(options$order)) 1:3 else c("B", "A", "C")]))) stop("the names: ", paste(r$over, collapse = " | "))
+  ends_with(r, if (!length(drawn)) "Bar: its 95% interval." else
+    paste0(" p: each drug with ", plain[["A"]], ", over every cell line.", if (isTRUE(options$significant_only)) " Marked: the comparisons below p = 0.05."))
+}
+long <- data.frame(value = unlist(lapply(1:2, function(k) lapply(1:3, function(r) values(r, k)))), row = factor(rep(rep(1:3, each = 3), 2)), drug = factor(rep(1:2, each = 9)), day = factor(rep(1:3, 6)))
+stopifnot(identical(other("main", 3L, 2L)$over, c("A", paste0("B, ", sandhill_compare$pword(summary(stats::lm(value ~ day + row + drug, long))$coefficients["drug2", 4L])))))
+# A script may ask for other pairs: no p goes without the one it is with.
+r <- other("main", 2L, 3L, compare = "every pair")
+p <- function(a, b) sandhill_compare$pword(r$comparisons$p_adjusted[r$comparisons$group == a & r$comparisons$against == b])
+stopifnot(nrow(r$comparisons) == 3L, identical(r$over, c("A", paste0("B, ", p("B", "A"), " with A"), paste0("C, ", p("C", "A"), " with A, ", p("C", "B"), " with B"))))
+ends_with(r, " p: each drug with the one named, over every cell line.")
+r <- other("main", 2L, 3L, compare = "pairs", pairs = list(list("A", "C")))
+stopifnot(identical(r$over, c("A", "B", paste0("C, ", p("C", "A")))))
+ends_with(r, " p: each marked drug with A, over every cell line.")
 "#,
     );
 }

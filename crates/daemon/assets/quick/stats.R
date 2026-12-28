@@ -1439,7 +1439,8 @@ sandhill_compare <- local({
   # `panels`: those side by side in the figure; `least`: the least step, as a
   # part of `ends`; `caption`: its lines; `around`: the other lines of words
   # over and under the axis; `width`: the figure's own, in inches; `view`: the
-  # axis's typed ends, as `ends` (NA: automatic).
+  # axis's typed ends, as `ends` (NA: automatic). Its attribute `least` is the
+  # height, in inches, that leaves the words at the size they ask for clear.
   brackets <- function(br, s, ends, back, places, beyond, panels, least, caption, around, width, view) {
     o <- s$options %||% list()
     size <- o$text_size %||% 13
@@ -1505,6 +1506,7 @@ sandhill_compare <- local({
     br$tick <- back(y - step * 0.2)
     br$room <- back(y + max(0.75 * step, tall))
     br$words <- min(words, label * axis / line)
+    attr(br, "least") <- (1.1 * line * words * (levels + 1) / 0.7 + size * lines) / 72
     br
   }
 
@@ -1887,10 +1889,27 @@ sandhill_compare <- local({
          subjects = said(vapply(groups, function(g) length(unique(used$rep[used$group == g])), 1L)))
   }
 
-  # Grouped dots: a cluster for each row, a colour for each column, a
-  # bracket for each comparison inside its cluster; bars, boxes or violins
-  # behind the dots as Options… says.
+  # The most places whose every pair is marked over a figure: 15 brackets.
+  # Options… says so where there are more (the app's `MOST_PLACES`).
+  most_places <- 6L
+
+  # The columns' `names` over the figure where they are compared over every
+  # row, with the p-value (`said`) of each comparison after its column's: with
+  # what, too, unless all are with the one that the caption names.
+  names_with_p <- function(names, groups, cmp, said) {
+    one <- length(unique(cmp$against)) == 1L
+    with <- if (one) "" else paste(" with", names[match(cmp$against, groups)])
+    after <- split(paste0(said, with), factor(cmp$group, groups))
+    mapply(function(name, p) paste(c(name, p), collapse = ", "), names, after, USE.NAMES = FALSE)
+  }
+
+  # Grouped dots: a cluster for each row, a colour for each column; a bracket
+  # for each comparison inside its cluster, or of every place with every other
+  # where they are few, or the p-values after the columns' names where these
+  # are compared over every row; bars, boxes or violins behind the dots as
+  # Options… says.
   figure_two_way <- function(long, res, s) {
+    asked <- s
     o <- s$options %||% list()
     rows <- unlist(s$rows) %||% unique(long$row)
     groups <- unlist(s$groups) %||% unique(long$group)
@@ -1930,12 +1949,18 @@ sandhill_compare <- local({
     cmp <- res$comparisons
     marks <- o$marks %||% "p"
     p_mark <- if (!is.null(cmp$p_across)) "p_across" else "p_adjusted"
-    marked <- nrow(cmp) > 0L && marks != "none" && all(nzchar(cmp$row))
+    inside <- s$inside %||% "rows"
+    marked <- nrow(cmp) > 0L && marks != "none" &&
+      switch(inside, rows = , main = TRUE, cells = length(rows) * length(groups) <= most_places, FALSE)
     # Leave out those above 0.05, as in the figure of one thing.
     below <- !isTRUE(o$significant_only) | (is.finite(cmp[[p_mark]]) & cmp[[p_mark]] < 0.05)
     hidden <- marked && !all(below)
     if (marked) cmp <- cmp[below, , drop = FALSE]
     marked <- marked && nrow(cmp) > 0L
+    said_p <- if (marked) vapply(cmp[[p_mark]], if (marks == "stars") stars else pword, "")
+    names_over_all <- unname(shown_names(o, groups))
+    in_names <- marked && inside == "main"
+    if (in_names) names_over_all <- names_with_p(names_over_all, groups, cmp, said_p)
     kind <- o$kind %||% "dots"
     # What the x axis shows past the middles of the first and last cluster.
     beyond <- if (kind == "dots") 0.74 else 0.78
@@ -1946,17 +1971,23 @@ sandhill_compare <- local({
                    experiment = sprintf(if (is.null(one)) "every value of the %d experiments" else "the %d experiments' means", n$experiments),
                    subject = sprintf("%s, %s in each %s", if (is.null(one)) "every subject" else "each subject's mean", n$subjects, words$column),
                    sprintf("every value, %s in each place", n$place))
+    what_p <- if (!marked) "" else switch(inside,
+      cells = " p: every place with every other, Tukey's.",
+      main = sprintf(" p: %s, over every %s.", if (length(unique(cmp$against)) > 1L) sprintf("each %s with the one named", words$column) else
+        sprintf("each%s %s with %s", if (length(unique(res$comparisons$group)) == length(groups) - 1L) "" else " marked", words$column,
+                shown_names(o, cmp$against[1L])), words$row),
+      sprintf(" p: inside each %s, then Holm's across the %s.", words$row, words$rows))
     caption <- sprintf("%sDots: %s%s. %s: %s. Bar: %s.%s%s%s", if (is.null(one)) "" else "Faint dots: every value. ", each,
                        if ((s$repeat_is %||% "sample") %in% c("experiment", "subject") && !isFALSE(o$join)) ", joined" else "",
                        if (kind == "bars") "Column and line" else "Line", said[1L], said[2L], kind_words(kind),
-                       if (marked) sprintf(" p: inside each %s, then Holm's across the %s.", words$row, words$rows) else "",
+                       what_p,
                        if (hidden) " Marked: the comparisons below p = 0.05." else "")
     high <- tr(range(used$value, faint$value))
     highest <- max(back(high[2L] + diff(high) / 2), typed_ends(o, scale)[2L], na.rm = TRUE)
     words_of <- function(s) {
       at <- along_x(s, highest, length(rows), beyond, 1L, 6)
       under <- names_under(rows, s, at, beyond, 1L, 0.3)
-      over <- names_over(unname(shown_names(o, groups)), s, at$left, 6, under$margin)
+      over <- names_over(names_over_all, s, at$left, 6, under$margin)
       # The keys of the colours over the axis stay as tall with small words.
       list(under = under, over = over, caption = caption_lines(caption, s, 6, under$margin),
            around = 4.2 + 20 / (s$options$text_size %||% 13) + under$lines + over$lines)
@@ -1971,7 +2002,7 @@ sandhill_compare <- local({
     over <- around$over
     caption <- around$caption
     br <- NULL
-    if (marked) {
+    if (marked && !in_names) {
       # Over every place, so that its brackets stand level with the others'.
       top <- tr(max(c(used$value, faint$value, stat$high)))
       bottom <- tr(min(c(used$value, faint$value, stat$low)))
@@ -1980,10 +2011,18 @@ sandhill_compare <- local({
         top <- max(top, 0)
         bottom <- min(bottom, 0)
       }
-      ends <- cbind(pos(cmp$row, cmp$against), pos(cmp$row, cmp$group))
-      br <- data.frame(x = pmin(ends[, 1L], ends[, 2L]) + 0.01, xend = pmax(ends[, 1L], ends[, 2L]) - 0.01,
-                       label = if (marks == "stars") vapply(cmp[[p_mark]], stars, "") else vapply(cmp[[p_mark]], pword, ""))
+      # A place's name is its row's and its column's.
+      place <- outer(rows, groups, paste, sep = " · ")
+      at <- function(side) if (inside == "cells") outer(rows, groups, pos)[match(side, place)] else pos(cmp$row, side)
+      ends <- cbind(at(cmp$against), at(cmp$group))
+      br <- data.frame(x = pmin(ends[, 1L], ends[, 2L]) + 0.01, xend = pmax(ends[, 1L], ends[, 2L]) - 0.01, label = said_p)
       br <- brackets(br, s, c(bottom, top), back, length(rows), beyond, 1L, 0.12, length(caption), around$around, 6, tr(typed_ends(o, scale)))
+      # A figure page writes every word at one size: many p-values make the
+      # figure taller there.
+      if (inside == "cells" && !is.null(s$figure$one_size) && attr(br, "least") > s$figure$height + 0.01) {
+        asked$figure$height <- attr(br, "least")
+        return(figure_two_way(long, res, asked))
+      }
     }
     p <- ggplot2::ggplot()
     if ((s$repeat_is %||% "sample") %in% c("experiment", "subject") && !isFALSE(o$join)) {
@@ -2028,6 +2067,7 @@ sandhill_compare <- local({
     if (scale != "even") p <- p + stretched_axis(scale)
     ends <- typed_ends(o, scale)
     if (any(!is.na(ends))) p <- p + ggplot2::coord_cartesian(ylim = ends)
+    if (inside == "cells") attr(p, "sandhill_least") <- s$figure$height
     p
   }
 

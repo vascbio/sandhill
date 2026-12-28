@@ -494,6 +494,17 @@ pub fn one_of(each: RepeatIs) -> Option<&'static str> {
     }
 }
 
+/// The most places whose every pair the figure marks (`most_places` in
+/// stats.R).
+const MOST_PLACES: usize = 6;
+
+/// How many comparisons there are, where they are of every place with every
+/// other and too many for the figure to mark.
+pub fn too_many_to_mark(spec: &CompareSpec) -> Option<usize> {
+    let places = spec.rows.len() * spec.groups.len();
+    (spec.inside == Some(Inside::Cells) && places > MOST_PLACES).then(|| places * (places - 1) / 2)
+}
+
 /// What is compared, said for Change….
 pub fn inside_words(inside: Inside, t: &TwoWay, control: &str) -> String {
     let row = t.row_name.to_lowercase();
@@ -527,6 +538,13 @@ PC-3\t197.7\t265.6\t164.7\t182.9\t270.2\t144.7\t166.7\t248.6\t147.4";
             .map(|l| l.split('\t').map(str::to_string).collect())
             .collect();
         grid_of_cells(&rows)
+    }
+
+    /// R draws the marks and Options… offers them for as many places.
+    #[test]
+    fn the_most_places_marked_are_the_ones_r_marks() {
+        let r = format!("most_places <- {MOST_PLACES}L");
+        assert!(sandhill_daemon::quick::compare_script::STATS_R.contains(&r));
     }
 
     #[test]

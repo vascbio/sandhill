@@ -452,7 +452,8 @@ fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
             ("SEM".into(), o.bar == "sem", bar("sem")),
         ]
     };
-    let marks_above = a.clone();
+    let too_many =
+        (ui.outcome).with(|o| o.as_ref().and_then(|o| two_way::too_many_to_mark(&o.spec)));
     left = left
         .child(group("Middle and spread"))
         .child(option_row(
@@ -476,7 +477,16 @@ fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
                 bars,
             ),
         ))
-        .child(group("Marks over the groups"))
+        .child(group("Marks over the groups"));
+    // The figure marks none of them, so there is nothing to choose.
+    if let Some(n) = too_many {
+        let said = format!(
+            "{n} comparisons are too many to mark on the figure. Their p-values are in the table."
+        );
+        return Some(left.child(t(said).text_color(gp().muted)));
+    }
+    let marks_above = a.clone();
+    left = left
         .child(pills(vec![
             ("p-values".into(), o.marks == "p", marks("p")),
             ("Stars".into(), o.marks == "stars", marks("stars")),

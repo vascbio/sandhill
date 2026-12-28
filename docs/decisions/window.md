@@ -2731,6 +2731,20 @@ test chosen from the design, a figure with its marks).
   varied too, as the approved drawing of Options… has it under Kind
   (Juanjose, 2026-12-28): "Join each experiment's dots", or "each
   subject's" where the same one is followed down its column; on at first.
+- Two things varied marks its other two comparisons as well (Juanjose,
+  2026-12-28); one bracket for each comparison (Q1069) stays the rule inside
+  each row.
+  - Every place with every other: brackets as long as there are at most six
+    places (15 comparisons). With more, the figure has none, and Options…
+    says in place of the marks' choices: "28 comparisons are too many to
+    mark on the figure. Their p-values are in the table." On a figure page,
+    where the words have one size, the figure is taller for them.
+  - The columns over every row: the p-value after the colour's name, "R1881,
+    p = 0.04", as no bracket could stand over every cluster at once; the
+    line under the figure says with what, and that it is over every row.
+    Those above 0.05 show until "Leave out those above 0.05" is ticked.
+    Where a script compares with more than one column, each p says with
+    which.
 - Survival's curves may be low (large text, long names, many groups): the
   axis's name and its numbers stay whole and apart (Juanjose, 2026-12-28).
   A name longer than the room beside the curves goes on two lines, down past

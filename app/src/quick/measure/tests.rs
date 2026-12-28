@@ -1717,6 +1717,40 @@ fn the_lines_between_dots_have_a_switch_where_they_are_drawn() {
     }
 }
 
+/// The marks have their choices where the figure draws them: over the places
+/// of six or fewer, or after the columns' names. Of more places, one line
+/// says why there are none and where the p-values are.
+#[test]
+fn the_marks_are_offered_where_the_figure_has_them() {
+    use sandhill_proto::Inside;
+    for (inside, fourth, too_many) in [
+        (Inside::Rows, true, None),
+        (Inside::Main, true, None),
+        (Inside::Cells, false, None),
+        (Inside::Cells, true, Some(28)),
+    ] {
+        let mut s = viable();
+        let spec = &mut s.outcome.as_mut().unwrap().spec;
+        assert_eq!((spec.rows.len(), spec.groups.len()), (2, 3));
+        spec.inside = Some(inside);
+        spec.groups.extend(fourth.then(|| "Siltuximab".to_string()));
+        s.options = Some(OptionsDraft::new(Default::default()));
+        let texts = texts(s);
+        let said = too_many.map(|n: usize| {
+            format!("{n} comparisons are too many to mark on the figure. Their p-values are in the table.")
+        });
+        for choice in ["p-values", "Stars", "None", "Leave out those above 0.05"] {
+            let there = texts.iter().any(|t| t == choice);
+            assert_eq!(there, said.is_none(), "{choice}, {inside:?}: {texts:?}");
+        }
+        has(&texts, "Marks over the groups");
+        match said {
+            Some(said) => has(&texts, &said),
+            None => assert!(!texts.iter().any(|t| t.contains("too many"))),
+        }
+    }
+}
+
 #[test]
 fn the_picked_cell_stays_in_view_past_the_grids_edge() {
     let grid = Grid::new(3, 5);
