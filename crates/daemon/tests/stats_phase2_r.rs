@@ -997,9 +997,23 @@ fn the_image_guides_numbers_stay_within_the_gate() {
     }
 }
 
+/// Whether a caption's lines part what is read together ("p = 0.05", "95%
+/// interval", "10 nM"), found without the engine's own rule.
+const PARTED: &str = r#"
+parted <- function(lines) {
+  before <- lines[-length(lines)]; after <- lines[-1L]
+  unit <- grepl("^[[:alpha:]%°]\\S{0,14}( |$)", after)
+  number <- "[−+-]?[0-9.]\\S{0,13}( |$)"
+  any(grepl("(^|[ (])\\S{1,10} [=<>≤≥≈]$", before) & grepl(paste0("^", number), after),
+      grepl("(^|[ (])\\S{1,10}$", before) & grepl(paste0("^[=<>≤≥≈] ", number), after),
+      grepl("(^|[ (])[−+-]?[0-9]([0-9.,]{0,7}[0-9])?%?$", before) & !grepl("[=<>≤≥≈] \\S+$", before) & unit)
+}
+"#;
+
 /// The line under a figure and the Methods say what the figure draws: every
 /// kind, line, bar and axis of Options…, each read back from the drawn
-/// figure and worked out again from the numbers (Juanjose, 2026-12-27).
+/// figure and worked out again from the numbers (Juanjose, 2026-12-27). Its
+/// lines never part a number from what it goes with (2026-12-28).
 #[test]
 fn the_words_about_a_figure_say_what_it_draws() {
     let Some(rscript) = rscript() else { return };
@@ -1009,10 +1023,7 @@ fn the_words_about_a_figure_say_what_it_draws() {
         dir.path().join("written.json"),
     )
     .unwrap();
-    r_code(
-        &rscript,
-        dir.path(),
-        r#"
+    let code = r#"
 # A number is written as Sandhill's tables write it (the app's `written.rs`
 # holds the same list).
 for (case in jsonlite::fromJSON("written.json", simplifyVector = FALSE)) with(sandhill_compare, {
@@ -1046,6 +1057,7 @@ look <- function(s, values) {
   back <- switch(if (inherits(p$scales$get_scales("y"), "Scale")) p$scales$get_scales("y")$trans$name %||% p$scales$get_scales("y")$transformation$name else "even",
                  "log-2" = , log2 = function(x) 2^x, "log-10" = , log10 = function(x) 10^x, identity)
   bars <- lapply(which(geoms == "GeomErrorbar"), function(i) { d <- ggplot2::layer_data(p, i); d <- d[order(d$x), ]; cbind(back(d$ymin), back(d$ymax)) })
+  if (parted(strsplit(p$labels$caption, "\n")[[1L]])) stop("the line under it parts a number from what it goes with: ", p$labels$caption)
   cap <- gsub("\n", " ", p$labels$caption)
   about <- paste0(paste(unlist(s$options), collapse = ", "), " | ", cap, " | ", r$methods)
   for (said in list(said_of(cap, "ine:", "\\. Bar:"), said_of(r$methods, "Figures show every value,", " and"))) {
@@ -1064,7 +1076,31 @@ look <- function(s, values) {
   }
   r
 }
+# Any words at any width: the same words, none parted, no line past the edges.
+# SANDHILL_CAPTIONS asks for more of them, SANDHILL_SEED for others.
+set.seed(as.integer(Sys.getenv("SANDHILL_SEED", "1")))
+some <- c("Dots:", "every", "experiment,", "Bar:", "its", "R1881", "siRNA-2", "(10", "nM)", "Enzalutamide", "µM", "%", "°C", "a", "Holm's.", "wells", "interval.")
+numbers <- c("0.05", "0.0001", "12", "1,200", "95%", "−0.7", "1e-6", "0.05.", "10,", ".05", "100000000000000000")
+for (i in seq_len(as.integer(Sys.getenv("SANDHILL_CAPTIONS", "1000")))) {
+  text <- paste(unlist(lapply(seq_len(sample(4:30, 1L)), function(i) switch(sample(4L, 1L), sample(some, 1L), sample(some, 1L), sample(numbers, 1L),
+    paste(sample(c("p", "n", "F(2,", "averylongwordindeed"), 1L), sample(c("=", "<", "≤"), 1L), sample(numbers, 1L))))), collapse = " ")
+  s <- list(figure = list(width = runif(1L, 1.2, 8)), options = list(text_size = runif(1L, 6, 40)))
+  lines <- sandhill_compare$caption_lines(text, s, 5, 10)
+  room <- max(floor((s$figure$width * 72 - 10) / (s$options$text_size * 0.75 * 0.55)), 30) - 1
+  if (!identical(paste(lines, collapse = " "), text) || parted(lines) || max(nchar(lines)) > max(room, nchar(strsplit(text, " ")[[1L]])))
+    stop("a line under a figure ", room, " letters wide: ", paste(lines, collapse = " / "))
+}
 g <- list(Vehicle = c(4.1, 9.7, 5.2, 7.9, 6.3), R1881 = c(88, 131, 60, 97, 240), Enza = c(14, 31, 22, 17, 90))
+# The figures of one table and of X and Y, from a column's width to a page's.
+writeLines(c("\tX\tY", sprintf("%d\t%s\t%s", 1:9, 1:9, c(2.1, 3.9, 6.2, 7.8, 10.1, 12.2, 13.8, 16.1, 18))), "xy.tsv")
+writeLines(c("\tVehicle\tR1881\tEnza", sprintf("Exp %d\t%s\t%s\t%s", 1:5, g[[1]], g[[2]], g[[3]])), "groups.tsv")
+for (width in seq(2.6, 6, 0.4)) for (s in list(
+  list(table = "groups.tsv", groups = as.list(names(g)), one_row_is = "sample", compare = "control", control = "Vehicle", compare_as = "ratios", options = list(significant_only = TRUE)),
+  list(table = "xy.tsv", xy = list(kind = "line", x_column = 1L, names_column = 0L, row_word = "person", rows_word = "people", series = list(list(name = "Y", columns = 2L, reps = "Y")))))) {
+  s$figure <- list(format = "object", width = width)
+  sandhill_compare$run(s)
+  if (parted(strsplit(kept$plot$labels$caption, "\n")[[1L]])) stop("parted at ", width, " inches: ", kept$plot$labels$caption)
+}
 writeLines(c("\tVehicle\tR1881\tEnza", sprintf("Exp %d\t%s\t%s\t%s", 1:5, g[[1]], g[[2]], g[[3]])), "groups.tsv")
 picks <- c(list(list(line_at = "median")), lapply(c("ci", "sd", "sem"), function(b) list(bar = b)))
 kinds <- c("dots", "bars", "box", "violin")
@@ -1209,8 +1245,8 @@ ends_with(r, " p: each drug with the one named, over every cell line.")
 r <- other("main", 2L, 3L, compare = "pairs", pairs = list(list("A", "C")))
 stopifnot(identical(r$over, c("A", "B", paste0("C, ", p("C", "A")))))
 ends_with(r, " p: each marked drug with A, over every cell line.")
-"#,
-    );
+"#;
+    r_code(&rscript, dir.path(), &format!("{PARTED}{code}"));
 }
 
 /// RT-qPCR's and Western blot's Compare groups on the engine (Q1149): the

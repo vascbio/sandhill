@@ -1251,10 +1251,15 @@ sandhill_compare <- local({
   }
 
   # A caption's words, wrapped to the figure's width, so none runs past its
-  # edges; `width`: the figure's own, in inches; `margin`: names_under's.
+  # edges; `width`: the figure's own, in inches; `margin`: names_under's. What
+  # is read together stays on one line: "p = 0.05", "95% interval", "10 nM".
   caption_lines <- function(caption, s, width, margin = 0) {
     per_line <- floor(((s$figure$width %||% width) * 72 - margin) / ((s$options$text_size %||% 13) * 0.75 * 0.55))
-    strwrap(caption, width = max(per_line, 30L))
+    # A mark that is no space stands between them while the lines are made. None
+    # of them is as long as the shortest line.
+    kept <- gsub("(?<![^ (])([^ ]{1,10}) ([=<>≤≥≈]) (?=[−+-]?[0-9.][^ ]{0,13}(?: |$))", "\\1\ue000\\2\ue000", caption, perl = TRUE)
+    kept <- gsub("(?<![^ (])([−+-]?[0-9](?:[0-9.,]{0,7}[0-9])?%?) (?=[\\p{L}°%][^ ]{0,14}(?: |$))", "\\1\ue000", kept, perl = TRUE)
+    gsub("\ue000", " ", strwrap(kept, width = max(per_line, 30L)), fixed = TRUE)
   }
 
   # `value`, measured on a page that is never kept; the session's own plot
@@ -2304,7 +2309,7 @@ sandhill_compare <- local({
        pval = pval, sentences = sentences, pword = pword, read_cells = read_cells, lines_of = lines_of, row_names_of = row_names_of, leave_out = leave_out, read_cells_done = read_cells_done,
        left_out_words = left_out_words, colours_of = colours_of, along_x = along_x, names_under = names_under, names_over = names_over,
        measured = measured, widths_of = widths_of, folded = folded, small_text = small_text, leave_room = leave_room,
-       inside_panel = inside_panel, for_page = for_page, marked_for_page = marked_for_page, drawn_with = drawn_with, as_drawn = as_drawn)
+       inside_panel = inside_panel, for_page = for_page, marked_for_page = marked_for_page, drawn_with = drawn_with, as_drawn = as_drawn, caption_lines = caption_lines)
 })
 
 # X and Y: a line and a correlation, dose and response and the other
@@ -3126,8 +3131,7 @@ sandhill_xy <- local({
     ggplot2::theme(text = ggplot2::element_text(face = "plain"), plot.title = ggplot2::element_text(face = "plain"),
                    plot.caption = ggplot2::element_text(hjust = 0.5, size = ggplot2::rel(0.75)),
                    legend.position = "top", legend.title = ggplot2::element_blank())
-  wrap <- function(s, text) paste(strwrap(text, width = max(floor((s$figure$width %||% 5) * 72 / ((s$options$text_size %||% 13) * 0.75 * 0.55)), 30L)),
-                                  collapse = "\n")
+  wrap <- function(s, text) paste(sandhill_compare$caption_lines(text, s, 5), collapse = "\n")
   y_label <- function(s) s$options$axis_name %||% paste0(s$values_name %||% "Y", if (nzchar(s$unit %||% "")) paste0(" (", s$unit, ")") else "")
   x_label <- function(s) paste0(s$xy$x_name %||% "X", if (nzchar(s$xy$x_unit %||% "")) paste0(" (", s$xy$x_unit, ")") else "")
   dot <- function(o) switch(o$dot_size %||% "medium", small = 1.8, large = 3.6, 2.6)
@@ -3998,7 +4002,6 @@ sandhill_survival <- local({
     cap <- paste0("Steps: Kaplan–Meier.", if (!is.null(ticks)) sprintf(" Ticks: %s who %s when last seen.", people,
                     sv$without_word %||% if (identical(happened, "had the event")) "had not had the event" else paste("had not yet", happened)),
                   sprintf(" Under the axis: the %s still followed.", people))
-    wrap <- function(text) paste(strwrap(text, width = max(floor(((s$figure$width %||% 5) * 72) / (size * 0.75 * 0.55)), 30L)), collapse = "\n")
     main <- ggplot2::ggplot() +
       ggplot2::geom_step(data = steps, ggplot2::aes(x = time, y = surv, colour = group), linewidth = 0.7) +
       ggplot2::scale_colour_manual(values = colours, breaks = groups, labels = over$labels) +
@@ -4023,7 +4026,8 @@ sandhill_survival <- local({
                                   expand = ggplot2::expansion(0, 0)) +
       ggplot2::coord_cartesian(clip = "off") +
       ggplot2::labs(x = NULL, y = NULL, title = "Number at risk",
-                    caption = if (isFALSE(o$caption) || identical(s$figure$format, "object")) NULL else wrap(cap)) + theme +
+                    caption = if (isFALSE(o$caption) || identical(s$figure$format, "object")) NULL else
+                      paste(sandhill_compare$caption_lines(cap, s, 5), collapse = "\n")) + theme +
       ggplot2::theme(axis.line = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank(), axis.text.x = ggplot2::element_blank(),
                      axis.text.y = ggplot2::element_text(size = ggplot2::rel(0.8), colour = "black", margin = ggplot2::margin(r = rows$gap)),
                      plot.title = ggplot2::element_text(size = ggplot2::rel(0.75), hjust = 0), plot.title.position = "plot",
@@ -4379,7 +4383,7 @@ sandhill_counts <- local({
       under <- sandhill_compare$names_under(short_names(rows), s, at, 0.2, 1L, 0.3)
       size <- s$options$text_size %||% 13
       over <- sandhill_compare$names_over(cols, s, at$left, 4, under$margin)
-      caption <- strwrap(cap, width = max(floor(((s$figure$width %||% 5) * 72 - under$margin) / (size * 0.75 * 0.55)), 30L))
+      caption <- sandhill_compare$caption_lines(cap, s, 5, under$margin)
       list(under = under, over = over, caption = caption,
            lines = 3.4 + 20 / size + under$lines + over$lines + (if (isFALSE(o$caption)) 0 else 0.9 * length(caption)) + (if (is.null(o$title)) 0 else 1.7))
     }

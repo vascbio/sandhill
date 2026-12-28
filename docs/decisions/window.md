@@ -2776,6 +2776,10 @@ test chosen from the design, a figure with its marks).
   18.6."
 - Both lines are about the figure as it is drawn: they go while another number
   is typed, until Preview.
+- The words under a figure never go to the next line inside "p = 0.05",
+  "n = 5", "95% interval" or "10 nM" (Juanjose, 2026-12-28): a number stays
+  with its sign and its unit, on the screen and in every format. The words are
+  the same, and no line is longer than before.
 - A number reads the same in the tables of a result as in its sentence, on
   its figure and in Methods (Juanjose, 2026-12-28): R writes those, Sandhill
   the tables, both from the 15 digits that R hands over and both rounding
