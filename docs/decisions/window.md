@@ -2731,6 +2731,12 @@ test chosen from the design, a figure with its marks).
   varied too, as the approved drawing of Options… has it under Kind
   (Juanjose, 2026-12-28): "Join each experiment's dots", or "each
   subject's" where the same one is followed down its column; on at first.
+- An axis's end typed in Options… keeps the brackets and their p-values clear
+  of one another (Juanjose, 2026-12-28): their steps are measured on the axis
+  as it is shown, not on the values alone. A high "To" leaves them the size
+  they have without it; a lower one has them closer, their words smaller, as
+  long as the words can be read (5 points). Below that the axis cuts them, as
+  it cuts dots.
 - A number reads the same in the tables of a result as in its sentence, on
   its figure and in Methods (Juanjose, 2026-12-28): R writes those, Sandhill
   the tables, both from the 15 digits that R hands over and both rounding

@@ -767,6 +767,47 @@ for (size in c(6, 13, 20)) {
   drawn("three measures", many, size)
 }
 drawn("two things varied, in stars", two, 13, "stars")
+# The axis's ends typed in Options…, any: a low one, and a high one far over
+# the brackets, draw them as clear of one another. Only one that leaves them
+# too little place cuts them, as the axis cuts dots. A longer run:
+# `SANDHILL_FIGURES`, `SANDHILL_SEED`.
+pick <- function(x) x[[sample.int(length(x), 1L)]]
+typed <- function(i) {
+  set.seed(1000 * as.integer(Sys.getenv("SANDHILL_SEED", "3")) + i)
+  tables <- list("two things varied" = two, "one thing varied" = one, "wells of experiments" = wells)
+  what <- names(tables)[(i - 1L) %% 3L + 1L]
+  spec <- tables[[what]]
+  on_page <- i %% 4L == 0L
+  size <- if (on_page) 8 else pick(c(6, 13, 20))
+  spec$options <- list(text_size = size, kind = pick(c("dots", "bars", "box", "violin")), axis = pick(c("even", "doubling", "tenfold")))
+  spec$figure <- c(if (runif(1L) < 0.5) list(width = 10, height = 8) else spec$figure[c("width", "height")], list(format = "object", one_size = if (on_page) size))
+  spec$output <- NULL
+  run <- function(from = NULL, to = NULL) {
+    spec$options$axis_from <- from
+    spec$options$axis_to <- to
+    stopifnot(isTRUE(sandhill_compare$run(spec)$can_test))
+    p <- sandhill_compare$kept$plot
+    y <- ggplot2::ggplot_build(p)$layout$panel_params[[1L]]$y.range
+    list(plot = p, ends = y + c(1, -1) * diff(y) / 22)
+  }
+  # A few times the values, or on an axis in steps, a thousand times.
+  steps <- c(even = NA, doubling = 2, tenfold = 10)[[spec$options$axis]]
+  back <- function(x) if (is.na(steps)) x else steps^x
+  far <- if (is.na(steps)) function(shown) c(4, 100) * shown else function(shown) rep(log(1000, steps), 2L)
+  auto <- run()
+  shown <- diff(auto$ends)
+  from <- if (runif(1L) < 0.5) signif(back(auto$ends[1L] + pick(c(runif(1L, 0, 0.3) * shown, -runif(1L) * far(shown)[1L]))), 3)
+  if (!is.null(from)) auto <- run(from)
+  to <- signif(back(auto$ends[2L] + pick(c(-runif(1L, 0, 0.5) * diff(auto$ends), runif(1L)^3 * far(shown)[2L]))), 3)
+  fits <- (if (is.na(steps)) to else log(to, steps)) >= auto$ends[2L]
+  said <- brackets_wrong(run(from, to)$plot, spec$figure$width, spec$figure$height, !is.null(spec$rows))
+  if (!fits) said <- setdiff(said, "a p is cut off")
+  if (length(said)) sprintf("%d %s, %s, %s, words of %g points%s, from %s to %g: %s", i, what, spec$options$kind, spec$options$axis, size,
+                            if (on_page) " on a page" else "", format(from %||% "automatic"), to, paste(said, collapse = "; "))
+}
+`%||%` <- function(a, b) if (is.null(a)) b else a
+wrong <- unlist(lapply(seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "12"))), typed))
+if (length(wrong)) stop(length(wrong), " figures with typed ends:\n", paste(wrong, collapse = "\n"))
 writeLines(as.character(jsonlite::toJSON(out, auto_unbox = TRUE, null = "null", na = "null", digits = NA)), "replies.json")
 "#,
     )

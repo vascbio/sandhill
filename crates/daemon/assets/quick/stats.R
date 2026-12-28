@@ -1423,6 +1423,14 @@ sandhill_compare <- local({
     }
   }
 
+  # The axis's ends as typed in Options…; none is at 0 or below on an axis in
+  # steps.
+  typed_ends <- function(o, scale) {
+    ends <- c(o$axis_from %||% NA_real_, o$axis_to %||% NA_real_)
+    if (scale != "even") ends[!is.na(ends) & ends <= 0] <- NA_real_
+    ends
+  }
+
   # The brackets over a figure, `br` with a row for each (x, xend, label):
   # how high each stands (y; tick, its ends; room, the top of its words) and
   # how large all their words are (words, in points). `ends`: the lowest and
@@ -1430,17 +1438,22 @@ sandhill_compare <- local({
   # `places`: the groups or rows along the x axis, which shows `beyond` more;
   # `panels`: those side by side in the figure; `least`: the least step, as a
   # part of `ends`; `caption`: its lines; `around`: the other lines of words
-  # over and under the axis; `width`: the figure's own, in inches.
-  brackets <- function(br, s, ends, back, places, beyond, panels, least, caption, around, width) {
+  # over and under the axis; `width`: the figure's own, in inches; `view`: the
+  # axis's typed ends, as `ends` (NA: automatic).
+  brackets <- function(br, s, ends, back, places, beyond, panels, least, caption, around, width, view) {
     o <- s$options %||% list()
     size <- o$text_size %||% 13
+    # The axis shows from its lowest to over the highest bracket, or as typed.
+    # An end that shows no value or leaves no place over them counts for none.
+    lowest <- if (isTRUE(view[1L] < ends[2L])) view[1L] else ends[1L]
+    highest <- if (isTRUE(view[2L] > ends[2L])) view[2L] else NA_real_
     # Along the x axis: the letters' widths in Helvetica, and a gap. All
     # count as wide as the widest, so that places and panels with the same
     # brackets have them alike.
     letters_wide <- max(vapply(strsplit(br$label, ""), function(l) sum(ifelse(l %in% c(" ", "."), 0.28, 0.57)), numeric(1))) + 0.3
     # Beside each panel stand the numbers of its axis, which goes on over
     # the brackets.
-    point <- 1 / along_x(s, back(ends[2L] + diff(ends) / 2), places, beyond, panels, width)$place
+    point <- 1 / along_x(s, back(if (is.na(highest)) ends[2L] + diff(ends) / 2 else highest), places, beyond, panels, width)$place
     middle <- (br$x + br$xend) / 2
     beside <- min(middle, places + 1 - middle) - (1 - beyond) / 2
     # A figure page writes every word at one size; elsewhere no words are
@@ -1471,12 +1484,26 @@ sandhill_compare <- local({
     # A line of words and the space under it, up to the next bracket's ends.
     line <- 1.4
     label <- min(line * words / axis, 0.7 / (levels + 1))
-    tall <- label * diff(ends) / (1 - label * (levels + 1))
-    step <- max(least * diff(ends), tall, 1e-9)
+    step <- least * diff(ends)
+    if (is.na(highest)) {
+      tall <- label * (ends[2L] - lowest) / (1 - label * (levels + 1))
+    } else {
+      # Under a typed end they take the place there is, as long as the words
+      # can be read (and have the size a figure page writes at); under a lower
+      # one the axis cuts them, as it does dots.
+      shown <- highest - lowest
+      place <- (highest - ends[2L]) / (levels + 1)
+      if (place / shown * axis / line >= (s$figure$one_size %||% min(5, words))) {
+        label <- min(label, place / shown)
+        step <- min(step, place)
+      }
+      tall <- label * shown
+    }
+    step <- max(step, tall, 1e-9)
     y <- ends[2L] + step * level
     br$y <- back(y)
     br$tick <- back(y - step * 0.2)
-    br$room <- back(y + max(0.75 * least * diff(ends), tall))
+    br$room <- back(y + max(0.75 * step, tall))
     br$words <- min(words, label * axis / line)
     br
   }
@@ -1528,8 +1555,8 @@ sandhill_compare <- local({
     # the axis.
     high <- tr(range(used$value, s[["faint"]]$value, na.rm = TRUE))
     beyond <- if (kind %in% c("bars", "violin")) 0.7 else 0.5
-    under_of <- function(s) names_under(shown, s, along_x(s, back(high[2L] + diff(high) / 2), length(groups), beyond, length(measures), 5), beyond,
-                                        length(measures))
+    highest <- max(back(high[2L] + diff(high) / 2), if (!several) typed_ends(o, scale)[2L], na.rm = TRUE)
+    under_of <- function(s) names_under(shown, s, along_x(s, highest, length(groups), beyond, length(measures), 5), beyond, length(measures))
     caption_high <- function(s, under)
       max(length(caption_lines(strrep("nine words ", 16L), s, 5, under$margin)),
           length(caption_lines(caption_of(isTRUE(o$significant_only)), s, 5, under$margin)))
@@ -1590,7 +1617,7 @@ sandhill_compare <- local({
         br <- data.frame(x = pmin(ends[, 1L], ends[, 2L]) + 0.04, xend = pmax(ends[, 1L], ends[, 2L]) - 0.04, label = lab)
         # Panels side by side are shorter: their brackets further apart.
         br <- brackets(br, s, c(bottom, top), back, length(groups), 0.36, length(measures), if (several) 0.2 else 0.12,
-                       caption_high(s, under), around + under$lines, 5)
+                       caption_high(s, under), around + under$lines, 5, if (several) NA_real_ else tr(typed_ends(o, scale)))
       }
       tag <- function(d) {
         if (several && !is.null(d) && nrow(d)) d$measure <- factor(mm, levels = measures)
@@ -1655,8 +1682,7 @@ sandhill_compare <- local({
     # The axis's ends crop the view and never drop a value from what is
     # drawn (coord_cartesian, not the scale's limits); either may stay
     # automatic. Several measures each keep their own axis.
-    ends <- c(o$axis_from %||% NA_real_, o$axis_to %||% NA_real_)
-    if (scale != "even") ends[!is.na(ends) & ends <= 0] <- NA_real_
+    ends <- typed_ends(o, scale)
     if (!several && any(!is.na(ends))) p <- p + ggplot2::coord_cartesian(ylim = ends)
     p
   }
@@ -1926,8 +1952,9 @@ sandhill_compare <- local({
                        if (marked) sprintf(" p: inside each %s, then Holm's across the %s.", words$row, words$rows) else "",
                        if (hidden) " Marked: the comparisons below p = 0.05." else "")
     high <- tr(range(used$value, faint$value))
+    highest <- max(back(high[2L] + diff(high) / 2), typed_ends(o, scale)[2L], na.rm = TRUE)
     words_of <- function(s) {
-      at <- along_x(s, back(high[2L] + diff(high) / 2), length(rows), beyond, 1L, 6)
+      at <- along_x(s, highest, length(rows), beyond, 1L, 6)
       under <- names_under(rows, s, at, beyond, 1L, 0.3)
       over <- names_over(unname(shown_names(o, groups)), s, at$left, 6, under$margin)
       # The keys of the colours over the axis stay as tall with small words.
@@ -1956,7 +1983,7 @@ sandhill_compare <- local({
       ends <- cbind(pos(cmp$row, cmp$against), pos(cmp$row, cmp$group))
       br <- data.frame(x = pmin(ends[, 1L], ends[, 2L]) + 0.01, xend = pmax(ends[, 1L], ends[, 2L]) - 0.01,
                        label = if (marks == "stars") vapply(cmp[[p_mark]], stars, "") else vapply(cmp[[p_mark]], pword, ""))
-      br <- brackets(br, s, c(bottom, top), back, length(rows), beyond, 1L, 0.12, length(caption), around$around, 6)
+      br <- brackets(br, s, c(bottom, top), back, length(rows), beyond, 1L, 0.12, length(caption), around$around, 6, tr(typed_ends(o, scale)))
     }
     p <- ggplot2::ggplot()
     if ((s$repeat_is %||% "sample") %in% c("experiment", "subject") && !isFALSE(o$join)) {
@@ -1999,8 +2026,7 @@ sandhill_compare <- local({
       ggplot2::theme(text = ggplot2::element_text(face = "plain"), plot.title = ggplot2::element_text(face = "plain"),
                      plot.caption = ggplot2::element_text(hjust = 0.5, size = ggplot2::rel(0.75)), legend.position = "top") + under$theme + over$theme
     if (scale != "even") p <- p + stretched_axis(scale)
-    ends <- c(o$axis_from %||% NA_real_, o$axis_to %||% NA_real_)
-    if (scale != "even") ends[!is.na(ends) & ends <= 0] <- NA_real_
+    ends <- typed_ends(o, scale)
     if (any(!is.na(ends))) p <- p + ggplot2::coord_cartesian(ylim = ends)
     p
   }
