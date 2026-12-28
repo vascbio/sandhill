@@ -872,10 +872,30 @@ sandhill_compare <- local({
   stars <- function(p) if (!is.finite(p)) "" else if (p < 1e-4) "****" else if (p < 1e-3) "***" else
     if (p < 0.01) "**" else if (p < 0.05) "*" else "ns"
   # The value axis in doublings or tens: ggplot2 before 3.5.0 knows only `trans`.
-  stretched_axis <- function(scale) {
-    to <- if (scale == "doubling") "log2" else "log10"
-    if (utils::packageVersion("ggplot2") >= "3.5.0") ggplot2::scale_y_continuous(transform = to)
-    else ggplot2::scale_y_continuous(trans = to)
+  # Its numbers end where the values do, not over the brackets, which may
+  # take the axis to thousands of times the highest: `shown`, for each panel,
+  # the `low` and the `high` of what it draws, the `top` of its brackets and
+  # its height in points (`axis`; NA for one without brackets, whose numbers
+  # are ggplot2's own), `ends`, those typed, and `size`, the numbers'.
+  stretched_axis <- function(scale, shown, ends, size) {
+    base <- if (scale == "doubling") 2 else 10
+    breaks <- if (all(is.na(shown$axis))) ggplot2::waiver() else function(limits) {
+      # ggplot2 says a panel's limits, a twentieth past what it draws, but not
+      # whose they are.
+      past <- 0.05 * log(shown$top / shown$low)
+      panel <- shown[which.min(abs(log(limits[1L] / shown$low) + past) + abs(log(limits[2L] / shown$top) - past)), ]
+      at <- function(range) { b <- scales::log_breaks(base = base)(range); b[b >= limits[1L] & b <= limits[2L]] }
+      if (is.na(panel$axis)) return(at(limits))
+      b <- at(ifelse(is.na(ends), c(panel$low, panel$high), ends))
+      while (length(b) > 2L && min(diff(log(b))) / diff(log(limits)) * panel$axis < 1.3 * size) b <- b[seq(1L, length(b), by = 2L)]
+      # Values within one step of the axis: round numbers between them.
+      if (length(b) > 1L) return(b)
+      b <- pretty(c(panel$low, panel$high), 3L)
+      b[b >= limits[1L] & b <= limits[2L]]
+    }
+    to <- paste0("log", base)
+    if (utils::packageVersion("ggplot2") >= "3.5.0") ggplot2::scale_y_continuous(transform = to, breaks = breaks)
+    else ggplot2::scale_y_continuous(trans = to, breaks = breaks)
   }
 
   # The table as typed: one column for each group, the first column the
@@ -1588,7 +1608,15 @@ sandhill_compare <- local({
     br$tick <- back(y - step * 0.2)
     br$room <- back(y + max(0.75 * step, tall))
     br$words <- min(words, label * axis / line)
+    br$axis <- axis
     for_page(br, 1.1 * line * words * (levels + 1) / 0.7, s)
+  }
+  # What a panel shows on the axis `ax`, under its brackets if any, for its
+  # numbers.
+  shown_of <- function(drawn, br, ax) {
+    marked <- !is.null(br) && nrow(br)
+    data.frame(low = ax$back(drawn[1L]), high = ax$back(drawn[2L]), top = if (marked) max(br$room) else ax$back(drawn[2L]),
+               axis = if (marked) br$axis[1L] else NA_real_)
   }
   # The brackets `br` (`label`: their words) with what a figure page asks of
   # its panels: `least`, and whether the one it has is narrower than the words.
@@ -1805,11 +1833,11 @@ sandhill_compare <- local({
         cmp <- cmp[below, , drop = FALSE]
       }
       br <- NULL
+      # The faint dots too: no bracket goes through one.
+      drawn <- ends_on(c(u$value, if (wells) faint$value, if (!wells) s[["faint"]]$value, stat$low, stat$high), ax)
+      # A column stands on 0 (on 1 of an axis in steps), and so does the axis.
+      if (kind == "bars") drawn <- range(drawn, 0)
       if (nrow(cmp) && marks != "none") {
-        # The faint dots too: no bracket goes through one.
-        drawn <- ends_on(c(u$value, if (wells) faint$value, if (!wells) s[["faint"]]$value, stat$low, stat$high), ax)
-        # A column stands on 0 (on 1 of an axis in steps), and so does the axis.
-        if (kind == "bars") drawn <- range(drawn, 0)
         lab <- if (marks == "stars") vapply(cmp[[p_mark]], stars, "") else vapply(cmp[[p_mark]], pword, "")
         ends <- cbind(match(cmp$against, groups), match(cmp$group, groups))
         br <- data.frame(x = pmin(ends[, 1L], ends[, 2L]) + 0.04, xend = pmax(ends[, 1L], ends[, 2L]) - 0.04, label = lab)
@@ -1824,7 +1852,7 @@ sandhill_compare <- local({
         if (several && !is.null(d) && nrow(d)) d$measure <- factor(mm, levels = measures)
         d
       }
-      list(used = tag(u), stat = tag(stat), br = tag(br), faint = tag(faint))
+      list(used = tag(u), stat = tag(stat), br = tag(br), faint = tag(faint), shown = shown_of(drawn, br, ax))
     }
     panels <- lapply(if (several) measures else NA_character_, panel)
     gather <- function(what) do.call(rbind, lapply(panels, `[[`, what))
@@ -1885,12 +1913,12 @@ sandhill_compare <- local({
                      plot.caption = ggplot2::element_text(hjust = 0.5, size = ggplot2::rel(0.75)),
                      strip.background = ggplot2::element_blank(), strip.text = ggplot2::element_text(face = "plain")) + under$theme
     if (several) p <- p + ggplot2::facet_wrap(ggplot2::vars(measure), scales = "free_y", nrow = 1L, labeller = ggplot2::as_labeller(above$labels))
-    if (scale != "even") p <- p + stretched_axis(scale)
     # The axis's ends crop the view and never drop a value from what is
     # drawn (coord_cartesian, not the scale's limits); either may stay
     # automatic. Several measures each keep their own axis.
-    ends <- typed_ends(o, scale)
-    if (!several && any(!is.na(ends))) p <- p + ggplot2::coord_cartesian(ylim = ends)
+    ends <- if (several) c(NA_real_, NA_real_) else typed_ends(o, scale)
+    if (scale != "even") p <- p + stretched_axis(scale, gather("shown"), ends, small_text(s))
+    if (any(!is.na(ends))) p <- p + ggplot2::coord_cartesian(ylim = ends)
     p <- drawn_with(p, asked, s, if (!several) ends, absent)
     marked_for_page(p, asked, lapply(panels, `[[`, "br"), function(s) figure(long, res, s), under$over, above$cut)
   }
@@ -2209,11 +2237,11 @@ sandhill_compare <- local({
     over <- around$over
     caption <- around$caption
     br <- NULL
+    # Over every place, so that its brackets stand level with the others'.
+    drawn <- ends_on(c(used$value, faint$value, stat$low, stat$high), ax)
+    # A column stands on 0 (on 1 of an axis in steps), and so does the axis.
+    if (kind == "bars") drawn <- range(drawn, 0)
     if (marked && !in_names) {
-      # Over every place, so that its brackets stand level with the others'.
-      drawn <- ends_on(c(used$value, faint$value, stat$low, stat$high), ax)
-      # A column stands on 0 (on 1 of an axis in steps), and so does the axis.
-      if (kind == "bars") drawn <- range(drawn, 0)
       # A place's name is its row's and its column's.
       place <- outer(rows, groups, paste, sep = " · ")
       at <- function(side) if (inside == "cells") outer(rows, groups, pos)[match(side, place)] else pos(cmp$row, side)
@@ -2265,8 +2293,8 @@ sandhill_compare <- local({
       ggplot2::theme_classic(base_size = o$text_size %||% 13) +
       ggplot2::theme(text = ggplot2::element_text(face = "plain"), plot.title = ggplot2::element_text(face = "plain"),
                      plot.caption = ggplot2::element_text(hjust = 0.5, size = ggplot2::rel(0.75)), legend.position = "top") + under$theme + over$theme
-    if (scale != "even") p <- p + stretched_axis(scale)
     ends <- typed_ends(o, scale)
+    if (scale != "even") p <- p + stretched_axis(scale, shown_of(drawn, br, ax), ends, small_text(s))
     if (any(!is.na(ends))) p <- p + ggplot2::coord_cartesian(ylim = ends)
     p <- drawn_with(p, asked, s, ends, absent)
     marked_for_page(p, asked, list(br), function(s) figure_two_way(long, res, s), under$over)

@@ -874,7 +874,7 @@ steps_with <- function(i) {
   dots <- stats::aggregate(value ~ rep + place, said, mean)
   dots <- split(dots$value, dots$place)
   spec$options <- list(kind = pick(c("dots", "bars", "box", "violin")), axis = pick(c("doubling", "tenfold")), line_at = pick(c("mean", "median")),
-                       order = pick(c("table", "mean_up", "mean_down")), caption = pick(c(TRUE, FALSE)))
+                       order = pick(c("table", "mean_up", "mean_down")), caption = pick(c(TRUE, FALSE)), significant_only = pick(c(TRUE, FALSE)))
   spec$figure$format <- "object"
   spec$output <- NULL
   kind <- spec$options$kind
@@ -890,7 +890,7 @@ steps_with <- function(i) {
   if (length(n) > 1L) words <- paste(paste(words[-length(n)], collapse = ", "), "and", words[length(n)])
   words <- sprintf("This axis has no place for 0 or less: %s %s not drawn.", words, if (sum(n) == 1L) "is" else "are")
   about <- paste0(i, " ", what, ", ", paste(unlist(spec$options), collapse = ", "), ": ")
-  labels <- function(p) sort(ggplot2::layer_data(p, which(vapply(p$layers, function(l) inherits(l$geom, "GeomText"), NA)))$label)
+  labels <- function(p) sort(unlist(lapply(which(vapply(p$layers, function(l) inherits(l$geom, "GeomText"), NA)), function(k) ggplot2::layer_data(p, k)$label)))
   r <- sandhill_compare$run(spec)
   p <- sandhill_compare$kept$plot
   cap <- gsub("\n", " ", p$labels$caption)
@@ -905,7 +905,20 @@ steps_with <- function(i) {
   shapes <- switch(kind, bars = sum(!is.na(drawn("GeomCol", "ymax"))), box = length(drawn("GeomBoxplot", "middle")), violin = length(unique(paste(drawn("GeomViolin", "PANEL"), drawn("GeomViolin", "group")))), 0L)
   if (shapes != switch(kind, dots = 0L, bars = sum(!no_line), sum(!held))) return(paste0(about, "other shapes: ", shapes))
   if (any(is.infinite(c(drawn("GeomPoint", "y"), drawn("GeomLine", "y"), drawn("GeomErrorbar", "ymin"))))) return(paste0(about, "drawn at the axis's edge"))
-  wrong <- brackets_wrong(p, spec$figure$width, spec$figure$height, !is.null(spec$rows))
+  # The numbers beside brackets end where the values do: not over the
+  # brackets, and not before them, though a panel beside it may show other
+  # values, or no brackets.
+  built <- ggplot2::ggplot_build(p)
+  dots <- do.call(rbind, lapply(built$data[geoms %in% c("GeomPoint", "GeomErrorbar")], function(d) data.frame(PANEL = d$PANEL, high = if (is.null(d$ymax)) d$y else d$ymax)))
+  for (k in unique(dots$PANEL)) {
+    numbers <- built$layout$panel_params[[as.integer(k)]]$y$get_breaks()
+    numbers <- sort(numbers[!is.na(numbers)])
+    high <- max(dots$high[dots$PANEL == k], if (kind == "bars") 0, na.rm = TRUE)
+    marked <- any(built$data[[which(geoms == "GeomText")[1L]]]$PANEL == k)
+    # (Without brackets they are ggplot2's own.)
+    if (marked && (length(numbers) < 2L || max(numbers) + max(diff(numbers)) < high || sum(numbers > high) > 1L)) return(paste0(about, "the axis's numbers are ", paste(signif(numbers, 3), collapse = ", ")))
+  }
+  wrong <- if ("GeomText" %in% geoms) brackets_wrong(p, spec$figure$width, spec$figure$height, !is.null(spec$rows) && !spec$options$significant_only)
   if (length(wrong)) return(paste0(about, paste(wrong, collapse = "; ")))
   p_values <- labels(p)
   spec$options$axis <- "even"
@@ -916,6 +929,33 @@ steps_with <- function(i) {
 # (ggplot2 warns of the values of a group that isn't compared.)
 wrong <- unlist(lapply(seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "12"))), function(i) suppressWarnings(steps_with(i))))
 if (length(wrong)) stop(length(wrong), " figures of 0 or less on an axis in steps:\n", paste(wrong, collapse = "\n"))
+# Of measures beside one another, only the first with brackets: each axis has
+# the numbers of its own values.
+beside <- utils::read.delim("tables/measures.tsv", check.names = FALSE)
+beside <- beside[beside$Group %in% groups[1:3], ]
+beside[c("IL-6", "TNF")] <- list(c(20, 61, 300, 19, 58, 290, 21, 60, 280), c(110, 2900, 700, 1500, 240, 3000, 420, 900, 100))
+utils::write.table(beside, "beside.tsv", sep = "\t", row.names = FALSE, quote = FALSE)
+spec <- many
+spec[c("table", "measures", "options")] <- list("beside.tsv", list("IL-6", "TNF"), list(axis = "doubling", significant_only = TRUE))
+spec$figure$format <- "object"
+r <- sandhill_compare$run(spec)
+stopifnot(identical(r$comparisons$p_across < 0.05, rep(c(TRUE, FALSE), each = 3L)))
+for (k in 1:2) {
+  numbers <- 2^ggplot2::ggplot_build(sandhill_compare$kept$plot)$layout$panel_params[[k]]$y$get_breaks()
+  high <- c(300, 3000)[k]
+  if (max(numbers, na.rm = TRUE) < high / 4 || sum(numbers > 1.1 * high, na.rm = TRUE) > 1L) stop("the numbers of measure ", k, ": ", paste(numbers, collapse = ", "))
+}
+# Only a figure page, whose columns may be narrow, folds a measure's name.
+names(beside)[names(beside) == "TNF"] <- "Relative luciferase activity"
+utils::write.table(beside, "beside.tsv", sep = "\t", row.names = FALSE, quote = FALSE)
+spec$measures <- list("IL-6", "Relative luciferase activity")
+spec$figure$width <- 3.6
+for (page in c(FALSE, TRUE)) {
+  if (page) spec$figure$one_size <- 7
+  sandhill_compare$run(spec)
+  over <- sandhill_compare$kept$plot$facet$params$labeller(data.frame(measure = "Relative luciferase activity"))
+  if (grepl("\n", unlist(over), fixed = TRUE) != page) stop("a measure's name over its panel: ", unlist(over))
+}
 # None above 0: the answer and its p-values are there all the same.
 writeLines(c("\tA\tB\tC", "1\t0\t-4\t-1", "2\t-5\t-2\t-3", "3\t-30\t-6\t-12"), "none.tsv")
 for (marks in c("p", "none")) for (kind in c("dots", "bars", "box", "violin")) for (ends in list(list(), list(axis_from = 2, axis_to = 9))) {

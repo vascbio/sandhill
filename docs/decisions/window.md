@@ -2796,6 +2796,9 @@ test chosen from the design, a figure with its marks).
   1 value, 1 line and 1 bar are not drawn." A median and its quartiles stand
   wherever they are above 0 themselves. An end of 0 or less typed for such an
   axis is not used, and the line under From and To says so.
+- Such an axis is numbered as far as its values go, with at most one number
+  over the highest (Juanjose, 2026-12-28), not up along the p-values, where
+  it read tens of millions. A "To" typed in Options… is numbered up to there.
 - Where a Size would leave the figure too little room, all its words are
   smaller, and a line under Size says so, only then (Juanjose, 2026-12-28):
   "28 points would leave the figure too little room: its words are drawn at
