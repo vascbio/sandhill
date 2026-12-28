@@ -87,6 +87,7 @@ fn choices(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         .and_then(Known::usable)
         .copied()
         .unwrap_or(OneRowIs::Sample);
+    let wells = one_row == OneRowIs::Well;
     let (names, values, rows, sizes, gap) = ui.grid.with(|g| {
         // Several measures: the first measure stands for all (the same
         // test runs on each).
@@ -111,23 +112,52 @@ fn choices(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
                 n.first().copied().unwrap_or(0),
                 n.get(1).copied().unwrap_or(0),
             ),
-            !used.gaps(g).is_empty(),
+            used.lacks_one(g, wells),
         )
     });
+    // The measures of several in which an experiment lacks a group.
+    let gapped = match &d.facts.several {
+        Some(s) if one_row == OneRowIs::Experiment => {
+            (ui.grid).with(|g| crate::quick::measure::several::gapped(g, s))
+        }
+        _ => Vec::new(),
+    };
+    let runs = (ui.outcome).with(|o| words::Gap::runs(o.as_ref(), draft.compare));
     let control = spec::control(&d.facts, &names).unwrap_or_default();
     let pairs_there = draft.pairs.iter().filter(|p| spec::has_pair(&names, p));
-    let mut c = words::choices(
-        names.len(),
-        one_row,
-        draft.compare,
-        pairs_there.count(),
-        draft.compare_as,
-        &control,
-        values,
-        rows,
-        sizes,
-        gap,
-    );
+    let pairs_there = pairs_there.count();
+    let choices = |gap: words::Gap| {
+        words::choices(
+            names.len(),
+            one_row,
+            draft.compare,
+            pairs_there,
+            draft.compare_as,
+            &control,
+            values,
+            rows,
+            sizes,
+            gap,
+        )
+    };
+    let whole: Vec<String> = (d.facts.several.iter())
+        .flat_map(|s| s.measures.iter().filter(|m| !gapped.contains(m)).cloned())
+        .collect();
+    let mut c = if gap || !gapped.is_empty() && whole.is_empty() {
+        choices(runs)
+    } else if gapped.is_empty() {
+        choices(words::Gap::None)
+    } else {
+        words::choices_together(
+            (&whole, choices(words::Gap::None)),
+            (&gapped, choices(runs)),
+        )
+    };
+    // The model that runs by itself is the suggested test already.
+    if !wells && whole.is_empty() && runs == words::Gap::Mixed {
+        let mixed = Some(sandhill_proto::GroupTest::Mixed);
+        c.fit.retain(|o| o.test != mixed || draft.test == mixed);
+    }
     if let Some(s) = &d.facts.several {
         let n = s.measures.len();
         c.reasons.push(format!(

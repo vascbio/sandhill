@@ -247,6 +247,25 @@ for (q in list(
   if (!identical(r$test, q[[3L]]) || !grepl(paste0(q[[3L]], " (two-sided)."), r$methods, fixed = TRUE)) wrong <- c(wrong, paste0(q[[1L]], ": ", r$test, "\n  ", r$methods))
   if (!isTRUE(all.equal(r$comparisons$p_adjusted, q[[4L]](r$comparisons$p)))) wrong <- c(wrong, paste0(q[[1L]], ": another adjustment"))
 }
+# A gap in a table of one measure: the test's line and the Methods name the
+# model that ran, also when it was picked, after averaged wells, and alone
+# where two groups leave nothing for a test or an adjustment after it.
+model <- "a mixed model with each experiment's own level"
+gap <- wide
+gap[3L, 3L] <- NA
+for (q in list(
+  list("three groups", gap, "experiment", NULL, paste0(model, ", then Dunnett's test"), "dunnett"),
+  list("picked", gap, "experiment", "mixed", paste0(model, ", then Dunnett's test"), "dunnett"),
+  list("two groups", gap[1:3], "experiment", NULL, model, ""),
+  list("wells", rbind(gap, gap), "well", NULL, paste0("the wells averaged, then ", model, ", then Dunnett's test"), "dunnett"))) {
+  utils::write.table(q[[2L]], "gap.tsv", sep = "\t", na = "", row.names = FALSE, quote = FALSE)
+  r <- sandhill_compare$run(list(table = "gap.tsv", row_names = TRUE, groups = as.list(names(q[[2L]])[-1L]), one_row_is = q[[3L]], test = q[[4L]]))
+  if (!identical(r$test, q[[5L]]) || !grepl(paste0(" by ", q[[5L]], " (two-sided"), r$methods, fixed = TRUE) ||
+      !grepl("Exp 3 has no value for R1881; the mixed model used every other value.", r$methods, fixed = TRUE) ||
+      grepl("each with every group", r$methods, fixed = TRUE) || !any(r$checks$kind == "gap_mixed") || !all(r$comparisons$correction == q[[6L]]))
+    wrong <- c(wrong, paste0("a gap, ", q[[1L]], ": ", r$test, "\n  ", r$methods))
+  if (!nzchar(q[[6L]]) && !isTRUE(all.equal(r$comparisons$p_adjusted, r$comparisons$p))) wrong <- c(wrong, "two groups: an adjusted p")
+}
 full$Experiment <- sub("Exp [34]", "", full$Experiment)
 unnamed <- tryCatch({ case("no names", character()); "ran" }, error = conditionMessage)
 if (!grepl("KLK3, Vehicle: two values have no name. Name the experiment each is from.", unnamed, fixed = TRUE)) wrong <- c(wrong, paste("no names:", unnamed))

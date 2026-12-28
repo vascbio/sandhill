@@ -25,11 +25,14 @@ pub fn number_word(n: usize) -> String {
 
 /// [`number_word`] starting a sentence.
 pub fn number_word_cap(n: usize) -> String {
-    let w = number_word(n);
-    let mut c = w.chars();
+    capital(&number_word(n))
+}
+
+fn capital(s: &str) -> String {
+    let mut c = s.chars();
     match c.next() {
         Some(first) => first.to_uppercase().collect::<String>() + c.as_str(),
-        None => w,
+        None => String::new(),
     }
 }
 
@@ -1208,13 +1211,8 @@ pub fn result_ok_lines(spec: &CompareSpec, outcome: &Outcome, left_out: &[String
         .collect();
     match spec.one_row_is {
         OneRowIs::Experiment if !gap_mixed.is_empty() => {
-            for text in gap_mixed {
-                lines.push(text.to_string());
-            }
-            lines.push(
-                "With every value there, the mixed model gives the same answer as the ANOVA with the experiment as a block."
-                    .into(),
-            );
+            lines.extend(gap_mixed.into_iter().map(String::from));
+            lines.push(same_when_whole(outcome.groups.len()));
         }
         OneRowIs::Experiment => {
             let tested = outcome.groups.first().map_or(0, |g| g.n);
@@ -1234,10 +1232,19 @@ pub fn result_ok_lines(spec: &CompareSpec, outcome: &Outcome, left_out: &[String
                 "Each experiment’s wells are averaged first, so the test uses {} a group, not every well. Wells show how steady the measuring is; experiments show whether the effect comes back.",
                 plural(experiments, "value", "values")
             ));
-            lines.push(
-                "Each experiment has every group, so the groups are compared inside each experiment."
+            if gap_mixed.is_empty() {
+                lines.push(
+                    if outcome.left_out_blocks.is_empty() {
+                        "Each experiment has every group, so the groups are compared inside each experiment."
+                    } else {
+                        "The groups are compared inside each experiment that has every group."
+                    }
                     .into(),
-            );
+                );
+            } else {
+                lines.extend(gap_mixed.into_iter().map(String::from));
+                lines.push(same_when_whole(outcome.groups.len()));
+            }
         }
         OneRowIs::Sample | OneRowIs::Repeat => {
             let total: usize = outcome.groups.iter().map(|g| g.n).sum();
@@ -1298,6 +1305,16 @@ pub fn result_ok_lines(spec: &CompareSpec, outcome: &Outcome, left_out: &[String
         ),
     });
     lines
+}
+
+/// What the mixed model's answer is beside the test of a table without a
+/// gap, for `k` groups.
+fn same_when_whole(k: usize) -> String {
+    let classic = suggested_first(k, true);
+    format!(
+        "With every value there, the mixed model gives the same answer as {}{classic}.",
+        if k == 2 { "" } else { "the " }
+    )
 }
 
 /// What to look at in a result.
@@ -1469,6 +1486,61 @@ pub fn mann_whitney_smallest(a: usize, b: usize) -> f64 {
     (2.0 / ways).min(1.0)
 }
 
+/// An experiment that lacks a group, and what Compare Groups then runs in
+/// the suggested test's place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gap {
+    /// Every experiment has every group.
+    None,
+    /// The mixed model, which keeps every value.
+    Mixed,
+    /// The suggested test on the experiments with every group: R lacks the
+    /// Statistics kit.
+    Complete,
+    /// One of the two: no result has shown yet what this R has.
+    Unsure,
+}
+
+impl From<bool> for Gap {
+    fn from(gap: bool) -> Self {
+        if gap { Gap::Unsure } else { Gap::None }
+    }
+}
+
+impl Gap {
+    /// What runs for a table with a gap when `compare` is asked, as far as
+    /// the last result shows what R has: the model needs nlme, and
+    /// Dunnett's test after it can need mvtnorm too.
+    pub fn runs(last: Option<&Outcome>, compare: CompareWith) -> Gap {
+        let Some(last) = last else {
+            return Gap::Unsure;
+        };
+        let has = |package: &str| last.result.versions.contains_key(package);
+        let alike = last.spec.compare == compare;
+        let control = CompareWith::Control;
+        if has("nlme") && (alike || compare != control || has("mvtnorm")) {
+            Gap::Mixed
+        } else if last.spec.test.is_none()
+            && !last.left_out_blocks.is_empty()
+            && (alike || last.spec.compare != control)
+        {
+            Gap::Complete
+        } else {
+            Gap::Unsure
+        }
+    }
+}
+
+/// The suggested test of `k` groups before what follows it.
+fn suggested_first(k: usize, matched: bool) -> &'static str {
+    match (k, matched) {
+        (2, true) => "the paired t-test",
+        (2, false) => "Welch’s t-test",
+        (_, true) => "ANOVA with the experiment as a block",
+        (_, false) => "one-way ANOVA",
+    }
+}
+
 /// What Change… shows for a design: the suggested test's name and its
 /// reasons, the other tests that fit, and those that do not with why.
 pub struct Choices {
@@ -1479,7 +1551,8 @@ pub struct Choices {
 }
 
 /// Change…'s tests for `k` groups of the table, the rows' design, the
-/// comparisons and the scale asked for (`p1-choose`).
+/// comparisons and the scale asked for (`p1-choose`). With a `gap`, the
+/// suggested test is the one that Compare Groups runs then.
 #[allow(clippy::too_many_arguments)]
 pub fn choices(
     k: usize,
@@ -1491,9 +1564,10 @@ pub fn choices(
     values: usize,
     rows: usize,
     sizes: (usize, usize),
-    gap: bool,
+    gap: impl Into<Gap>,
 ) -> Choices {
     let matched = matches!(one_row, OneRowIs::Experiment | OneRowIs::Well);
+    let gap = if matched { gap.into() } else { Gap::None };
     let wells = one_row == OneRowIs::Well;
     let every = compare == CompareWith::EveryPair;
     let chosen = compare == CompareWith::Pairs;
@@ -1504,22 +1578,27 @@ pub fn choices(
     } else {
         k.saturating_sub(1)
     };
-    let first = if matched {
-        "ANOVA with the experiment as a block"
-    } else {
-        "One-way ANOVA"
+    let classic = suggested_first(k, matched);
+    let mixed = "A mixed model with each experiment’s own level";
+    let first = match gap {
+        Gap::Mixed => mixed.to_string(),
+        Gap::Unsure => format!("{mixed} (without the Statistics kit in R, {classic})"),
+        Gap::None | Gap::Complete => capital(classic),
     };
+    // The experiments with every group only, where the model doesn't run.
+    let model = matches!(gap, Gap::Mixed | Gap::Unsure);
     let mut reasons = Vec::new();
     let suggested;
     if k == 2 {
-        suggested = if matched {
-            "The paired t-test"
+        suggested = first.clone();
+        reasons.push(if model {
+            "Two groups, so one comparison.".to_string()
         } else {
-            "Welch’s t-test"
-        }
-        .to_string();
-        reasons.push("Two groups, so one t-test.".to_string());
-        reasons.push(if matched {
+            "Two groups, so one t-test.".to_string()
+        });
+        reasons.push(if model {
+            "One row is one experiment, so each group is compared inside its experiment.".to_string()
+        } else if matched {
             "One row is one experiment, so each group is compared inside its experiment (the pairs).".to_string()
         } else {
             "One row is a separate sample, so the two groups share nothing. Welch’s t-test does not assume they spread alike.".to_string()
@@ -1536,28 +1615,28 @@ pub fn choices(
                 "Dunnett’s test"
             }
         );
+        let anova = if model { "" } else { " (ANOVA)" };
         reasons.push(if chosen && m <= 1 {
             format!(
-                "{} groups, so one test of all {} first (ANOVA).",
+                "{} groups, so one test of all {} first{anova}.",
                 number_word_cap(k),
                 number_word(k)
             )
         } else {
             format!(
-                "{} groups, so one test of all {} first (ANOVA), not {} t-tests.",
+                "{} groups, so one test of all {} first{anova}, not {} t-tests.",
                 number_word_cap(k),
                 number_word(k),
                 number_word(m)
             )
         });
-        reasons.push(if matched {
+        reasons.push(if model {
+            "One row is one experiment, so each group is compared inside its experiment.".to_string()
+        } else if matched {
             "One row is one experiment, so each group is compared inside its experiment (the block).".to_string()
         } else {
             "One row is a separate sample, so the groups share nothing.".to_string()
         });
-        if matched && gap {
-            reasons.push("An experiment lacks a group: with the Statistics kit in R, a mixed model runs in the ANOVA’s place and keeps its other values.".to_string());
-        }
         reasons.push(if every {
             "Every pair: Tukey’s test (Tukey–Kramer when the groups differ in size), made for comparing every pair.".to_string()
         } else if chosen {
@@ -1571,10 +1650,19 @@ pub fn choices(
             }
         } else {
             format!(
-                "Each group with {control}: Dunnett’s test, made for comparing with one control. Its p is worked out exactly: the same on every run."
+                "Each group with {control}: Dunnett’s test, made for comparing with one control. Its p is {}the same on every run.",
+                // After the model it can come from mvtnorm, by a fixed seed.
+                if model { "" } else { "worked out exactly: " }
             )
         });
     }
+    let place = if k == 2 { "t-test" } else { "ANOVA" };
+    reasons.extend(match gap {
+        Gap::None => None,
+        Gap::Mixed => Some(format!("An experiment lacks a group: a mixed model runs in the {place}’s place and keeps its other values.")),
+        Gap::Complete => Some(format!("An experiment lacks a group, so only the experiments with every group are tested. With the Statistics kit in R, a mixed model runs in the {place}’s place and keeps its other values.")),
+        Gap::Unsure => Some(format!("An experiment lacks a group: with the Statistics kit in R, a mixed model runs in the {place}’s place and keeps its other values; without it, only the experiments with every group are tested.")),
+    });
     reasons.push(match compare_as {
         CompareAs::Ratios => format!(
             "As ratios: the values are compared as doublings (log2), and the answer is said as “times {control}”."
@@ -1751,7 +1839,7 @@ pub fn choices(
             title: "Every well, with each experiment’s culture as a grouping (a mixed model)".into(),
             detail: "Keeps every well and lets each experiment’s culture have its own level. The same answer as averaging when every experiment has as many wells in each group. Worked out with nlme, from the Statistics kit.".into(),
         });
-    } else if matched && gap {
+    } else if matched && gap != Gap::None {
         fit.push(Offer {
             test: Some(GroupTest::Mixed),
             correction: None,
@@ -1771,6 +1859,45 @@ pub fn choices(
         reasons,
         fit,
         misfit,
+    }
+}
+
+/// The choices of several measures of which some have a gap and are tested
+/// another way: `whole` and `gapped`, each with its choices. A test that is
+/// not the same for both is named for each.
+pub fn choices_together(whole: (&[String], Choices), gapped: (&[String], Choices)) -> Choices {
+    let ((whole, of_whole), (gapped, mut of_gapped)) = (whole, gapped);
+    let both = |a: &str, b: &str| format!("{}: {a}; {}: {}", list(whole), list(gapped), small(b));
+    for offer in &mut of_gapped.fit {
+        let same = |o: &&Offer| o.test == offer.test && o.correction == offer.correction;
+        if let Some(o) = of_whole.fit.iter().find(same)
+            && o.title != offer.title
+        {
+            offer.title = both(&o.title, &offer.title);
+        }
+    }
+    let mut reasons = of_whole.reasons;
+    let more = of_gapped.reasons.into_iter();
+    reasons.extend(
+        more.filter(|r| r.starts_with("An experiment lacks a group"))
+            .map(|r| format!("{}: {}", list(gapped), small(&r))),
+    );
+    Choices {
+        suggested: both(&of_whole.suggested, &of_gapped.suggested),
+        reasons,
+        ..of_gapped
+    }
+}
+
+/// A phrase begun with a small letter inside another; a name in capitals
+/// (ANOVA) stays.
+fn small(s: &str) -> String {
+    let mut letters = s.chars();
+    match (letters.next(), letters.next()) {
+        (Some(a), Some(b)) if !b.is_uppercase() => {
+            a.to_lowercase().collect::<String>() + &s[a.len_utf8()..]
+        }
+        _ => s.to_string(),
     }
 }
 

@@ -2680,3 +2680,11 @@ test chosen from the design, a figure with its marks).
   Holm's only where it adjusted more than one p-value: one target's
   comparisons, "p, 2 comparisons (Holm’s)", or all those of its targets,
   "p, 3 targets (Holm’s)".
+- Where an experiment lacks a group, everything names the test that ran
+  (Juanjose, 2026-12-27): the page, Change…, Methods and the saved script
+  say the mixed model, also for two groups (then without a test after it,
+  as there is one comparison) and after averaged wells. Change… goes by
+  what the last result shows of R: the mixed model, or the ANOVA of the
+  experiments with every group where R lacks the Statistics kit, or both
+  where no result has shown it yet. Of several measures each is named by
+  its own test. The numbers are as before.

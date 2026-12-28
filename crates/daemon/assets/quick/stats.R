@@ -499,10 +499,12 @@ sandhill_stats <- local({
     mixed_correction <- function(compare) design$correction %||% switch(compare, "every pair" = "tukey", "pairs" = "holm", "dunnett")
     # A matched table with a gap: with the Statistics kit in R, the mixed
     # model keeps every value; without it, only the experiments
-    # with every group are tested, and the kit is offered.
+    # with every group are tested, and the kit is offered. Picked by hand,
+    # the model says the same of a gap.
     left_out_blocks <- data.frame(block = character(), lacks = character(), stringsAsFactors = FALSE)
     gap_mixed <- FALSE
-    if (matched_rows && is.null(mixed)) {
+    if (matched_rows && (is.null(mixed) || mixed == "block")) {
+      picked <- !is.null(mixed)
       has <- table(factor(d$block, levels = unique(d$block)), factor(d$group, levels = groups))
       gaps <- rownames(has)[apply(has == 0L, 1L, any)]
       lacks <- vapply(gaps, function(b) paste(groups[has[b, ] == 0L], collapse = ", "), "")
@@ -515,9 +517,9 @@ sandhill_stats <- local({
         tryCatch({ mixed_comparisons(d, groups, pairs_of(design, groups), mixed_correction(design[["compare"]] %||% "control"), "block"); FALSE },
                  sandhill_needs_mvtnorm = function(e) TRUE, error = function(e) FALSE)
       }
-      kit <- requireNamespace("nlme", quietly = TRUE) &&
+      kit <- picked || requireNamespace("nlme", quietly = TRUE) &&
         (!length(gaps) || requireNamespace("mvtnorm", quietly = TRUE) || !needs_mvtnorm())
-      if (length(gaps) && test == "default" && complete >= 1L && kit) {
+      if (length(gaps) && (picked || test == "default" && complete >= 1L && kit)) {
         mixed <- "block"
         gap_mixed <- TRUE
         checks <- rbind(checks, check("gap_mixed", "ok", sprintf(
@@ -1106,10 +1108,12 @@ sandhill_compare <- local({
     # The rank sums of several comparisons are adjusted; one's are not.
     several <- switch(compare, "every pair" = k > 2L, pairs = length(s$pairs) > 1L, k > 2L)
     ranks <- function(words) if (several) sprintf("%s with %s adjustment", words, adjusted_by(s)) else words
+    # Of two groups the model itself gives the one comparison.
     if (nzchar(mixed)) return(paste0(switch(mixed,
       nested = "every well, with each experiment's culture as a grouping (a mixed model)",
       sample = "every value, with each sample as a grouping (a mixed model)",
-      "a mixed model with each experiment's own level"), ", then ", then))
+      paste0(if (identical(s$one_row_is, "well")) "the wells averaged, then ", "a mixed model with each experiment's own level")),
+      if (k > 2L) paste0(", then ", then)))
     if (identical(s$one_row_is, "well") && test == "default") return(paste0(
       "the wells averaged, then ", if (k == 2L) "the paired t-test" else paste0("ANOVA with the experiment as a block, then ", then)))
     switch(test,
@@ -1119,6 +1123,13 @@ sandhill_compare <- local({
       mann_whitney = "Mann-Whitney test", wilcoxon = "Wilcoxon signed-rank test", student = "Student's t-test",
       if (k == 2L) (if (matched) "paired t-test" else "Welch's t-test") else paste0(
         if (matched) "ANOVA with the experiment as a block" else "one-way ANOVA", ", then ", then))
+  }
+
+  # Of two groups there is one comparison, which no test made for several
+  # and no adjustment changed: none is named beside its p.
+  one_comparison <- function(res, k) {
+    if (k == 2L && nzchar(res$mixed %||% "") && nrow(res$comparisons)) res$comparisons$correction <- ""
+    res
   }
 
   # One sentence for each comparison, in plain words.
@@ -1680,7 +1691,7 @@ sandhill_compare <- local({
     per <- lapply(measures, function(m) {
       used <- one %||% counts
       used <- used[used$measure == m, , drop = FALSE]
-      tryCatch(sandhill_stats$compare_groups(list(value = used$value, group = used$group, block = used$row), design),
+      tryCatch(one_comparison(sandhill_stats$compare_groups(list(value = used$value, group = used$group, block = used$row), design), k),
                sandhill_no_answer = identity)
     })
     names(per) <- measures
@@ -2033,7 +2044,8 @@ sandhill_compare <- local({
                    pairs = s$pairs, one_row_is = s$one_row_is %||% "sample", compare_as = s$compare_as %||% "differences",
                    test = s$test, correction = s$correction)
     values <- list(value = used$value, group = used$group, block = used$row)
-    res <- sandhill_stats$compare_groups(values, design)
+    k <- length(groups)
+    res <- one_comparison(sandhill_stats$compare_groups(values, design), k)
     followed <- attr(long, "followed") %||% 0L
     if (is.list(s$as_groups) && !is.null(s$as_groups$times) && followed > 0L) {
       tm <- s$as_groups$times
@@ -2042,7 +2054,6 @@ sandhill_compare <- local({
         "%d of the %d were still followed when last seen (%s not %s): here their %s count as if the event had happened then, so those groups' times are too short. Time to an event (Compare Survival) counts each until then.",
         followed, nrow(used), tm$event, tm$event_value %||% "1", what), stringsAsFactors = FALSE), res$checks)
     }
-    k <- length(groups)
     ratios <- isTRUE(res$ratios)
     cmp <- res$comparisons
     versions <- c(R = as.character(getRversion()))

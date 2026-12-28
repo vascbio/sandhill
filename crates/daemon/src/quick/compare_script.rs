@@ -66,6 +66,12 @@ fn vector(items: &[String]) -> String {
 /// The script for `spec` (as the app keeps it, paths relative to the
 /// project), dated `date`, drawing its figure to `results/redrawn/<stem>`.
 pub fn compare_script(spec: &CompareSpec, stem: &str, date: &str) -> String {
+    compare_script_ran(spec, stem, date, None)
+}
+
+/// [`compare_script`], with the test that `ran` in the suggested one's place
+/// as an experiment lacks a group: the script says so.
+pub fn compare_script_ran(spec: &CompareSpec, stem: &str, date: &str, ran: Option<&str>) -> String {
     if let Some(xy) = &spec.xy {
         return fit_script(spec, xy, stem, date);
     }
@@ -262,7 +268,7 @@ compare_groups(\n\
 \x20 compare_with = {compare_with},        # or \"every pair\", or a list of pairs\n\
 \x20 compare_as = {compare_as},      # or \"differences\", \"ratios\"\n\
 \x20 test = {test},             # NULL: the test the design suggests\n\
-{comparisons}\x20 left_out = {left_out},\n\
+{ran}{comparisons}\x20 left_out = {left_out},\n\
 \x20 values_name = {values_name}, unit = {unit},\n\
 \x20 # How it looks (Options… in Sandhill).\n\
 \x20 kind = {kind}, bar = {bar}, marks = {marks}, colours = {colours},\n\
@@ -278,6 +284,10 @@ compare_groups(\n\
         row_names = if spec.row_names { "TRUE" } else { "FALSE" },
         one_row = r(one_row),
         compare_as = r(compare_as),
+        ran = ran.map_or(String::new(), |test| format!(
+            "  # Here an experiment lacks a group, so this ran: {test}.\n  \
+             # It needs nlme; without it, only the experiments with every group are tested.\n"
+        )),
         values_name = optional(&spec.values_name),
         unit = optional(&spec.unit),
         kind = r(&o.kind),
@@ -725,5 +735,9 @@ mod tests {
         ] {
             assert!(script.contains(want), "{want}\n{script}");
         }
+        assert!(!script.contains("lacks a group"), "{script}");
+        let ran = compare_script_ran(&spec, "psa", "2026-12-28", Some("a mixed model"));
+        let want = "the test the design suggests\n  # Here an experiment lacks a group, so this ran: a mixed model.\n  # It needs nlme; without it, only the experiments with every group are tested.\n  left_out = ";
+        assert!(ran.contains(want), "{ran}");
     }
 }

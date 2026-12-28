@@ -22,10 +22,14 @@ pub fn script_file(outcome: &Outcome) -> String {
 
 /// The script for a result, dated today.
 pub fn script(outcome: &Outcome) -> String {
-    sandhill_daemon::quick::compare_script::compare_script(
+    // The model that a gap brought in the suggested test's place.
+    let gap = (outcome.result.checks.iter()).any(|c| c.kind == "gap_mixed");
+    let ran = (gap && outcome.spec.test.is_none()).then_some(outcome.result.test.as_str());
+    sandhill_daemon::quick::compare_script::compare_script_ran(
         &outcome.spec,
         &spec::stem(&outcome.spec.table),
         &sandhill_daemon::quick::design::today(),
+        ran,
     )
 }
 

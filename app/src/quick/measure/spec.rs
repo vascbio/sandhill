@@ -3,6 +3,7 @@
 //! why not), and the request it sends (`CompareSpec`).
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 
 use sandhill_proto::{
     AsGroups, CompareAs, CompareFigure, CompareSpec, CompareWith, GroupTest, Known, MeasureFacts,
@@ -184,6 +185,21 @@ impl Used {
             })
             .filter(|(r, _)| *r < grid.rows())
             .collect()
+    }
+
+    /// Whether an experiment lacks a group: one row, or with `wells` all the
+    /// rows of its name together.
+    pub fn lacks_one(&self, grid: &Grid, wells: bool) -> bool {
+        if !wells {
+            return !self.gaps(grid).is_empty();
+        }
+        let of = |values: &[(usize, f64)]| -> BTreeSet<String> {
+            let rows = values.iter().map(|(r, _)| grid.row_name(*r));
+            rows.map(|n| n.trim().to_string()).collect()
+        };
+        let mut held = self.groups.iter().map(|(_, _, v)| of(v));
+        let first = held.next().unwrap_or_default();
+        held.any(|h| h != first)
     }
 
     /// The rows with every group: the experiments a matched test uses.

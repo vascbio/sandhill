@@ -515,7 +515,7 @@ fn an_experiment_lacking_a_group_is_said_and_the_rest_tested() {
         "measure-compare"
     ));
     // Change… says what runs in the suggested test's place, here and only here.
-    let runs = "An experiment lacks a group: with the Statistics kit in R, a mixed model runs in the ANOVA’s place and keeps its other values.";
+    let runs = "An experiment lacks a group: with the Statistics kit in R, a mixed model runs in the ANOVA’s place and keeps its other values; without it, only the experiments with every group are tested.";
     let (whole, whole_f, outcome) = answered();
     for (grid, f, gap) in [(grid, f, true), (whole, whole_f, false)] {
         let mut s = Drawn::new(data(f), grid);
@@ -533,6 +533,220 @@ fn an_experiment_lacking_a_group_is_said_and_the_rest_tested() {
         });
         assert_eq!(super::tests::texts(s).iter().any(|t| t == runs), gap);
     }
+}
+
+/// Change… names the test that Compare Groups runs where an experiment lacks
+/// a group. The last result shows whether R has what the mixed model needs:
+/// nlme, and for Dunnett's test after it sometimes mvtnorm.
+#[test]
+fn change_names_the_test_that_a_gap_brings() {
+    use sandhill_proto::CompareWith::{self, Control, EveryPair};
+    const MIXED: &str = "A mixed model with each experiment’s own level";
+    const BLOCK: &str = "ANOVA with the experiment as a block";
+    const PICKED: &str = "Every value with the experiment as a grouping (a mixed model)";
+    let (_, _, whole) = answered();
+    // The result before: what it compared, by which test, what R had for it,
+    // and whether an experiment was left out.
+    let last = |compare: CompareWith, friedman: bool, had: &[&str], left_out: bool| {
+        let mut o = whole.clone();
+        o.spec.compare = compare;
+        o.spec.test = friedman.then_some(sandhill_proto::GroupTest::Friedman);
+        for p in had {
+            o.result.versions.insert((*p).into(), "3.1".into());
+        }
+        if left_out {
+            o.left_out_blocks = vec![Default::default()];
+        }
+        Some(o)
+    };
+    let gap = PSA.replace("Exp 4\t3.1\t22.9\t10.0", "Exp 4\t3.1\t22.9\t");
+    let two = "\tVehicle\tR1881\nExp 1\t5.2\t39.0\nExp 2\t2.3\t17.8\nExp 3\t3.3\t\n";
+    let wells = super::made_up::LUCIFERASE;
+    let well = wells.replace("Exp 2\t9.1\t97.2\t24.1", "Exp 2\t9.1\t\t24.1");
+    let no_wells = well
+        .replace("8.8\t84.1", "8.8\t")
+        .replace("10.1\t111.5", "10.1\t");
+    let (one, by_well) = (OneRowIs::Experiment, OneRowIs::Well);
+    let dunnett = |first: &str| format!("{first}, then Dunnett’s test");
+    let tukey = |first: &str| format!("{first}, then Tukey’s test");
+    let unsure = format!("{MIXED} (without the Statistics kit in R, {BLOCK})");
+    let model = || last(Control, false, &["nlme"], false);
+    let left = || last(Control, false, &[], true);
+    // Each: the suggested test, and whether the model is offered beside it.
+    for (what, table, row, before, compare, suggested, offered) in [
+        ("no gap", PSA, one, model(), Control, dunnett(BLOCK), true),
+        (
+            "the model ran",
+            &gap,
+            one,
+            model(),
+            Control,
+            dunnett(MIXED),
+            false,
+        ),
+        (
+            "it ran, now every pair",
+            &gap,
+            one,
+            model(),
+            EveryPair,
+            tukey(MIXED),
+            false,
+        ),
+        (
+            "it ran for every pair, now the control",
+            &gap,
+            one,
+            last(EveryPair, false, &["nlme"], false),
+            Control,
+            dunnett(&unsure),
+            true,
+        ),
+        (
+            "R has all of it",
+            &gap,
+            one,
+            last(EveryPair, false, &["nlme", "mvtnorm"], false),
+            Control,
+            dunnett(MIXED),
+            false,
+        ),
+        ("no kit", &gap, one, left(), Control, dunnett(BLOCK), true),
+        (
+            "no mvtnorm at least, now every pair",
+            &gap,
+            one,
+            left(),
+            EveryPair,
+            tukey(&unsure),
+            true,
+        ),
+        (
+            "no nlme",
+            &gap,
+            one,
+            last(EveryPair, false, &[], true),
+            Control,
+            dunnett(BLOCK),
+            true,
+        ),
+        (
+            "ranks before, which tell nothing",
+            &gap,
+            one,
+            last(Control, true, &[], true),
+            Control,
+            dunnett(&unsure),
+            true,
+        ),
+        (
+            "two groups",
+            two,
+            one,
+            model(),
+            Control,
+            MIXED.into(),
+            false,
+        ),
+        (
+            "two groups, no kit",
+            two,
+            one,
+            left(),
+            Control,
+            "The paired t-test".into(),
+            true,
+        ),
+        (
+            "a well less",
+            &well,
+            by_well,
+            model(),
+            Control,
+            dunnett(BLOCK),
+            false,
+        ),
+        (
+            "an experiment without a group's wells",
+            &no_wells,
+            by_well,
+            model(),
+            Control,
+            dunnett(MIXED),
+            false,
+        ),
+    ] {
+        let grid = grid_of(table);
+        let mut s = Drawn::new(data(facts(&grid, Some((row, true)))), grid);
+        s.outcome = before;
+        s.panel = Panel::Choose(ChooseDraft {
+            compare,
+            compare_as: sandhill_proto::CompareAs::Differences,
+            test: None,
+            pairs: Vec::new(),
+            correction: None,
+            inside: None,
+            xy: None,
+            survival: None,
+            counts: None,
+        });
+        let shown = texts(s);
+        assert!(
+            shown.contains(&suggested),
+            "{what}: {suggested} in {shown:#?}"
+        );
+        // Without a gap it is among the tests that do not fit.
+        assert_eq!(shown.iter().any(|t| t == PICKED), offered, "{what}");
+        let says = |part: &str| shown.iter().any(|t| t.contains(part));
+        let lacks = suggested.contains(MIXED) || what.contains("no ") && what != "no gap";
+        assert_eq!(
+            says("An experiment lacks a group"),
+            lacks,
+            "{what}: {shown:#?}"
+        );
+        // The words of the ANOVA and its block stand beside no model.
+        assert_eq!(says("(ANOVA)"), suggested.starts_with(BLOCK), "{what}");
+        assert_eq!(says("(the block)"), suggested.starts_with(BLOCK), "{what}");
+    }
+
+    // Several measures, each tested on its own.
+    let change = |table: &str| {
+        let (_, f) = cytokines(true);
+        let rows = table
+            .lines()
+            .map(|l| l.split('\t').map(String::from).collect());
+        let grid = super::session::grid_of_cells(&rows.collect::<Vec<_>>());
+        let mut s = Drawn::new(read_in(f), grid);
+        s.outcome = model();
+        s.panel = Panel::Choose(ChooseDraft {
+            compare: Control,
+            compare_as: sandhill_proto::CompareAs::Ratios,
+            test: None,
+            pairs: Vec::new(),
+            correction: None,
+            inside: None,
+            xy: None,
+            survival: None,
+            counts: None,
+        });
+        texts(s)
+    };
+    let table = super::made_up::CYTOKINES;
+    let in_one = table.replace("4188.6\t781.2\t159.6", "4188.6\t\t159.6");
+    has(&change(table), &dunnett(BLOCK));
+    let shown = change(&in_one);
+    has(
+        &shown,
+        "IL-6 and IL-1β: ANOVA with the experiment as a block, then Dunnett’s test; TNF: a mixed model with each experiment’s own level, then Dunnett’s test",
+    );
+    has(
+        &shown,
+        "TNF: an experiment lacks a group: a mixed model runs in the ANOVA’s place and keeps its other values.",
+    );
+    has(
+        &change(&in_one.replace("4188.6\t\t159.6", "\t\t")),
+        &dunnett(MIXED),
+    );
 }
 
 #[test]
@@ -3004,12 +3218,24 @@ fn wells_and_a_gap_show_their_results_as_the_engine_gave_them() {
     )
     .unwrap();
     let mut s = Drawn::new(data(f), grid);
+    // One experiment without a group's wells: the model that ran instead.
+    let mut gap = s.clone();
+    let mut ran = outcome.clone();
+    let words = "Exp 3 has no value for R1881. The mixed model uses every value there is, so Exp 3’s other values still count: 8 values from 3 experiments.";
+    ran.result.checks.push(sandhill_proto::GroupCheck {
+        kind: "gap_mixed".into(),
+        level: "ok".into(),
+        text: words.into(),
+    });
+    gap.outcome = Some(ran);
+    let gap = texts(gap);
+    let every =
+        "Each experiment has every group, so the groups are compared inside each experiment.";
+    has(&gap, words);
+    lacks(&gap, every);
     s.outcome = Some(outcome);
     let wells = texts(s);
-    has(
-        &wells,
-        "Each experiment has every group, so the groups are compared inside each experiment.",
-    );
+    has(&wells, every);
     assert!(
         wells
             .iter()

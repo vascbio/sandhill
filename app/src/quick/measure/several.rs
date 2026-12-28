@@ -8,7 +8,7 @@
 //! its other columns. This module finds the layout, what the request
 //! sends, what waits, and keeps What we know in step.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sandhill_proto::{
     CompareAs, CompareFigure, CompareSpec, CompareWith, GroupTest, Known, MeasureFacts, OneRowIs,
@@ -284,6 +284,24 @@ pub fn values(grid: &Grid, s: &SeveralMeasures, measure: &str) -> Vec<(usize, St
                 .flatten()
         })
         .collect()
+}
+
+/// The measures in which an experiment lacks a group: each is tested on its
+/// own, so a gap in one changes the test of that one.
+pub fn gapped(grid: &Grid, s: &SeveralMeasures) -> Vec<String> {
+    let groups = groups(grid, s).len();
+    let Some(names) = s.block_column.as_ref().map(|b| column(grid, b)) else {
+        return Vec::new();
+    };
+    let lacks = |m: &&String| {
+        let mut held: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+        for (row, group, _) in values(grid, s, m) {
+            let name = names.get(row).map(|n| n.trim()).unwrap_or_default();
+            held.entry(name).or_default().insert(group);
+        }
+        held.values().any(|has| has.len() < groups)
+    };
+    s.measures.iter().filter(lacks).cloned().collect()
 }
 
 /// The empty cells in the measures' columns, and the rows that hold
