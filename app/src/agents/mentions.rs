@@ -408,7 +408,7 @@ pub(super) fn open_cells(wb: &Workbench, path: &str) -> Option<Vec<DocCell>> {
     // (a chunk has no editor of its own to ask).
     let page = notebook.quarto_source();
     let notebook = if page {
-        crate::notebook::parse_as(path, &crate::quarto_page::text(wb), Format::Quarto).ok()?
+        crate::notebook::parse_for_agent(path, &crate::quarto_page::text(wb)).ok()?
     } else {
         notebook
     };

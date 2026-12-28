@@ -337,18 +337,6 @@ pub fn items(wb: &Workbench) -> Vec<Item> {
             CellKind::Code => nb.cell_language(i).unwrap_or(&language),
         };
         let found = entries(&text, lang);
-        // A Quarto chunk's label from its header, unless a `#| label:`
-        // line names it.
-        if let Some(label) = nb.chunk_label(i)
-            && !found.iter().any(|e| e.title == label)
-        {
-            out.push(Item {
-                cell: i,
-                line: 0,
-                level: 0,
-                title: label.to_string(),
-            });
-        }
         out.extend(found.into_iter().map(|e| Item {
             cell: i,
             line: e.line,

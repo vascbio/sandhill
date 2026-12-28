@@ -3,8 +3,7 @@
 //! this is its phase 1, "Read and run").
 //!
 //! One editor holds the whole `.qmd` or `.Rmd` as it is on disk: the YAML
-//! header, the text and the chunks, with line numbers, coloured as today's
-//! Source view coloured it (Markdown, each chunk in its own language), long
+//! header, the text and the chunks, with line numbers, coloured by language (Markdown, each chunk in its own language), long
 //! lines wrapped by default. Each chunk's lines sit on the chunk colour,
 //! and under its closing fence come its run line and its results, each in
 //! an nsh editor block of its own (`results`), which move with their lines
@@ -14,9 +13,7 @@
 //! (`Notebook::quarto_source`): one text, saved as it is, and it runs with
 //! the notebook's kernel, session and run code (`Workbench::run_cell`), each
 //! chunk under its id from `qmd::parse_chunks`. Results live in
-//! `Workbench::cell_runs` under those ids, as
-//! in today's cell view, so ⋯ "Show as Cells" (kept until phase 4) shows
-//! the same results.
+//! `Workbench::cell_runs` under those ids.
 //!
 //! A moment after typing stops the chunks are read again ([`Page::reread`])
 //! and each result follows its chunk (`chunks::tie`); a chunk's id can
@@ -63,7 +60,7 @@ use chunks::{Changed, Grave, Tie};
 pub(crate) use sandhill_daemon::line_ends as endings;
 
 use crate::look::{self, palette};
-use crate::notebook::{self, Notebook};
+use crate::notebook::Notebook;
 use crate::workbench::{RunView, Session, Workbench};
 
 /// The id the page's one text is kept under among the document's
@@ -466,15 +463,6 @@ pub fn text(wb: &Workbench) -> String {
     })
 }
 
-/// The document as a page: a Quarto document read as cells (with its
-/// cells' text now), else as it is.
-pub fn as_page(nb: &Notebook, sources: &[String]) -> Notebook {
-    if nb.format != notebook::Format::Quarto || nb.quarto_source() {
-        return nb.clone();
-    }
-    nb.as_quarto_source(sources).unwrap_or_else(|_| nb.clone())
-}
-
 /// Runs the chunks with `keys`, in order, after reading the chunks again
 /// (so each runs under its id now): each chunk's code goes to the
 /// document's kernel, started if need be.
@@ -671,7 +659,7 @@ pub fn page_view(wb: &Workbench) -> AnyElement {
             headings.map(|h| (h.line as u32, h.level)).collect()
         },
     };
-    // Today's Source view colouring: Markdown, with the YAML header and
+    // Page colouring: Markdown, with the YAML header and
     // each chunk in its own language.
     let editor = crate::editor::code_editor_with("quarto", &start, Some(marks), move |now| {
         typed_page.edited(&edit_wb, now);
@@ -784,44 +772,6 @@ fn bind_keys(wb: &Workbench) {
             });
         }
     });
-}
-
-/// Show as Cells (⋯, until phase 4): today's cell view of the document,
-/// its text and results as they are.
-pub fn show_as_cells(wb: &Workbench) {
-    let Some(nb) = wb.notebook.get_untracked().filter(Notebook::quarto_source) else {
-        return;
-    };
-    let text = text(wb);
-    match notebook::parse_as(&nb.path, &text, notebook::Format::Quarto) {
-        Ok(mut cells) => {
-            wb.settle_results();
-            cells.language = nb.language.clone().or(cells.language);
-            cells.kernel = nb.kernel.clone().or(cells.kernel);
-            wb.reshape(cells);
-        }
-        Err(err) => wb.notice.problem(format!("{err:#}")),
-    }
-}
-
-/// Show as Page (in the cell view's ⋯): the document as one page again.
-pub fn show_as_page(wb: &Workbench) {
-    let Some(nb) = wb
-        .notebook
-        .get_untracked()
-        .filter(|n| n.format == notebook::Format::Quarto && !n.quarto_source())
-    else {
-        return;
-    };
-    let sources: Vec<String> = nb
-        .cells
-        .iter()
-        .map(|c| wb.source_text(&c.id).unwrap_or_else(|| c.source.clone()))
-        .collect();
-    match nb.as_quarto_source(&sources) {
-        Ok(page) => wb.reshape(page),
-        Err(err) => wb.notice.problem(format!("{err:#}")),
-    }
 }
 
 /// How tall a run line is.

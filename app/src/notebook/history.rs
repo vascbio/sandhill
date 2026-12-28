@@ -15,12 +15,10 @@ impl Notebook {
         }
     }
 
-    /// Whether `id` only says where a cell is: in a Quarto document, and
-    /// where a notebook's file gives the cell no id. Another cell may have
-    /// had it before.
+    /// A Jupyter cell without an id takes its name from its position.
     pub(crate) fn names_a_place(&self, id: &str) -> bool {
         let known = self.cells.iter().find(|cell| cell.id == id);
-        self.format == Format::Quarto || known.is_some_and(|cell| cell.new_id)
+        known.is_some_and(|cell| cell.new_id)
     }
 
     /// Replace cell order, kinds and sources, retaining only outputs whose
@@ -30,31 +28,6 @@ impl Notebook {
         sources: &[String],
         version: &str,
     ) -> Result<(Self, Vec<(usize, usize)>)> {
-        if self.format == Format::Quarto {
-            let mut restored = parse_quarto(&self.path, version);
-            let mut by_id: HashMap<_, _> = self
-                .cells
-                .iter()
-                .enumerate()
-                .map(|(i, c)| (c.id.as_str(), i))
-                .collect();
-            let mut matched = Vec::new();
-            for new in 0..restored.cells.len() {
-                let cell = &restored.cells[new];
-                if let Some(old) = by_id.remove(cell.id.as_str())
-                    && self.cells[old].kind == cell.kind
-                    && sources[old] == cell.source
-                    && self.cell_language(old) == restored.cell_language(new)
-                {
-                    let old_cell = &self.cells[old];
-                    restored.cells[new].outputs.clone_from(&old_cell.outputs);
-                    restored.cells[new].execution_count = old_cell.execution_count;
-                    matched.push((old, new));
-                }
-            }
-            return Ok((restored, matched));
-        }
-
         let Original::Json(original) = &self.original else {
             anyhow::bail!("File history cannot restore this notebook format");
         };
@@ -104,7 +77,6 @@ impl Notebook {
                 span: 0..0,
                 new_id,
                 json,
-                removed: None,
             });
         }
         let metadata = original

@@ -76,7 +76,7 @@ fn recolouring_changes_only_text_documents() {
 
 #[test]
 fn mixed_quarto_languages_and_labels_use_the_chunk_parser() {
-    let nb = parse(
+    let nb = super::parse_for_agent(
         "mixed.qmd",
         "# Report\n\n```{r setup}\nx <- 1\n```\n\n```{python}\n#| label: model\nx = 1\n```\n",
     )
@@ -109,7 +109,7 @@ fn sources(nb: &Notebook) -> Vec<String> {
 }
 
 #[test]
-fn quarto_delete_restore_preserves_exact_bytes() {
+fn quarto_page_keeps_exact_bytes() {
     for extension in ["qmd", "Rmd"] {
         for nl in ["\n", "\r\n"] {
             let header = "---\ntitle: 'QC  '\njupyter: ir\n---\n\n";
@@ -118,59 +118,9 @@ fn quarto_delete_restore_preserves_exact_bytes() {
             let last = "~~~{python}\n#| echo: false\nprint(2)\n~~~\n";
             let original = format!("{header}{first}{prose}{last}").replace('\n', nl);
             let path = format!("/p/report.{extension}");
-            for (ix, removed) in [(1, first), (2, prose), (3, last)] {
-                let mut nb = parse(&path, &original).unwrap();
-                assert!(nb.can_delete_cells());
-                assert!(!nb.can_restructure());
-                let cell = nb.remove_quarto_cell(ix, &sources(&nb)).unwrap();
-                let expected = if ix == 3 {
-                    original.replace(&format!("{nl}{}", removed.replace('\n', nl)), "")
-                } else {
-                    original.replacen(&removed.replace('\n', nl), "", 1)
-                };
-                assert_eq!(nb.render(&sources(&nb)).unwrap(), expected);
-                assert_eq!(
-                    nb.cells
-                        .iter()
-                        .filter(|cell| cell.kind == CellKind::Code)
-                        .map(|cell| cell.id.clone())
-                        .collect::<Vec<_>>(),
-                    sandhill_daemon::qmd::parse_chunks(&expected)
-                        .into_iter()
-                        .map(|chunk| chunk.cell_id)
-                        .collect::<Vec<_>>(),
-                );
-                nb.restore_quarto_cell(ix, cell, &sources(&nb)).unwrap();
-                assert_eq!(nb.render(&sources(&nb)).unwrap(), original);
-            }
-        }
-    }
-}
-
-#[test]
-fn quarto_delete_restore_keeps_unsaved_edits_and_multiple_deletions() {
-    let original = "---\ntitle: QC\n---\n\n```{r}\nx <- 1\n```\n\n```{r}\nx <- 2\n```\n";
-    let mut nb = parse("a.Rmd", original).unwrap();
-    let mut text = sources(&nb);
-    text[2] = "x <- 42".into();
-    let first = nb.remove_quarto_cell(1, &text).unwrap();
-    assert_eq!(nb.cells[1].id, "chunk-1");
-    let second = nb.remove_quarto_cell(1, &sources(&nb)).unwrap();
-    nb.restore_quarto_cell(1, second, &sources(&nb)).unwrap();
-    let mut text = sources(&nb);
-    text[1] = "x <- 100".into();
-    nb.restore_quarto_cell(1, first, &text).unwrap();
-    assert_eq!(
-        nb.render(&sources(&nb)).unwrap(),
-        original.replace("x <- 2", "x <- 100")
-    );
-    assert_eq!(nb.cells[2].id, "chunk-2");
-}
-
-#[test]
-fn quarto_source_notebook_round_trip_is_lossless() {
-    for extension in ["qmd", "Rmd"] {
-        for nl in ["\n", "\r\n"] {
+            let page = parse(&path, &original).unwrap();
+            assert!(!page.can_add_cells() && !page.can_delete_cells());
+            assert_eq!(page.render(&sources(&page)).unwrap(), original);
             for text in [
                 "",
                 "  Just prose.  \n\n",
@@ -178,38 +128,45 @@ fn quarto_source_notebook_round_trip_is_lossless() {
             ] {
                 let original = text.replace('\n', nl);
                 let path = format!("a.{extension}");
-                let nb = parse(&path, &original).unwrap();
-                let source = nb.as_quarto_source(&sources(&nb)).unwrap();
+                let source = parse(&path, &original).unwrap();
+                assert!(source.quarto_source());
+                assert_eq!(source.cells[0].id, crate::quarto_page::PAGE_CELL);
                 assert!(source.single_editor());
                 // The Quarto page runs its chunks (2026-12-04).
                 assert!(source.can_run());
                 assert_eq!(source.render(&sources(&source)).unwrap(), original);
-                let (restored, _) = source.as_quarto_notebook(&original).unwrap();
-                assert_eq!(restored, nb);
-                assert_eq!(restored.render(&sources(&restored)).unwrap(), original);
                 let edited = format!("{original}{nl}New prose.  {nl}");
-                let (restored, _) = source.as_quarto_notebook(&edited).unwrap();
-                assert_eq!(restored.render(&sources(&restored)).unwrap(), edited);
+                assert_eq!(
+                    source.render(std::slice::from_ref(&edited)).unwrap(),
+                    edited
+                );
             }
         }
     }
 }
 
 #[test]
-fn quarto_view_round_trip_keeps_outputs_and_edited_cell_identity() {
-    let mut nb = parse("a.qmd", "```{r}\nx <- 1\n```\n\n```{r}\nx <- 2\n```\n").unwrap();
-    nb.cells[1]
-        .outputs
-        .push(serde_json::json!({"output_type": "stream", "text": "kept"}));
-    let mut values = sources(&nb);
-    values[1] = "x <- 42".into();
-    let source = nb.as_quarto_source(&values).unwrap();
-    let original = source.render(&sources(&source)).unwrap();
-    let edited = format!("```{{r}}\nx <- 0\n```\n\n{original}");
-    let (restored, matched) = source.as_quarto_notebook(&edited).unwrap();
-    assert!(matched.contains(&(1, 2)));
-    assert_eq!(restored.cells[2].outputs, nb.cells[1].outputs);
-    assert_eq!(restored.render(&sources(&restored)).unwrap(), edited);
+fn quarto_page_restores_deleted_chunks_around_an_unsaved_edit() {
+    use sandhill_daemon::{cells::chunks, qmd::parse_chunks};
+    let original = "---\ntitle: QC\n---\n\n```{r}\nx <- 1\n```\n\n```{r}\nx <- 2\n```\n";
+    let mut text = original.replace("x <- 2", "x <- 42");
+    let mut removed = Vec::new();
+    for _ in 0..2 {
+        let found = parse_chunks(&text);
+        assert_eq!(found[0].cell_id, "chunk-1");
+        let change = chunks::remove(&text, &found, 0).unwrap();
+        removed.push(chunks::Removed::new(&text, &found, 0, &change));
+        text = change.apply(&text);
+    }
+    for gone in removed.iter().rev() {
+        text = gone
+            .put_back(&text, &parse_chunks(&text), 0)
+            .unwrap()
+            .apply(&text);
+        text = text.replace("42", "100");
+    }
+    assert_eq!(text, original.replace("x <- 2", "x <- 100"));
+    assert_eq!(parse_chunks(&text)[1].cell_id, "chunk-2");
 }
 
 const IPYNB: &str = r##"{
@@ -334,106 +291,18 @@ fn clears_a_cells_saved_outputs() {
 }
 
 #[test]
-fn quarto_insertions_preserve_source_bytes_and_yaml() {
-    for extension in ["qmd", "Rmd"] {
-        for nl in ["\n", "\r\n"] {
-            let header = "---\ntitle: \"QC  \"\njupyter: python3\n---\n".replace('\n', nl);
-            let original = format!(
-                "{header}{nl}Intro  é.{nl}{nl}```{{r setup, echo=FALSE}}{nl}#| warning: false{nl}x <- 1  {nl}```{nl}{nl}Tail  {nl}"
-            );
-            let offsets = [
-                header.len(),
-                original.find("```").unwrap(),
-                original.find("Tail").unwrap(),
-                original.len(),
-            ];
-            for (requested, offset) in offsets.into_iter().enumerate() {
-                for kind in [CellKind::Code, CellKind::Text] {
-                    let mut nb = parse(&format!("/p/qc.{extension}"), &original).unwrap();
-                    assert!(nb.can_add_cells());
-                    assert!(!nb.can_restructure());
-                    let before = sources(&nb);
-                    let (at, split) = nb
-                        .insert_quarto_cell(requested, kind, Some("python"), &before)
-                        .unwrap();
-                    assert_eq!(split, requested == 0);
-                    let mut texts = sources(&nb);
-                    texts[at] = if kind == CellKind::Code {
-                        "print(2)".into()
-                    } else {
-                        "**New text.**".into()
-                    };
-                    let block = if kind == CellKind::Code {
-                        format!("```{{python}}{nl}print(2){nl}```")
-                    } else {
-                        "**New text.**".to_string()
-                    };
-                    // Exactly one blank line on each side; the file still
-                    // ends in one newline when the block goes last.
-                    let head = original[..offset].trim_end_matches(nl);
-                    let tail = original[offset..].trim_start_matches(nl);
-                    let expected = if tail.is_empty() {
-                        format!("{head}{nl}{nl}{block}{nl}")
-                    } else {
-                        format!("{head}{nl}{nl}{block}{nl}{nl}{tail}")
-                    };
-                    assert_eq!(nb.render(&texts).unwrap(), expected);
-                    assert_eq!(
-                        nb.cells
-                            .iter()
-                            .filter(|cell| cell.kind == CellKind::Code)
-                            .map(|cell| cell.id.as_str())
-                            .collect::<Vec<_>>(),
-                        sandhill_daemon::qmd::parse_chunks(&expected)
-                            .iter()
-                            .map(|chunk| chunk.cell_id.as_str())
-                            .collect::<Vec<_>>(),
-                    );
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn quarto_insertions_choose_language_and_rebase_unsaved_edits() {
-    for extension in ["qmd", "Rmd"] {
-        for (original, selected, expected) in [
-            ("", None, "python"),
-            ("Just prose.", None, "python"),
-            ("```{r}\nx <- 1\n```\n", None, "r"),
-            ("```{python}\nx = 1\n```\n", Some("R"), "r"),
-            ("```{r}\nx <- 1\n```\n", Some("python3"), "python"),
-        ] {
-            let mut nb = parse(&format!("/p/qc.{extension}"), original).unwrap();
-            let (at, _) = nb
-                .insert_quarto_cell(nb.cells.len(), CellKind::Code, selected, &sources(&nb))
-                .unwrap();
-            assert_eq!(nb.cell_language(at), Some(expected));
-            let mut texts = sources(&nb);
-            texts[at] = "value = 42".into();
-            let before_second = nb.render(&texts).unwrap();
-            let (at, _) = nb
-                .insert_quarto_cell(nb.cells.len(), CellKind::Text, None, &texts)
-                .unwrap();
-            let mut texts = sources(&nb);
-            texts[at] = "Notes".into();
-            assert_eq!(
-                nb.render(&texts).unwrap(),
-                if before_second.is_empty() {
-                    "Notes\n".to_string()
-                } else {
-                    format!("{}\n\nNotes\n", before_second.trim_end_matches('\n'))
-                },
-            );
-        }
-        let original = "---\ntitle: QC\n---\n";
-        let mut nb = parse(&format!("/p/qc.{extension}"), original).unwrap();
-        let (at, split) = nb
-            .insert_quarto_cell(0, CellKind::Code, None, &sources(&nb))
-            .unwrap();
-        assert_eq!((at, split), (1, false));
-        assert!(nb.render(&sources(&nb)).unwrap().starts_with(original));
+fn quarto_page_adds_code_without_changing_the_header_or_unsaved_text() {
+    use sandhill_daemon::{cells::chunks, line_ends, qmd::parse_chunks};
+    for nl in ["\n", "\r\n"] {
+        let original = format!("---{nl}title: 'QC  '{nl}---{nl}{nl}Intro é.  {nl}");
+        let text = line_ends::shown(&original);
+        let (change, at) =
+            chunks::add(&text, &[], chunks::Place::Last, "python", "value = 42").unwrap();
+        let edited = change.apply(&text);
+        assert_eq!(parse_chunks(&edited)[at].language, "python");
+        let saved = line_ends::kept(&original, &edited, None);
+        assert!(saved.starts_with(&original));
+        assert!(saved.contains(&format!("```{{python}}{nl}value = 42{nl}```")));
     }
 }
 
@@ -441,7 +310,7 @@ const QMD: &str = "---\ntitle: QC\n---\n\nSome text.\n\n```{r}\nx <- 1\n```\n\n`
 
 #[test]
 fn reads_quarto_chunks_with_the_daemons_ids() {
-    let nb = parse("/p/qc.qmd", QMD).unwrap();
+    let nb = super::parse_for_agent("/p/qc.qmd", QMD).unwrap();
     let shown: Vec<_> = nb
         .cells
         .iter()
@@ -457,7 +326,7 @@ fn reads_quarto_chunks_with_the_daemons_ids() {
 
 #[test]
 fn writes_quarto_with_only_the_cells_changed() {
-    let nb = parse("/p/qc.qmd", QMD).unwrap();
+    let nb = super::parse_for_agent("/p/qc.qmd", QMD).unwrap();
     assert_eq!(nb.render(&sources(&nb)).unwrap(), QMD);
     let mut texts = sources(&nb);
     texts[1] = "x <- 2\ny <- 3".into();

@@ -10,8 +10,8 @@
 //! - an earlier version restored and saved is that version;
 //! - an agent's lines added through Sandhill get the script's ends.
 //!
-//! A notebook's cell keeps its own too, and a chunk of a Quarto document
-//! shown as cells. Skips (with a message) without `sandhilld` or a Python
+//! A notebook's cell keeps its own too, and so does a Quarto chunk.
+//! Skips (with a message) without `sandhilld` or a Python
 //! for the agent's stand-in.
 
 use std::fs;
@@ -174,16 +174,14 @@ fn cells(page: &mut Page) {
     saved(page, "one = 1\r\ntwo = 2\r\nthree = 30");
 }
 
-/// A chunk of one line, changed in the document shown as cells.
-fn chunk_as_cell(page: &mut Page) {
+/// A chunk of one line, changed on the page.
+fn chunk_on_page(page: &mut Page) {
     page.s.say("open windows.qmd");
     page.s.wait_for("id:quarto-page >> text:/^x = 1/");
-    page.choose("Show as Cells");
-    page.s.wait_for("id:cell-1 >> text:/^x = 1/");
-    page.s.app.press("id:cell-1 >> text:/^x = 1/").unwrap();
+    page.s.app.press("id:quarto-page >> text:/^x = 1/").unwrap();
     page.s.keys("cmd+right", 1);
     page.s.keys("enter", 1);
-    page.s.app.type_text("id:cell-1", "y = 2").unwrap();
+    page.s.app.type_text("id:quarto-page", "y = 2").unwrap();
     page.s.say("save");
     let end = Instant::now() + SOON;
     let wanted = WINDOWS.replace("x = 1\r\n", "x = 1\r\ny = 2\r\n");
@@ -229,7 +227,7 @@ fn files_keep_their_line_ends() {
     on_disk(&mut page, "de.R", "an agent's lines", &text(&added));
 
     cells(&mut page);
-    chunk_as_cell(&mut page);
+    chunk_on_page(&mut page);
     let _ = page.serve.kill();
     let _ = page.serve.wait();
     let _ = fs::metadata(dir.path());

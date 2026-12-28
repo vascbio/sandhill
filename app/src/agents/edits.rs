@@ -431,10 +431,6 @@ pub(crate) fn make_edit(
                 nb.can_add_cells(),
                 "This document has no editable code cells"
             );
-            // The daemon names the cell the user is in, without its code.
-            if nb.format == Format::Quarto && params["after_code"].is_string() {
-                same_chunk(wb, &nb, "after", "after_code", params)?;
-            }
             let at = match params["after"].as_str() {
                 Some(id) => by_id(&nb, id).with_context(|| format!("{file} has no cell {id}"))? + 1,
                 None => nb.cells.len(),
@@ -444,24 +440,10 @@ pub(crate) fn make_edit(
                     .as_str()
                     .unwrap_or(&language(&nb, at.saturating_sub(1))),
             );
-            let index = if nb.format == Format::Quarto {
-                let sources = nb
-                    .cells
-                    .iter()
-                    .map(|cell| {
-                        wb.source_text(&cell.id)
-                            .unwrap_or_else(|| cell.source.clone())
-                    })
-                    .collect::<Vec<_>>();
-                nb.insert_quarto_cell(at, CellKind::Code, Some(&lang), &sources)?
-                    .0
-            } else {
-                nb.insert_cell(at, CellKind::Code);
-                at
-            };
-            nb.cells[index].source.clone_from(&code);
-            ai.added(file, index);
-            (nb.cells[index].id.clone(), lang)
+            nb.insert_cell(at, CellKind::Code);
+            nb.cells[at].source.clone_from(&code);
+            ai.added(file, at);
+            (nb.cells[at].id.clone(), lang)
         }
         "edit_cell" => {
             let id = params["cell_id"].as_str().context("No cell was given")?;
@@ -474,16 +456,7 @@ pub(crate) fn make_edit(
                 .unwrap_or_else(|| nb.cells[at].source.clone());
             // With the cell's own line ends.
             code = kept(&before, &code, nb.text_read(id));
-            let texts = match nb.format {
-                // With its last line break, as on the document's page.
-                Format::Quarto => {
-                    same_chunk(wb, &nb, "cell_id", "old_code", params)?;
-                    [&before, &code].map(|code| format!("{}\n", code.trim_end_matches('\n')))
-                }
-                _ => [before, code.clone()],
-            };
-            let [before, after] = texts;
-            ai.edited(file, id, by, before, after);
+            ai.edited(file, id, by, before, code.clone());
             nb.cells[at].source.clone_from(&code);
             (id.into(), lang)
         }
@@ -498,23 +471,8 @@ pub(crate) fn make_edit(
             // Shown where it was, with Undo.
             let gone = nb.cells[at].clone();
             let gone_source = wb.source_text(id).unwrap_or_else(|| gone.source.clone());
-            if nb.format == Format::Quarto {
-                same_chunk(wb, &nb, "cell_id", "old_code", params)?;
-            }
-            if nb.format == Format::Quarto {
-                let sources = nb
-                    .cells
-                    .iter()
-                    .map(|cell| {
-                        wb.source_text(&cell.id)
-                            .unwrap_or_else(|| cell.source.clone())
-                    })
-                    .collect::<Vec<_>>();
-                nb.remove_quarto_cell(at, &sources)?;
-            } else {
-                nb.remove_cell(at);
-            }
-            ai.deleted(file, at, gone, gone_source, lang.clone(), by);
+            nb.remove_cell(at);
+            ai.deleted(file, at, gone, gone_source, by);
             (id.into(), lang)
         }
         _ => anyhow::bail!("Unknown editor action"),
@@ -530,41 +488,6 @@ pub(crate) fn make_edit(
     }
     wb.cells_changed(nb);
     Ok((id, lang))
-}
-
-/// Refuses an agent's change of a Quarto document shown as cells when the
-/// chunk it names is not the one it read any more, as its page does.
-fn same_chunk(
-    wb: &Workbench,
-    nb: &crate::notebook::Notebook,
-    cell: &str,
-    code: &str,
-    params: &Value,
-) -> anyhow::Result<()> {
-    use sandhill_daemon::{cells::chunks, line_ends, qmd};
-    let (Some(id), false) = (params[cell].as_str(), params["by"].is_null()) else {
-        return Ok(());
-    };
-    let named = chunks::Named {
-        id,
-        code: params[code].as_str(),
-        line: params["line"].as_u64().map(|line| line as usize),
-        asks: if code == "old_code" {
-            "old_code"
-        } else {
-            "after_code"
-        },
-    };
-    let text = |cell: &crate::notebook::Cell| {
-        let now = wb.source_text(&cell.id);
-        now.unwrap_or_else(|| cell.source.clone())
-    };
-    let sources: Vec<String> = nb.cells.iter().map(text).collect();
-    let text = nb.render(&sources)?;
-    let found = qmd::parse_chunks(&line_ends::shown(&text));
-    let name = crate::welcome::base_name(&nb.path);
-    chunks::find(&found, &named, name)?;
-    Ok(())
 }
 
 pub(super) fn code_menu(wb: &Workbench, code: String, language: Option<&str>) {

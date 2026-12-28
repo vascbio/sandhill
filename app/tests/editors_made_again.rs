@@ -3,8 +3,7 @@
 //! folded code, scrolling and undo, on nsh's headless driver with a daemon
 //! and home of the test's own:
 //!
-//! - a text file coloured as another kind, and a Quarto page shown as cells
-//!   and as a page again;
+//! - a text file coloured as another kind, and a Quarto page behind another tab;
 //! - a file renamed, and one in a folder renamed while another tab shows:
 //!   the next save writes the new file. With unsaved changes in any tab it
 //!   is refused, as deleting it is;
@@ -62,23 +61,17 @@ fn coloured(s: &mut Screen, lost: &mut Vec<String>) {
     done_with(s, kind.file);
 }
 
-fn shown_as_cells(s: &mut Screen, lost: &mut Vec<String>) {
+fn quarto_page(s: &mut Screen, lost: &mut Vec<String>) {
     let kind = kind("report.qmd");
     let work = work_in(s, &kind);
-    for (item, shows) in [
-        ("Show as Cells", "id:cells"),
-        ("Show as Page", "id:quarto-page"),
-    ] {
-        s.app.press("id:jump-more").unwrap();
-        s.app.choose_menu_item(item).unwrap();
-        s.wait_for(shows);
-    }
-    s.compare(&kind, &work.stands, "shown as cells and back", lost);
+    other_tab(s);
+    s.app.press("id:file-tab-report.qmd").unwrap();
+    s.wait_for("id:quarto-page");
+    s.compare(&kind, &work.stands, "after returning to the page", lost);
     goes_on(s, &kind, &work, lost);
     done_with(s, kind.file);
 
-    // A change only in a chunk's options, which no cell shows, is unsaved
-    // as cells too.
+    // A change only in a chunk’s options is unsaved too.
     s.say(&format!("open {}", kind.file));
     s.wait_for("id:quarto-page >> text:/row TP53 1$/");
     s.app.type_text(kind.editor, "").unwrap();
@@ -87,11 +80,13 @@ fn shown_as_cells(s: &mut Screen, lost: &mut Vec<String>) {
     s.keys("left", 1);
     s.app.type_text(kind.editor, ", echo=FALSE").unwrap();
     assert!(s.doc().dirty);
-    s.app.press("id:jump-more").unwrap();
-    s.app.choose_menu_item("Show as Cells").unwrap();
-    s.wait_for("id:cells");
+    let changed = s.doc().text;
+    other_tab(s);
+    s.app.press("id:file-tab-report.qmd").unwrap();
+    s.wait_for("id:quarto-page");
+    assert_eq!(s.doc().text, changed);
     if !unsaved(&s.checks, &mut s.sent, kind.file) {
-        lost.push("report.qmd: a chunk's options unsaved as cells".into());
+        lost.push("report.qmd: a chunk's options no longer marked unsaved".into());
     }
     done_with(s, kind.file);
 }
@@ -401,7 +396,7 @@ fn a_document_stays_as_it_is_when_its_editors_are_made_again() {
     fs::write(project.join("other.txt"), "nothing here\n").unwrap();
     fs::write(project.join("de.R"), contents("de.R")).unwrap();
     coloured(&mut s, &mut lost);
-    shown_as_cells(&mut s, &mut lost);
+    quarto_page(&mut s, &mut lost);
     agents_cells(&mut s, &mut lost);
     fs::write(project.join("cells.ipynb"), contents("cells.ipynb")).unwrap();
     for (file, name) in [

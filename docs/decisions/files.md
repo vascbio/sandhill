@@ -310,6 +310,5 @@ wins.
   of what it was, and the next ⌘Z what was typed before; results of cells
   run since stay. A change to its outputs only counts too, as a save writes
   them. A file that is not a notebook any more (half written, a merge's
-  marks) is said and not shown. A Quarto document shown as cells is not
-  followed: its chunks' ids there are their places, so a result would show
-  under another chunk's code.
+  marks) is said and not shown. The exception for Quarto cells ended
+  when Juanjose removed that view (2026-12-27, Q1663).

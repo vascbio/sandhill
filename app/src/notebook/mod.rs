@@ -1,11 +1,6 @@
-//! Carried over unchanged from `app/src/editor/notebook.rs` (with its
-//! `history`, `quarto_cells` and tests), the parts that draw nothing; what
-//! outputs show as is `shown.rs`.
-//!
-//! A notebook as the app shows it: its cells, in order, read from a
-//! Jupyter `.ipynb` or a Quarto `.qmd`/`.Rmd` document, and written back
-//! with the cells' new text. Scripts, standalone Markdown and delimited text
-//! use one editor for the whole file and the same save/conflict lifecycle.
+//! Jupyter notebooks retain their cells. Quarto, scripts, standalone
+//! Markdown and delimited text use one editor for the whole file.
+//! Output display is in `shown.rs`.
 
 use std::ops::Range;
 
@@ -16,7 +11,6 @@ use serde_json::{Map, Value};
 
 mod history;
 pub mod html_table;
-mod quarto_cells;
 mod shown;
 
 pub use shown::{Page, Shown, image_key, kept_page, page_title, plotly_page, show};
@@ -60,21 +54,12 @@ pub struct Cell {
     /// The `.ipynb` cell as read or made: its metadata and attachments
     /// are written back as they were.
     json: Value,
-    /// Exact Quarto bytes and placement retained by delete/undo.
-    removed: Option<RemovedText>,
 }
 
 impl Cell {
     pub(crate) fn attachments(&self) -> &Value {
         &self.json["attachments"]
     }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct RemovedText {
-    text: String,
-    offset: usize,
-    next_gap: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -96,8 +81,6 @@ pub struct Notebook {
 enum Original {
     Json(Value),
     Text(String),
-    /// Whole-file editor, retaining the notebook's cells and output identity.
-    Source(Box<Notebook>),
 }
 
 impl Notebook {
@@ -108,9 +91,6 @@ impl Notebook {
     /// The document's file is at `path` now.
     pub(crate) fn moved_to(&mut self, path: &str) {
         self.path = path.to_string();
-        if let Original::Source(notebook) = &mut self.original {
-            notebook.moved_to(path);
-        }
     }
 
     /// The folder the document is in, where its code runs.
@@ -138,14 +118,7 @@ impl Notebook {
     /// A Quarto document as one page (`crate::quarto_page`): its whole text
     /// in one editor, its chunks run from there.
     pub(crate) fn quarto_source(&self) -> bool {
-        matches!(self.original, Original::Source(_))
-    }
-
-    pub(crate) fn source_notebook(&self) -> Option<&Self> {
-        match &self.original {
-            Original::Source(notebook) => Some(notebook),
-            _ => None,
-        }
+        self.format == Format::Quarto
     }
 
     pub fn can_run(&self) -> bool {
@@ -189,7 +162,6 @@ impl Notebook {
         anyhow::ensure!(!self.truncated, "a truncated preview cannot be saved");
         anyhow::ensure!(sources.len() == self.cells.len(), "one text per cell");
         match &self.original {
-            Original::Source(_) => Ok(sources[0].clone()),
             Original::Json(json) => {
                 let mut json = json.clone();
                 let mut any_new_id = false;
@@ -238,10 +210,8 @@ impl Notebook {
         }
     }
 
-    /// Adding and deleting are supported in source notebooks; moves and kind
-    /// changes remain Jupyter-only.
     pub fn can_add_cells(&self) -> bool {
-        matches!(self.format, Format::Ipynb | Format::Quarto) && !self.quarto_source()
+        self.format == Format::Ipynb
     }
 
     /// Only Jupyter cells can be moved or changed in kind.
@@ -270,7 +240,6 @@ impl Notebook {
                 span: 0..0,
                 new_id: true,
                 json,
-                removed: None,
             },
         );
         id
@@ -561,7 +530,14 @@ impl Notebook {
 pub(crate) fn parse_as(path: &str, text: &str, format: Format) -> Result<Notebook> {
     match format {
         Format::Ipynb => parse_ipynb(path, text),
-        Format::Quarto => Ok(parse_quarto(path, text)),
+        Format::Quarto => {
+            let mut page = parse_text(path, text, format);
+            page.cells[0].kind = CellKind::Text;
+            page.cells[0].id = crate::quarto_page::PAGE_CELL.into();
+            page.language = qmd::parse_chunks(text).first().map(|c| c.language.clone());
+            page.kernel = qmd::front_matter_kernel(text);
+            Ok(page)
+        }
         Format::Script => Ok(parse_script(path, text)),
         Format::Markdown | Format::Text | Format::Delimited => Ok(parse_text(path, text, format)),
     }
@@ -619,7 +595,6 @@ fn parse_ipynb(path: &str, text: &str) -> Result<Notebook> {
             span: 0..0,
             new_id,
             json: cell.clone(),
-            removed: None,
         });
     }
     Ok(Notebook {
@@ -633,21 +608,14 @@ fn parse_ipynb(path: &str, text: &str) -> Result<Notebook> {
     })
 }
 
-/// The byte after a complete YAML header's closing line, including its newline.
-fn front_matter_end(text: &str) -> Option<usize> {
-    let mut lines = text.split_inclusive('\n');
-    let first = lines.next()?;
-    if first.trim_end_matches(['\n', '\r']) != "---" {
-        return None;
+/// Agent mentions and changes recorded by cell id need the individual
+/// chunks and their spans. This representation never opens in an editor.
+pub(crate) fn parse_for_agent(path: &str, text: &str) -> Result<Notebook> {
+    if format_of(path) == Some(Format::Quarto) {
+        Ok(parse_quarto(path, text))
+    } else {
+        parse(path, text)
     }
-    let mut end = first.len();
-    for line in lines {
-        end += line.len();
-        if matches!(line.trim_end_matches(['\n', '\r']), "---" | "...") {
-            return Some(end);
-        }
-    }
-    None
 }
 
 fn parse_quarto(path: &str, text: &str) -> Notebook {
@@ -667,7 +635,6 @@ fn parse_quarto(path: &str, text: &str) -> Notebook {
                 span: start..start + trimmed.len(),
                 new_id: false,
                 json: Value::Null,
-                removed: None,
             });
         }
     };
@@ -684,7 +651,6 @@ fn parse_quarto(path: &str, text: &str) -> Notebook {
             span: chunk.code_from..chunk.code_from + code.len(),
             new_id: false,
             json: serde_json::json!({"language": chunk.language, "label": chunk.label}),
-            removed: None,
         });
         at = chunk.to;
     }
@@ -722,7 +688,6 @@ fn parse_script(path: &str, text: &str) -> Notebook {
             span: 0..text.len(),
             new_id: false,
             json: Value::Null,
-            removed: None,
         }],
         language: Some(language.into()),
         kernel: None,

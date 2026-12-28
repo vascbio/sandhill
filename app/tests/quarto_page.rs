@@ -7,7 +7,7 @@
 //! through typing above them, Clear Result, ⇧↵ running the chunk at the
 //! caret, a chunk deleted and brought back with ⌘Z, a labelled chunk cut
 //! and pasted elsewhere, Select All and Copy giving the file exactly, Save
-//! writing it exactly, ⋯ "Show as Cells" and back, and Clear All Results.
+//! writing it exactly, and Clear All Results.
 //! `kinds.qmd` has a table (Open in the Data Explorer), a web page (Open
 //! in the Viewer), a picture followed by an error, and a missing
 //! package's error with Install under it, each under its chunk at its
@@ -287,6 +287,15 @@ fn a_quarto_document_reads_and_runs_as_one_page() {
             .stderr(Stdio::null()),
         &socket,
     );
+    // The old view saved only tab names and the selected path. Restore it
+    // with the earlier results above, without opening the file by hand.
+    support::recovery::call::<serde_json::Value>(
+        &socket,
+        sandhill_proto::Call::SaveProjectState {
+            path: project.to_str().unwrap().to_owned(),
+            state: serde_json::json!({"editor": {"tabs": ["report.qmd"], "shown": "report.qmd"}}),
+        },
+    );
     // SAFETY: this test is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", &home);
@@ -318,8 +327,8 @@ fn a_quarto_document_reads_and_runs_as_one_page() {
 
     // One page: the file's text with its line numbers, and the saved
     // result under its chunk, with its run line.
-    app.press("text:report.qmd").unwrap();
     app.wait_for_within("id:quarto-page", long).unwrap();
+    assert_eq!(std::fs::read(&report).unwrap(), REPORT.as_bytes());
     app.wait_for_within("text:top gene: EGFR (saved)", long)
         .unwrap();
     app.wait_for_within("id:run-line-top", long).unwrap();
@@ -443,14 +452,7 @@ fn a_quarto_document_reads_and_runs_as_one_page() {
         app.wait(Duration::from_millis(100)).unwrap();
     }
 
-    // ⋯ Show as Cells: today's cell view, the same results; and back.
-    app.press("id:jump-more").unwrap();
-    app.choose_menu_item("Show as Cells").unwrap();
-    app.wait_for_gone("id:quarto-page", long).unwrap();
-    app.wait_for_within("text:top gene: EGFR", long).unwrap();
-    app.press("id:jump-more").unwrap();
-    app.choose_menu_item("Show as Page").unwrap();
-    app.wait_for_within("id:quarto-page", long).unwrap();
+    // Saving leaves the result on the page.
     app.wait_for_within("text:top gene: EGFR", long).unwrap();
 
     // Clear All Results: every result goes, from the results folder too.

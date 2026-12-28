@@ -19,9 +19,7 @@
 //!
 //! On a Quarto page and in a notebook each result stays with its chunk or
 //! cell, which says "edited since run" when its code changed. A notebook's
-//! cells are taken up together: ⌘Z brings back all of what it was. A
-//! Quarto document shown as cells is left as it is: a chunk's id there is
-//! its place, so results would show under other code.
+//! cells are taken up together: ⌘Z brings back all of what it was.
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -64,10 +62,9 @@ pub enum OnDisk {
 }
 
 /// Whether `nb` follows its file on disk: any document shown whole (not the
-/// first 5 MB of a larger file), but for a Quarto document shown as cells.
+/// first 5 MB of a larger file).
 pub(crate) fn follows(nb: &Notebook) -> bool {
-    let as_cells = nb.format == Format::Quarto && !nb.quarto_source();
-    !as_cells && !nb.truncated
+    !nb.truncated
 }
 
 /// Lives with the document view of `path`: checks the file once a second
@@ -299,11 +296,7 @@ fn same_cells(wb: &Workbench, again: &Notebook, mtime_ms: i64) -> bool {
 fn parsed(wb: &Workbench, path: &str, text: &str) -> Option<Notebook> {
     let nb = wb.notebook.get_untracked().filter(|nb| nb.path == path)?;
     let mut again = notebook::parse_as(path, text, nb.format).ok()?;
-    if nb.quarto_source() {
-        let sources: Vec<String> = again.cells.iter().map(|c| c.source.clone()).collect();
-        return Some(crate::quarto_page::as_page(&again, &sources)).filter(Notebook::quarto_source);
-    }
-    if nb.format == Format::Ipynb {
+    if matches!(nb.format, Format::Ipynb | Format::Quarto) {
         return Some(again);
     }
     if again.cells.len() != 1 {
