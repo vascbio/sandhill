@@ -1631,6 +1631,62 @@ fn the_squares_before_the_names_follow_the_colours() {
     }
 }
 
+/// A colour's square stands before its name, never at the end of the line
+/// over it; a name longer than the column folds beside its square.
+#[test]
+fn a_colours_square_and_its_name_stay_on_one_line() {
+    let names = [
+        "Fully active (ECOG 0)",
+        "Ambulatory with symptoms (ECOG 1)",
+        "In bed under half the day (ECOG 2)",
+        "Vehicle",
+        "R1881 with enzalutamide",
+        "Siltuximab",
+        "R1881 with enzalutamide and siltuximab for two whole days",
+        "PC-3",
+    ];
+    let text = PSA.replacen(
+        PSA.lines().next().unwrap(),
+        &format!("\t{}", names.join("\t")),
+        1,
+    );
+    let rows: Vec<String> = text
+        .lines()
+        .enumerate()
+        .map(|(i, l)| {
+            if i == 0 {
+                l.to_string()
+            } else {
+                format!("{l}\t4\t5\t6\t7\t8")
+            }
+        })
+        .collect();
+    let grid = grid_of(&rows.join("\n"));
+    let f = facts(&grid, Some((OneRowIs::Experiment, true)));
+    let mut s = Drawn::new(data(f), grid);
+    s.options = Some(OptionsDraft::new(Default::default()));
+    look_at(s, |app| {
+        let wait = Duration::from_secs(5);
+        app.wait_for_within("id:measure-colour-7", wait).unwrap();
+        let of = |what: &str| app.screen().layout(what).unwrap().expect(what).bounds;
+        for (i, name) in names.iter().enumerate() {
+            let square = of(&format!("id:measure-colour-{i}"));
+            let words = of(&format!("id:measure-colour-name-{i}"));
+            let gap = words.origin.x.0 - square.origin.x.0 - square.size.width.0;
+            assert!((0.0..10.0).contains(&gap), "{name}: {square:?}, {words:?}");
+            let middle = square.origin.y.0 + square.size.height.0 / 2.0;
+            let line = words.origin.y.0..words.origin.y.0 + words.size.height.0;
+            assert!(line.contains(&middle), "{name}: {square:?}, {words:?}");
+            let end = words.origin.x.0 + words.size.width.0;
+            let column = of("id:measure-colour-0").origin.x.0 + 330.5;
+            assert!(
+                end <= column,
+                "{name} ends at {end}, the column at {column}"
+            );
+        }
+    });
+}
+
 #[test]
 fn the_picked_cell_stays_in_view_past_the_grids_edge() {
     let grid = Grid::new(3, 5);

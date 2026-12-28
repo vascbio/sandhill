@@ -342,9 +342,21 @@ fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
     let shown = (ui.grid).with(|g| colours::shown(&d.facts_with(&o), g));
     for (i, g) in coloured.iter().enumerate() {
         let colour = group_colour(&d.facts, &shown, g, i);
-        swatches = swatches
-            .child(swatch(colour).test_id(&format!("measure-colour-{i}")))
-            .child(t(g.clone()));
+        // Square and name wrap as one; a name longer than the column folds.
+        swatches = swatches.child(
+            view()
+                .flex_row()
+                .items_center()
+                .max_w_full()
+                .gap(px(look::GAP_6))
+                .child(swatch(colour).test_id(&format!("measure-colour-{i}")))
+                .child(
+                    t(g.clone())
+                        .flex_shrink(1.0)
+                        .min_w(px(0.0))
+                        .test_id(&format!("measure-colour-name-{i}")),
+                ),
+        );
     }
     // Each track as wide as its choices, not the column.
     let pills = |choices: Vec<Choice>| {
