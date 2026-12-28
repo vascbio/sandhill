@@ -2823,11 +2823,12 @@ sandhill_xy <- local({
     if (marked) p <- p + named$words
     if (log_x) p <- p + ggplot2::scale_x_log10(labels = function(v) format(v, scientific = FALSE, drop0trailing = TRUE, trim = TRUE))
     n <- max(vapply(per, function(q) q$experiments, integer(1)))
-    cap <- sprintf("Dots: %s at each %s. %s: %s. Dashed: %s.", if (identical(s$xy$repeat_is, "wells")) "every well" else plural(n, "experiment", "experiments"),
+    cap <- sprintf("Dots: %s at each %s. %s: %s.%s", if (identical(s$xy$repeat_is, "wells")) "every well" else plural(n, "experiment", "experiments"),
                    if (log_x) "dose" else "value", if (length(nms) > 1L) "Lines" else "Line",
                    paste(if (length(nms) > 1L) "each series' curve" else "the curve", if (identical(s$xy$repeat_is, "wells")) "through the wells' averages" else
                      if (identical(s$xy$combine, "one")) "through every value" else if (length(nms) > 1L) "from its experiments" else "from the experiments"),
-                   if (model %in% c("decay", "rise")) "the half-life" else "the IC50")
+                   # A line has no such point; a saturating curve, no IC50.
+                   if (marked) sprintf(" Dashed: the %s.", number_word(intersect(c("ic50", "half_life", "half"), shown(model))[1L], model)) else "")
     p + ggplot2::labs(x = x_label(s), y = y_label(s), title = o$title, caption = if (isFALSE(o$caption)) NULL else wrap(s, cap)) +
       theme_of(o) + (if (length(all) < 2L) ggplot2::theme(legend.position = "none") else NULL)
   }

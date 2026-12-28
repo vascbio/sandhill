@@ -315,6 +315,22 @@ writeLines(c(paste(c("Dose", rep(c("Exp 1", "Exp 2", "Exp 3"), 2)), collapse = "
 r2 <- sandhill_compare$run(list(table = "lines.tsv", values_name = "Uptake", xy = list(kind = "curve", x_column = 0L, model = "line", repeat_is = "experiment", x_name = "Dose", x_unit = "nM",
   series = list(list(name = "LNCaP", columns = 1:3, reps = c("Exp 1", "Exp 2", "Exp 3")), list(name = "PC-3", columns = 4:6, reps = c("Exp 1", "Exp 2", "Exp 3"))))))
 stopifnot(startsWith(r2$sentence, "For each 1 nM of Dose, Uptake changes 1.99 for LNCaP ("), grepl(" and 3.98 for PC-3 (", r2$sentence, fixed = TRUE), endsWith(r2$sentence, "They are not compared."))
+# The line under each curve's figure names what its dashed line marks, where
+# it has one (Juanjose, 2026-12-27: a saturating curve has no IC50).
+kept <- environment(sandhill_compare$draw)$kept
+x <- c(1, 2, 4, 8, 16, 32, 64); wave <- function(k) sin(x * k)
+fall <- 5 + 95 / (1 + x / 10); climb <- 90 * x / (6 + x)
+for (q in list(list("dose4", fall, "the IC50"), list("dose3", fall, "the IC50"), list("saturating", climb, "the half-maximal X"),
+               list("decay", 6 + 94 * exp(-x / 12), "the half-life"), list("rise", 4 + 90 * (1 - exp(-x / 12)), "the half-life"),
+               list("line", 3 + 2 * x, NULL), list("line_log", 90 - 30 * log10(x), NULL))) {
+  writeLines(c("X\tExp 1\tExp 2\tExp 3", apply(cbind(x, q[[2L]] + wave(1), q[[2L]] + wave(2), q[[2L]] + wave(3)), 1L, paste, collapse = "\t")), "each.tsv")
+  r <- sandhill_compare$run(list(table = "each.tsv", figure = list(format = "object"), xy = list(kind = "curve", x_column = 0L, model = q[[1L]], repeat_is = "experiment",
+    series = list(list(name = "Y", columns = 1:3, reps = c("Exp 1", "Exp 2", "Exp 3"))))))
+  cap <- gsub("\n", " ", kept$plot$labels$caption)
+  dashed <- any(vapply(kept$plot$layers, function(l) identical(l$aes_params$linetype, "dashed"), NA))
+  if (!isTRUE(r$can_test) || dashed == is.null(q[[3L]]) || !endsWith(cap, paste0(" from the experiments.", if (dashed) paste0(" Dashed: ", q[[3L]], "."))))
+    stop(q[[1L]], ": ", cap)
+}
 "#;
     r_code(&rscript, dir.path(), code);
 }

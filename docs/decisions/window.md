@@ -2615,6 +2615,9 @@ test chosen from the design, a figure with its marks).
   "the geometric mean", with an SD or SEM "on the log scale".
 - In Change… the suggested test's name goes on over lines beside its
   "Suggested", so that no page cuts it (Juanjose, 2026-12-27, "Do it").
+- The line under a curve's figure names what its dashed line marks: the
+  IC50, the half-life or the half-maximal X. A straight line has none
+  (Juanjose, 2026-12-27, "Do it").
 - What R can't work out is said in plain words (Juanjose, 2026-12-27, "Do
   it"): a mixed model that finds no answer, a curve that can't be fitted,
   a test of values without any scatter, a hazard ratio where a group has
