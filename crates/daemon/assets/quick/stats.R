@@ -2051,8 +2051,9 @@ sandhill_compare <- local({
       tm <- s$as_groups$times
       what <- if (grepl("^[A-Z]{2}", tm$value)) tm$value else paste0(tolower(substr(tm$value, 1L, 1L)), substr(tm$value, 2L, nchar(tm$value)))
       res$checks <- rbind(data.frame(kind = "followed", level = "warn", text = sprintf(
-        "%d of the %d were still followed when last seen (%s not %s): here their %s count as if the event had happened then, so those groups' times are too short. Time to an event (Compare Survival) counts each until then.",
-        followed, nrow(used), tm$event, tm$event_value %||% "1", what), stringsAsFactors = FALSE), res$checks)
+        "%d of the %d %s still followed when last seen (%s not %s): here their %s count as if the event had happened then, so %s times are too short. Time to an event (Compare Survival) counts each until then.",
+        followed, nrow(used), if (followed == 1L) "was" else "were", tm$event, tm$event_value %||% "1", what,
+        if (followed == 1L) "that group's" else "those groups'"), stringsAsFactors = FALSE), res$checks)
     }
     ratios <- isTRUE(res$ratios)
     cmp <- res$comparisons
@@ -3328,15 +3329,18 @@ sandhill_survival <- local({
     # "had not yet relapsed" (or "were still in remission").
     happened <- sv$event_word %||% "had the event"
     without <- sv$without_word %||% if (identical(happened, "had the event")) "had not had the event" else paste("had not yet", happened)
+    # The same after how many it is said of: "1 person was still alive".
+    still <- function(n) if (n == 1L) sub("^were ", "was ", without) else without
     person <- sv$person_word %||% "person"
     people <- sv$people_word %||% "people"
     events_word <- sv$events_word %||% "events"
     on_words <- isTRUE(sv$on_words)
     # A group named by a number alone ("1", "2") is said with its column's
-    # name: "Sex 1".
-    named <- function(g) if (grepl("^[0-9.]+$", g) && nzchar(sv$group_name %||% "")) paste(sv$group_name, g) else g
-    who <- function(g, first = TRUE) if (on_words) paste(if (first) "People on" else "those on", lower_first(g)) else named(g)
-    where <- function(g) if (on_words) paste("on", lower_first(g)) else paste("in", lower_first(named(g)))
+    # name, else as a group: "Sex 1", "Group 1".
+    group_word <- if (nzchar(sv$group_name %||% "")) sv$group_name else "Group"
+    named <- function(g) if (grepl("^[0-9.]+$", g)) paste(group_word, g) else g
+    who <- function(g, first = TRUE) if (on_words) paste(if (first) "People on" else "those on", lower_first(named(g))) else named(g)
+    where <- function(g) paste(if (on_words) "on" else "in", lower_first(named(g)))
     versions <- c(R = as.character(getRversion()), survival = as.character(utils::packageVersion("survival")))
     if (requireNamespace("ggplot2", quietly = TRUE)) versions <- c(versions, ggplot2 = as.character(utils::packageVersion("ggplot2")))
     if (!is.null(s$sandhill)) versions <- c(versions, Sandhill = s$sandhill)
@@ -3446,24 +3450,24 @@ sandhill_survival <- local({
       plural(nrow(used), person, people))))
     for (i in seq_len(nrow(tab))) if (tab$censored[i] > 0L) checks <- rbind(checks, check("ticks", "ok", sprintf(
       "%s%s %s when last seen (the ticks): each counts until then.", plural(tab$censored[i], person, people),
-      if (k > 1L) paste0(" ", where(tab$group[i])) else "", without)))
+      if (k > 1L) paste0(" ", where(tab$group[i])) else "", still(tab$censored[i]))))
     if (k >= 2L && !length(crossing)) checks <- rbind(checks, check("cross", "ok",
       if (length(no_ratio)) "No two curves cross." else
         if (k == 2L) "The curves do not cross, so one hazard ratio describes them." else "No two curves cross, so a hazard ratio describes each pair."))
     for (i in seq_len(nrow(tab))) {
       if (!is.finite(tab$median[i])) checks <- rbind(checks, check("median", "ok", sprintf(
-        "%s has no median: %s %s in the %s%s followed.", if (k > 1L) tab$group[i] else "The curve", if (tab$events[i]) "fewer than half" else "no one",
+        "%s has no median: %s %s in the %s%s followed.", if (k > 1L) named(tab$group[i]) else "The curve", if (tab$events[i]) "fewer than half" else "no one",
         happened, num(tab$last[i]), tu)))
       else if (!is.finite(tab$high[i])) checks <- rbind(checks, check("median", "ok", sprintf(
         "%s median has no upper limit: the top of its curve's 95%% interval stays above half through the %s%s followed.",
-        if (k > 1L) paste0(tab$group[i], "’s") else "The", num(tab$last[i]), tu)))
+        if (k > 1L) paste0(named(tab$group[i]), "’s") else "The", num(tab$last[i]), tu)))
     }
     paired <- test == "stratified" && in_pairs(used, groups)
     strata_name <- sv$strata_name %||% "the stratum column"
     if (paired) {
       n_pairs <- length(unique(used$stratum))
-      checks <- rbind(checks, check("strata", "ok", sprintf("%s pairs, each with one %s %s and one %s (%s): compared inside each pair.",
-        format(n_pairs, big.mark = ","), person, where(groups[1L]), where(groups[2L]), strata_name)))
+      checks <- rbind(checks, check("strata", "ok", sprintf("%s, each with one %s %s and one %s (%s): compared inside each pair.",
+        plural(n_pairs, "pair", "pairs"), person, where(groups[1L]), where(groups[2L]), strata_name)))
       pr <- pairs[1L, ]
       plain <- chi_of(sums(used$time, used$event, used$group, groups))
       ph <- hazard(used, pr$group, pr$against, method)
@@ -3475,8 +3479,8 @@ sandhill_survival <- local({
       checks <- rbind(checks, check("strata", "ok", if (silent == 0L) sprintf(
         "Every pair says which %s first: in each, one %s while the other was still followed (%d %s, %d %s).",
         happened, happened, fpr[["of"]], where(pr$group), fpr[["against"]], where(pr$against)) else sprintf(
-        "%s say nothing about which %s first: one was last seen before the other %s.",
-        plural(silent, "pair", "pairs"), happened, happened)))
+        "%s %s nothing about which %s first: one was last seen before the other %s.",
+        plural(silent, "pair", "pairs"), if (silent == 1L) "says" else "say", happened, happened)))
     } else if (test == "stratified") checks <- rbind(checks, check("strata", "ok", sprintf("Compared inside each of %s (%s).",
       plural(length(unique(used$stratum)), "stratum", "strata"), strata_name)))
     else checks <- rbind(checks, check("people", "ok", sprintf("Each %s is one row%s.", person, if (k > 1L) " and one group: the groups share no one" else "")))
@@ -3549,7 +3553,7 @@ sandhill_survival <- local({
       "the Mantel–Haenszel method, exp((O − E) / V)"
     if (test == "stratified") hz <- sprintf("%s, stratified by %s", hz, lower_first(sv$strata_name %||% "stratum"))
     out$methods <- paste0(
-      sprintf("%s were followed for %s to %s%s (%s). ", upper_first(plural(nrow(used), person, people)), num(min(used$time)), num(max(used$time)), tu,
+      sprintf("%s %s followed for %s to %s%s (%s). ", upper_first(plural(nrow(used), person, people)), if (nrow(used) == 1L) "was" else "were", num(min(used$time)), num(max(used$time)), tu,
               plural(total_events, sub("s$", "", events_word), events_word)),
       "Survival was estimated by the Kaplan–Meier method, with 95% intervals on the log scale and medians read from the curves",
       if (k == 1L) "." else sprintf(", and compared %s by the %s test%s.",
@@ -3626,9 +3630,10 @@ sandhill_survival <- local({
     unit <- sv$time_unit %||% ""
     xl <- paste0(sv$time_name %||% "Time", if (nzchar(unit) && !grepl(unit, sv$time_name %||% "", ignore.case = TRUE)) paste0(" (", unit, ")") else "")
     happened <- sv$event_word %||% "had the event"
-    cap <- sprintf("Steps: Kaplan–Meier. Ticks: %s who %s when last seen. Under the axis: the %s still followed.", sv$people_word %||% "people",
-                   sv$without_word %||% if (identical(happened, "had the event")) "had not had the event" else paste("had not yet", happened),
-                   sv$people_word %||% "people")
+    people <- sv$people_word %||% "people"
+    cap <- paste0("Steps: Kaplan–Meier.", if (!is.null(ticks)) sprintf(" Ticks: %s who %s when last seen.", people,
+                    sv$without_word %||% if (identical(happened, "had the event")) "had not had the event" else paste("had not yet", happened)),
+                  sprintf(" Under the axis: the %s still followed.", people))
     wrap <- function(text) paste(strwrap(text, width = max(floor(((s$figure$width %||% 5) * 72) / (size * 0.75 * 0.55)), 30L)), collapse = "\n")
     main <- ggplot2::ggplot() +
       ggplot2::geom_step(data = steps, ggplot2::aes(x = time, y = surv, colour = group), linewidth = 0.7) +
@@ -3668,7 +3673,7 @@ sandhill_survival <- local({
   }
 
   list(run = run, read_people = read_people, sums = sums, chi_of = chi_of, trend_of = trend_of, curve_of = curve_of, hazard = hazard,
-       first_in_pair = first_in_pair, in_pairs = in_pairs)
+       first_in_pair = first_in_pair, in_pairs = in_pairs, figure_curves = figure_curves)
 })
 
 # Counts (phase 4 of docs/design/stats-graphs-plan.md): a

@@ -2695,3 +2695,9 @@ test chosen from the design, a figure with its marks).
   (Juanjose, 2026-12-27). A name for the values or for Y is optional and
   says so ("Not named"), and a curve with one value at each X has "No
   repeats".
+- Survival's words fit how many people they are said of (Juanjose,
+  2026-12-27): "1 person on control was still alive", on the page, in
+  Change… and in Methods; where everyone had the event, nothing is said of
+  people last seen without it, nor of ticks under the figure. A group
+  named by a number alone is said with its column's name, else as "group
+  1", after "on" too.

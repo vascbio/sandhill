@@ -44,6 +44,27 @@ fn tick_words(without: &str) -> String {
         .to_string()
 }
 
+/// What the log-rank test, or one of the times alone (`dropped`), does with
+/// the `n` people who were last seen without the event.
+fn last_seen(n: usize, w: &model::EventWords, dropped: bool) -> String {
+    let tick = tick_words(&w.without);
+    let people = words::plural(n, "person", "people");
+    match (n, dropped) {
+        (0, false) => format!(
+            "Everyone {}: no one was {tick} when last seen, so every time counts in full.",
+            w.happened
+        ),
+        (0, true) => {
+            format!("It drops or miscounts anyone {tick} when last seen; here there is no one.")
+        }
+        (_, false) => format!(
+            "{people} {tick} when last seen {} until then; nobody is dropped.",
+            if n == 1 { "counts" } else { "count" }
+        ),
+        (_, true) => format!("It drops or miscounts the {people} {tick} when last seen."),
+    }
+}
+
 /// "weeks" or "" as a time's unit for the words.
 fn unit_after(unit: &str) -> String {
     if unit.is_empty() {
@@ -209,7 +230,7 @@ pub(super) fn numbers_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View
 fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let s = facts(d);
     let w = model::event_words(&s.event_name);
-    let (waiting, people, shape, rows, times, group_sizes, other) = ui.grid.with(|g| {
+    let (waiting, people, shape, rows, times, group_sizes, ticks) = ui.grid.with(|g| {
         let shape = model::shape(g, s.picked);
         let rows = model::data_rows(g);
         let times: Vec<f64> = shape
@@ -250,13 +271,14 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                     .collect()
             })
             .unwrap_or_default();
-        let other = shape.as_ref().map(|sh| {
+        let ticks = shape.as_ref().map(|sh| {
             let values = model::event_values(g, sh);
             let event = s.event_value.as_ref().map_or_else(
                 || model::guess_event(&values, &s.event_name),
                 |k| k.value.clone(),
             );
-            model::other_value(&values, &event)
+            let other = model::other_value(&values, &event);
+            (other, model::last_seen(g, sh, &event))
         });
         (
             spec::waiting(&d.facts, g),
@@ -273,7 +295,7 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             rows.len(),
             times,
             sizes,
-            other,
+            ticks,
         )
     });
     let mut warnings = Vec::new();
@@ -348,9 +370,9 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             oks.push(check(
                 if same {
                     format!(
-                        "{head} has {} groups, {} people each.",
+                        "{head} has {} groups, {} each.",
                         words::number_word(sizes.len()),
-                        sizes[0].1
+                        words::plural(sizes[0].1, "person", "people")
                     )
                 } else {
                     format!(
@@ -368,9 +390,10 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             ));
         }
     }
-    let look_at = other.map(|o| {
+    let look_at = ticks.filter(|(_, n)| *n > 0).map(|(o, n)| {
         format!(
-            "the people with {}. They {} when last seen, not cured: the curve counts them until then, which a test of the {} alone cannot do.",
+            "the {} with {}. They {} when last seen, not cured: the curve counts them until then, which a test of the {} alone cannot do.",
+            if n == 1 { "person" } else { "people" },
             sandhill_proto::with_article(&o),
             w.without,
             if s.time_unit.is_empty() { "times".to_string() } else { s.time_unit.clone() }
@@ -387,6 +410,7 @@ fn result_prose(outcome: &Outcome) -> String {
     };
     let r = outcome.result.survival.as_ref();
     let people: u32 = r.map_or(0, |r| r.groups.iter().map(|g| g.n).sum());
+    let people = words::plural(people as usize, "person", "people");
     let k = r.map_or(0, |r| r.groups.len());
     let test = test_name(sv.test).to_lowercase();
     let test = test
@@ -399,21 +423,21 @@ fn result_prose(outcome: &Outcome) -> String {
         .map(str::to_lowercase)
         .unwrap_or_else(|| "group".into());
     match k {
-        0 | 1 => format!(
-            "{people} people, one row each. One Kaplan–Meier curve for everyone, with its median."
-        ),
+        0 | 1 => {
+            format!("{people}, one row each. One Kaplan–Meier curve for everyone, with its median.")
+        }
         // Matched (Q1213): compared inside each pair or block.
         2 if sv.test == SurvivalTest::Stratified => {
             let word = sv.strata_name.as_deref().unwrap_or("pair").to_lowercase();
             format!(
-                "{people} people, one row each, by {by}, matched by {word}. A Kaplan–Meier curve for each {by}; the two are compared inside each {word}: the log-rank test stratified by {word}, and Cox’s model by {word}."
+                "{people}, one row each, by {by}, matched by {word}. A Kaplan–Meier curve for each {by}; the two are compared inside each {word}: the log-rank test stratified by {word}, and Cox’s model by {word}."
             )
         }
         2 => format!(
-            "{people} people, one row each, by {by}. A Kaplan–Meier curve for each {by}, the two compared by the {test} test."
+            "{people}, one row each, by {by}. A Kaplan–Meier curve for each {by}, the two compared by the {test} test."
         ),
         _ => format!(
-            "{people} people, one row each, by {by}. A Kaplan–Meier curve for each {by}; all compared at once by the {test} test{}.",
+            "{people}, one row each, by {by}. A Kaplan–Meier curve for each {by}; all compared at once by the {test} test{}.",
             if sv.three.as_deref() == Some("all") {
                 ""
             } else {
@@ -743,11 +767,14 @@ fn result_notes(ui: MeasureUi) -> Option<View> {
         ),
         (None, Some(tail)) => format!(
             "the tail of {}’s curve. Few people are still followed there ({} at {}{}), so each step is large and the curve’s end is the least sure part.",
-            tail.group,
+            model::in_words(&tail.group, outcome.spec.survival.as_ref()),
             tail.n,
             num(tail.at),
             unit_after(&unit)
         ),
+        (None, None) if outcome.result.survival.as_ref().is_some_and(|r| {
+            r.groups.iter().all(|g| g.censored == 0)
+        }) => return Some(notes(warnings, oks, None)),
         (None, None) => "the ticks. Each is someone last seen without the event: many ticks early mean many people left before the end, and the curve after them rests on fewer people.".to_string(),
     };
     Some(notes(warnings, oks, Some(look_at)))
@@ -956,11 +983,7 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
             } else {
                 "The curves do not cross, which is what the log-rank test and one hazard ratio assume.".to_string()
             },
-            format!(
-                "{} {} when last seen count until then; nobody is dropped.",
-                words::plural(censored as usize, "person", "people"),
-                tick_words(&w.without)
-            ),
+            last_seen(censored as usize, &w, false),
         ] {
             sug_card = sug_card.child(line(format!("• {r}"), p.muted));
         }
@@ -1018,11 +1041,7 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
             .child(choice(
                 false,
                 &format!("A t-test or Mann–Whitney on the {unit}"),
-                &format!(
-                    "It drops or miscounts the {} {} when last seen.",
-                    words::plural(censored as usize, "person", "people"),
-                    tick_words(&w.without)
-                ),
+                &last_seen(censored as usize, &w, true),
                 None,
                 "measure-survival-misfit-t",
             ))
@@ -1061,4 +1080,45 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
             ),
         ));
     beside_notes(d.beside, head, results, notes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Those last seen without the event are said for no one, one person and
+    /// two, whatever the event's words are.
+    #[test]
+    fn those_last_seen_without_the_event_are_said_by_how_many() {
+        for (event, n, counts, dropped) in [
+            (
+                "Died",
+                0,
+                "Everyone died: no one was still alive when last seen, so every time counts in full.",
+                "It drops or miscounts anyone still alive when last seen; here there is no one.",
+            ),
+            (
+                "Died",
+                1,
+                "1 person still alive when last seen counts until then; nobody is dropped.",
+                "It drops or miscounts the 1 person still alive when last seen.",
+            ),
+            (
+                "Relapsed",
+                2,
+                "2 people still in remission when last seen count until then; nobody is dropped.",
+                "It drops or miscounts the 2 people still in remission when last seen.",
+            ),
+            (
+                "Progressed",
+                1,
+                "1 person not yet progressed when last seen counts until then; nobody is dropped.",
+                "It drops or miscounts the 1 person not yet progressed when last seen.",
+            ),
+        ] {
+            let w = model::event_words(event);
+            assert_eq!(last_seen(n, &w, false), counts);
+            assert_eq!(last_seen(n, &w, true), dropped);
+        }
+    }
 }

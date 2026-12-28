@@ -308,6 +308,30 @@ pub fn event_values(grid: &Grid, shape: &Shape) -> Vec<String> {
     }
 }
 
+/// How many people counted were last seen without the `event`.
+pub fn last_seen(grid: &Grid, shape: &Shape, event: &str) -> usize {
+    let of = shape.event.map_or(shape.groups.clone(), |e| vec![e]);
+    let people = people(grid, shape);
+    kept_rows(grid)
+        .filter(|&r| people[r])
+        .flat_map(|r| of.iter().map(move |&c| text(grid, c, r)))
+        .filter(|t| !t.is_empty() && t != event)
+        .count()
+}
+
+/// A group in a sentence, as the engine says it: one named by a number
+/// alone with its column's name, else as a group ("Sex 1", "Group 1").
+pub fn in_words(group: &str, spec: Option<&SurvivalSpec>) -> String {
+    let of = spec.and_then(|s| s.group_name.as_deref());
+    let of = of.filter(|n| !n.is_empty()).unwrap_or("Group");
+    let number = !group.is_empty() && group.chars().all(|c| c.is_ascii_digit() || c == '.');
+    if number {
+        format!("{of} {group}")
+    } else {
+        group.to_string()
+    }
+}
+
 /// The groups, in the order they come.
 pub fn groups(grid: &Grid, shape: &Shape) -> Vec<String> {
     match (shape.layout, shape.group) {

@@ -486,6 +486,69 @@ fn survival_runs_as_a_request_and_as_its_script() {
     assert!(p.cox.is_some() && p.cox != p.hazard_ratio, "{p:?}");
 }
 
+/// What is said of the people last seen without the event, for no one, one
+/// person and two, and of groups whose names are numbers or hold them.
+#[test]
+fn people_last_seen_are_said_by_how_many_they_are() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    r_code(
+        &rscript,
+        dir.path(),
+        r#"
+wrong <- character()
+# Two groups of five, the last `n` of each group last seen without it.
+people <- function(n, groups) data.frame(t = c(1, 2, 3, 4, 6, 2, 3, 5, 7, 8),
+  e = unlist(lapply(n, function(k) rep(1:0, c(5L - k, k)))), g = rep(groups, each = 5L))
+said <- function(d, ..., without = "were still alive") {
+  utils::write.table(cbind(name = paste("P", seq_len(nrow(d))), d), "p.tsv", sep = "	", row.names = FALSE, quote = FALSE)
+  sandhill_compare$run(list(table = "p.tsv", survival = list(layout = "rows", time_column = 1L, event_column = 2L, event_value = "1",
+    group_column = if (length(unique(d$g)) > 1L) 3L, names_column = 0L, groups = if (length(unique(d$g)) > 1L) as.list(unique(as.character(d$g))), time_unit = "weeks", event_word = "died",
+    without_word = without, events_word = "deaths", ...)))
+}
+has <- function(r, ...) for (want in c(...)) if (!any(grepl(want, c(r$checks$text, r$sentence, r$methods), fixed = TRUE)))
+  wrong <<- c(wrong, paste0("lacks ", want, "
+  ", paste(c(r$checks$text, r$sentence, r$methods), collapse = "
+  ")))
+lacks <- function(r, ...) for (want in c(...)) if (any(grepl(want, c(r$checks$text, r$sentence, r$methods), fixed = TRUE)))
+  wrong <<- c(wrong, paste0("has ", want))
+r <- said(people(c(1L, 2L), c("Control", "Drug")), group_name = "Treatment", on_words = TRUE)
+has(r, "1 person on control was still alive when last seen (the ticks)", "2 people on drug were still alive when last seen (the ticks)")
+r <- said(people(c(0L, 1L), c("Control", "Drug")), group_name = "Treatment", on_words = TRUE, without = "had not yet progressed")
+has(r, "1 person on drug had not yet progressed when last seen")
+lacks(r, "0 people on control")
+# Numbers for names, with a column's name to say them by and with none.
+r <- said(people(c(1L, 4L), c("1", "2")), group_name = "Sex")
+has(r, "1 person in sex 1 was still alive", "4 people in sex 2 were still alive", "Sex 2 has no median", "Sex 1 died")
+r <- said(people(c(1L, 4L), c("1", "2")), group_name = "Arm", on_words = TRUE)
+has(r, "1 person on arm 1 was still alive", "People on arm 1 died")
+r <- said(people(c(1L, 4L), c("1", "2")))
+has(r, "1 person in group 1 was still alive", "4 people in group 2 were", "Group 2 has no median")
+# A name that holds a number is said as it is.
+r <- said(people(c(1L, 2L), c("6-MP", "Dose 2")), group_name = "Treatment", on_words = TRUE)
+has(r, "1 person on 6-MP was still alive", "2 people on dose 2 were still alive")
+# One person in all.
+r <- said(data.frame(t = 5, e = 1L, g = "a"))
+has(r, "1 person was followed for 5 to 5 weeks (1 death)")
+# The line under the figure names ticks only where it draws some.
+caption <- function(d) {
+  s <- list(survival = list(groups = c("a", "b"), without_word = "were still alive"))
+  used <- data.frame(time = d$t, event = d$e == 1L, group = as.character(d$g))
+  curves <- lapply(split(used, used$group), function(u) sandhill_survival$curve_of(u$time, u$event))
+  risk <- expand.grid(at = c(0, 4, 8), group = c("a", "b"), n = 1L, stringsAsFactors = FALSE)
+  attr(sandhill_survival$figure_curves(curves, used, c("a", "b"), risk, s), "sandhill_caption")
+}
+if (requireNamespace("ggplot2", quietly = TRUE)) {
+  none <- caption(people(c(0L, 0L), c("a", "b"))); one <- caption(people(c(0L, 1L), c("a", "b")))
+  if (!identical(none, "Steps: Kaplan–Meier. Under the axis: the people still followed.")) wrong <- c(wrong, none)
+  if (!identical(one, "Steps: Kaplan–Meier. Ticks: people who were still alive when last seen. Under the axis: the people still followed.")) wrong <- c(wrong, one)
+}
+if (length(wrong)) stop(paste(wrong, collapse = "
+"))
+"#,
+    );
+}
+
 /// The drawing's two-by-two table (KRAS by response to cetuximab) and a
 /// table with an empty box: the request and its script give the same
 /// counts and measures; an odds ratio of 0 or one without an end comes
