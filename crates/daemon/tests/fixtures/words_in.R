@@ -3,8 +3,9 @@
 # read off a picture.
 
 # The words of the gtable `g` drawn on `device`: each one's edges in points
-# from the figure's left and bottom, and `cut_*`, those of the panel that
-# cuts it (infinite where nothing does).
+# from the figure's left and bottom, `cut_*`, those of the panel that cuts it
+# (infinite where nothing does), and of one at an angle (`slant`) the point
+# where it is held, `at` and `at_low`, and how tall its letters stand.
 words_in <- function(g, device) {
   device()
   on.exit(grDevices::dev.off())
@@ -46,7 +47,7 @@ words_in <- function(g, device) {
       kind <- if (grepl("panel", where)) "number" else if (grepl("ylab", where)) "y name" else if (grepl("caption", where)) "caption" else "word"
       out[[length(out) + 1L]] <- data.frame(kind = kind, word = gsub("\n", " ", as.character(t$label[j])), left = left, low = low,
                                             right = left + if (up) h else w, high = low + if (up) w else h,
-                                            cut_left = cut[1L], cut_low = cut[2L], cut_right = cut[3L], cut_high = cut[4L])
+                                            slant = along(t$rot)[j] %% 90 != 0, at = at[j, 1L], at_low = at[j, 2L], tall = h, cut_left = cut[1L], cut_low = cut[2L], cut_right = cut[3L], cut_high = cut[4L])
     }
   }
   do.call(rbind, out)

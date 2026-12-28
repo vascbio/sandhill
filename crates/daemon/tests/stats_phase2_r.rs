@@ -862,9 +862,15 @@ steps_with <- function(i) {
   said <- do.call(rbind, lapply(seq_len(nrow(places)), function(k) {
     line <- lines[[places$line[k]]]
     column <- places$column[k]
-    data.frame(value = as.numeric(line[column]), place = if (!is.null(spec$measures)) paste(line[2L], column) else if (is.null(spec$rows)) lines[[1L]][column] else paste(line[1L], lines[[1L]][column]),
+    data.frame(value = as.numeric(line[column]), group = if (is.null(spec$measures)) NA else line[2L], place = if (!is.null(spec$measures)) paste(line[2L], column) else if (is.null(spec$rows)) lines[[1L]][column] else paste(line[1L], lines[[1L]][column]),
                rep = if (is.null(spec$rows)) line[1L] else lines[[2L]][column])
   }))
+  # A group of the table that isn't compared isn't drawn either.
+  if (!is.null(spec$measures) && runif(1L) < 0.5) {
+    spec$groups <- spec$groups[1:2]
+    said <- said[said$group %in% unlist(spec$groups), ]
+  }
+  absent <- any(said$value <= 0)
   dots <- stats::aggregate(value ~ rep + place, said, mean)
   dots <- split(dots$value, dots$place)
   spec$options <- list(kind = pick(c("dots", "bars", "box", "violin")), axis = pick(c("doubling", "tenfold")), line_at = pick(c("mean", "median")),
@@ -879,6 +885,7 @@ steps_with <- function(i) {
   no_bar <- if (spec$options$line_at == "mean") held else no_line | vapply(dots, low, NA, 0.25)
   n <- c(value = sum(said$value <= 0), column = if (kind == "bars") sum(no_line), line = sum(no_line), bar = sum(no_bar), if (kind %in% c("box", "violin")) stats::setNames(sum(held), kind))
   n <- n[n > 0L]
+  if (!absent) return(if (!is.null(sandhill_compare$run(spec)$drawn$no_place)) paste0(i, " ", what, ": counted a value that isn't compared"))
   words <- paste(n, ifelse(n == 1L, names(n), sub("boxs", "boxes", paste0(names(n), "s"))))
   if (length(n) > 1L) words <- paste(paste(words[-length(n)], collapse = ", "), "and", words[length(n)])
   words <- sprintf("This axis has no place for 0 or less: %s %s not drawn.", words, if (sum(n) == 1L) "is" else "are")
@@ -893,7 +900,7 @@ steps_with <- function(i) {
   drawn <- function(geom, column) unlist(lapply(which(geoms == geom), function(k) ggplot2::layer_data(p, k)[[column]]))
   of <- function(geom, k, column) sum(!is.na(ggplot2::layer_data(p, which(geoms == geom)[k])[[column]]))
   faint <- if (grepl("wells", what)) sum(said$value > 0) else 0L
-  if (sum(!is.na(drawn("GeomPoint", "y"))) != faint + sum(unlist(dots) > 0)) return(paste0(about, "other dots"))
+  if (sum(!is.na(drawn("GeomPoint", "y")) & !is.na(drawn("GeomPoint", "x"))) != faint + sum(unlist(dots) > 0)) return(paste0(about, "other dots"))
   if (of("GeomErrorbar", 1L, "ymin") != sum(!no_bar) || of("GeomErrorbar", 2L, "ymin") != sum(!no_line)) return(paste0(about, "other lines or bars"))
   shapes <- switch(kind, bars = sum(!is.na(drawn("GeomCol", "ymax"))), box = length(drawn("GeomBoxplot", "middle")), violin = length(unique(paste(drawn("GeomViolin", "PANEL"), drawn("GeomViolin", "group")))), 0L)
   if (shapes != switch(kind, dots = 0L, bars = sum(!no_line), sum(!held))) return(paste0(about, "other shapes: ", shapes))
@@ -906,7 +913,8 @@ steps_with <- function(i) {
   if (!identical(p_values, labels(sandhill_compare$kept$plot)) || !identical(even$comparisons, r$comparisons)) return(paste0(about, "other p-values"))
   if (!is.null(even$drawn$no_place) || !grepl(" Figures show every value, ", even$methods, fixed = TRUE)) paste0(about, "an even axis has a place for all")
 }
-wrong <- unlist(lapply(seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "12"))), steps_with))
+# (ggplot2 warns of the values of a group that isn't compared.)
+wrong <- unlist(lapply(seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "12"))), function(i) suppressWarnings(steps_with(i))))
 if (length(wrong)) stop(length(wrong), " figures of 0 or less on an axis in steps:\n", paste(wrong, collapse = "\n"))
 # None above 0: the answer and its p-values are there all the same.
 writeLines(c("\tA\tB\tC", "1\t0\t-4\t-1", "2\t-5\t-2\t-3", "3\t-30\t-6\t-12"), "none.tsv")

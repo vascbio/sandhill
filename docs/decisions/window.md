@@ -2759,6 +2759,11 @@ test chosen from the design, a figure with its marks).
   where they need it. No height helps a panel narrower than a p-value (several
   measures in a narrow column): the page's notes name it and say what does,
   the whole width, fewer columns or stars.
+- Names have the room they have there too (Juanjose, 2026-12-28): a measure's
+  name wider than its panel goes on more lines, and the names of groups that
+  would lie over one another at an angle stand upright, in a row tall enough
+  for the dots. A word that is wider than its panel, and groups closer than
+  a line of text, no height helps: the same note names them.
 - An axis's end typed in Options… keeps the brackets and their p-values clear
   of one another (Juanjose, 2026-12-28): their steps are measured on the axis
   as it is shown, not on the values alone. A high "To" leaves them the size
