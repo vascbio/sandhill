@@ -268,11 +268,18 @@ pub fn asked(facts: &MeasureFacts, grid: &Grid) -> Vec<LeftOut> {
 }
 
 /// What is left out in the table and counted all the same, as the layout
-/// reads something else there (counts use every box).
+/// reads something else there (counts use every box). An X in words is not:
+/// its row is not used, which the page says already.
 pub fn not_applied(facts: &MeasureFacts, grid: &Grid) -> Vec<Left> {
+    let shape = facts.xy.as_ref().and_then(|x| xy::read(grid, x));
+    let no_x = |pos: Pos| {
+        shape.as_ref().is_some_and(|s| {
+            !s.x_in_names && pos.col == 1 && xy::x_at(grid, s, pos.row - 1).is_none()
+        })
+    };
     left(facts, grid)
         .into_iter()
-        .filter(|l| !l.applies && !grid.text(l.pos).is_empty())
+        .filter(|l| !l.applies && !grid.text(l.pos).is_empty() && !no_x(l.pos))
         .collect()
 }
 

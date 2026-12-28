@@ -10,7 +10,7 @@ use super::made_up::{
     CETUXIMAB, COLONIES, CRP, CYTOKINES, DOCETAXEL, ENZA_DOSE, HBA1C, IL6_ELISA, LUCIFERASE,
     MYC_ACTD, PSA, REMISSION, REMISSION_PAIRS, STAGES, VIABILITY4, VIABLE,
 };
-use super::{spec, survival, words, xy};
+use super::{layouts, spec, survival, words, xy};
 
 /// The layout a table is read as, in a few words.
 fn layout(f: &MeasureFacts) -> String {
@@ -476,6 +476,15 @@ fn an_older_table_with_an_x_in_words_is_read_again() {
     assert_eq!(f.outdated, None);
     assert!(super::kept::unsettled(&f).is_empty());
     assert_eq!(super::spec::open_marks(&f, &g), 0);
+    // X and Y picked for it: the doses again, and that row not used.
+    layouts::pick(&mut f, &g, layouts::Layout::Xy);
+    spec::follow(&mut f, &g.clone(), &g);
+    assert_eq!(layout(&f), "x and y Curve, X in the column 1");
+    assert_eq!(
+        not_a_number(&g, &f).as_deref(),
+        Some("Row 4 has “1o” for X, which is not a number: its values are not used.")
+    );
+    assert_eq!(super::kept::not_applied(&f, &g), vec![]);
     // The doses as the rows' names: the result was of the repeats as groups.
     let mut g = Grid::from_tsv(&wrong);
     let mut f = MeasureFacts::new(Vec::new(), true, true);
@@ -931,6 +940,18 @@ proptest! {
         let from = (row - first) * ys;
         prop_assert!(left.drain(from..from + ys).all(|v| v.1 == x));
         prop_assert_eq!(xy::values(&g, &f), left);
+        // Left out with a reason, as a group's value, before X and Y was
+        // picked: read the same, and nothing says that it counts.
+        if !in_names {
+            let (mut g, f) = pasted(&wrong, true);
+            let kept = (layout(&f), xy::values(&g, &f), not_a_number(&g, &f));
+            prop_assert!(g.leave_out(Pos::new(row, 1), "typo".into()));
+            let mut f = MeasureFacts::new(Vec::new(), true, true);
+            f.xy = Some(xy::picked());
+            spec::follow(&mut f, &Grid::new(3, 5), &g);
+            prop_assert_eq!((layout(&f), xy::values(&g, &f), not_a_number(&g, &f)), kept);
+            prop_assert_eq!(super::kept::not_applied(&f, &g), vec![]);
+        }
     }
 
     /// Two groups side by side with a value in the first that could not be

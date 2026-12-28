@@ -148,8 +148,9 @@ pub fn shape(grid: &Grid, picked: bool) -> Option<Shape> {
         let xs: Vec<Option<f64>> = rows.iter().map(|&r| number(&text(r))).collect();
         let words = worded(grid, in_names);
         let numbers = xs.iter().flatten().count();
-        // One left out with a reason is a value, as the person said.
-        let value = |r: &usize| !in_names && grid.left_out(Pos::new(r + 1, 1)).is_some();
+        // One left out with a reason is a value, as the person said, until
+        // they pick X and Y.
+        let value = |r: &usize| !picked && !in_names && grid.left_out(Pos::new(r + 1, 1)).is_some();
         let few = words.len() <= 1 || picked && words.len() < numbers;
         (numbers >= 3 && few && !words.iter().any(value)).then_some((xs, words.len()))
     };
