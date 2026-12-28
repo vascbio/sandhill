@@ -14,7 +14,9 @@ use std::rc::Rc;
 
 use nsh_core::element::desktop::{MenuItem, popup_menu};
 use nsh_core::prelude::*;
-use sandhill_proto::{GroupFigureOptions, Known, OKABE_ITO_GROUPS, OneRowIs, RepeatIs};
+use sandhill_proto::{
+    FigureAsDrawn, GroupFigureOptions, Known, OKABE_ITO_GROUPS, OneRowIs, RepeatIs,
+};
 
 use super::grid::group_colour;
 use super::{Actions, PageData, track};
@@ -573,6 +575,15 @@ fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                     ),
             )
         }))
+        .child(view().child(dynamic(move || {
+            let same = |now: &GroupFigureOptions, then: &GroupFigureOptions| {
+                (&now.axis, now.axis_from, now.axis_to)
+                    == (&then.axis, then.axis_from, then.axis_to)
+            };
+            let drawn = as_drawn(ui, same)?;
+            let cut = [drawn.below, drawn.above].into_iter();
+            Some(column().children(cut.filter(|s| !s.is_empty()).map(|s| super::check(s, true))))
+        })))
         .child((!xy).then(|| group("Groups")))
         .child(view().child(dynamic(move || {
             if xy {
@@ -624,9 +635,17 @@ fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                 .flex_row()
                 .items_center()
                 .gap(px(look::GAP_6))
-                .child(field(ui.text_size, "13").w(px(56.0)))
+                .child(
+                    field(ui.text_size, "13")
+                        .w(px(56.0))
+                        .test_id("measure-text-size"),
+                )
                 .child(t("points").text_color(gp().muted)),
         ))
+        .child(view().child(dynamic(move || {
+            let drawn = as_drawn(ui, |now, then| now.text_size == then.text_size)?;
+            (!drawn.size.is_empty()).then(|| line(drawn.size, gp().muted))
+        })))
         .child(option_row("Title", field(ui.title, "").w(px(200.0))))
         .child(option_row("Caption", caption));
     view()
@@ -636,6 +655,20 @@ fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         .gap(px(look::GAP_12))
         .child(left)
         .child(right)
+}
+
+/// What R says of the figure where it isn't as its options ask, while the
+/// options are the `same` as those it was drawn with: not beside a number just
+/// typed, which no figure has been drawn with yet.
+fn as_drawn(
+    ui: MeasureUi,
+    same: impl Fn(&GroupFigureOptions, &GroupFigureOptions) -> bool,
+) -> Option<FigureAsDrawn> {
+    let now = draft(ui)?.options;
+    ui.outcome.with(|o| {
+        let o = o.as_ref().filter(|o| same(&now, &o.spec.options))?;
+        o.result.drawn.clone()
+    })
 }
 
 /// The names the figure shows for the groups: a field for each, its

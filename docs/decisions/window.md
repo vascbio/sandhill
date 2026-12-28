@@ -2765,6 +2765,17 @@ test chosen from the design, a figure with its marks).
   they have without it; a lower one has them closer, their words smaller, as
   long as the words can be read (5 points). Below that the axis cuts them, as
   it cuts dots.
+- The figure is drawn with the ends that are typed, and what they cut off is
+  said (Juanjose, 2026-12-28), in one wording for both ends, under From and
+  To: "3 p-values and 1 dot are above 230: the figure cuts them off." It counts
+  p-values that are not whole, dots, and the ends of bars, and writes the end
+  as it was typed. A figure page says it in its notes, for each panel.
+- Where a Size would leave the figure too little room, all its words are
+  smaller, and a line under Size says so, only then (Juanjose, 2026-12-28):
+  "28 points would leave the figure too little room: its words are drawn at
+  18.6."
+- Both lines are about the figure as it is drawn: they go while another number
+  is typed, until Preview.
 - A number reads the same in the tables of a result as in its sentence, on
   its figure and in Methods (Juanjose, 2026-12-28): R writes those, Sandhill
   the tables, both from the 15 digits that R hands over and both rounding

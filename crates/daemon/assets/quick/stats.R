@@ -1522,6 +1522,59 @@ sandhill_compare <- local({
     attr(br, "narrow") <- !is.null(s$figure$panel) && max(widths_of(br$label, s$figure$one_size)) / 1.05 > s$figure$panel[1L]
     br
   }
+  # What Options… says of a figure as it is drawn. `p` with it: its text's size,
+  # asked for in `asked` and drawn in `s`, and the ends typed for its axis.
+  drawn_with <- function(p, asked, s, ends = NULL) {
+    attr(p, "sandhill_drawn") <- list(asked = asked$options$text_size %||% 13, size = s$options$text_size %||% 13,
+                                      ends = if (any(!is.na(ends))) ends, marks = s$options$marks %||% "p")
+    p
+  }
+  # Its words: `size`, why its text is smaller than asked; `below` and `above`,
+  # what lies outside the typed ends, which the figure cuts off. `figure`: its
+  # width and height, in inches; `panel`: its panel's, in points, where known.
+  # Nothing where all is as asked.
+  as_drawn <- function(p, figure, panel = NULL) {
+    d <- attr(p, "sandhill_drawn")
+    said <- list()
+    # A number of Options…, with every digit that was typed.
+    typed <- function(x) sub("^-", "−", format(x, big.mark = ",", digits = 15L, scientific = FALSE, trim = TRUE))
+    if (isTRUE(d$size < d$asked - 0.05))
+      said$size <- sprintf("%s points would leave the figure too little room: its words are drawn at %s.", typed(d$asked), num(round(d$size, 1L)))
+    if (is.null(d$ends)) return(if (length(said)) said)
+    look <- suppressWarnings(measured({
+      built <- ggplot2::ggplot_build(p)
+      high <- if (!is.null(panel)) panel[2L] else {
+        rows <- ggplot2::ggplot_gtable(built)$heights
+        (figure$height %||% 4) * 72 - sum(grid::convertHeight(rows[grid::unitType(rows) != "null"], "bigpts", valueOnly = TRUE))
+      }
+      list(data = built$data, range = built$layout$panel_params[[1L]]$y.range, high = high,
+           word = grid::convertHeight(grid::grobHeight(grid::textGrob("p = 0", gp = grid::gpar(fontsize = 1000))), "bigpts", valueOnly = TRUE) / 1000)
+    }))
+    kinds <- vapply(p$layers, function(l) class(l$geom)[1L], "")
+    up <- function(y) (y - look$range[1L]) / diff(look$range) * look$high
+    of <- function(kind) lapply(look$data[kinds == kind], function(x) data.frame(low = up(x$ymin %||% x$y), high = up(x$ymax %||% x$y), size = x$size[1L] %||% 0))
+    dots <- do.call(rbind, of("GeomPoint"))
+    # The first are the bars, the second the lines at their middles.
+    bars <- of("GeomErrorbar")[[1L]]
+    # Each p-value's words stand over its bracket. What has no place on the
+    # axis (a 0 or less, on one in steps) is NA: not drawn, so not cut off.
+    marks <- do.call(rbind, of("GeomText"))
+    if (!is.null(marks)) marks$high <- marks$high + 1.4 * look$word * marks$size * ggplot2::.pt
+    ends <- if (anyNA(d$ends)) d$ends else sort(d$ends)
+    outside <- function(end, where, beyond) {
+      if (is.na(end)) return(NULL)
+      n <- vapply(list(marks, dots, bars), function(x) if (is.null(x)) 0L else sum(beyond(x), na.rm = TRUE), integer(1))
+      if (!sum(n)) return(NULL)
+      what <- c(if (n[1L]) sprintf("%d %s", n[1L], if (d$marks == "stars") (if (n[1L] == 1L) "mark" else "marks") else if (n[1L] == 1L) "p-value" else "p-values"),
+                if (n[2L]) sprintf("%d %s", n[2L], if (n[2L] == 1L) "dot" else "dots"),
+                if (n[3L]) sprintf(if (n[3L] == 1L) "the end of %d bar" else "the ends of %d bars", n[3L]))
+      one <- sum(n) == 1L
+      sprintf("%s %s %s %s: the figure cuts %s off.", join_and(what), if (one) "is" else "are", where, typed(end), if (one) "it" else "them")
+    }
+    said$below <- outside(ends[1L], "below", function(x) x$low < 0)
+    said$above <- outside(ends[2L], "above", function(x) x$high > look$high)
+    if (length(said)) said
+  }
   # Words `wide` (in places) over `middle`, moved in to where the panel shows
   # all of them; in its middle where it is narrower than they are.
   inside_panel <- function(middle, wide, places, beyond) {
@@ -1722,6 +1775,7 @@ sandhill_compare <- local({
     # automatic. Several measures each keep their own axis.
     ends <- typed_ends(o, scale)
     if (!several && any(!is.na(ends))) p <- p + ggplot2::coord_cartesian(ylim = ends)
+    p <- drawn_with(p, asked, s, if (!several) ends)
     marked_for_page(p, asked, lapply(panels, `[[`, "br"), function(s) figure(long, res, s))
   }
 
@@ -1823,9 +1877,12 @@ sandhill_compare <- local({
     }
     can <- vapply(per, function(r) isTRUE(r$can_test), logical(1))
     why <- if (all(can)) "" else paste(sprintf("%s: %s", measures[!can], vapply(per[!can], function(r) r$why %||% "", "")), collapse = " ")
+    drawn <- NULL
     figures <- list()
     if (all(can) && !is.null(s$figure) && requireNamespace("ggplot2", quietly = TRUE)) {
-      draw(figure(long, list(ratios = ratios, comparisons = cmp), s), s$figure)
+      p <- figure(long, list(ratios = ratios, comparisons = cmp), s)
+      draw(p, s$figure)
+      drawn <- as_drawn(p, s$figure)
       figures <- list(list(file = s$figure$relative %||% s$figure$file,
                            label = s$figure$label %||% paste(s$values_name %||% join_and(measures), "by group")))
     }
@@ -1863,7 +1920,7 @@ sandhill_compare <- local({
                        "; ", across_words(length(measures)), " across the measures"),
          sentence = sentence, overall = overall, comparisons = cmp, groups = gather("groups"), checks = checks,
          spread = NULL, left_out_blocks = gather("left_out_blocks"), left_out = long[!long$used, c("measure", "line", "row", "group", "reason")],
-         methods = methods_text, figures = figures, versions = as.list(versions), measures = measures, across = across)
+         methods = methods_text, figures = figures, drawn = drawn, versions = as.list(versions), measures = measures, across = across)
   }
 
   # Two things varied: the table as New Table… writes it. Its
@@ -2097,6 +2154,7 @@ sandhill_compare <- local({
     if (scale != "even") p <- p + stretched_axis(scale)
     ends <- typed_ends(o, scale)
     if (any(!is.na(ends))) p <- p + ggplot2::coord_cartesian(ylim = ends)
+    p <- drawn_with(p, asked, s, ends)
     marked_for_page(p, asked, list(br), function(s) figure_two_way(long, res, s))
   }
 
@@ -2132,9 +2190,12 @@ sandhill_compare <- local({
       utils::write.table(cmp, file.path(out, "comparisons.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
       if (nrow(res$overall)) utils::write.table(res$overall, file.path(out, "anova.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
     }
+    drawn <- NULL
     figures <- list()
     if (res$can_test && !is.null(s$figure) && requireNamespace("ggplot2", quietly = TRUE)) {
-      draw(figure_two_way(long, res, s), s$figure)
+      p <- figure_two_way(long, res, s)
+      draw(p, s$figure)
+      drawn <- as_drawn(p, s$figure)
       figures <- list(list(file = s$figure$relative %||% s$figure$file,
                            label = s$figure$label %||% paste(s$values_name %||% "Values", "by", words$row, "and", words$column)))
     }
@@ -2167,7 +2228,7 @@ sandhill_compare <- local({
     list(can_test = res$can_test, why = res$why %||% "", test = two_way_test(s), sentence = sentence, overall = overall,
          anova = ov, comparisons = cmp, groups = res$groups, checks = res$checks, spread = NULL,
          left_out_blocks = data.frame(), left_out = long[!long$used, c("row", "group", "rep", "reason")],
-         methods = methods_text, figures = figures, versions = as.list(versions), two_way = TRUE)
+         methods = methods_text, figures = figures, drawn = drawn, versions = as.list(versions), two_way = TRUE)
   }
 
   # What can't be worked out ends as a result that says so (`why`), with
@@ -2218,9 +2279,12 @@ sandhill_compare <- local({
                          row.names = FALSE, quote = FALSE)
       utils::write.table(cmp, file.path(out, "comparisons.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
     }
+    drawn <- NULL
     figures <- list()
     if (res$can_test && !is.null(s$figure) && requireNamespace("ggplot2", quietly = TRUE)) {
-      draw(figure(long, res, s), s$figure)
+      p <- figure(long, res, s)
+      draw(p, s$figure)
+      drawn <- as_drawn(p, s$figure)
       figures <- list(list(file = s$figure$relative %||% s$figure$file, label = s$figure$label %||% paste(s$values_name %||% "Values", "by group")))
     }
     sentence <- if (!res$can_test) res$why else paste(cmp$sentence, collapse = " ")
@@ -2233,14 +2297,14 @@ sandhill_compare <- local({
     list(can_test = res$can_test, why = res$why, test = the_test(s, k, res$mixed %||% ""), sentence = sentence, overall = overall,
          comparisons = cmp, groups = res$groups, checks = res$checks, spread = res$spread,
          left_out_blocks = res$left_out_blocks, left_out = long[!long$used, c("row", "group", "reason")],
-         methods = methods(s, list(res), long, k, ratios, versions), figures = figures, versions = as.list(versions))
+         methods = methods(s, list(res), long, k, ratios, versions), figures = figures, drawn = drawn, versions = as.list(versions))
   }
 
   list(run = run, figure = figure, draw = draw, kept = kept, num = num, sig2 = sig2, fixed = fixed, per_cent = per_cent, pct = pct,
        pval = pval, sentences = sentences, pword = pword, read_cells = read_cells, lines_of = lines_of, row_names_of = row_names_of, leave_out = leave_out, read_cells_done = read_cells_done,
        left_out_words = left_out_words, colours_of = colours_of, along_x = along_x, names_under = names_under, names_over = names_over,
        measured = measured, widths_of = widths_of, folded = folded, small_text = small_text, leave_room = leave_room,
-       inside_panel = inside_panel, for_page = for_page, marked_for_page = marked_for_page)
+       inside_panel = inside_panel, for_page = for_page, marked_for_page = marked_for_page, drawn_with = drawn_with, as_drawn = as_drawn)
 })
 
 # X and Y: a line and a correlation, dose and response and the other
@@ -3710,7 +3774,9 @@ sandhill_survival <- local({
       if (nrow(pairs)) utils::write.table(pairs, file.path(s$output, "comparisons.tsv"), sep = "\t", row.names = FALSE, quote = FALSE, na = "")
     }
     if (!is.null(s$figure) && requireNamespace("ggplot2", quietly = TRUE)) {
-      sandhill_compare$draw(figure_curves(curves, used, groups, risk, s), s$figure)
+      p <- figure_curves(curves, used, groups, risk, s)
+      sandhill_compare$draw(p, s$figure)
+      out$drawn <- sandhill_compare$as_drawn(p, s$figure)
       out$figures <- list(list(file = s$figure$relative %||% s$figure$file,
                                label = s$figure$label %||% if (k > 1L) paste(sv$event_name %||% "Survival", "by", lower_first(sv$group_name %||% "group")) else
                                  (sv$event_name %||% "Survival")))
@@ -3987,6 +4053,7 @@ sandhill_survival <- local({
     # The line under the figure, for a figure page's legend, and the height
     # that its words need there: each keeps the page's one size.
     attr(both, "sandhill_caption") <- cap
+    both <- sandhill_compare$drawn_with(both, asked, s)
     if (!is.null(s$figure$one_size)) attr(both, "sandhill_least") <- least_high(both, main$labels$y, s$figure$one_size)
     both
   }
@@ -4283,7 +4350,9 @@ sandhill_counts <- local({
         dp <- pairs[pairs$p_adjusted < 0.05, , drop = FALSE]
         if (nrow(dp)) data.frame(a = match(dp$against, rows), b = match(dp$row, rows), label = vapply(dp$p_adjusted, pword, "")) else NULL
       } else NULL
-      sandhill_compare$draw(figure_shares(m, marks, s), s$figure)
+      p <- figure_shares(m, marks, s)
+      sandhill_compare$draw(p, s$figure)
+      out$drawn <- sandhill_compare$as_drawn(p, s$figure)
       out$figures <- list(list(file = s$figure$relative %||% s$figure$file,
                                label = s$figure$label %||% paste(first, "by", lower_first(ct$rows_name %||% "row"))))
     }
@@ -4357,6 +4426,7 @@ sandhill_counts <- local({
       ggplot2::theme(text = ggplot2::element_text(face = "plain"), plot.title = ggplot2::element_text(face = "plain"),
                      plot.caption = ggplot2::element_text(hjust = 0.5, size = ggplot2::rel(0.75)),
                      legend.position = "top", legend.title = ggplot2::element_blank()) + under$theme + over$theme
+    p <- sandhill_compare$drawn_with(p, asked, s)
     sandhill_compare$marked_for_page(p, asked, list(marks), function(s) figure_shares(m, marks, s))
   }
 
@@ -4534,6 +4604,11 @@ sandhill_page <- local({
     }
     checks <- data.frame(kind = character(), level = character(), text = character(), stringsAsFactors = FALSE)
     add <- function(kind, level, text) checks <<- rbind(checks, data.frame(kind = kind, level = level, text = text, stringsAsFactors = FALSE))
+    # An axis's typed end cuts what lies outside it, as in the figure itself.
+    ended <- which(vapply(plots, function(p) !is.null(attr(p, "sandhill_drawn")$ends), NA))
+    size <- if (length(ended)) panel_sizes(pg, at, width / 25.4 * 72, total / 25.4 * 72)
+    for (i in if (!is.null(size)) ended) for (said in sandhill_compare$as_drawn(plots[[i]], NULL, size$panel[i, ]))
+      add("cut", "warn", sprintf("Panel %s: %s", tags[i], said))
     # No height helps a panel narrower than a p-value: its edges cut them.
     for (i in which(vapply(marks, function(m) isTRUE(m$narrow), NA))) {
       ways <- c(if (at[[i]][["from"]] > 1L || at[[i]][["to"]] < cols) c("give it the whole width", "use fewer columns") else

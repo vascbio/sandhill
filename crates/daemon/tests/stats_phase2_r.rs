@@ -791,10 +791,11 @@ typed <- function(i) {
   run <- function(from = NULL, to = NULL) {
     spec$options$axis_from <- from
     spec$options$axis_to <- to
-    stopifnot(isTRUE(sandhill_compare$run(spec)$can_test))
+    r <- sandhill_compare$run(spec)
+    stopifnot(isTRUE(r$can_test))
     p <- sandhill_compare$kept$plot
     y <- ggplot2::ggplot_build(p)$layout$panel_params[[1L]]$y.range
-    list(plot = p, ends = y + c(1, -1) * diff(y) / 22)
+    list(plot = p, ends = y + c(1, -1) * diff(y) / 22, shown = y, said = r$drawn)
   }
   # A few times the values, or on an axis in steps, a thousand times.
   steps <- c(even = NA, doubling = 2, tenfold = 10)[[spec$options$axis]]
@@ -802,18 +803,55 @@ typed <- function(i) {
   far <- if (is.na(steps)) function(shown) c(4, 100) * shown else function(shown) rep(log(1000, steps), 2L)
   auto <- run()
   shown <- diff(auto$ends)
-  from <- if (runif(1L) < 0.5) signif(back(auto$ends[1L] + pick(c(runif(1L, 0, 0.3) * shown, -runif(1L) * far(shown)[1L]))), 3)
+  from <- if (runif(1L) < 0.5) signif(back(auto$ends[1L] + pick(c(runif(1L, 0, 0.3) * shown, -runif(1L) * far(shown)[1L]))), 5)
   if (!is.null(from)) auto <- run(from)
-  to <- signif(back(auto$ends[2L] + pick(c(-runif(1L, 0, 0.5) * diff(auto$ends), runif(1L)^3 * far(shown)[2L]))), 3)
+  to <- signif(back(auto$ends[2L] + pick(c(-runif(1L, 0, 0.5) * diff(auto$ends), runif(1L)^3 * far(shown)[2L]))), 5)
   fits <- (if (is.na(steps)) to else log(to, steps)) >= auto$ends[2L]
-  said <- brackets_wrong(run(from, to)$plot, spec$figure$width, spec$figure$height, !is.null(spec$rows))
+  drawn <- run(from, to)
+  said <- brackets_wrong(drawn$plot, spec$figure$width, spec$figure$height, !is.null(spec$rows))
+  # Options… says what the ends cut off: p-values, and dots, one for each value
+  # of the table (and each experiment's mean of its wells).
+  notes <- c(below = drawn$said$below %||% "", above = drawn$said$above %||% "")
+  number <- function(note, what) { n <- regmatches(note, regexpr(paste0("[0-9]+(?= ", what, ")"), note, perl = TRUE)); if (length(n)) as.integer(n) else 0L }
+  if (("a p is cut off" %in% said) != any(grepl("p-value", notes))) said <- c(said, paste0("its notes about the p-values are “", paste(notes, collapse = " "), "”"))
+  cells <- if (is.null(spec$rows)) utils::read.delim(spec$table, row.names = NULL)[-1L] else utils::read.delim(spec$table, skip = 1L)[-1L]
+  values <- if (what == "wells of experiments") rbind(cells, stats::aggregate(cells, list(utils::read.delim(spec$table, row.names = NULL)[[1L]]), mean)[-1L]) else cells
+  values <- unlist(values, use.names = FALSE)
+  if (!is.na(steps)) values <- log(values, steps)
+  cut <- c(below = if (is.null(from)) 0L else sum(values < drawn$shown[1L]), above = sum(values > drawn$shown[2L]))
+  own <- vapply(notes, number, 1L, "dots?")
+  ends <- c(below = from %||% NA, above = to)
+  if (length(ends) == 2L && !anyNA(ends) && from > to) ends[] <- rev(ends)
+  for (end in names(ends)) if (nzchar(notes[[end]]) && !grepl(sprintf("(is|are) %s %s: the figure cuts (it|them) off[.]$", end, written(ends[[end]])), notes[[end]])) said <- c(said, paste0("the end is written otherwise: “", notes[[end]], "”"))
+  if (!identical(own, cut)) said <- c(said, sprintf("%s dots are cut off, and it says “%s”", paste(cut, collapse = " and "), paste(notes, collapse = " ")))
   if (!fits) said <- setdiff(said, "a p is cut off")
   if (length(said)) sprintf("%d %s, %s, %s, words of %g points%s, from %s to %g: %s", i, what, spec$options$kind, spec$options$axis, size,
                             if (on_page) " on a page" else "", format(from %||% "automatic"), to, paste(said, collapse = "; "))
 }
 `%||%` <- function(a, b) if (is.null(a)) b else a
+# A number as it was typed, every digit of it.
+written <- function(x) sub("^-", "−", format(x, big.mark = ",", digits = 15L, scientific = FALSE, trim = TRUE))
 wrong <- unlist(lapply(seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "12"))), typed))
 if (length(wrong)) stop(length(wrong), " figures with typed ends:\n", paste(wrong, collapse = "\n"))
+# A 0 or less has no place on an axis in steps: the answer is there all the
+# same, and what stands outside a typed end is counted without them.
+writeLines(c("\tA\tB\tC", "1\t0\t4\t100", "2\t5\t-2\t3", "3\t30\t60\t12"), "zero.tsv")
+for (axis in c("doubling", "tenfold")) for (kind in c("dots", "bars", "box", "violin")) for (ends in list(list(axis_to = 20.5), list(axis_from = 10.5))) {
+  r <- suppressWarnings(sandhill_compare$run(list(table = "zero.tsv", groups = list("A", "B", "C"), one_row_is = "sample", compare = "every pair", compare_as = "differences",
+    options = c(list(axis = axis, kind = kind), ends), figure = list(format = "object"))))
+  if (!isTRUE(r$can_test) || !grepl(if (is.null(ends$axis_to)) "4 dots.* below 10.5:" else "3 dots.* above 20.5:", c(r$drawn$below, r$drawn$above)))
+    stop("a 0 on a ", axis, " axis, ", kind, ": ", paste(unlist(r$drawn), collapse = " "))
+}
+# Text larger than a figure has room for: Options… says how large it is drawn.
+for (spec in list(one, two, many)) for (size in c(9, 13, 28.25)) {
+  spec$options <- list(text_size = size)
+  spec$figure$format <- "object"
+  spec$output <- NULL
+  said <- sandhill_compare$run(spec)$drawn$size
+  drawn <- ggplot2::calc_element("text", sandhill_compare$kept$plot$theme)$size
+  right <- if (drawn < size) sprintf("%g points would leave the figure too little room: its words are drawn at %s.", size, sandhill_compare$num(round(drawn, 1)))
+  if (!identical(said, right) || (size > 28) != (drawn < size)) stop(size, " points, drawn at ", drawn, ": ", said)
+}
 writeLines(as.character(jsonlite::toJSON(out, auto_unbox = TRUE, null = "null", na = "null", digits = NA)), "replies.json")
 "#,
     )

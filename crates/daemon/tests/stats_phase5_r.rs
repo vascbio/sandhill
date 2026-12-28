@@ -845,6 +845,20 @@ for (case in list(list(mm = 183, columns = 3, panels = 3), list(mm = 89, columns
     said <- c(said, "a group's numbers are on more than one line")
   if (length(said)) stop(paste(c(sprintf("survival on a page of %d mm:", case$mm), said), collapse = "\n"))
 }
+# A page has no Options…: its notes say what a panel's typed ends cut off. The
+# others say in theirs that their text is smaller than asked.
+cut <- r$spec$panels[[1]]
+cut$spec <- utils::modifyList(jsonlite::fromJSON("requests.json", simplifyVector = FALSE)[[1]]$spec$panels[[3]]$spec, list(options = list(axis_to = 20)))
+r$spec$panels <- list(curves, cut)
+notes <- sandhill_page$run(r$spec)$checks
+said <- notes$text[notes$level == "warn"]
+if (!identical(said, "Panel b: 1 p-value, 4 dots and the end of 1 bar are above 20: the figure cuts them off.")) stop("cut off on a page: ", paste(said, collapse = " | "))
+for (spec in lapply(jsonlite::fromJSON("requests.json", simplifyVector = FALSE)[[1]]$spec$panels[c(2, 4)], `[[`, "spec")) for (size in c(13, 40)) {
+  spec$options$text_size <- size
+  spec$figure$format <- "object"
+  said <- sandhill_compare$run(spec)$drawn$size
+  if (!identical(!is.null(said), size == 40) || !(is.null(said) || startsWith(said, "40 points would leave the figure too little room: its words are drawn at "))) stop(size, " points: ", said)
+}
 "#,
     )
     .unwrap();

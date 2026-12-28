@@ -1591,6 +1591,63 @@ fn typed_names_ends_and_the_marks_box_reach_the_kept_options() {
     assert!(kept.significant_only);
 }
 
+/// What the figure's typed ends cut off stands under them, and why its text is
+/// smaller under its size, each while the option is as the figure was drawn
+/// with: not beside a number that no figure has been drawn with.
+#[test]
+fn options_say_what_the_figure_cuts_off_and_how_small_its_text_is() {
+    let below = "4 dots are below 3: the figure cuts them off.";
+    let above = "2 p-values are above 40: the figure cuts them off.";
+    let size = "28 points would leave the figure too little room: its words are drawn at 18.6.";
+    let (grid, mut f, mut outcome) = answered();
+    for o in [&mut f.options, &mut outcome.spec.options] {
+        (o.axis_from, o.axis_to, o.text_size) = (Some(3.0), Some(40.0), 28.0);
+    }
+    outcome.result.drawn = Some(sandhill_proto::FigureAsDrawn {
+        size: size.into(),
+        below: below.into(),
+        above: above.into(),
+    });
+    let mut s = Drawn::new(data(f.clone()), grid.clone());
+    s.outcome = Some(outcome.clone());
+    look_at(s, |app| {
+        app.press("id:measure-options").unwrap();
+        app.wait_for_within("text:Names", Duration::from_secs(5))
+            .unwrap();
+        // Each key goes on after what the field holds: 40, 400, 40.
+        for (field, key, said) in [
+            ("id:measure-axis-to", "", vec![below, above, size]),
+            ("id:measure-axis-to", "0", vec![size]),
+            ("id:measure-axis-to", "backspace", vec![below, above, size]),
+            ("id:measure-text-size", ".5", vec![below, above]),
+            ("id:measure-axis-from", "0", vec![]),
+        ] {
+            match key {
+                "" => {}
+                "backspace" => app.press_key(key).unwrap(),
+                _ => app.type_text(field, key).unwrap(),
+            }
+            let texts = app.screen().texts();
+            for note in [below, above, size] {
+                let there = texts.iter().any(|t| t == &note);
+                assert_eq!(there, said.contains(&note), "{key} in {field}: {note}");
+            }
+        }
+    });
+    // All as asked: nothing is said.
+    outcome.result.drawn = None;
+    let mut s = Drawn::new(data(f), grid);
+    s.outcome = Some(outcome);
+    look_at(s, |app| {
+        app.press("id:measure-options").unwrap();
+        app.wait_for_within("text:Names", Duration::from_secs(5))
+            .unwrap();
+        let texts = app.screen().texts();
+        let said = |t: &&&str| t.contains(" the figure ") && t.ends_with('.');
+        assert_eq!(texts.iter().filter(said).count(), 0, "{texts:?}");
+    });
+}
+
 /// The squares before the names take the colours that are picked, as the ones
 /// over them and the figure do; a name being typed stays as it is.
 #[test]

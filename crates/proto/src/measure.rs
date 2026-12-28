@@ -1432,6 +1432,22 @@ pub struct GroupSpread {
     pub alike: bool,
 }
 
+/// How a figure as `stats.R` drew it differs from its options, in its words;
+/// each is empty where it doesn't.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct FigureAsDrawn {
+    /// The text is smaller than its size asks for: how large, and why.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub size: String,
+    /// How many dots, bars and p-values lie below the axis's typed end.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub below: String,
+    /// The same above the other end.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub above: String,
+}
+
 /// A Compare Groups result's facts, as `stats.R` returns them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct GroupResult {
@@ -1460,6 +1476,9 @@ pub struct GroupResult {
     /// and mvtnorm only where a test of it did.
     #[serde(default, deserialize_with = "named_versions")]
     pub versions: std::collections::BTreeMap<String, String>,
+    /// What Options… says of the figure, where it isn't drawn as asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawn: Option<FigureAsDrawn>,
     /// Two things varied: the two-way ANOVA's lines.
     #[serde(default)]
     pub anova: Vec<AnovaTerm>,
