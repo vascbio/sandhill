@@ -2727,6 +2727,10 @@ test chosen from the design, a figure with its marks).
   on its steps). The marks go by the p-value they show, Holm's across the
   rows, and the line under the figure says that only those below 0.05 are
   marked.
+- The lines that join one experiment's dots have their switch for two things
+  varied too, as the approved drawing of Options… has it under Kind
+  (Juanjose, 2026-12-28): "Join each experiment's dots", or "each
+  subject's" where the same one is followed down its column; on at first.
 - A number reads the same in the tables of a result as in its sentence, on
   its figure and in Methods (Juanjose, 2026-12-28): R writes those, Sandhill
   the tables, both from the 15 digits that R hands over and both rounding

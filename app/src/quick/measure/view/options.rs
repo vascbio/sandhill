@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use nsh_core::element::desktop::{MenuItem, popup_menu};
 use nsh_core::prelude::*;
-use sandhill_proto::{GroupFigureOptions, Known, OKABE_ITO_GROUPS, OneRowIs};
+use sandhill_proto::{GroupFigureOptions, Known, OKABE_ITO_GROUPS, OneRowIs, RepeatIs};
 
 use super::grid::group_colour;
 use super::{Actions, PageData, track};
@@ -24,7 +24,7 @@ use crate::look;
 use crate::quick::guided::images::view::swatch;
 use crate::quick::guided::view::{bold, column, t};
 use crate::quick::measure::{MeasureUi, OptionsDraft, words};
-use crate::quick::measure::{colours, spec};
+use crate::quick::measure::{colours, spec, two_way};
 use crate::quick::view::{field, gp, line, options_dialog, pill};
 use crate::welcome::widgets::checkbox;
 use crate::workbench::Workbench;
@@ -292,6 +292,20 @@ pub(crate) fn close(a: &Actions, ui: MeasureUi, keep: bool) {
     }
 }
 
+/// Whose dots the figure joins by a line, if any: those of an experiment
+/// that holds every group, or of a subject followed down its column.
+fn joined(facts: &sandhill_proto::MeasureFacts) -> Option<&'static str> {
+    if facts.two_way.is_some() {
+        return match two_way::repeat_is(facts)? {
+            RepeatIs::Experiment => Some("experiment"),
+            RepeatIs::Subject => Some("subject"),
+            RepeatIs::Sample | RepeatIs::Repeat => None,
+        };
+    }
+    let one = facts.one_row_is.as_ref().and_then(Known::usable)?;
+    (*one == OneRowIs::Experiment).then_some("experiment")
+}
+
 /// The options' left column, drawn again as the options change.
 fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
     let draft = draft(ui)?;
@@ -302,12 +316,7 @@ fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
     // dots either.
     let lines_or_bars = d.facts.survival.is_some() || d.facts.counts.is_some();
     let xy = d.facts.xy.is_some() || lines_or_bars;
-    let matched = d
-        .facts
-        .one_row_is
-        .as_ref()
-        .and_then(Known::usable)
-        .is_some_and(|k| *k == OneRowIs::Experiment);
+    let joined = joined(&d.facts).filter(|_| !xy);
     let act = |f: Rc<dyn Fn(&mut GroupFigureOptions)>| -> Rc<dyn Fn()> {
         let a = a.clone();
         Rc::new(move || change(ui, &a, |o| f(o)))
@@ -396,11 +405,11 @@ fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
                 ("Violin".into(), o.kind == "violin", kind("violin")),
             ])
         }));
-    if matched && !xy {
+    if let Some(one) = joined {
         let join = a.clone();
         left = left.child(checkbox(
             o.join,
-            "Join each experiment’s dots",
+            &format!("Join each {one}’s dots"),
             move |on| change(ui, &join, |o| o.join = on),
         ));
     }

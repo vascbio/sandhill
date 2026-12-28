@@ -1687,6 +1687,36 @@ fn a_colours_square_and_its_name_stay_on_one_line() {
     });
 }
 
+/// The switch for the lines that join one experiment's dots, or one
+/// subject's: where the figure draws them, on until it is taken off.
+#[test]
+fn the_lines_between_dots_have_a_switch_where_they_are_drawn() {
+    use sandhill_proto::RepeatIs;
+    for (each, label) in [
+        (RepeatIs::Experiment, Some("Join each experiment’s dots")),
+        (RepeatIs::Subject, Some("Join each subject’s dots")),
+        (RepeatIs::Sample, None),
+    ] {
+        let mut s = viable();
+        let two_way = s.d.facts.two_way.as_mut().unwrap();
+        two_way.repeat_is = Some(Known::told(each));
+        *KEPT.lock().unwrap() = None;
+        look_at(s, |app| {
+            app.press("id:measure-options").unwrap();
+            app.wait_for_within("text:Names", Duration::from_secs(5))
+                .unwrap();
+            let offered = |of: &str| app.screen().texts().iter().any(|t| t.contains(of));
+            assert_eq!(offered("Join each"), label.is_some(), "{each:?}");
+            if let Some(label) = label {
+                app.press(&format!("text:{label}")).unwrap();
+            }
+            app.press("id:measure-options-keep").unwrap();
+        });
+        let kept = KEPT.lock().unwrap().clone().expect("Keep kept the options");
+        assert_eq!(kept.join, label.is_none(), "{each:?}");
+    }
+}
+
 #[test]
 fn the_picked_cell_stays_in_view_past_the_grids_edge() {
     let grid = Grid::new(3, 5);
