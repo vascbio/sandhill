@@ -1008,6 +1008,31 @@ for (axis in list(NULL, "even", "doubling", "tenfold")) for (pick in picks) {
   }
 }
 stopifnot(n == 80L, setequal(drew, c("GeomCol", "GeomBoxplot", "GeomViolin")))
+# Its groups' order by the mean moves the dots, the line and the brackets
+# together in every cluster, each group keeping its colour; those above 0.05
+# are left out of the marks, and the line under the figure says so.
+marks_of <- function() { i <- which(vapply(kept$plot$layers, function(l) inherits(l$geom, "GeomText"), NA)); if (length(i)) ggplot2::layer_data(kept$plot, i) }
+colours_at <- function() { d <- ggplot2::layer_data(kept$plot, which(vapply(kept$plot$layers, function(l) inherits(l$geom, "GeomPoint"), NA))); d <- d[order(d$x), ]; unique(d$fill[d$x < 1.5]) }
+two_with <- function(options, values, kind = "dots") look(list(table = "two.tsv", rows = list("LNCaP", "PC3"), groups = list("shNC", "shAR"), row_name = "Cell line",
+  column_name = "Knockdown", repeat_is = "experiment", compare = "control", control = "shNC", compare_as = "differences", options = c(options, list(kind = kind)),
+  figure = list(format = "object")), values)
+r <- two_with(list(), two)
+colours <- colours_at()
+marked <- marks_of()
+stopifnot(nrow(marked) == 2L, r$comparisons$p_across[1L] < 0.05, r$comparisons$p_across[2L] >= 0.05)
+turned <- two[c(2L, 1L, 4L, 3L)]
+for (kind in kinds) {
+  again <- two_with(list(order = "mean_up"), turned, kind)
+  if (!identical(colours_at(), rev(colours)) || !identical(again$comparisons, r$comparisons)) stop("lowest first, ", kind)
+  if (!identical(ggplot2::ggplot_build(kept$plot)$plot$scales$get_scales("fill")$breaks, c("shAR", "shNC"))) stop("the names over the figure, ", kind)
+  two_with(list(order = "mean_down"), two, kind)
+  if (!identical(colours_at(), colours)) stop("highest first, ", kind)
+}
+for (order in c("table", "mean_up")) {
+  two_with(list(order = order, significant_only = TRUE), if (order == "table") two else turned)
+  left <- marks_of()
+  stopifnot(nrow(left) == 1L, left$x < 1.5, left$label == marked$label[marked$x < 1.5], endsWith(gsub("\n", " ", kept$plot$labels$caption), "Marked: the comparisons below p = 0.05."))
+}
 "#,
     );
 }

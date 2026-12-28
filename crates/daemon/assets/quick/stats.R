@@ -1859,6 +1859,10 @@ sandhill_compare <- local({
     tr <- switch(scale, doubling = log2, tenfold = log10, identity)
     back <- switch(scale, doubling = function(x) 2^x, tenfold = function(x) 10^x, identity)
     colours <- colours_of(o, groups)
+    # The order by the mean: over the rows, each counting the same, and
+    # alike in every cluster.
+    means <- vapply(groups, function(g) { d <- used[used$group == g, , drop = FALSE]; mean(tapply(tr(d$value), d$row, mean)) }, numeric(1))
+    groups <- switch(o$order %||% "table", mean_up = groups[order(means)], mean_down = groups[order(-means)], groups)
     m <- middle(s)
     nc <- length(groups)
     w <- 0.8 / nc
@@ -1884,6 +1888,11 @@ sandhill_compare <- local({
     marks <- o$marks %||% "p"
     p_mark <- if (!is.null(cmp$p_across)) "p_across" else "p_adjusted"
     marked <- nrow(cmp) > 0L && marks != "none" && all(nzchar(cmp$row))
+    # Leave out those above 0.05, as in the figure of one thing.
+    below <- !isTRUE(o$significant_only) | (is.finite(cmp[[p_mark]]) & cmp[[p_mark]] < 0.05)
+    hidden <- marked && !all(below)
+    if (marked) cmp <- cmp[below, , drop = FALSE]
+    marked <- marked && nrow(cmp) > 0L
     kind <- o$kind %||% "dots"
     # What the x axis shows past the middles of the first and last cluster.
     beyond <- if (kind == "dots") 0.74 else 0.78
@@ -1894,10 +1903,11 @@ sandhill_compare <- local({
                    experiment = sprintf(if (is.null(one)) "every value of the %d experiments" else "the %d experiments' means", n$experiments),
                    subject = sprintf("%s, %s in each %s", if (is.null(one)) "every subject" else "each subject's mean", n$subjects, words$column),
                    sprintf("every value, %s in each place", n$place))
-    caption <- sprintf("%sDots: %s%s. %s: %s. Bar: %s.%s%s", if (is.null(one)) "" else "Faint dots: every value. ", each,
+    caption <- sprintf("%sDots: %s%s. %s: %s. Bar: %s.%s%s%s", if (is.null(one)) "" else "Faint dots: every value. ", each,
                        if ((s$repeat_is %||% "sample") %in% c("experiment", "subject") && !isFALSE(o$join)) ", joined" else "",
                        if (kind == "bars") "Column and line" else "Line", said[1L], said[2L], kind_words(kind),
-                       if (marked) sprintf(" p: inside each %s, then Holm's across the %s.", words$row, words$rows) else "")
+                       if (marked) sprintf(" p: inside each %s, then Holm's across the %s.", words$row, words$rows) else "",
+                       if (hidden) " Marked: the comparisons below p = 0.05." else "")
     high <- tr(range(used$value, faint$value))
     words_of <- function(s) {
       at <- along_x(s, back(high[2L] + diff(high) / 2), length(rows), beyond, 1L, 6)

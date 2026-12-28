@@ -2720,6 +2720,13 @@ test chosen from the design, a figure with its marks).
   behind the dots, one for each group in each row's cluster; a column
   stands on 0, or on 1 of an axis in steps. The line under the figure and
   Methods say which. Dots stay the first.
+- Order and "Leave out those above 0.05" change the figure of two things
+  varied as they do the figure of one, as the plan says (Juanjose,
+  2026-12-28). By the mean, the order is one for every cluster: the mean
+  over the rows, each row counting the same (on a doubling or tenfold axis,
+  on its steps). The marks go by the p-value they show, Holm's across the
+  rows, and the line under the figure says that only those below 0.05 are
+  marked.
 - A table copied whole and pasted into the empty grid of Two things varied
   is named by its own headings (Juanjose, 2026-12-27), whatever cell is
   picked: the groups in its first row, over each repeat or once over a
