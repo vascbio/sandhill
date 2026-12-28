@@ -37,6 +37,7 @@ pub mod spec;
 pub mod survival;
 pub mod two_way;
 pub mod view;
+mod whole;
 pub mod words;
 pub mod xy;
 

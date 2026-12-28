@@ -46,6 +46,17 @@ pub fn untyped(facts: &MeasureFacts, grid: &Grid) -> bool {
     rows.all(|row| row.iter().all(|c| c.is_empty()))
 }
 
+/// Pastes `text` into the grid; false when it changed nothing. Into two
+/// things varied with nothing typed yet, a table copied whole with its
+/// headings takes the place of the layout's own names.
+pub fn paste(facts: &MeasureFacts, grid: &mut Grid, text: &str) -> bool {
+    if of(facts) == Layout::TwoWay && untyped(facts, grid) {
+        grid.paste_whole(text)
+    } else {
+        grid.paste(text)
+    }
+}
+
 /// Whether the table was read as `layout` before another was picked.
 pub fn was(facts: &MeasureFacts, layout: Layout) -> bool {
     facts.layouts.iter().any(|f| of(f) == layout)

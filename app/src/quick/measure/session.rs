@@ -431,7 +431,7 @@ impl Workbench {
     }
 
     /// What we know of the table `name`.
-    fn measure_facts(&self, name: &str) -> Option<MeasureFacts> {
+    pub(in crate::quick) fn measure_facts(&self, name: &str) -> Option<MeasureFacts> {
         self.with_quick_untracked(|q| {
             q.card
                 .tables

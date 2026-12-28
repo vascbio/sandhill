@@ -816,10 +816,11 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             Ok(String::new())
         }
         "measure-paste" => {
-            let (_, ui) = wb.measure_ui().ok_or("no typed table is shown")?;
+            let (name, ui) = wb.measure_ui().ok_or("no typed table is shown")?;
+            let facts = wb.measure_facts(&name).ok_or("the table isn't typed")?;
             let text = rest.replace("\\t", "\t").replace("\\n", "\n");
             let mut changed = false;
-            ui.grid.update(|g| changed = g.paste(&text));
+            ui.grid.update(|g| changed = super::measure::layouts::paste(&facts, g, &text));
             if changed {
                 wb.measure_changed();
             }

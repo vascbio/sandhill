@@ -702,6 +702,57 @@ impl Grid {
         true
     }
 
+    /// [`Self::paste`] into the empty grid of two things varied, which holds
+    /// names of its own. A table copied whole, with its headings, takes the
+    /// place of all of them, whatever cell is picked; one that is several
+    /// measures lands as it is. Anything else goes where it always did.
+    pub(super) fn paste_whole(&mut self, text: &str) -> bool {
+        let read = paste::read(text);
+        let (groups, repeats) = (super::two_way::groups(self), super::two_way::repeats(self));
+        let Some(whole) = super::whole::whole(&read.rows, &groups, &repeats) else {
+            return self.paste(text);
+        };
+        let before = self.snapshot();
+        let mut measures = Grid::new(0, 0);
+        measures.paste(text);
+        if super::several::shape(&measures).is_some() {
+            self.names_head = measures.names_head;
+            self.groups = measures.groups;
+            self.names = measures.names;
+            self.cells = measures.cells;
+        } else {
+            // Without a name of its own, the layout's.
+            let rows_head = self.names.first().cloned().unwrap_or_default();
+            let named = |name: String, own: String| if name.is_empty() { own } else { name };
+            self.names_head = named(whole.columns_head, std::mem::take(&mut self.names_head));
+            self.names = vec![named(whole.rows_head, rows_head)];
+            let repeat = |text: String| Cell {
+                text,
+                ..Cell::default()
+            };
+            self.cells = vec![whole.repeats.into_iter().map(repeat).collect()];
+            self.groups = whole.groups;
+            for (name, cells) in whole.rows {
+                self.names.push(name);
+                let cells = cells.iter().map(|c| Cell::read(&c.text, &c.kind));
+                self.cells.push(cells.collect());
+            }
+        }
+        self.active = Pos::new(
+            self.active.row.min(self.spare_row()),
+            self.active.col.min(self.spare_col()),
+        );
+        // Another table: none of its rows or columns was here before.
+        self.row_ids.clear();
+        self.col_ids.clear();
+        self.name_lines();
+        self.numbers = self.new_line();
+        self.pasted = true;
+        self.decimals = read.decimals;
+        self.remember(before);
+        true
+    }
+
     /// The table as Sandhill saves it (`tables/<name>.tsv`): the first
     /// header cell the rows' names' own (empty but in a table of several
     /// measures), then the groups' names; each row its name (its

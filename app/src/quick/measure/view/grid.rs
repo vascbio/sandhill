@@ -23,7 +23,7 @@ use sandhill_proto::{MeasureFacts, OneRowIs};
 
 use super::super::grid::{Cell, Grid, Pos};
 use super::super::spec::Used;
-use super::super::{MeasureUi, colours};
+use super::super::{MeasureUi, colours, layouts};
 use super::Actions;
 use crate::icons::icon;
 use crate::look;
@@ -326,11 +326,11 @@ impl Moves {
         }
     }
 
-    /// Spreads `text` from the picked cell: one change.
-    fn paste(&self, text: &str) {
+    /// Spreads `text` as the table's layout takes it: one change.
+    fn paste(&self, facts: &MeasureFacts, text: &str) {
         self.ui.clear_box();
         let mut changed = false;
-        self.ui.grid.update(|g| changed = g.paste(text));
+        (self.ui.grid).update(|g| changed = layouts::paste(facts, g, text));
         self.ui.wants_focus.set(true);
         if changed {
             (self.a.changed)();
@@ -338,11 +338,11 @@ impl Moves {
     }
 
     /// Reads the clipboard, then spreads it.
-    fn paste_clipboard(&self) {
-        let moves = self.clone();
+    fn paste_clipboard(&self, facts: &Rc<MeasureFacts>) {
+        let (moves, facts) = (self.clone(), facts.clone());
         spawn(async move {
             let text = clipboard_text().await;
-            moves.paste(&text);
+            moves.paste(&facts, &text);
         });
     }
 
@@ -369,7 +369,7 @@ impl Moves {
 }
 
 /// Sandhill's keys for the grid, while the keyboard is in it.
-fn bind_keys(moves: &Moves) {
+fn bind_keys(moves: &Moves, facts: &Rc<MeasureFacts>) {
     let ui = moves.ui;
     // While an input method composes, its keys (Return ends the
     // composition) are its own.
@@ -388,6 +388,7 @@ fn bind_keys(moves: &Moves) {
         on_key_with(key, options, move |_| act());
     };
     let m = moves.clone();
+    let facts = facts.clone();
     effect(move || {
         if !ours.get() {
             return;
@@ -420,8 +421,8 @@ fn bind_keys(moves: &Moves) {
         // The picked cell is out of view: nothing is changed there unseen.
         let unseen = !ui.kept.made();
         if !unseen && !ui.part.get() {
-            let m = m.clone();
-            bind("mod+v", once, Rc::new(move || m.paste_clipboard()));
+            let (m, facts) = (m.clone(), facts.clone());
+            bind("mod+v", once, Rc::new(move || m.paste_clipboard(&facts)));
         }
         if typing.get() {
             let m = m.clone();
@@ -639,9 +640,9 @@ fn cell_view(
 
 /// The bar over the grid: the table's name, where it is from, Paste and
 /// Import….
-fn bar(name: &str, moves: &Moves, editable: bool) -> View {
+fn bar(name: &str, moves: &Moves, facts: &Rc<MeasureFacts>, editable: bool) -> View {
     let p = gp();
-    let paste = moves.clone();
+    let (paste, facts) = (moves.clone(), facts.clone());
     let mut bar = view()
         .flex_row()
         .items_center()
@@ -669,8 +670,10 @@ fn bar(name: &str, moves: &Moves, editable: bool) -> View {
     }
     if editable {
         bar = bar.child(
-            small_button("Paste", Kind::Plain, true, move || paste.paste_clipboard())
-                .test_id("measure-paste"),
+            small_button("Paste", Kind::Plain, true, move || {
+                paste.paste_clipboard(&facts)
+            })
+            .test_id("measure-paste"),
         );
         let import = moves.a.import.clone();
         bar = bar.child(
@@ -810,7 +813,7 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                 }
             });
         });
-        bind_keys(&moves);
+        bind_keys(&moves, &facts);
     }
     let (cell_moves, head_moves, cell_facts, head_facts) =
         (moves.clone(), moves.clone(), facts.clone(), facts.clone());
@@ -1012,7 +1015,7 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                 })
                 .test_id("measure-grid-keys"),
         )
-        .child(bar(&facts_name(name), &moves, editable))
+        .child(bar(&facts_name(name), &moves, &facts, editable))
         .child(
             view()
                 .w_full()

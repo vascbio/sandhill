@@ -28,6 +28,22 @@ const EXPERIMENT_WORDS: [&str; 6] = ["exp", "experiment", "day", "donor", "patie
 /// sample: wells, fields, technical replicates.
 const REPEAT_WORDS: [&str; 6] = ["well", "field", "rep", "replicate", "repeat", "technical"];
 
+/// Whether a heading says that what stands beside it are the repeats'
+/// names: "Repeat", "Exp", "Donors"; not "Donor 1", one of them.
+pub(super) fn says_repeats(heading: &str) -> bool {
+    let word = first_word(heading);
+    word == heading.trim().to_lowercase() && repeat_word(word.strip_suffix('s').unwrap_or(&word))
+}
+
+/// Whether a name is one repeat's: "Exp 1", "Donor B".
+pub(super) fn one_repeat(name: &str) -> bool {
+    repeat_word(&first_word(name))
+}
+
+fn repeat_word(word: &str) -> bool {
+    EXPERIMENT_WORDS.contains(&word) || REPEAT_WORDS.contains(&word)
+}
+
 /// The letters a name starts with, lower case: "exp" for "Exp 1" and
 /// "Exp1", "well" for "Well A".
 pub(super) fn first_word(name: &str) -> String {

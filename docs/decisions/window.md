@@ -2709,3 +2709,12 @@ test chosen from the design, a figure with its marks).
   behind the dots, one for each group in each row's cluster; a column
   stands on 0, or on 1 of an axis in steps. The line under the figure and
   Methods say which. Dots stay the first.
+- A table copied whole and pasted into the empty grid of Two things varied
+  is named by its own headings (Juanjose, 2026-12-27), whatever cell is
+  picked: the groups in its first row, over each repeat or once over a
+  merged cell, the repeats in its second where it has them, else Exp 1,
+  Exp 2…, and the rows in its first column. Headings that are only the
+  repeats' names keep the grid's Group A and Group B. A table without any
+  goes where it always did, and so does a first row of numbers beside a
+  name ("Dose, 0, 0, 10, 10") with no repeats' names under it, which could
+  as well be values.

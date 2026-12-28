@@ -12,7 +12,7 @@ use sandhill_proto::{CompareSpec, Known, MeasureFacts, OneRowIs, QuickFrom, Quic
 use super::grid::{Grid, Pos};
 use super::made_up::{PSA, psa_reply};
 use super::view::{Actions, PageData, page};
-use super::{ChooseDraft, MeasureUi, OptionsDraft, Outcome, Panel, spec};
+use super::{ChooseDraft, MeasureUi, OptionsDraft, Outcome, Panel, layouts, spec};
 
 fn grid_of(text: &str) -> Grid {
     let mut g = Grid::new(3, 5);
@@ -1338,6 +1338,24 @@ fn a_paste_spreads_from_the_picked_cell_and_undoes_at_once() {
         let (g, _, _) = now();
         assert!(g.no_values(), "one undo takes the whole paste");
         assert_eq!(g.groups, ["Group 1", "Group 2", "Group 3"]);
+    });
+}
+
+#[test]
+fn a_table_pasted_into_two_things_varied_brings_its_names() {
+    let mut facts = MeasureFacts::new(Vec::new(), true, true);
+    facts.two_way = Some(Default::default());
+    let mut s = Drawn::new(data(facts), layouts::start(layouts::Layout::TwoWay));
+    s.focus = true;
+    look_at(s, |app| {
+        app.type_text("id:measure-cell-box", "").unwrap();
+        app.set_clipboard(Some(super::made_up::DOCETAXEL.to_string()));
+        app.press_key("mod+v").unwrap();
+        app.wait_for_within("text:Docetaxel (nM)", Duration::from_secs(5))
+            .unwrap();
+        let (g, _, changes) = now();
+        assert_eq!(super::two_way::groups(&g), ["PC-3", "DU145"]);
+        assert_eq!((g.rows(), g.cols(), changes), (9, 6, 1));
     });
 }
 

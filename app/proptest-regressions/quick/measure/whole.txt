@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 5052a52f9e94dd86e62176729b78a09396017480fdac64f48a83b9c278acb1a1 # shrinks to mut made = Made { groups: ["10 nM", "Enza + R1881"], repeats: 4, rows: ["LNCaP", "DU145"], values: [None, Some(0.0), None, None, None, None, None], columns_head: "", rows_head: "", merged: true, repeat_names: None }, at = (0, 0), ends = "\n"
+cc 07abd64708f53e9398c6826b0f2d9ea372a4aaa20778ce8fdcd942d44278a331 # shrinks to mut made = Made { groups: ["0.1", "1"], repeats: 2, rows: ["22Rv1", "DU145"], values: [None], columns_head: "", rows_head: "", merged: true, repeat_names: None }, at = (0, 0), ends = "\n"
