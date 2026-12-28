@@ -2631,12 +2631,14 @@ test chosen from the design, a figure with its marks).
   A first column whose one cell in words could as well be a value of a
   group (no steps, unit or repeats beside it that say X) is a group still,
   and waits for that cell.
-- No name in a figure lies over another or runs out of it (Juanjose,
-  2026-12-27, "Do it"). The groups' names under it stand side by side
+- No name in a figure, nor the p of a bracket, lies over another or runs
+  out of it (Juanjose, 2026-12-27, "Do it"). The groups' names under it stand side by side
   where they fit, else on lines, else at an angle; the colours' names over
   it take as many rows as they need. They are smaller than the size asked
-  for only where they would take the figure's room, as are all the words
-  of survival curves with many groups. A name is never shortened.
+  for only where they would take the figure's room, and so are all its
+  words where those around the panel would take half of its height (three
+  quarters for survival curves, with their rows of numbers under the axis).
+  A name is never shortened.
 - What R can't work out is said in plain words (Juanjose, 2026-12-27, "Do
   it"): a mixed model that finds no answer, a curve that can't be fitted,
   a test of values without any scatter, a hazard ratio where a group has

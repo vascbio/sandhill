@@ -402,17 +402,18 @@ for (ic in list(c(10, 14), c(10, 10), c(6, 9, 12, 17, 25), c(400, 700))) for (si
     r_code(&rscript, dir.path(), code);
 }
 
-/// The groups' names under a figure and the colours' names over it stand
-/// whole inside it, none over another: for any names, text sizes and
-/// widths, as a PDF and a PNG, alone and on a figure page, as grid draws
-/// them (Juanjose, 2026-12-27). A longer run: `SANDHILL_FIGURES`, `SANDHILL_SEED`.
+/// The groups' names under a figure, the colours' names over it and the p
+/// of its brackets stand whole inside it, none over another: for any names,
+/// text sizes and widths, the app's own too, as a PDF and a PNG, alone and
+/// on a figure page, as grid draws them (Juanjose, 2026-12-27). A longer run: `SANDHILL_FIGURES`, `SANDHILL_SEED`.
 /// Slow: it draws each figure to look where its names stand.
 #[test]
 fn names_never_lie_over_one_another_or_run_out_of_a_figure() {
     let Some(rscript) = rscript() else { return };
     let dir = common::tempdir().unwrap();
     let code = r#"
-# Every name as it stands on the page, a quad in inches, by the words' own size.
+# Every name and p as it stands on the page, a quad in inches, by the words' own
+# size; and whether its panel cuts it.
 kept <- environment(sandhill_compare$draw)$kept
 placed <- function(wanted) {
   grid::grid.force()
@@ -423,6 +424,8 @@ placed <- function(wanted) {
     if (!inherits(g, "text") || !length(g$label)) next
     # A name on lines is the same name, a space of it at a line's end aside.
     names <- wanted[match(gsub("\\s", "", as.character(g$label)), gsub("\\s", "", wanted))]
+    p <- grepl("^p [<=]", g$label)
+    names[p] <- as.character(g$label)[p]
     if (all(is.na(names))) next
     grid::upViewport(0L)
     if (nzchar(attr(at, "vpPath"))) grid::downViewport(attr(at, "vpPath"))
@@ -435,8 +438,10 @@ placed <- function(wanted) {
       word <- grid::textGrob(g$label[i], gp = gp)
       w <- grid::convertWidth(grid::grobWidth(word), "inches", valueOnly = TRUE); t <- grid::convertHeight(grid::grobHeight(word), "inches", valueOnly = TRUE)
       cx <- c(-h[i], 1 - h[i], 1 - h[i], -h[i]) * w; cy <- c(-v[i], -v[i], 1 - v[i], 1 - v[i]) * t
+      high <- grid::convertHeight(grid::unit(1, "npc"), "inches", valueOnly = TRUE); wide <- grid::convertWidth(grid::unit(1, "npc"), "inches", valueOnly = TRUE)
+      cut <- p[i] && (y[i] + max(cy) > high + 0.005 || x[i] + min(cx) < -0.005 || x[i] + max(cx) > wide + 0.005)
       quad <- cbind(x[i] + cx * cos(turn[i]) - cy * sin(turn[i]), y[i] + cx * sin(turn[i]) + cy * cos(turn[i]), 1) %*% to
-      out[[length(out) + 1L]] <- list(name = names[i], quad = quad[, 1:2] / quad[, 3])
+      out[[length(out) + 1L]] <- list(name = names[i], cut = cut, quad = quad[, 1:2] / quad[, 3])
     }
   }
   grid::upViewport(0L)
@@ -461,6 +466,7 @@ faults <- function(spec, wanted, width, height, png = FALSE, one_size = NULL) {
   at <- placed(wanted)
   bad <- setdiff(wanted, vapply(at, `[[`, "", "name"))
   if (length(bad)) return(paste("no", bad))
+  for (p in at) if (p$cut) bad <- c(bad, paste(p$name, "is cut by its panel"))
   for (p in at) if (any(p$quad < -0.005) || any(p$quad[, 1L] > width + 0.005) || any(p$quad[, 2L] > height + 0.005)) bad <- c(bad, paste(p$name, "runs out of the figure"))
   if (length(at) > 1L) for (i in 2:length(at)) for (j in seq_len(i - 1L)) if (over(at[[i]]$quad, at[[j]]$quad)) bad <- c(bad, paste(at[[i]]$name, "lies over", at[[j]]$name))
   bad
@@ -487,14 +493,25 @@ draws <- list(
   counts = function(n, o) { nm <- sample(pool, n + 3L); rows <- nm[1:3]
     writeLines(c(paste(c("", nm[-(1:3)]), collapse = "\t"), apply(cbind(rows, matrix(sample(5:20, 3L * n, TRUE), 3L)), 1L, paste, collapse = "\t")), "n.tsv")
     list(nm, list(table = "n.tsv", options = o, counts = list(each_is = "person", rows_name = "Stage", columns_name = "Response"))) })
+# The sizes that Sandhill asks for.
+own <- list(groups = c(5, 4), measures = c(5.8, 4), two_way = c(6.4, 3.6), curves = c(6, 4.5), survival = c(5, 4.4), counts = c(4, 3.8))
 set.seed(as.integer(Sys.getenv("SANDHILL_SEED", "5")))
 wrong <- character()
+# Columns much taller than what lies between them: their axis starts at 0.
+nm <- c("Vehicle", "R1881", "Enza", "Apa")
+m <- 100 + outer(c(-2, 1, 2, -1), c(1, 1.2, 0.8, 1)) + rep(c(0, 4, 12, 18), each = 4L)
+writeLines(c(paste(c("", nm), collapse = "\t"), paste(paste("Row", 1:4), apply(m, 1L, paste, collapse = "\t"), sep = "\t")), "n.tsv")
+for (as in c("differences", "ratios"))
+  wrong <- c(wrong, faults(list(table = "n.tsv", groups = as.list(nm), one_row_is = "sample", compare = "control", control = nm[1L], compare_as = as, values_name = "PSA", options = list(kind = "bars")), nm, 5, 4))
 for (i in seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "48")))) for (what in names(draws)[(i - 1L) %% length(draws) + 1L]) {
-  n <- sample(2:6, 1L); size <- sample(c(7, 13, 16, 20, 24), 1L); page <- i %% 5L == 0L
+  round <- (i - 1L) %/% length(draws)
+  page <- i %% 5L == 0L; ours <- !page && round %% 2L == 0L
+  n <- sample(2:6, 1L); size <- sample(if (ours) c(13, 20) else c(7, 13, 16, 20, 24), 1L)
   d <- draws[[what]](n, list(text_size = if (page) 7 else size, kind = sample(c("dots", "bars", "violin"), 1L)))
   # Large text asks for a figure with room for its other words too.
   width <- if (page) 89 / 25.4 else runif(1L, if (size > 20) 5.5 else 4, 8); height <- width * runif(1L, 0.7, 0.85)
-  bad <- faults(d[[2L]], d[[1L]], width, height, i %% 2L == 0L, if (page) 7)
+  if (ours) { width <- own[[what]][1L]; height <- own[[what]][2L] }
+  bad <- faults(d[[2L]], d[[1L]], width, height, round %% 4L > 1L, if (page) 7)
   if (length(bad)) wrong <- c(wrong, sprintf("%d %s, %d names, %g pt, %.1f by %.1f in%s: %s", i, what, n, size, width, height, if (page) ", on a page" else "", paste(bad, collapse = "; ")))
 }
 if (length(wrong)) stop(length(wrong), " figures: ", paste(wrong, collapse = "\n"))

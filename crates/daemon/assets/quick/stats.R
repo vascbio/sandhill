@@ -1377,6 +1377,17 @@ sandhill_compare <- local({
          lines = (tall - 18) / base - 1.5)
   }
 
+  # `s` with all words smaller where those around the panel would take more
+  # than `part` of the figure's height; `lines`: how many lines of text they
+  # take in it. A figure page writes at one size, whatever it leaves.
+  leave_room <- function(s, lines, part = 0.5) {
+    repeat {
+      size <- s$options$text_size %||% 13
+      if (!is.null(s$figure$one_size) || size <= 9 || size * lines(s) <= part * 72 * (s$figure$height %||% 4)) return(s)
+      s$options$text_size <- 0.95 * size
+    }
+  }
+
   # The brackets over a figure, `br` with a row for each (x, xend, label):
   # how high each stands (y; tick, its ends; room, the top of its words) and
   # how large all their words are (words, in points). `ends`: the lowest and
@@ -1482,7 +1493,18 @@ sandhill_compare <- local({
     # the axis.
     high <- tr(range(used$value, s[["faint"]]$value, na.rm = TRUE))
     beyond <- if (kind %in% c("bars", "violin")) 0.7 else 0.5
-    under <- names_under(shown, s, along_x(s, back(high[2L] + diff(high) / 2), length(groups), beyond, length(measures), 5), beyond, length(measures))
+    under_of <- function(s) names_under(shown, s, along_x(s, back(high[2L] + diff(high) / 2), length(groups), beyond, length(measures), 5), beyond,
+                                        length(measures))
+    caption_high <- function(s, under)
+      max(length(caption_lines(strrep("nine words ", 16L), s, 5, under$margin)),
+          length(caption_lines(caption_of(isTRUE(o$significant_only)), s, 5, under$margin)))
+    around <- if (several) 4.2 else 2.7
+    s <- leave_room(s, function(s) {
+      under <- under_of(s)
+      around + under$lines + (if (isFALSE(o$caption)) 0 else 0.9 * caption_high(s, under)) + (if (is.null(o$title)) 0 else 1.7)
+    })
+    o <- s$options %||% list()
+    under <- under_of(s)
     panel <- function(mm) {
       u <- if (several) used[used$measure == mm, , drop = FALSE] else used
       faint <- NULL
@@ -1523,14 +1545,17 @@ sandhill_compare <- local({
         dots <- c(u$value, if (wells) faint$value, if (!wells) s[["faint"]]$value)
         top <- tr(max(c(dots, stat$high), na.rm = TRUE))
         bottom <- tr(min(c(dots, stat$low), na.rm = TRUE))
+        # A column stands on 0 (on 1 of an axis in steps), and so does the axis.
+        if (kind == "bars") {
+          top <- max(top, 0)
+          bottom <- min(bottom, 0)
+        }
         lab <- if (marks == "stars") vapply(cmp[[p_mark]], stars, "") else vapply(cmp[[p_mark]], pword, "")
         ends <- cbind(match(cmp$against, groups), match(cmp$group, groups))
         br <- data.frame(x = pmin(ends[, 1L], ends[, 2L]) + 0.04, xend = pmax(ends[, 1L], ends[, 2L]) - 0.04, label = lab)
         # Panels side by side are shorter: their brackets further apart.
         br <- brackets(br, s, c(bottom, top), back, length(groups), 0.36, length(measures), if (several) 0.2 else 0.12,
-                       max(length(caption_lines(strrep("nine words ", 16L), s, 5, under$margin)),
-                           length(caption_lines(caption_of(isTRUE(o$significant_only)), s, 5, under$margin))),
-                       (if (several) 4.2 else 2.7) + under$lines, 5)
+                       caption_high(s, under), around + under$lines, 5)
       }
       tag <- function(d) {
         if (several && !is.null(d) && nrow(d)) d$measure <- factor(mm, levels = measures)
@@ -1851,10 +1876,23 @@ sandhill_compare <- local({
                        if ((s$repeat_is %||% "sample") %in% c("experiment", "subject") && !isFALSE(o$join)) ", joined" else "", said[1L], said[2L],
                        if (marked) sprintf(" p: inside each %s, then Holm's across the %s.", words$row, words$rows) else "")
     high <- tr(range(used$value, faint$value))
-    at <- along_x(s, back(high[2L] + diff(high) / 2), length(rows), 0.74, 1L, 6)
-    under <- names_under(rows, s, at, 0.74, 1L, 0.3)
-    over <- names_over(unname(shown_names(o, groups)), s, at$left, 6, under$margin)
-    caption <- caption_lines(caption, s, 6, under$margin)
+    words_of <- function(s) {
+      at <- along_x(s, back(high[2L] + diff(high) / 2), length(rows), 0.74, 1L, 6)
+      under <- names_under(rows, s, at, 0.74, 1L, 0.3)
+      over <- names_over(unname(shown_names(o, groups)), s, at$left, 6, under$margin)
+      # The keys of the colours over the axis stay as tall with small words.
+      list(under = under, over = over, caption = caption_lines(caption, s, 6, under$margin),
+           around = 4.2 + 20 / (s$options$text_size %||% 13) + under$lines + over$lines)
+    }
+    s <- leave_room(s, function(s) {
+      w <- words_of(s)
+      w$around + (if (isFALSE(o$caption)) 0 else 0.9 * length(w$caption)) + (if (is.null(o$title)) 0 else 1.7)
+    })
+    o <- s$options %||% list()
+    around <- words_of(s)
+    under <- around$under
+    over <- around$over
+    caption <- around$caption
     br <- NULL
     if (marked) {
       # Over every place, so that its brackets stand level with the others'.
@@ -1863,9 +1901,7 @@ sandhill_compare <- local({
       ends <- cbind(pos(cmp$row, cmp$against), pos(cmp$row, cmp$group))
       br <- data.frame(x = pmin(ends[, 1L], ends[, 2L]) + 0.01, xend = pmax(ends[, 1L], ends[, 2L]) - 0.01,
                        label = if (marks == "stars") vapply(cmp[[p_mark]], stars, "") else vapply(cmp[[p_mark]], pword, ""))
-      # The keys of the colours over the axis stay as tall with small words.
-      br <- brackets(br, s, c(bottom, top), back, length(rows), 0.74, 1L, 0.12, length(caption),
-                     4.2 + 20 / (o$text_size %||% 13) + under$lines + over$lines, 6)
+      br <- brackets(br, s, c(bottom, top), back, length(rows), 0.74, 1L, 0.12, length(caption), around$around, 6)
     }
     p <- ggplot2::ggplot()
     if ((s$repeat_is %||% "sample") %in% c("experiment", "subject") && !isFALSE(o$join)) {
@@ -2041,7 +2077,7 @@ sandhill_compare <- local({
   list(run = run, figure = figure, draw = draw, kept = kept, pval = pval, sentences = sentences, pword = pword, read_cells = read_cells,
        lines_of = lines_of, row_names_of = row_names_of, leave_out = leave_out, read_cells_done = read_cells_done,
        left_out_words = left_out_words, colours_of = colours_of, along_x = along_x, names_under = names_under, names_over = names_over,
-       widths_of = widths_of, small_text = small_text)
+       widths_of = widths_of, small_text = small_text, leave_room = leave_room)
 })
 
 # X and Y (phase 3 of docs/design/stats-graphs-plan.md, Q1173–Q1180): a
@@ -3542,22 +3578,20 @@ sandhill_survival <- local({
     sv <- s$survival
     k <- length(groups)
     # The names of the rows under the axis stand before the panel too.
-    named <- function() {
-      left <- max(sandhill_compare$widths_of(groups, sandhill_compare$small_text(s)) + 0.5 * size, sandhill_compare$along_x(s, 100, 1L, 0, 1L, 5)$left)
+    named <- function(s) {
+      if (k < 2L) return(list(labels = groups, lines = -1.4))
+      left <- max(sandhill_compare$widths_of(groups, sandhill_compare$small_text(s)) + 0.5 * (s$options$text_size %||% 13),
+                  sandhill_compare$along_x(s, 100, 1L, 0, 1L, 5)$left)
       sandhill_compare$names_over(groups, s, left, 5)
     }
     # The names of the curves and the rows under the axis are as many as the
     # curves: with large text, all words are smaller where the curves would
     # keep less than a quarter of the figure's height.
-    size <- o$text_size %||% 13
-    row_high <- min(18.7, 2 * size)
-    repeat {
-      over <- if (k > 1L) named() else list(labels = groups, lines = -1.4)
-      around <- size * (over$lines + (if (isFALSE(o$caption)) 5.5 else 8.5) + (if (is.null(o$title)) 0 else 1.7)) + 18 + k * row_high
-      if (!is.null(s$figure$one_size) || size <= 9 || around <= 0.75 * 72 * (s$figure$height %||% 4)) break
-      size <- 0.95 * size
-      s$options$text_size <- size
-    }
+    row_high <- min(18.7, 2 * (o$text_size %||% 13))
+    s <- sandhill_compare$leave_room(s, function(s)
+      named(s)$lines + (if (isFALSE(o$caption)) 5.5 else 8.5) + (if (is.null(o$title)) 0 else 1.7) + (18 + k * row_high) / (s$options$text_size %||% 13), 0.75)
+    size <- s$options$text_size %||% 13
+    over <- named(s)
     colours <- sandhill_compare$colours_of(o, groups)
     steps <- do.call(rbind, lapply(groups, function(g) {
       st <- curves[[g]]$steps
@@ -3942,29 +3976,45 @@ sandhill_counts <- local({
                                                                        share = 100 * m[i, ] / sum(m[i, ]))))
     d$row <- factor(d$row, levels = rows)
     d$column <- factor(d$column, levels = rev(cols))
-    at <- sandhill_compare$along_x(s, 100, length(rows), 0.2, 1L, 4)
-    under <- sandhill_compare$names_under(short_names(rows), s, at, 0.2, 1L, 0.3)
-    over <- sandhill_compare$names_over(cols, s, at$left, 4, under$margin)
+    word <- ct[["count_word"]] %||% "people"
+    cap <- sprintf("Bars: the share of each %s’s %s. Written in: the counts.", lower_first(ct$rows_word %||% "row"), word)
+    words_of <- function(s) {
+      at <- sandhill_compare$along_x(s, 100, length(rows), 0.2, 1L, 4)
+      under <- sandhill_compare$names_under(short_names(rows), s, at, 0.2, 1L, 0.3)
+      size <- s$options$text_size %||% 13
+      over <- sandhill_compare$names_over(cols, s, at$left, 4, under$margin)
+      caption <- strwrap(cap, width = max(floor(((s$figure$width %||% 5) * 72 - under$margin) / (size * 0.75 * 0.55)), 30L))
+      list(under = under, over = over, caption = caption,
+           lines = 3.4 + 20 / size + under$lines + over$lines + (if (isFALSE(o$caption)) 0 else 0.9 * length(caption)) + (if (is.null(o$title)) 0 else 1.7))
+    }
+    s <- sandhill_compare$leave_room(s, function(s) words_of(s)$lines)
+    size <- s$options$text_size %||% 13
+    around <- words_of(s)
+    under <- around$under
+    over <- around$over
+    # The brackets over the bars, 9 % of them apart, and further where their
+    # words are taller than that.
+    pairs <- max(1L, NROW(marks))
+    said <- s$figure$one_size %||% (size * 0.62)
+    high <- max((s$figure$height %||% 4) * 72 - size * around$lines, 1.5 * size)
+    step <- max(9, 100 * min(1.35 * said / high, 0.6 / pairs) / (1 - pairs * min(1.35 * said / high, 0.6 / pairs)))
     p <- ggplot2::ggplot(d, ggplot2::aes(x = row, y = share, fill = column)) +
       ggplot2::geom_col(width = 0.6, colour = "black", linewidth = 0.3) +
       ggplot2::geom_text(ggplot2::aes(label = ifelse(count > 0, count, "")), position = ggplot2::position_stack(vjust = 0.5),
                          size = size * 0.7 / ggplot2::.pt) +
       ggplot2::scale_fill_manual(values = fills, breaks = cols, labels = over$labels) +
       ggplot2::scale_x_discrete(labels = stats::setNames(under$labels, rows)) +
-      ggplot2::scale_y_continuous(limits = c(0, 100 + 9 * max(1L, NROW(marks))), breaks = seq(0, 100, 25),
+      ggplot2::scale_y_continuous(limits = c(0, 100 + step * pairs), breaks = seq(0, 100, 25),
                                   expand = ggplot2::expansion(mult = c(0, 0.02)))
     if (!is.null(marks) && nrow(marks)) for (j in seq_len(nrow(marks))) {
-      y <- 104 + 9 * (j - 1L)
+      y <- 104 + step * (j - 1L)
       p <- p + ggplot2::annotate("segment", x = marks$a[j], xend = marks$b[j], y = y, yend = y, linewidth = 0.3) +
         ggplot2::annotate("segment", x = c(marks$a[j], marks$b[j]), xend = c(marks$a[j], marks$b[j]), y = y, yend = y - 2.5, linewidth = 0.3) +
         ggplot2::annotate("text", x = (marks$a[j] + marks$b[j]) / 2, y = y + 1, label = marks$label[j], vjust = 0, size = size * 0.62 / ggplot2::.pt)
     }
     if (!is.null(over$guide)) p <- p + ggplot2::guides(fill = over$guide)
-    word <- ct[["count_word"]] %||% "people"
-    cap <- sprintf("Bars: the share of each %s’s %s. Written in: the counts.", lower_first(ct$rows_word %||% "row"), word)
-    wrap <- function(text) paste(strwrap(text, width = max(floor(((s$figure$width %||% 5) * 72 - under$margin) / (size * 0.75 * 0.55)), 30L)), collapse = "\n")
     p + ggplot2::labs(x = NULL, y = o$axis_name %||% sprintf("%s (%%)", paste0(toupper(substr(word, 1L, 1L)), substr(word, 2L, nchar(word)))),
-                      title = o$title, caption = if (isFALSE(o$caption)) NULL else wrap(cap)) +
+                      title = o$title, caption = if (isFALSE(o$caption)) NULL else paste(around$caption, collapse = "\n")) +
       ggplot2::theme_classic(base_size = size) +
       ggplot2::theme(text = ggplot2::element_text(face = "plain"), plot.title = ggplot2::element_text(face = "plain"),
                      plot.caption = ggplot2::element_text(hjust = 0.5, size = ggplot2::rel(0.75)),
