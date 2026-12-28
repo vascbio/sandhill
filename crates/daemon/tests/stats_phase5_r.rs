@@ -823,7 +823,34 @@ fn a_page_of_four_panels_at_183_mm_has_every_word_at_one_size() {
 r <- jsonlite::fromJSON("requests.json", simplifyVector = FALSE)[[1]]
 r$spec$figure <- list(file = file.path(getwd(), "export", "figure-2.pdf"), format = "pdf", dpi = 300)
 invisible(sandhill_quick(r))
+# In three columns the survival curves are narrow and their words keep the
+# page's size: the page is taller for them, and each number at risk whole.
+# Alone on a page of three columns they have the whole width, so each group's
+# numbers stand on one line. Nothing is over the panels' letters.
+source("words_in.R")
+curves <- r$spec$panels[[4]]
+r$spec$figure$format <- "object"
+for (case in list(list(mm = 183, columns = 3, panels = 3), list(mm = 89, columns = 3, panels = 1))) {
+  r$spec$width_mm <- case$mm
+  r$spec$columns <- case$columns
+  r$spec$panels <- rep(list(curves), case$panels)
+  page <- sandhill_page$run(r$spec)
+  drawn <- patchwork::patchworkGrob(get("plot", envir = sandhill_compare$kept))
+  w <- words_in(drawn, function() grDevices::pdf(NULL, width = page$width_mm / 25.4, height = page$height_mm / 25.4))
+  said <- not_whole(w, page$width_mm / 25.4, page$height_mm / 25.4)
+  numbers <- w[w$kind == "number" & grepl("^[0-9]+$", w$word), ]
+  if (nrow(numbers) < 10 * case$panels) said <- c(said, "numbers at risk are missing")
+  lines <- 1 + sum(diff(sort((numbers$low + numbers$high) / 2)) > 2)
+  if (case$panels == 1 && lines != length(curves$spec$survival$groups))
+    said <- c(said, "a group's numbers are on more than one line")
+  if (length(said)) stop(paste(c(sprintf("survival on a page of %d mm:", case$mm), said), collapse = "\n"))
+}
 "#,
+    )
+    .unwrap();
+    std::fs::write(
+        folder.join("words_in.R"),
+        include_str!("fixtures/words_in.R"),
     )
     .unwrap();
     let out = Command::new(&rscript)

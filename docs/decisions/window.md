@@ -2706,6 +2706,15 @@ test chosen from the design, a figure with its marks).
 - The line under survival's figure stands over the figure's whole width,
   not under the curves alone, so that the groups' names beside the numbers
   at risk never push it out at the right (Juanjose, 2026-12-27).
+- Every number at risk under survival's curves is whole (Juanjose,
+  2026-12-28): each column, each group, one digit or four, at every text
+  size, on the screen, in a saved picture or PDF and on a figure page. The
+  figure gives the room, and no number is shortened, left out or smaller
+  than the figure's other words for it: first more space between a group's
+  name and its numbers, then the name over its row, then every second
+  column a line lower, with its time on the axis. On a figure page, where
+  the words have one size, the panel is taller. Before, the curves' frame
+  cut the first number and "2500" read "500", at the usual size too.
 - Two things varied draws the kind picked in Options…, as the plan's
   table of figures says (Juanjose, 2026-12-27): bars, boxes or violins
   behind the dots, one for each group in each row's cluster; a column

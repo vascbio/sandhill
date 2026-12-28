@@ -549,47 +549,71 @@ if (length(wrong)) stop(paste(wrong, collapse = "
     );
 }
 
-/// The line under survival's figure is whole however wide the groups' names
-/// beside the numbers at risk are, at the usual text size and at a large
-/// one, in a picture and in a PDF: its lines lie inside the figure.
+/// Every number at risk under survival's curves is whole: not cut by the
+/// curves' panel, not over another number, a name or a time, and inside the
+/// figure; so are the times, the groups' names and the line under them.
+/// Measured where R puts them, for one to twelve groups with short and long
+/// names, one to four digits, the text sizes of Options… and the sizes of
+/// Save…, in a picture and in a PDF, and at a figure page's one size. Before
+/// 2026-12-28, 2500 read 500 at the usual size.
+/// It takes about 15 seconds: R lays out some thirty figures.
 #[test]
-fn the_line_under_survivals_figure_stays_inside_it() {
+fn every_number_at_risk_is_whole() {
     let Some(rscript) = rscript() else { return };
     let dir = common::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("words_in.R"),
+        include_str!("fixtures/words_in.R"),
+    )
+    .unwrap();
     r_code(
         &rscript,
         dir.path(),
         r#"
+source("words_in.R")
+short <- c("6-MP", "Placebo")
+long <- c("Standard chemotherapy", "Enzalutamide + docetaxel 75 mg/m2", "Pembrolizumab", "Chemotherapy + bevacizumab", "Olaparib",
+          "Radiotherapy, then observation", "Best supportive care", "Vehicle", "Lutetium-177 PSMA-617", "Cabazitaxel", "Darolutamide", "Abiraterone")
 wrong <- character()
-arms <- list(c("6-MP", "Placebo"), c("Standard chemotherapy", "Chemotherapy + bevacizumab", "Pembrolizumab"),
-             c("Vehicle", "Docetaxel 75 mg/m2", "Enzalutamide", "Abiraterone + prednisone", "Olaparib"))
-# Where the caption's words begin and end across the figure, in inches.
-reach <- function(g, device) {
-  device(); on.exit(grDevices::dev.off())
-  said <- which(g$layout$name == "caption" & vapply(g$grobs, inherits, NA, "titleGrob"))
-  at <- g$layout[said, ]
-  grid::pushViewport(grid::viewport(layout = grid::grid.layout(nrow(g), ncol(g), widths = g$widths, heights = g$heights)))
-  grid::pushViewport(grid::viewport(layout.pos.row = at$t:at$b, layout.pos.col = at$l:at$r))
-  vapply(c(180, 0), function(side) grid::convertX(grid::deviceLoc(grid::grobX(g$grobs[[said]]$children[[1L]], side),
-    grid::unit(0, "npc"))$x, "in", valueOnly = TRUE), 1)
-}
-for (groups in arms) for (size in c(13, 20)) for (width in c(5, 7.2)) {
-  k <- length(groups)
-  used <- data.frame(time = rep(c(2, 5, 9, 14, 20, 31), k), event = rep(c(TRUE, TRUE, FALSE, TRUE, FALSE, TRUE), k), group = rep(groups, each = 6L))
+figure <- function(groups, n, size, width, height, one_size = NULL) {
+  # Half are followed to the last time on the axis. The curves are of ten.
+  end <- if (n > 999) 2000 else 35
+  used <- data.frame(time = rep(c(seq(end / 50, end * 0.9, length.out = 5L), rep(end, 5L)), length(groups)),
+                     event = rep(1:10 <= 5, length(groups)), group = rep(groups, each = 10L))
   curves <- lapply(split(used, factor(used$group, groups)), function(u) sandhill_survival$curve_of(u$time, u$event))
-  risk <- expand.grid(at = c(0, 10, 20, 30), group = groups, n = 6L, stringsAsFactors = FALSE)
-  s <- list(options = list(text_size = size), figure = list(width = width, height = 4.4),
+  risk <- expand.grid(at = pretty(c(0, end), n = 5L), group = groups, stringsAsFactors = FALSE)
+  risk$n <- round(n * (1 - risk$at / (2 * end)))
+  s <- list(options = list(text_size = size, caption = is.null(one_size)), figure = list(width = width, height = height, one_size = one_size),
             survival = list(groups = groups, without_word = "were still in remission", y_name = "Still in remission"))
-  g <- sandhill_survival$figure_curves(curves, used, groups, risk, s)
-  for (as in c("png", "pdf")) {
-    at <- reach(g, function() if (as == "pdf") grDevices::pdf(NULL, width = width, height = 4.4) else
-      grDevices::png("at.png", width = width * 100, height = 440, res = 100, type = "cairo"))
-    if (at[1L] < 0.05 || at[2L] > width - 0.05 || at[2L] - at[1L] < 1)
-      wrong <- c(wrong, sprintf("%d groups, %g points, %g in, %s: from %.2f to %.2f", k, size, width, as, at[1L], at[2L]))
-  }
+  list(drawn = sandhill_survival$figure_curves(curves, used, groups, risk, s), numbers = nrow(risk))
 }
-if (length(wrong)) stop(paste(wrong, collapse = "
-"))
+look <- function(what, f, width, height, devices = "pdf") for (as in devices) {
+  w <- words_in(f$drawn, function() if (as == "pdf") grDevices::pdf(NULL, width = width, height = height) else
+    grDevices::png("at.png", width = width * 100, height = height * 100, res = 100, type = "cairo"))
+  said <- not_whole(w, width, height)
+  # The curves' own axis and its name are not the numbers' doing.
+  said <- said[grepl("number|caption", said)]
+  if (sum(w$kind == "number" & grepl("^[0-9]+$", w$word)) != f$numbers) said <- c(said, "a number at risk is missing")
+  if (length(said)) wrong <<- c(wrong, sprintf("%s, %s: %s", what, as, paste(utils::head(said, 4L), collapse = "; ")))
+}
+cases <- rbind(
+  expand.grid(k = 2, names = "short", n = c(8, 40, 400, 2500), size = c(13, 20), wide = c(5, 3.5), stringsAsFactors = FALSE),
+  expand.grid(k = c(1, 3), names = "long", n = c(12, 2500), size = c(13, 20), wide = 5, stringsAsFactors = FALSE),
+  expand.grid(k = 2, names = "long", n = 400, size = c(6, 40), wide = c(3.5, 7.2), stringsAsFactors = FALSE),
+  expand.grid(k = 12, names = "long", n = 400, size = 13, wide = c(3.5, 5), stringsAsFactors = FALSE))
+for (i in seq_len(nrow(cases))) with(cases[i, ], {
+  groups <- (if (names == "short") short else long)[seq_len(k)]
+  look(sprintf("%d %s names, %g people, %g points, %g in", k, names, n, size, wide), figure(groups, n, size, wide, 0.8 * wide), wide, 0.8 * wide,
+       if (i %% 4 == 1) c("pdf", "png") else "pdf")
+})
+# On a figure page the words keep their size, so the figure has its height:
+# two and three columns of 183 mm, two of 89.
+for (mm in c(89.5, 58.3, 42.5)) for (groups in list(short, long[1:3])) {
+  wide <- mm / 25.4
+  f <- figure(groups, 400, 7, wide, 0.8 * wide, one_size = 7)
+  look(sprintf("%d groups at 7 points, %g mm", length(groups), mm), f, wide, max(0.8 * wide, attr(f$drawn, "sandhill_least")))
+}
+if (length(wrong)) stop(paste(wrong, collapse = "\n"))
 "#,
     );
 }
