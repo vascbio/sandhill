@@ -1187,16 +1187,89 @@ fn three_groups_say_dunnett_and_offer_kruskal_and_every_pair() {
     );
     // Change… as drawn (`p2-image-choose`): Explore's tests, every field
     // with nlme, and the ones that do not fit.
+    let change = |g: &mut ImagesGuide| {
+        g.cells.plan = Some(Ok(plan()));
+        g.cells.measures = Some(vec!["positive_1".into()]);
+        open_change(g, sandhill_proto::ImageMeasureAdjustment::Holm);
+    };
     let texts = draw_with(
         i.clone(),
         compared_ready(),
         GuidedStepId::CompareGroups,
-        |g: &mut ImagesGuide| {
-            g.cells.plan = Some(Ok(plan()));
-            g.cells.measures = Some(vec!["positive_1".into()]);
-            open_change(g, sandhill_proto::ImageMeasureAdjustment::Holm);
-        },
+        change,
     );
+    // The suggested name and tag share a row. The other names each
+    // share theirs with a radio button, including the disabled tests.
+    let tag = texts.iter().position(|t| t == "Suggested").unwrap();
+    let offers = crate::quick::measure::words::choices(
+        3,
+        sandhill_proto::OneRowIs::Sample,
+        sandhill_proto::CompareWith::Control,
+        0,
+        sandhill_proto::CompareAs::Differences,
+        "Vehicle",
+        4,
+        2,
+        (2, 1),
+        false,
+    );
+    let mut names = vec![
+        texts[tag - 1].as_str(),
+        "Suggested",
+        "Every field, with the person as a grouping (a mixed model)",
+    ];
+    names.extend(
+        offers
+            .fit
+            .iter()
+            .chain(&offers.misfit)
+            .map(|o| o.title.as_str()),
+    );
+    use nsh_core::TextEngine;
+    let engine = nsh_platform_macos::CoreTextEngine::default();
+    for width in [336., 420., 560., 700., 1000.] {
+        look_in(
+            width,
+            i.clone(),
+            compared_ready(),
+            GuidedStepId::CompareGroups,
+            change,
+            false,
+            |app| {
+                let page = app
+                    .screen()
+                    .layout("id:compare-change")
+                    .unwrap()
+                    .unwrap()
+                    .bounds;
+                let right = page.origin.x.0 + page.size.width.0;
+                let nodes = app.screen().layout_nodes();
+                for name in &names {
+                    let node = nodes
+                        .iter()
+                        .find(|n| {
+                            n.text
+                                .as_ref()
+                                .is_some_and(|t| t.text.text.as_str() == *name)
+                        })
+                        .expect(name);
+                    let at = node.bounds;
+                    let drawn = engine.prepare(&node.text.as_ref().unwrap().text);
+                    // The tag never shrinks. Count the lines the name
+                    // actually got, allowing for rounding to pixels.
+                    let whole = engine.measure(&drawn, None);
+                    let lines = (at.size.height.0 / whole.height.0).round().max(1.);
+
+                    assert!(
+                        at.origin.x.0 + at.size.width.0 <= right + 0.5
+                            && (*name == "Suggested"
+                                || whole.width.0 <= (at.size.width.0 + 1.) * lines),
+                        "{width}: {name} needs {whole:?} in {at:?}, page ends at {right}"
+                    );
+                }
+            },
+        );
+    }
     for want in [
         "Compare groups: the test",
         "Each group with Vehicle",

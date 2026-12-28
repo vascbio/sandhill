@@ -610,7 +610,7 @@ pub fn plot_label(plot: QuickPlot) -> &'static str {
         QuickPlot::QpcrReferenceCq => "Each reference gene, by group",
         QuickPlot::QpcrStability => "How steady each reference gene is",
         QuickPlot::QpcrByGroup => "Each target, by group",
-        QuickPlot::QpcrFoldChanges => "Every fold change with its interval",
+        QuickPlot::QpcrFoldChanges => "Fold changes and available intervals",
         QuickPlot::BlotLoading => "The loading control in each lane",
         QuickPlot::BlotHousekeeping => "The housekeeping protein against total protein",
         QuickPlot::BlotLinear => "Each antibody against the amount loaded",

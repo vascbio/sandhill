@@ -69,7 +69,7 @@ pub(crate) fn explanation(id: GuidedStepId) -> Option<&'static str> {
             "A reference gene stands for how much RNA each sample gave, so it must not change with the treatment. Each one is measured against the others between the groups: a gene that moves alone by more than 0.5 cycles answers to the treatment. With three or more, geNorm's stability M says how steady each is against the rest (Vandesompele et al. 2002)."
         }
         GuidedStepId::CompareGroups => {
-            "Each target against the reference genes in every sample, then each group against the reference group, on the log2 scale where the spread is even. A sample's wells are averaged first, so a group of three samples is three values. The reference group keeps its own spread around 1."
+            "Each target against the reference genes in every sample, then the chosen groups compared on the log2 scale. A sample's wells are averaged first, so a group of three samples is three values. In the by-group figure, the reference group keeps its spread around a geometric mean of 1."
         }
         _ => return None,
     })

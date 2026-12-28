@@ -673,7 +673,7 @@ fn design(page: &Page) -> (Vec<(String, usize, u32)>, usize) {
 /// image's own settings under For images. Nothing changes until Use This
 /// Test.
 fn choose_page(page: &Page, a: &Actions) -> View {
-    use crate::quick::measure::view::{choice, note, tag, track};
+    use crate::quick::measure::view::{choice, note, suggested_name, track};
     use sandhill_proto::{CompareAs, CompareWith, OneRowIs};
     let p = gp();
     let c = &page.g.cells;
@@ -825,14 +825,7 @@ fn choose_page(page: &Page, a: &Actions) -> View {
         .max_w(px(WIDE))
         .test_id("compare-suggested")
         .on_press(move || suggest())
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(look::GAP_6))
-                .child(bold(offers.suggested.clone()))
-                .child(tag("Suggested")),
-        )
+        .child(suggested_name(offers.suggested.clone()))
         .child(reasons);
     let mut col = column()
         .gap(px(look::GAP_8))
@@ -1002,7 +995,7 @@ fn choose_page(page: &Page, a: &Actions) -> View {
         )
         .child(note(
             "What changed",
-            "Every pair now runs Tukey’s test, three groups or more can take a rank test, and each comparison gets its own bracket in the figure.",
+            "Every pair now runs Tukey’s test, three groups or more can take a rank test, and you can hide comparison brackets in Options….",
         ));
     split(page.wide, head, col, notes)
 }

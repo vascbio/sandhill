@@ -313,6 +313,9 @@ fn a_gene_not_used_stays_so_under_another_name() {
 fn a_comparison_says_when_its_control_is_not_the_one_before() {
     let mut bench = Bench::new(&["Veh_1", "Veh_2", "R1881_1", "R1881_2", "Enza_1", "Enza_2"]);
     let mut analysis = bench.analysis();
+    let explanation = super::report::explanation(GuidedStepId::CompareGroups).unwrap();
+    assert!(explanation.contains("the chosen groups compared on the log2 scale"));
+    assert!(explanation.contains("geometric mean of 1"));
     // R compares the groups as they are, against this one.
     let mut run = |bench: &Bench, control: &str| {
         analysis.qpcr = bench.analysis().qpcr.map(|now| {

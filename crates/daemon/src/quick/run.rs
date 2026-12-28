@@ -1442,7 +1442,7 @@ fn figure_names(
             let info = match plot {
                 Plot::QpcrByGroup if blot => ("by-group", "Each protein, by group"),
                 Plot::QpcrByGroup => ("by-group", "Each target, by group"),
-                Plot::QpcrFoldChanges => ("fold-changes", "Every fold change with its interval"),
+                Plot::QpcrFoldChanges => ("fold-changes", "Fold changes and available intervals"),
                 _ => return None,
             };
             ("compare-groups", Some(info))

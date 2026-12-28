@@ -2973,6 +2973,7 @@ for sample in range(7):
                 revision: call(&compared),
                 comparison: ImageComparison {
                     figure: Some(sandhill_proto::GroupFigureOptions {
+                        bar: "sd".into(),
                         text_size: 15.0,
                         ..Default::default()
                     }),
@@ -2994,6 +2995,13 @@ for sample in range(7):
         }
         let unchanged = read(&client, &project).await;
         assert_eq!(unchanged.steps[8], compared.steps[8]);
+        assert!(
+            unchanged.steps[8]
+                .methods
+                .as_deref()
+                .unwrap()
+                .contains("group means and their 95% confidence intervals")
+        );
         assert_eq!(call(&unchanged), call(&compared));
         let paired = ImageComparison {
             test: ImageGroupTest::Paired,
@@ -3001,6 +3009,11 @@ for sample in range(7):
             adjustment: ImageMeasureAdjustment::None,
             min_fields: 3,
             min_cells: 17,
+            figure: Some(sandhill_proto::GroupFigureOptions {
+                bar: "sem".into(),
+                marks: "none".into(),
+                ..Default::default()
+            }),
             ..Default::default()
         };
         finished(
@@ -3070,6 +3083,7 @@ for sample in range(7):
         assert!(methods.contains("Paired samples were compared with a paired t-test."));
         assert!(methods.contains("P-values were left unadjusted across measures"));
         assert!(methods.contains("below 3 usable fields or 17 cells"));
+        assert!(methods.contains("group means and their SEM. No comparison brackets are shown."));
     }
     assert!(after.steps[9].outputs.iter().any(|p| p.ends_with(".tiff")));
     // The saved merge adds the channels' colours, as the picture on screen

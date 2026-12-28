@@ -270,10 +270,28 @@ draw <- function(plot, table, settings, name) {
   r
 }
 stopifnot(identical(draw("qpcr_by_group", "qpcr_samples", s, "dots")$facts$bars, FALSE))
+caption <- function() gsub("\n", " ", ggplot2::last_plot()$labels$caption, fixed = TRUE)
+stopifnot(grepl("Line: the geometric mean. Whisker: its 95% interval.", caption(), fixed = TRUE))
 bars <- s; bars$figure <- list(bars = TRUE, text_size = 18, title = "KLK3 and friends")
 bars$colours <- list(scheme = "colour_blind", groups = list(list("R1881", "#123456")))
 stopifnot(identical(draw("qpcr_by_group", "qpcr_samples", bars, "bars")$facts$bars, TRUE))
+stopifnot(grepl("Column: the geometric mean. Whisker: its 95% interval.", caption(), fixed = TRUE))
 draw("qpcr_fold_changes", "qpcr_fold_changes", s, "forest")
+stopifnot(ggplot2::last_plot()$labels$x == "Fold change against Vehicle")
+# Two rows for Enza, each with its own reference, even though Vehicle
+# is still the reference of the by-group figure.
+qpcr_samples <- subset(qpcr_samples, target == "TMPRSS2")
+all_pairs <- compare(pairs = list(c("Vehicle", "R1881"), c("Vehicle", "Enza"), c("R1881", "Enza")))
+stopifnot(grepl("times R1881 with Enza", all_pairs$sentence, fixed = TRUE),
+          grepl("ANOVA then the pairs chosen", all_pairs$facts$methods, fixed = TRUE),
+          !grepl("each group against", all_pairs$facts$methods, fixed = TRUE))
+draw("qpcr_fold_changes", "qpcr_fold_changes", s, "pairs")
+forest <- ggplot2::last_plot()
+stopifnot(forest$labels$x == "Fold change",
+          setequal(levels(forest$data$row), paste("TMPRSS2 ·", c("R1881 against Vehicle", "Enza against Vehicle", "Enza against R1881"))))
+single <- qpcr_samples[!duplicated(qpcr_samples$group), ]
+draw("qpcr_by_group", "single", s, "single")
+stopifnot(!grepl("Whisker", caption()))
 draw("qpcr_reference_cq", "t_reference_genes", s, "cq")
 draw("qpcr_stability", "t_stability", s, "m")
 # With two reference genes geNorm's M has no figure of its own.
@@ -445,8 +463,8 @@ note <- function(targets, groups, name, fixed = TRUE, figure = NULL, paper = NUL
                 figure_relative = "results/figures", figure_quiet = TRUE),
            if (!is.null(paper)) list(figure_width = paper[1L], figure_height = paper[2L], figure_dpi = 300)))
   if (!is.null(r$problem)) stop(r$problem$message)
-  want <- paste0("Dots: 3 experiments. ", if (bars) "Bar" else "Line", ": their mean on this scale. Whisker: its 95% interval.",
-                 if (fixed) paste0(" ", groups[1L], " is 1 on every blot by the fixed point, so it has no spread."))
+  want <- paste0("Dots: 3 experiments. ", if (bars) "Column" else "Line", ": the geometric mean. Whisker: its 95% interval.",
+                 if (fixed) paste0(" On each blot the geometric mean of ", groups[1L], " is fixed at 1."))
   drawn <- inside(file.path("figures", paste0("f-", name, ".png")), if (is.null(paper)) 200 else 300)
   said <- Filter(function(t) whole(t) == want, drawn)
   if (length(said) != 1L) stop(name, ": the note isn't whole")
@@ -550,7 +568,7 @@ stopifnot(r$test == "One-sample t-test (fixed point)", abs(r$doublings - 3.0) < 
 half <- stats::qt(0.975, 2) * 0.1 / sqrt(3)
 stopifnot(abs(r$doublings_low - (3 - half)) < 1e-9, abs(r$doublings_high - (3 + half)) < 1e-9)
 stopifnot(abs(r$p - stats::t.test(c(2.9, 3.0, 3.1))$p.value) < 1e-12)
-stopifnot(any(grepl("each blot is divided by its Vehicle lanes, so Vehicle is 1 on every blot", texts(f), fixed = TRUE)))
+stopifnot(any(grepl("each blot is divided by the geometric mean of its Vehicle samples, so the geometric mean for Vehicle is 1 on every blot", texts(f), fixed = TRUE)))
 stopifnot(grepl("the fixed point", f$facts$methods, fixed = TRUE))
 # A blot's words: experiments and lanes, the p in the sentence.
 stopifnot(any(grepl("Each group has 3 experiments; the tests use 3 values a group, not 4 lanes.", texts(b), fixed = TRUE)))

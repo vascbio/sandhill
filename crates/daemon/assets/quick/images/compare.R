@@ -179,9 +179,9 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
       conclusion("No test")
     })
     # The tests and the figure are the engine's (stats.R; phase 2 of
-    # docs/design/stats-graphs-plan.md, Q1073, Q1078): the same tests as
-    # Explore a Table and the RT-qPCR Guide, a bracket for each comparison,
-    # the project's colours and the mean's 95% interval (Q1146).
+    # docs/design/stats-graphs-plan.md): the same tests as
+    # Explore a Table and the RT-qPCR Guide, by default a bracket for each comparison,
+    # the project's colours and the mean's 95% interval.
     test <- mode_test
     k <- length(n)
     paired_rows <- test %in% c("paired", "blocked") || (test == "rank_sum" && any(nzchar(valid$pair)))
@@ -349,7 +349,7 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
   }
   sample_table <- do.call(rbind, samples)
   tests <- do.call(rbind, tested)
-  # Holm's across every comparison of every measure together (Q1147), as
+  # Holm's across every comparison of every measure together, as
   # RT-qPCR and Explore a Table adjust; the overall tests are not
   # comparisons.
   compared <- nzchar(tests$comparison) & is.finite(tests$p_value) & !tests$test %in% c("Two-way ANOVA")
@@ -357,6 +357,8 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
   if (adjust && any(compared)) tests$p_holm[compared] <- stats::p.adjust(tests$p_value[compared], method = "holm")
   # Each SuperPlot, drawn by the engine with the p across the measures over
   # its brackets.
+  marked <- FALSE
+  plot_methods <- ""
   for (key in names(engine_figures)) {
     e <- engine_figures[[key]]
     if (is.null(e$engine) || !isTRUE(e$engine$can_test)) {
@@ -394,6 +396,14 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
                  unit = if (e$share) "%" else "", figure = list(width = max(5, e$k * 1.4), height = 4),
                  options = options)
     p <- sandhill_compare$figure(long, list(ratios = FALSE, comparisons = cmp), spec)
+    # The same options apply to every SuperPlot. Only describe marks if
+    # the engine drew a bracket, after filtering and omitting untestable pairs.
+    marked <- marked || any(vapply(p$layers, function(layer) inherits(layer$geom, "GeomSegment"), logical(1)))
+    bar <- switch(options$bar %||% "ci", sd = "SD", sem = "SEM", "95% confidence intervals")
+    marks <- if (!marked) "No comparison brackets are shown." else paste0(
+      "Brackets show ", if (identical(options$marks, "stars")) "stars" else "p-values",
+      if (isTRUE(options$significant_only)) " only for comparisons below p = 0.05", ".")
+    plot_methods <- paste0(" SuperPlots show fields and samples with the group means and their ", bar, ". ", marks)
     for (ext in c("png", "pdf")) {
       sandhill_compare$draw(p, list(file = file.path(s$plots, paste0(e$stem, ".", ext)), format = ext,
                                     width = max(5, e$k * 1.4), height = 4, dpi = 300))
@@ -428,7 +438,7 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
   marked <- nzchar(tests$acquisition_warning)
   tests$sentence[marked] <- paste(tests$sentence[marked], tests$acquisition_warning[marked])
   write.csv(sample_table, file.path(s$output,"samples.csv"), row.names = FALSE, na = "")
-  # Explore This Table (phase 2, Q1150): the samples as a table of several
+  # Explore This Table (phase 2): the samples as a table of several
   # measures, one row a sample, a column for each measure compared (shares
   # in %), the experiment's column when the samples are matched.
   main_keys <- names(samples)[!grepl("^region_", names(samples))]
@@ -464,6 +474,6 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
   versions <- sapply(c("ggplot2", "ggsci", "PubOmixR", "nlme", "mvtnorm"), function(pkg)
     if (requireNamespace(pkg, quietly = TRUE)) as.character(utils::packageVersion(pkg)) else "absent")
   list(r_words = if (length(r_words)) r_words, figures = I(figures), positive_figures = I(positive_figures), area_figures = I(area_figures), warnings = I(notes), tests = tests,
-       explore_colours = explore_colours,
+       plot_methods = plot_methods, explore_colours = explore_colours,
        versions = as.list(c(R = as.character(getRversion()), versions)), measures = I(measured))
 }

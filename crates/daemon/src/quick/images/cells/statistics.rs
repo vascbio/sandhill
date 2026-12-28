@@ -957,10 +957,13 @@ pub(in super::super) fn compare(
     step.figures = figures;
     step.outputs = files;
     step.checks = checks;
-    step.facts = result;
+    let plots = result["plot_methods"]
+        .as_str()
+        .context("Missing SuperPlot description.")?;
     step.methods = Some(format!(
-        "One sample represented {unit}.{cell_pooling} {test} {adjustment} Samples below {floors} were flagged and retained whenever a value was available.{positive_floor}{area_pooling} Named regions were compared within samples as pairs, or between groups when each group had the region. SuperPlots show fields and samples with the group means and their 95% confidence intervals, a bracket for each comparison. {versions}."
+        "One sample represented {unit}.{cell_pooling} {test} {adjustment} Samples below {floors} were flagged and retained whenever a value was available.{positive_floor}{area_pooling} Named regions were compared within samples as pairs, or between groups when each group had the region.{plots} {versions}."
     ));
+    step.facts = result;
     let state = super::super::analysis::imaging_mut(&mut analysis);
     state.compared = state.bench_samples();
     invalidate(&mut analysis, REPORT);

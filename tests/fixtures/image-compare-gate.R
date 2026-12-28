@@ -38,12 +38,27 @@ run_design <- function(test, pairs = list(), samples = design) {
   dir.create("gate-plots", showWarnings = FALSE)
   out <- tempfile("gate-tables")
   dir.create(out)
+  # The saved description follows the figure, including a comparison
+  # with no brackets (rank sum) even when marks were requested.
+  option <- switch(test,
+    blocked = list(bar = "sd", marks = "stars"),
+    paired = list(bar = "sem", marks = "none"),
+    automatic = if (length(pairs)) list(significant_only = TRUE) else list(),
+    rank_sum = list(significant_only = TRUE),
+    list())
   request <- list(action = "compare_image_groups", samples = samples,
-                  comparison = list(test = test, reference = "A", pairs = pairs,
+                  comparison = list(test = test, figure = option, reference = "A", pairs = pairs,
                                     pair_factor = if (test %in% c("paired", "blocked")) "pair" else NULL),
                   cells = "gate-cells.csv", fields = "gate-fields.csv", plots = "gate-plots", output = out,
                   prefix = paste0("gate-", test), labels = list(positive_1 = "Marker 1", positive_2 = "Marker 2"))
   r <- sandhill_image_compare(request, gate_theme, gate_palette, NULL)
+  want <- switch(test,
+    blocked = "their SD. Brackets show stars.",
+    paired = "their SEM. No comparison brackets are shown.",
+    automatic = if (length(pairs)) "Brackets show p-values only for comparisons below p = 0.05." else "Brackets show p-values.",
+    rank_sum = "their 95% confidence intervals. No comparison brackets are shown.",
+    "their 95% confidence intervals. Brackets show p-values.")
+  if (!endsWith(r$plot_methods, want)) stop(test, ": ", r$plot_methods)
   t <- r$tests
   t$comparison <- gsub(" minus ", " - ", t$comparison)
   t[, c("measure", "test", "comparison", "p_value", "difference", "ci_low", "ci_high")]
