@@ -2805,6 +2805,9 @@ test chosen from the design, a figure with its marks).
   18.6."
 - Both lines are about the figure as it is drawn: they go while another number
   is typed, until Preview.
+- The switch that joins each experiment's dots shows only where the figure
+  draws those lines (Juanjose, 2026-12-28): not for the one-way ANOVA without
+  the experiments, which takes each value for itself.
 - The words under a figure never go to the next line inside "p = 0.05",
   "n = 5", "95% interval" or "10 nM" (Juanjose, 2026-12-28): a number stays
   with its sign and its unit, on the screen and in every format. The words are

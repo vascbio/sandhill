@@ -26,7 +26,7 @@ use crate::look;
 use crate::quick::guided::images::view::swatch;
 use crate::quick::guided::view::{bold, column, t};
 use crate::quick::measure::{MeasureUi, OptionsDraft, words};
-use crate::quick::measure::{colours, spec, two_way};
+use crate::quick::measure::{colours, several, spec, two_way};
 use crate::quick::view::{field, gp, line, options_dialog, pill};
 use crate::welcome::widgets::checkbox;
 use crate::workbench::Workbench;
@@ -329,7 +329,8 @@ fn ends_not_used(o: &GroupFigureOptions, scale: &str) -> Option<String> {
 
 /// Whose dots the figure joins by a line, if any: those of an experiment
 /// that holds every group (the means of its wells, where each row is one),
-/// or of a subject followed down its column.
+/// or of a subject followed down its column. None for the one-way ANOVA
+/// without the experiments, which takes each value for itself.
 fn joined(facts: &sandhill_proto::MeasureFacts) -> Option<&'static str> {
     if facts.two_way.is_some() {
         return match two_way::repeat_is(facts)? {
@@ -339,7 +340,8 @@ fn joined(facts: &sandhill_proto::MeasureFacts) -> Option<&'static str> {
         };
     }
     let one = facts.one_row_is.as_ref().and_then(Known::usable)?;
-    matches!(one, OneRowIs::Experiment | OneRowIs::Well).then_some("experiment")
+    let joined = one == &OneRowIs::Well || several::inside(facts);
+    joined.then_some("experiment")
 }
 
 /// The options' left column, drawn again as the options change.

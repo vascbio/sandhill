@@ -1809,6 +1809,13 @@ fn the_lines_between_dots_have_a_switch_where_they_are_drawn() {
         f.one_row_is = Some(Known::told(each));
         resulting(f, grid, &super::made_up::wells_reply())
     };
+    let experiments = |test| {
+        let (grid, mut f, mut outcome) = answered();
+        (f.test, outcome.spec.test) = (test, test);
+        let mut s = Drawn::new(data(f), grid);
+        s.outcome = Some(outcome);
+        s
+    };
     for (what, s, label) in [
         (
             "two things, experiments",
@@ -1823,6 +1830,12 @@ fn the_lines_between_dots_have_a_switch_where_they_are_drawn() {
         ("two things, samples", two(RepeatIs::Sample), None),
         ("wells of experiments", one(OneRowIs::Well), experiment),
         ("samples", one(OneRowIs::Sample), None),
+        ("experiments", experiments(None), experiment),
+        (
+            "experiments, by the one-way ANOVA without them",
+            experiments(Some(sandhill_proto::GroupTest::Anova)),
+            None,
+        ),
     ] {
         *KEPT.lock().unwrap() = None;
         look_at(s, |app| {
