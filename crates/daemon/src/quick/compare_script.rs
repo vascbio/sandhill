@@ -640,6 +640,19 @@ mod tests {
     use super::*;
     use sandhill_proto::{GroupFigureOptions, LeftOut};
 
+    /// The code goes into the person's project and on to others: the numbers
+    /// of our own questions (Q1152) mean nothing there, in a comment either.
+    #[test]
+    fn the_code_saved_beside_a_script_holds_no_question_numbers() {
+        let numbered = |line: &str| {
+            let mut after_q = line.split('Q').skip(1);
+            after_q.any(|t| t.bytes().take_while(u8::is_ascii_digit).count() >= 3)
+        };
+        assert!(numbered("# (Q1152)") && !numbered("# Q1 to Q3"));
+        let found: Vec<&str> = STATS_R.lines().filter(|l| numbered(l)).collect();
+        assert!(found.is_empty(), "{found:#?}");
+    }
+
     #[test]
     fn the_script_names_every_choice_and_quotes_odd_names() {
         let mut options = GroupFigureOptions::default();
