@@ -76,6 +76,25 @@ pub fn fits(facts: &MeasureFacts, grid: &Grid, layout: Layout) -> bool {
         }
 }
 
+/// The layouts that What we know offers for the table, the one in use too.
+/// Two things varied offers those that the table fits, as its cards do; from
+/// the others every one but those found in a table's shape can be picked.
+pub fn offered(facts: &MeasureFacts, grid: &Grid) -> Vec<Layout> {
+    let all = [
+        Layout::Groups,
+        Layout::Several,
+        Layout::TwoWay,
+        Layout::Xy,
+        Layout::Survival,
+        Layout::Counts,
+    ];
+    let stretched =
+        |l: Layout| of(facts) != Layout::TwoWay && !matches!(l, Layout::Several | Layout::TwoWay);
+    all.into_iter()
+        .filter(|l| stretched(*l) || fits(facts, grid, *l))
+        .collect()
+}
+
 /// `layout` picked for the table: as it was when it was read so before, if
 /// the table still can be; else read so whatever its shape.
 pub fn pick(facts: &mut MeasureFacts, grid: &Grid, layout: Layout) {

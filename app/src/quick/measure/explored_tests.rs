@@ -375,6 +375,38 @@ fn two_factors(table: &str) -> (Grid, MeasureFacts) {
     (grid, facts)
 }
 
+/// What we know's Table leads from two things varied to X and Y and back as
+/// often as one likes: with a result there are no cards to pick from.
+#[test]
+fn two_things_varied_can_be_left_and_picked_again_in_what_we_know() {
+    use super::layouts::{self, Layout};
+    let (grid, mut facts) = empty();
+    layouts::pick(&mut facts, &grid, Layout::TwoWay);
+    let before = layouts::start(Layout::TwoWay);
+    let mut grid = before.clone();
+    grid.go(Pos::new(0, 0));
+    grid.paste(made_up::DOCETAXEL);
+    spec::follow(&mut facts, &before, &grid);
+    facts.two_way.as_mut().unwrap().repeat_is = Some(Known::told(sandhill_proto::RepeatIs::Sample));
+    explored(grid, facts, |app| {
+        let asked = || ASKED.lock().unwrap().clone();
+        let two_way = asked();
+        assert!(two_way.is_some(), "{:?}", spec::waiting(&now().2, &now().0));
+        app.press("text:Table").unwrap();
+        // It was Groups side by side when it was new; the others it is not.
+        for id in ["several", "survival", "counts"] {
+            let id = format!("id:fact-layout-{id}");
+            assert!(app.press(&id).is_err(), "{id} is offered");
+        }
+        app.press("id:fact-layout-xy").unwrap();
+        assert_eq!(layouts::of(&now().2), Layout::Xy);
+        app.press("id:fact-layout-two-way").unwrap();
+        assert_eq!(asked(), two_way);
+        app.press("id:fact-layout-xy").unwrap();
+        assert_eq!(layouts::of(&now().2), Layout::Xy);
+    });
+}
+
 /// Leave Out… on a table of two things varied leaves out that repeat, and
 /// the test no longer waits for it.
 #[test]

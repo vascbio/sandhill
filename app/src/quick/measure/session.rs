@@ -815,7 +815,7 @@ impl Workbench {
     /// A layout picked (New Table…, the layout cards or What we know's
     /// Table): a table with values is read so, as it was if it had that
     /// layout before; one without is laid out for it.
-    fn measure_layout(&self, layout: Layout) {
+    pub fn measure_layout(&self, layout: Layout) {
         let Some((table, ui)) = self.measure_shown() else {
             return;
         };

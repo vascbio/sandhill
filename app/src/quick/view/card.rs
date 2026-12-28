@@ -467,12 +467,7 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
         // A typed table's layout (phases 3 to 5): every layout can be
         // picked, Groups side by side always (Q1212); the one read from the
         // table says why, and a picked one what it makes of the table.
-        Item::Kind
-            if table
-                .measure
-                .as_ref()
-                .is_some_and(|m| m.typed && m.two_way.is_none()) =>
-        {
+        Item::Kind if table.measure.as_ref().is_some_and(|m| m.typed) => {
             use crate::quick::measure::layouts::{self, Layout};
             let m = table.measure.as_ref().expect("checked above");
             let grid = q.measure.as_ref().map(|(_, ui)| ui.grid.get_untracked());
@@ -486,6 +481,9 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
                 ),
                 (_, _, Some(c)) if !c.picked && m.numbers.as_ref().is_none_or(|k| k.from == QuickFrom::Found) => Some(
                     "Read from the table: whole numbers, words naming the rows and the columns, so it is counts.".to_string(),
+                ),
+                _ if m.two_way.is_some() => Some(
+                    "Rows are one thing, columns the other, with repeats side by side.".to_string(),
                 ),
                 _ if m.groups_picked => grid.as_ref().map(|g| {
                     match crate::quick::measure::spec::turn(m, g) {
@@ -505,54 +503,27 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
                 ),
                 _ => None,
             };
-            let (a, b, c, d) = (wb.clone(), wb.clone(), wb.clone(), wb.clone());
-            // These two where the table was that, or fits it.
             let on = layouts::of(m);
-            let fits = |l: Layout| grid.as_ref().is_some_and(|g| layouts::fits(m, g, l));
-            let several = fits(Layout::Several).then(|| {
+            let offered = grid.as_ref().map(|g| layouts::offered(m, g));
+            let mut row = view().flex_row().flex_wrap().gap(px(look::GAP_4));
+            for layout in offered.unwrap_or_default() {
+                let (label, id) = match layout {
+                    Layout::Groups => ("Groups side by side", "fact-layout-groups"),
+                    Layout::Several => ("Several measures", "fact-layout-several"),
+                    Layout::TwoWay => ("Two things varied", "fact-layout-two-way"),
+                    Layout::Xy => ("X and Y", "fact-layout-xy"),
+                    Layout::Survival => ("Time to an event", "fact-layout-survival"),
+                    Layout::Counts => ("Counts", "fact-layout-counts"),
+                };
                 let wb = wb.clone();
-                pill("Several measures", on == Layout::Several, move || {
-                    wb.measure_several_layout()
-                })
-            });
-            let two = fits(Layout::TwoWay).then(|| {
-                let wb = wb.clone();
-                pill("Two things varied", false, move || {
-                    wb.measure_two_way_layout()
-                })
-            });
+                let pick = move || wb.measure_layout(layout);
+                row = row.child(pill(label, on == layout, pick).test_id(id));
+            }
             view()
                 .gap(px(look::GAP_4))
-                .child(
-                    view()
-                        .flex_row()
-                        .flex_wrap()
-                        .gap(px(look::GAP_4))
-                        .child(pill(
-                            "Groups side by side",
-                            on == Layout::Groups,
-                            move || a.measure_groups_layout(),
-                        ))
-                        .child(several)
-                        .child(two)
-                        .child(pill("X and Y", on == Layout::Xy, move || {
-                            b.measure_xy_layout()
-                        }))
-                        .child(pill(
-                            "Time to an event",
-                            on == Layout::Survival,
-                            move || c.measure_survival_layout(),
-                        ))
-                        .child(pill("Counts", on == Layout::Counts, move || {
-                            d.measure_counts_layout()
-                        })),
-                )
+                .child(row)
                 .child(read.map(|r| line(r, p.muted)))
         }
-        Item::Kind if table.measure.as_ref().is_some_and(|m| m.typed) => view().child(line(
-            "Typed in Sandhill: one column for each group, one row for each sample or experiment.",
-            p.muted,
-        )),
         Item::Kind => pills(
             [
                 QuickTableKind::Results,

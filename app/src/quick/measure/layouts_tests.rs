@@ -54,6 +54,8 @@ impl Page {
         if two_way {
             // Picked in New Table… before the numbers were there.
             layouts::pick(&mut facts, &grid, Layout::TwoWay);
+            grid = layouts::start(Layout::TwoWay);
+            grid.go(Pos::new(0, 0));
         }
         let mut followed = Followed::new(grid.clone());
         grid.paste(text);
@@ -138,6 +140,7 @@ fn every_layout_picked_back_is_as_it_was() {
                 page
             };
             let (from, was) = (layouts::of(&start().facts), start().seen());
+            assert!(!was.1.contains("Empty"), "{name}: {}", was.1);
             assert_eq!(from == Layout::TwoWay, [2, 14].contains(&i), "{name}");
             for to in ALL.into_iter().filter(|to| *to != from) {
                 let mut page = start();
@@ -147,10 +150,14 @@ fn every_layout_picked_back_is_as_it_was() {
                 }
                 page.pick(to);
                 assert_eq!(layouts::of(&page.facts), to, "{name} to {to:?}");
-                assert!(layouts::fits(&page.facts, &page.grid, from), "{name}");
+                // What we know offers the way back, with a result too.
+                let offered = layouts::offered(&page.facts, &page.grid);
+                assert!(offered.contains(&from), "{name} to {to:?}");
                 page.answer(4);
                 let there = page.seen();
                 page.pick(from);
+                let offered = layouts::offered(&page.facts, &page.grid);
+                assert!(offered.contains(&to), "{name} to {to:?} and back");
                 let mut want = was.clone();
                 // A guess that waits is answered by the pick (Q1212).
                 let asked = |f: &MeasureFacts| spec::numbers_asked(f, &page.grid);
@@ -275,6 +282,8 @@ proptest! {
             left.push((from, page.seen()));
             page.pick(to);
             prop_assert_eq!(layouts::of(&page.facts), to);
+            let offered = layouts::offered(&page.facts, &page.grid);
+            prop_assert!(left.iter().all(|(l, _)| offered.contains(l)), "{to:?}");
             if let Some((_, was)) = left.iter().find(|(l, _)| *l == to) {
                 let mut was = was.clone();
                 if spec::numbers_asked(&was.0, &page.grid) {

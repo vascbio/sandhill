@@ -2622,7 +2622,9 @@ test chosen from the design, a figure with its marks).
   result (Juanjose, 2026-12-27): what was chosen and answered in a layout
   stays with the table (`MeasureFacts::layouts`), also when Sandhill is
   opened again. Two things varied and Several measures can be picked where
-  the table was that or has its shape. An empty table is laid out again as
+  the table was that or has its shape. What we know's Table offers them,
+  also of a table of two things varied (those that it fits or was): beside
+  a result there are no cards to pick from. An empty table is laid out again as
   it was, Groups side by side too.
 - One X that is no number, mistyped (`1o`) or a name (`Vehicle`), changes
   nothing for the other rows (Juanjose, 2026-12-27, Q1665): the table is
