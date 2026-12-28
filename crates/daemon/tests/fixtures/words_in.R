@@ -52,6 +52,31 @@ words_in <- function(g, device) {
   do.call(rbind, out)
 }
 
+# The brackets' lines in it, as `words_in` gives the words.
+brackets_in <- function(g, device) {
+  device()
+  on.exit(grDevices::dev.off())
+  grid::grid.newpage()
+  grid::grid.draw(g)
+  grid::grid.force()
+  all <- grid::grid.ls(viewports = TRUE, print = FALSE)
+  out <- list()
+  for (i in which(all$type == "grobListing" & grepl("panel", all$vpPath))) {
+    path <- paste0(all$gPath[i], if (nzchar(all$gPath[i])) "::", all$name[i])
+    t <- tryCatch(grid::grid.get(grid::gPath(path), strict = TRUE), error = function(e) NULL)
+    if (!inherits(t, "segments")) next
+    grid::upViewport(0)
+    grid::downViewport(sub("^ROOT(::)?", "", all$vpPath[i]))
+    from <- grid::deviceLoc(t$x0, t$y0)
+    to <- grid::deviceLoc(t$x1, t$y1)
+    x <- cbind(grid::convertX(from$x, "bigpts", TRUE), grid::convertX(to$x, "bigpts", TRUE))
+    y <- cbind(grid::convertY(from$y, "bigpts", TRUE), grid::convertY(to$y, "bigpts", TRUE))
+    out[[length(out) + 1L]] <- data.frame(left = pmin(x[, 1L], x[, 2L]), low = pmin(y[, 1L], y[, 2L]), right = pmax(x[, 1L], x[, 2L]),
+                                          high = pmax(y[, 1L], y[, 2L]))
+  }
+  do.call(rbind, out)
+}
+
 # What is wrong with them in a figure of `width` by `height` inches.
 not_whole <- function(w, width, height) {
   near <- 0.3

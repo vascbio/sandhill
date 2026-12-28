@@ -888,3 +888,94 @@ for (case in list(list(mm = 183, columns = 3, panels = 3), list(mm = 89, columns
     assert!(page.can_draw && page.legend.starts_with("A, "), "{page:?}");
     assert!(folder.join("results/figures/figure-3.png").is_file());
 }
+
+/// A figure page writes every word at one size, and its panels' axes stand in
+/// line, so how much room a panel has shows only on the whole page. There, over
+/// each kind of figure that has brackets, no p-value lies over another, a line
+/// or a panel's edge; where a panel is narrower than its p-values, the page
+/// says so. Slow, as R puts together six whole pages and measures them; a longer
+/// run: `SANDHILL_FIGURES` pages, `SANDHILL_SEED`.
+#[test]
+fn a_figure_pages_p_values_are_clear_of_one_another() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let folder = dir.path();
+    std::fs::write(folder.join("quick.R"), sandhill_daemon::quick::run::SCRIPT).unwrap();
+    std::fs::write(
+        folder.join("words_in.R"),
+        include_str!("fixtures/words_in.R"),
+    )
+    .unwrap();
+    std::fs::write(folder.join("pages.R"), PAGES).unwrap();
+    let out = Command::new(&rscript)
+        .args(["--vanilla", "pages.R"])
+        .current_dir(folder)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+const PAGES: &str = r#"source("quick.R")
+source("words_in.R")
+short <- c("Vehicle", "R1881", "Enza", "Abi", "DHT", "Apa")
+long <- c("Vehicle", "R1881 1 nM", "R1881 + Enzalutamide", "Enzalutamide 10 µM", "Abiraterone", "Apalutamide")
+lines_of <- c("LNCaP", "PC-3", "VCaP", "22Rv1")
+genes <- c("PSA", "KLK2", "TMPRSS2", "FKBP5")
+value <- function(group, repeat_, times = 1) signif(times * c(100, 182, 131, 88, 160, 118, 97, 60)[(group - 1) %% 8 + 1] * (0.9 + 0.09 * sin(7.1 * group + 2.3 * repeat_) + 0.05 * repeat_), 3)
+tabbed <- function(...) paste(c(...), collapse = "\t")
+write <- function(file, ...) { writeLines(c(...), file); file }
+experiments <- paste("Exp", 1:4)
+one <- function(names, each) list(row_names = TRUE, groups = as.list(names), one_row_is = each, figure = list(width = 5, height = 4),
+  table = write(sprintf("one-%d-%s-%s.tsv", length(names), each, nchar(names[2L])), tabbed("", names),
+    unlist(lapply(if (each == "well") c(0.97, 1.03) else 1, function(well) vapply(1:4, function(r) tabbed(experiments[r], well * value(seq_along(names), r)), "")))))
+two <- function(rows, groups, inside = "rows") list(row_names = TRUE, rows = as.list(lines_of[1:rows]), groups = as.list(short[1:groups]), row_name = "Cell line",
+  column_name = "Treatment", repeat_is = "experiment", inside = inside, figure = list(width = 6.4, height = 3.6),
+  table = write(sprintf("two-%d-%d.tsv", rows, groups), tabbed("Treatment", rep(short[1:groups], each = 3)), tabbed("Cell line", rep(experiments[1:3], groups)),
+    vapply(1:rows, function(r) tabbed(lines_of[r], sapply(1:groups, function(g) value(g + r - 1, 1:3, 1 + 0.3 * r))), "")))
+several <- function(measures, groups) list(measures = as.list(genes[1:measures]), groups = as.list(short[1:groups]), one_row_is = "experiment", block_column = "Experiment",
+  group_column = "Group", figure = list(width = max(5, 2.6 * measures + 0.6), height = 4),
+  table = write("several.tsv", tabbed("Experiment", "Group", genes), unlist(lapply(1:4, function(r) vapply(1:5, function(g) tabbed(experiments[r], short[g], value(g + 0:3, r, 1:4)), "")))))
+counts <- function(rows) list(figure = list(width = 4, height = 3.8), table = write(sprintf("counts-%d.tsv", rows), tabbed("Line", "Responded", "Not"),
+    sprintf("%s\t%d\t%d", short[1:rows], c(5, 22, 34, 41, 12, 30)[1:rows], 48 - c(5, 22, 34, 41, 12, 30)[1:rows])),
+  counts = list(layout = "counts", rows = as.list(short[1:rows]), columns = list("Responded", "Not"), rows_name = "Line"))
+kinds <- list(function() one(short[1:sample(3:6, 1L)], sample(c("experiment", "well"), 1L)), function() one(long[1:sample(3:5, 1L)], "sample"),
+  function() two(sample(2:4, 1L), sample(2:4, 1L)), function() two(2, 3, "cells"), function() several(sample(2:3, 1L), sample(3:4, 1L)), function() counts(sample(3:6, 1L)))
+panel <- function(spec, options = list(), wide = FALSE) list(spec = c(spec, list(compare = "every pair", compare_as = "ratios", options = options)), wide = wide)
+wrong <- character()
+look <- function(what, width, columns, points, panels, narrow = NULL) {
+  page <- suppressWarnings(sandhill_page$run(list(width_mm = width, columns = columns, text_pt = points, panels = panels, figure = list(format = "object"))))
+  if (!isTRUE(page$can_draw)) stop(what, ": ", page$why)
+  size <- c(page$width_mm, page$height_mm) / 25.4
+  drawn <- patchwork::patchworkGrob(get("plot", envir = sandhill_compare$kept))
+  device <- function() grDevices::pdf(NULL, width = size[1L], height = size[2L])
+  w <- suppressWarnings(words_in(drawn, device))
+  w <- w[grepl("^(p [=<] [0-9.]+|[*]+|ns)$", w$word), ]
+  lines <- suppressWarnings(brackets_in(drawn, device))
+  # A box's whiskers are such lines too.
+  if (!nrow(w) || nrow(w) * 3L > nrow(lines)) stop(what, ": ", nrow(w), " p-values and ", nrow(lines), " lines")
+  said <- not_whole(w, size[1L], size[2L])
+  through <- vapply(seq_len(nrow(w)), function(i) any(lines$left < w$right[i] & lines$right > w$left[i] & lines$low < w$high[i] - 0.1 & lines$high > w$low[i] + 0.1), NA)
+  if (any(through)) said <- c(said, sprintf("a line through “%s”", w$word[through]))
+  told <- page$checks$text[page$checks$kind == "narrow"]
+  # A panel narrower than its p-values cuts them, and the page says which.
+  if (length(told)) said <- grep(" is cut$| lies over | is out of the figure$", said, value = TRUE, invert = TRUE)
+  if (!is.null(narrow) && !identical(sub("^Panel (.) is too narrow for its p-values, .*$", "\\1", told), narrow))
+    said <- c(said, paste0("too narrow are “", paste(told, collapse = "; "), "”"))
+  if (length(said)) wrong <<- c(wrong, paste0(what, ", a page of ", width, " mm in ", columns, " columns at ", points, " points: ", paste(unique(said), collapse = "; ")))
+}
+# Beside a figure with long names, whose axis takes the row's height.
+look("every pair", 120, 3, 7, list(panel(one(short[1:5], "experiment")), panel(one(long[1:4], "sample")), panel(one(short, "well"))), character())
+look("every place", 89, 2, 7, list(panel(two(2, 3, "cells")), panel(counts(6))), character())
+look("three measures", 89, 2, 7, list(panel(two(2, 2)), panel(several(3, 3)), panel(several(3, 3), wide = TRUE)), "b")
+for (i in seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "3")))) {
+  set.seed(1000 * as.integer(Sys.getenv("SANDHILL_SEED", "1")) + i)
+  width <- sample(c(89, 120, 183), 1L)
+  look(paste("page", i), width, sample(if (width == 89) 1:2 else 1:3, 1L), sample(5:7, 1L), lapply(kinds[sample(6L, sample(2:5, 1L), TRUE)], function(kind)
+    panel(kind(), list(marks = sample(c("p", "stars"), 1L), kind = sample(c("dots", "bars", "box", "violin"), 1L), axis = sample(c("even", "doubling"), 1L)), runif(1L) < 0.1)))
+}
+if (length(wrong)) stop(paste(wrong, collapse = "\n"))
+"#;

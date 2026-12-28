@@ -773,16 +773,6 @@ six$inside <- "cells"
 stopifnot(length(six$rows) * length(six$groups) == 6L)
 for (size in c(6, 13, 20)) drawn("every place", six, size, places = FALSE)
 drawn("every place, in stars", six, 13, "stars", places = FALSE)
-# On a figure page the words keep its one size, and the figure has the height
-# that they need: a page of 183 mm in two and in three columns.
-for (mm in c(89.5, 58.3)) {
-  six$figure <- list(width = mm / 25.4, height = 0.6 * mm / 25.4, one_size = 7, format = "object")
-  six$options <- list(text_size = 7)
-  stopifnot(isTRUE(sandhill_compare$run(six)$can_test))
-  plot <- sandhill_compare$kept$plot
-  said <- brackets_wrong(plot, six$figure$width, attr(plot, "sandhill_least"), FALSE)
-  if (length(said)) stop(sprintf("every place, on a page, %g mm: %s", mm, paste(said, collapse = "; ")))
-}
 # The axis's ends typed in Options…, any: a low one, and a high one far over
 # the brackets, draw them as clear of one another. Only one that leaves them
 # too little place cuts them, as the axis cuts dots. A longer run:

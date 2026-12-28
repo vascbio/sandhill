@@ -2739,8 +2739,7 @@ test chosen from the design, a figure with its marks).
   - Every place with every other: brackets as long as there are at most six
     places (15 comparisons). With more, the figure has none, and Options…
     says in place of the marks' choices: "28 comparisons are too many to
-    mark on the figure. Their p-values are in the table." On a figure page,
-    where the words have one size, the figure is taller for them.
+    mark on the figure. Their p-values are in the table."
   - The columns over every row: the p-value after the colour's name, "R1881,
     p = 0.04", as no bracket could stand over every cluster at once; the
     line under the figure says with what, and that it is over every row.
@@ -2754,6 +2753,12 @@ test chosen from the design, a figure with its marks).
   would be much smaller; numbers that would touch are left out (0, 50, 100,
   then 0, 100), and every tick stays. A figure with room for them looks as
   before, and a figure page gives each figure the height it needs instead.
+- On a figure page, where the words have one size, the p-values over a figure
+  stay clear of one another and whole (Juanjose, 2026-12-28): they are drawn
+  for the room that a panel has on the finished page, and a row is taller
+  where they need it. No height helps a panel narrower than a p-value (several
+  measures in a narrow column): the page's notes name it and say what does,
+  the whole width, fewer columns or stars.
 - An axis's end typed in Options… keeps the brackets and their p-values clear
   of one another (Juanjose, 2026-12-28): their steps are measured on the axis
   as it is shown, not on the values alone. A high "To" leaves them the size

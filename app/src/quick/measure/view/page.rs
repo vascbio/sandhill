@@ -392,7 +392,7 @@ fn page_notes(ui: PageUi) -> View {
         warnings,
         oks,
         Some(
-            "the panels’ words. They are all one size, so a panel with numbers under its axis (time to an event) takes more height; each row is as tall as its tallest panel."
+            "the panels’ words. They are all one size, so a panel with numbers under its axis (time to an event) or with many p-values takes more height; each row is as tall as its tallest panel."
                 .into(),
         ),
     )
