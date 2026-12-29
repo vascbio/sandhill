@@ -114,6 +114,11 @@ const R_INTERRUPT: &str = r#"if (isNamespaceLoaded("IRkernel")) tryCatch(local({
 /// (`solve()`) left it to the next lines, which ran, or lost it: R now looks
 /// after each line. R sets such a handler only where no other is on, so there
 /// is no `tryCatch` around it.
+///
+/// R runs a task callback without global handlers (R_tryEval). It can take
+/// a pending interrupt even on entry to `look`, before suspendInterrupts.
+/// The interrupt option still runs there. Tell Ark now, then check once
+/// after R has removed the interrupted callback and put it back if lost.
 const R_STOP: &str = r#"if (exists(".ps.errors.globalErrorHandler")) local({
   .note <- get0(".ps.Call", environment(.ps.errors.globalErrorHandler), mode = "function")
   if (is.null(.note) || !exists("globalCallingHandlers", baseenv())) return(invisible())
@@ -122,6 +127,16 @@ const R_STOP: &str = r#"if (exists(".ps.errors.globalErrorHandler")) local({
   look <- function(...) suspendInterrupts({
     tryCatch(allowInterrupts(Sys.sleep(0)), interrupt = stopped)
     TRUE
+  })
+  previous <- getOption("interrupt")
+  options(interrupt = function() {
+    stopped(NULL)
+    addTaskCallback(function(...) {
+      if (!"sandhill" %in% getTaskCallbackNames())
+        addTaskCallback(look, name = "sandhill")
+      FALSE
+    })
+    if (is.function(previous)) previous()
   })
   invisible(addTaskCallback(look, name = "sandhill"))
 })"#;

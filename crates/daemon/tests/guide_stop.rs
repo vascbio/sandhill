@@ -173,7 +173,7 @@ async fn leaves_the_next_lines(kernel: &Kernel, name: &str) {
     let file = |name: &str| kernel._dir.path().join(name);
     let (begun, go, next) = (file("begun"), file("go"), file("next"));
     let (b, g, n) = (json!(begun), json!(go), json!(next));
-    let codes = if name.starts_with("python") {
+    let mut codes = if name.starts_with("python") {
         let code =
             format!("import time\nopen({b}, 'w').close()\ntime.sleep(60)\nopen({n}, 'w').close()");
         vec![code]
@@ -185,6 +185,24 @@ async fn leaves_the_next_lines(kernel: &Kernel, name: &str) {
             format!("cat(file = {b})\nsuspendInterrupts({deaf})\ncat(file = {n})"),
         ]
     };
+    if name == "ark" {
+        // Hold Sandhill's task callback at entry, before suspendInterrupts
+        // can protect it. R takes a pending interrupt here occasionally.
+        // Shadow the function for this call only, in the callback's own
+        // environment. The next Stop needs the callback back.
+        kernel.works("saved <- 42").await;
+        codes.push(format!(
+            r#"local({{
+  env <- environment(globalCallingHandlers()$interrupt)
+  env$suspendInterrupts <- function(expr) {{
+    rm("suspendInterrupts", envir = env)
+    cat(file = {b})
+    Sys.sleep(60)
+  }}
+}})
+cat(file = {n})"#
+        ));
+    }
     for code in &codes {
         for step in [false, true] {
             let _ = [&begun, &go].map(std::fs::remove_file);
@@ -209,7 +227,13 @@ async fn leaves_the_next_lines(kernel: &Kernel, name: &str) {
             let how = format!("{name}, a step's Stop: {step}, {code}");
             assert!(!next.exists(), "the line after Stop ran: {how}");
             assert_eq!(status, "error", "it ended as stopped: {how}");
-            kernel.works("1 + 1").await;
+            if name == "ark" {
+                kernel
+                    .works("stopifnot(saved == 42, sum(getTaskCallbackNames() == 'sandhill') == 1)")
+                    .await;
+            } else {
+                kernel.works("1 + 1").await;
+            }
         }
     }
 }
