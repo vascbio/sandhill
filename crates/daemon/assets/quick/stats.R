@@ -3272,6 +3272,35 @@ sandhill_xy <- local({
       rise = c(bottom = lo, top = max(my), rate = log(2) / max(cross(ux) - ux[1L], diff(range(ux)) / 20)))
   }
 
+  # The standard curve's four numbers by nls with the exact slope of each. nls
+  # takes them from small differences otherwise, which are nothing but rounding
+  # for a bottom near 0 under readings much higher: it then finds no curve for
+  # good standards. The curve starts the way the standards go. NULL when there is
+  # none.
+  s_curve <- function(x, bottom, top, lic, slope) {
+    from <- log10(x) - lic
+    odds <- 10^(from * slope)
+    part <- 1 / (1 + odds)
+    along <- (top - bottom) * log(10) * ifelse(is.finite(odds), odds * part^2, 0)
+    structure(bottom + (top - bottom) * part, gradient = cbind(bottom = 1 - part, top = part, lic = along * slope, slope = -along * from))
+  }
+  fit_exactly <- function(x, y, control) {
+    st <- starts("standard4", x, y)
+    if (st[["slope"]] < 0) st[c("bottom", "top")] <- st[c("top", "bottom")]
+    fit <- tryCatch(suppressWarnings(stats::nls(y ~ s_curve(x, bottom, top, lic, slope), data.frame(x = x, y = y), start = as.list(st[c("bottom", "top", "lic", "slope")]),
+                                                algorithm = "port", control = control)), error = function(e) NULL)
+    if (!is.null(fit) && settled(fit$m$gradient())) fit
+  }
+  # Whether the standards settle all four numbers. Of standards that hardly
+  # change, port makes a step between two of them, which many slopes and ends
+  # draw as well: the 20% rule would then take the step for a place well known.
+  settled <- function(slopes) {
+    size <- sqrt(colSums(slopes^2))
+    if (!all(is.finite(size) & size > 0)) return(FALSE)
+    apart <- svd(sweep(slopes, 2L, size, "/"), 0L, 0L)$d
+    apart[4L] > 1e-6 * apart[1L]
+  }
+
   # One curve fitted by least squares (nls; port, then Gauss-Newton from
   # where an optimiser left it), with the free numbers' covariance.
   fit_one <- function(model, x, y, fixed = list()) {
@@ -3296,7 +3325,7 @@ sandhill_xy <- local({
       sse <- function(p) { names(p) <- free; sum((y - m$f(x, c(as.list(p), fixed)))^2) }
       o <- stats::optim(st, sse, control = list(maxit = 5000L, reltol = 1e-14))
       o <- stats::optim(o$par, sse, method = "BFGS", control = list(maxit = 1000L, reltol = 1e-14))
-      fit <- attempt(o$par, "default") %||% attempt(o$par, "port")
+      fit <- attempt(o$par, "default") %||% attempt(o$par, "port") %||% if (model == "standard4" && !length(fixed)) fit_exactly(x, y, ctl)
       if (is.null(fit)) stop(said)
     } else {
       # Polish with Gauss-Newton, which keeps the last digits of a

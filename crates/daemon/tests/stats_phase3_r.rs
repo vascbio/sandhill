@@ -1065,6 +1065,13 @@ stopifnot(d$triangles, d$u$status == "inside", is.finite(d$u$sample), is.na(d$u$
 for (said in c(d$r$sentence, d$under)) says(said, "how well the amounts are known can't be checked")
 says(d$all, "as many numbers as there are standards' wells (4)", "could not be worked out")
 
+# Good standards from 0 up (3.5 / (1 + 269 / x), and scatter): the differences
+# that nls takes by itself found them no curve.
+good <- two(2.113, 2.038, 1.467, 1.49, .933, .925, .545, .557, .29, .295, .151, .157, .082, .081, .04, .041)
+d <- read(x, good, two(.4, .4, .061, .06))
+if (is.null(d$u)) stop(d$r$sentence)
+stopifnot(d$u$status == "inside", abs(d$u$sample / (269 * c(0.4, 0.0605) / (3.5 - c(0.4, 0.0605))) - 1) < 0.02, abs(d$r$xy$standards$percent - 100) < 10)
+
 # No curve: the end of the S is out of sight, or they hardly change.
 late <- two(.401, .416, .302, .306, .253, .242, .188, .196, .146, .141, .101, .112, .099, .097)
 says(read(1000 / 2^(0:6), late, cbind(.2, .21))$all, "They are still rising at 1,000 pg/mL, the highest", "Add a higher standard")
@@ -1169,6 +1176,32 @@ for (i in seq_len(cases)) {
 }
 if (cases >= 1000L && any(seen < 5)) stop("too few of a kind: ", paste(names(seen), seen, collapse = ", "))
 cat(names(seen), "\n", seen, "\n")
+"#;
+    r_code(&rscript, dir.path(), &code);
+}
+
+/// Standards that make an S with both ends in sight, rising or falling, from 0 or
+/// from a background, always have their curve, and it lies at least as close to the wells as the
+/// one that they were made from.
+#[test]
+fn good_standards_always_have_their_curve() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let cases = std::env::var("PROPTEST_CASES").unwrap_or_else(|_| "256".into());
+    let code = format!("cases <- {cases}L %/% 4L\n")
+        + r#"
+xy <- sandhill_xy
+curve <- xy$models$standard4$f
+for (i in seq_len(cases)) {
+  set.seed(i)
+  x <- rep(1000 / sample(c(2, 2.5, 3), 1L)^(0:(sample(7:10, 1L) - 1L)), 2L)
+  high <- 10^runif(1, 0, 5)
+  ends <- c(high * sample(c(0, 0, 1e-4, 1e-2, 0.05), 1L), high)
+  made <- list(bottom = ends[1L], top = ends[2L], lic = runif(1, max(1.2, log10(min(x)) + 1), 2.4), slope = sample(c(-1, 1), 1L) * runif(1, 0.8, 1.4))
+  y <- signif(curve(x, made) * rnorm(length(x), 1, 0.02), 4)
+  fit <- tryCatch(suppressWarnings(xy$fit_one("standard4", x, y)), error = function(e) stop(sprintf("case %d has no curve: %s", i, conditionMessage(e))))
+  if (fit$sse > sum((y - curve(x, made))^2) * (1 + 1e-9)) stop(sprintf("case %d: the curve that made them is closer", i))
+}
 "#;
     r_code(&rscript, dir.path(), &code);
 }
