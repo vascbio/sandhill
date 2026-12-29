@@ -408,7 +408,8 @@ for (ic in list(c(10, 14), c(10, 10), c(6, 9, 12, 17, 25), c(400, 700))) for (si
 /// on a figure page, as grid draws them (Juanjose, 2026-12-27). Of several
 /// measures in one figure, at a journal's widths too, their names, the axis's
 /// and the title as well, or the figure says what it is too narrow for
-/// (Juanjose, 2026-12-28). A longer run: `SANDHILL_FIGURES` (100 at
+/// (Juanjose, 2026-12-28). A third of them have Chinese, Japanese and Korean
+/// names (Juanjose, 2026-12-29). A longer run: `SANDHILL_FIGURES` (100 at
 /// most: R names its 100,000th word 1e+05, and can't find it), `SANDHILL_SEED`.
 /// Slow: it draws each figure to look where its names stand.
 #[test]
@@ -465,7 +466,9 @@ faults <- function(spec, wanted, width, height, png = FALSE, one_size = NULL) {
   spec$figure <- list(format = "object", width = width, height = height, one_size = one_size)
   r <- sandhill_compare$run(spec)
   stopifnot(isTRUE(r$can_test))
-  if (png) grDevices::png("names.png", width * 200, height * 200, res = 200, type = "cairo") else grDevices::cairo_pdf("names.pdf", width, height)
+  font <- attr(kept$plot, "sandhill_font")
+  if (is.null(font) || !nzchar(font)) font <- sandhill_font$USUAL
+  if (png) grDevices::png("names.png", width * 200, height * 200, res = 200, type = "cairo", family = font) else grDevices::cairo_pdf("names.pdf", width, height, family = font)
   on.exit(grDevices::dev.off())
   if (inherits(kept$plot, "gtable")) grid::grid.draw(kept$plot) else print(kept$plot)
   at <- placed(wanted)
@@ -493,6 +496,12 @@ pool <- c("Vehicle", "R1881", "R1881 + Enza", "DMSO 0.1% and vehicle", "Enzaluta
           "Recurrent disease", "Progressive disease", "LPS", "22Rv1 xenograft", "Day 14", "Bicalutamide")
 # Names of measures: short, of several words, and of one that can't be broken.
 assays <- c("TNF", "IL-1β", "KLK3 mRNA", "Relative luciferase activity", "FKBP5 mRNA (fold)", "Ki-67 positive cells (%)", "ENSG00000142515.17", "HALLMARK.ANDROGEN.RESPONSE")
+# The same in Chinese, Japanese and Korean, mixed with English (Juanjose,
+# 2026-12-29): their letters are twice as wide, and a line ends after any.
+names_in <- list(english = list(pool, assays), others = list(
+  c("对照", "雄激素 R1881", "R1881 + 恩扎卢胺", "多西他赛 5 nM，5 天", "前列腺癌复发患者（未用药）", "进展期疾病", "ルシフェラーゼ", "안드로겐 처리군", "第14天", "恩扎卢胺耐药细胞系C4-2B MDVR",
+    "Vehicle", "DMSO 0.1% and vehicle", "空白", "siAR_1/siNT", "淋巴结转移灶", "PC-3"),
+  c("荧光素酶相对活性（倍数）", "Ki-67阳性细胞 (%)", "上清液中前列腺特异性抗原的浓度 (ng/ml)", "TNF", "IL-1β", "细胞数", "KLK3 mRNA 表达量", "ENSG00000142515.17")))
 draws <- list(
   groups = function(n, o) { nm <- sample(pool, n); m <- sapply(seq_len(n), function(i) round((5 + 3 * i) * exp(rnorm(4L, 0, 0.1)), 1))
     writeLines(c(paste(c("", nm), collapse = "\t"), paste(paste("Row", 1:4), apply(m, 1L, paste, collapse = "\t"), sep = "\t")), "n.tsv")
@@ -529,6 +538,7 @@ for (as in c("differences", "ratios"))
 for (i in seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "48")))) for (what in names(draws)[(i - 1L) %% length(draws) + 1L]) {
   round <- (i - 1L) %/% length(draws)
   page <- i %% 5L == 0L; ours <- !page && round %% 2L == 0L
+  now <- names_in[[if (round %% 3L == 2L) "others" else "english"]]; pool <- now[[1L]]; assays <- now[[2L]]
   n <- sample(2:6, 1L); size <- sample(if (ours) c(13, 20) else c(7, 13, 16, 20, 24), 1L)
   d <- draws[[what]](n, list(text_size = if (page) 7 else size, kind = sample(c("dots", "bars", "violin"), 1L)))
   # Large text asks for a figure with room for its other words too.
@@ -540,6 +550,134 @@ for (i in seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "48")))) for (what i
   if (length(bad)) wrong <- c(wrong, sprintf("%d %s, %d names, %g pt, %.1f by %.1f in%s: %s", i, what, n, size, width, height, if (page) ", on a page" else "", paste(bad, collapse = "; ")))
 }
 if (length(wrong)) stop(length(wrong), " figures: ", paste(wrong, collapse = "\n"))
+"#;
+    r_code(&rscript, dir.path(), code);
+}
+
+/// A figure with Chinese, Japanese or Korean letters is drawn in a font of
+/// the computer that has them all, and one of plain English as it always was,
+/// whatever was drawn before it. Where no font has a letter, the figure and
+/// Options… say so (Juanjose, 2026-12-29).
+#[test]
+fn a_figure_with_chinese_names_takes_a_font_that_has_them() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let code = |order: &str| {
+        format!(
+            "order <- strsplit('{order}', '')[[1L]]\n{}",
+            r#"
+draw <- function(names, file, format = "svg", o = list()) {
+  writeLines(c(paste(names, collapse = "\t"), "1.1\t3", "1.2\t3.3", "0.9\t2.8", "1\t3.1"), "f.tsv")
+  sandhill_compare$run(list(table = "f.tsv", groups = as.list(names), one_row_is = "sample", compare = "control", control = names[1L], compare_as = "differences",
+                            values_name = "PSA", options = o, figure = list(format = format, file = file, width = 5, height = 4, dpi = 100)))
+}
+english <- c("Vehicle", "R1881 (10\u207b\u2078 M), 5 \u00b5M \u03b2")
+chinese <- c("\u5bf9\u7167", "\u96c4\u6fc0\u7d20 R1881 \u30eb\u30b7 \uc548\ub4dc, 5 \u00b5M \u03b2")
+for (i in seq_along(order)) for (format in c("svg", "png"))
+  r <- draw(if (order[i] == "e") english else chinese, sprintf("%s%d.%s", paste(order, collapse = ""), i, format), format)
+"#
+        )
+    };
+    r_code(&rscript, dir.path(), &code("e"));
+    let said = r_code(
+        &rscript,
+        dir.path(),
+        &format!(
+            "{}{}",
+            code("cece"),
+            r#"
+shows <- sandhill_font$shows; found <- sandhill_font$font_for(chinese)
+letters <- c("\u5bf9", "\u7167", "\u30eb", "\uc548")
+if (!length(found$lacks)) stopifnot(all(shows(letters, found$family)), is.null(r$drawn$size)) else cat("LACKS\n")
+if (!shows("\u5bf9", "")) stopifnot(nzchar(found$family) || length(found$lacks) > 0L)
+# Signs that a plain figure has are the plain font's own, on a Mac all.
+if (all(shows(c("\u207b", "\u2078", "\u00b5", "\u03b2"), ""))) stopifnot(identical(sandhill_font$font_for(english), list(family = "", lacks = character()))) else
+  stopifnot(Sys.info()[["sysname"]] != "Darwin" || nzchar(Sys.getenv("FONTCONFIG_FILE")))
+# A letter is no box, not even one that looks like one; Pango's box is one,
+# with the letter's number in it.
+ink <- function(l) get("drawn_letters", environment(shows))(l, found$family)
+if (!length(found$lacks)) stopifnot(!vapply(ink(c("\u65e5", "\u53e3", "\u56de", "\u56fd", "\u7530", "M", "B")), sandhill_font$boxed, NA))
+box <- matrix(FALSE, 48L, 48L); box[10:36, c(8L, 40L)] <- TRUE; box[c(10L, 36L), 8:40] <- TRUE; box[14:20, 12:18] <- TRUE
+stopifnot(sandhill_font$boxed(box))
+# With no font at all: said under the figure, for its reader, and in
+# Options…, also with the line under the figure off.
+plain <- !shows("\u5bf9", "")
+assign("families", "", envir = environment(shows))
+if (plain) for (o in list(list(), list(caption = FALSE))) {
+  r <- draw(c("\u5bf9\u7167", "R1881"), "boxes.svg", o = o)
+  drawn <- environment(sandhill_compare$draw)$kept
+  if (!identical(r$drawn$size, "R finds no font for \u5bf9 and \u7167 on this computer: the figure has an empty box for each.")) stop(r$drawn$size)
+  draw(c("\u5bf9\u7167", "R1881"), "boxes.svg", "object", o)
+  under <- gsub("\n", " ", drawn$plot$labels$caption)
+  if (!endsWith(under, "Each empty box is a letter that R finds no font for on this computer.")) stop(under)
+} else cat("NO BOXES\n")
+"#
+        ),
+    );
+    if said.contains("LACKS") {
+        sandhill_proto::skips::part("Chinese, Japanese and Korean letters", "no font has them");
+    }
+    if said.contains("NO BOXES") {
+        sandhill_proto::skips::part("a letter without a font", "this R borrows it from another");
+    }
+    let file = |name: &str| std::fs::read(dir.path().join(name)).unwrap();
+    for format in ["svg", "png"] {
+        let same =
+            |a: &str, b: &str| file(&format!("{a}.{format}")) == file(&format!("{b}.{format}"));
+        assert!(
+            same("e1", "cece2") && same("e1", "cece4"),
+            "English after Chinese, {format}"
+        );
+        assert!(same("cece1", "cece3"), "Chinese after English, {format}");
+        assert!(!same("cece1", "e1"));
+    }
+}
+
+/// Where a name's lines end: every letter stays, in its order; a Chinese,
+/// Japanese or Korean word may go on in the next line after any letter, but
+/// no line begins with what closes or ends with what opens; an English word
+/// is never broken; and a line wider than its room is one part. For any
+/// words; a longer run: `SANDHILL_NAMES`.
+#[test]
+fn a_names_lines_end_where_a_line_may_end() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let code = r#"
+folded <- sandhill_compare$folded
+units <- c(strsplit("对照雄激素处理后细胞，。（）、：；“”《》％ルシフェラーゼカッー々안드로겐αβµ₂⁻", "")[[1L]], letters[1:8], 0:9, "R1881", "siAR", " ", " ", "_", "/", "-", "(", ")", ",", "+", "%", "mRNA")
+closes <- strsplit(")]},.;:!?% _/、。，．・：；？！％）］｝〕〉》」』】〗’”…—～ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ々゛゜ヽヾゝゞ°℃", "")[[1L]]
+opens <- strsplit("([{（［｛〔〈《「『【〖‘“", "")[[1L]]
+own <- function(l) grepl("[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7ff\uff00-\uffef]", l)
+set.seed(as.integer(Sys.getenv("SANDHILL_SEED", "3")))
+names <- unique(vapply(seq_len(as.integer(Sys.getenv("SANDHILL_NAMES", "400"))), function(i) trimws(paste(sample(units, sample(1:24, 1L), TRUE), collapse = "")), ""))
+names <- names[nzchar(names)]
+size <- 10
+# A letter written as two, as in a file's name on a Mac, is not parted.
+stopifnot(identical(environment(folded)$parts_of("\u304b\u3099\u1112\u1161\u11ab"), c("\u304b\u3099", "\u1112\u1161\u11ab")))
+for (room in c(12, 35, 60, 140)) {
+  lines <- strsplit(folded(names, room, size), "\n", fixed = TRUE)
+  wide <- split(sandhill_compare$widths_of(unlist(lines), size), rep(seq_along(lines), lengths(lines)))
+  for (i in seq_along(names)) {
+    on <- lines[[i]]; bad <- NULL; rest <- names[i]
+    for (k in seq_along(on)) {
+      if (!startsWith(rest, on[k])) { bad <- "a letter is lost"; break }
+      rest <- substring(rest, nchar(on[k]) + 1L)
+      last <- substring(on[k], nchar(on[k])); first <- substr(rest, 1L, 1L)
+      # After a space, _ or / any line may end, as in English.
+      if (nzchar(rest) && first != " " && !last %in% c("_", "/")) {
+        if (!own(last) && !own(first)) bad <- "an English word is broken"
+        if (first %in% closes || last %in% opens) bad <- "a line begins or ends wrong"
+      }
+      rest <- sub("^ +", "", rest)
+    }
+    if (nzchar(rest)) bad <- "a letter is lost"
+    for (l in on[wide[[i]] > room * 1.001]) {
+      l <- strsplit(l, "")[[1L]]; n <- length(l)
+      if (any((own(l[-n]) | own(l[-1L])) & !l[-1L] %in% closes & !l[-n] %in% opens)) bad <- "a line is too wide"
+    }
+    if (length(bad)) stop(sprintf("“%s” in %g points: %s: %s", names[i], room, bad, paste(on, collapse = " | ")))
+  }
+}
 "#;
     r_code(&rscript, dir.path(), code);
 }

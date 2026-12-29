@@ -704,6 +704,53 @@ for (plot in c("pca", "library_sizes")) {
     );
 }
 
+/// Every Guide's figure in R goes through one function. With Chinese names
+/// it asks its device for a font that has them, and says when there is none;
+/// with plain English for the usual one (Juanjose, 2026-12-29).
+#[test]
+fn a_guides_figure_with_chinese_names_takes_a_font_that_has_them() {
+    let dir = common::tempdir().unwrap();
+    let code = format!(
+        "{TABLE}{COUNTS}{}",
+        r##"
+dir.create("names", showWarnings = FALSE)
+asked <- NULL
+trace("cairo_pdf", quote(assign("asked", c(get("asked", .GlobalEnv), family), .GlobalEnv)), where = asNamespace("grDevices"), print = FALSE)
+draw <- function(plot, table, s) {
+  asked <<- NULL
+  out <- sandhill_quick(list(action = "plot", plot = plot, table = table, settings = s, figure_directory = file.path(getwd(), "names"),
+                             figure_prefix = "t", figure_name = plot, figure_label = plot, figure_relative = "names", figure_quiet = TRUE, figure_format = "pdf"))
+  # Those that only measured or looked for letters come before.
+  list(font = asked[length(asked)], note = out$plot_style_note)
+}
+groups <- c("\u5bf9\u7167", "\u96c4\u6fc0\u7d20")
+s <- quality
+s$group_levels <- as.list(groups)
+s$groups <- lapply(s$groups, function(g) list(g[[1L]], groups[match(g[[2L]], unlist(quality$group_levels))]))
+found <- sandhill_font$font_for(groups)
+font <- if (nzchar(found$family)) found$family else sandhill_font$USUAL
+for (plot in c("pca", "library_sizes", "correlation")) {
+  plain <- draw(plot, "counts", quality); other <- draw(plot, "counts", s)
+  if (plain$font != sandhill_font$USUAL || other$font != font) stop(plot, ": ", plain$font, " and ", other$font)
+  if (any(grepl("no font", plain$note)) || any(grepl("no font", other$note)) != (length(found$lacks) > 0L)) stop(plot, ": ", plain$note, other$note)
+}
+if (!sandhill_font$shows(substr(groups[1L], 1L, 1L), "")) {
+  assign("families", "", envir = environment(sandhill_font$shows))
+  other <- draw("library_sizes", "counts", s)
+  if (!grepl("R finds no font for .* on this computer: the figure has an empty box for each.", other$note)) stop(other$note)
+}
+"##
+    );
+    run_r(
+        dir.path(),
+        &code,
+        &[
+            "jsonlite", "ggplot2", "ggrepel", "ggsci", "PubOmixR", "pheatmap",
+        ],
+        "a Guide's figure with Chinese names",
+    );
+}
+
 #[test]
 fn a_base_r_figure_is_drawn_at_a_papers_size_when_asked() {
     // Read quality's and the countings' files draw their own PNG as

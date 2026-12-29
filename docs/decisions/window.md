@@ -2775,11 +2775,25 @@ test chosen from the design, a figure with its marks).
   axis's name and the title go on more lines. Where that is not enough, all the
   figure's words are smaller, and the line under Size says so. A figure whose
   words are all whole with room to spare stays as it was.
+- A figure with Chinese, Japanese or Korean letters is drawn in a font of the
+  computer that has them (Juanjose, 2026-12-29), on the screen, in every saved
+  format and on a figure page, where one such panel gives the whole page that
+  font: on a Mac Arial Unicode MS, which a PDF carries in itself, so it reads
+  the same on another computer. A figure with none of them stays as it was, to
+  the byte. No font file and no R package is added. Their words are measured in
+  that font; a line may end after any of their letters, but none begins with a
+  closing mark or ends with an opening one. Where the computer has no such
+  font (a device with Linux), the boxes are not drawn in silence: under the
+  figure stands "Each empty box is a letter that R finds no font for on this
+  computer.", under Size in Options… and in a figure page's notes which letters
+  they are. The Guides' figures made in R take the font at the same place, and
+  their step's sentence says it; Python's figures, the pipelines' read quality
+  and the Immunofluorescence comparisons don't yet.
 - What no size makes fit is said, never cut in silence (Juanjose, 2026-12-28):
   under the figure, in every saved format, "This figure is too narrow for its
   measures' names, which are cut." (or its p-values, or its groups' names,
   which lie over one another), and under Size in Options… where the figure on
-  the screen is. A name without a space, _ or / is never broken.
+  the screen is. An English name without a space, _ or / is never broken.
 - An axis's end typed in Options… keeps the brackets and their p-values clear
   of one another (Juanjose, 2026-12-28): their steps are measured on the axis
   as it is shown, not on the values alone. A high "To" leaves them the size
