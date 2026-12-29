@@ -592,6 +592,19 @@ for (seed in c(9010, 11029, 12027)) {
   }
   if (length(bad)) wrong <- c(wrong, sprintf("a low figure, %.1f by %.1f in: %s", width, height, paste(bad, collapse = "; ")))
 }
+# And where many brackets make the p-values of one small, its other words are
+# smaller too, so that a p has 5 points still, or Options… says how small it is.
+low <- c(whole = 0L, told = 0L)
+for (case in list(list("groups", 6L, 4.5, 3), list("measures", 5L, 6.2, 2.6), list("two_way", 3L, 5.4, 2.6), list("groups", 6L, 4.8, 2.2), list("two_way", 6L, 6.9, 2.2))) {
+  pool <- names_in$english[[1L]]; assays <- names_in$english[[2L]][1:5]; d <- draws[[case[[1L]]]](case[[2L]], list(text_size = 13)); s <- d[[2L]]; s$compare <- "every pair"
+  bad <- faults(s, d[[1L]], case[[3L]], case[[4L]])
+  p <- min(unlist(lapply(kept$plot$layers, function(l) if (inherits(l$geom, "GeomText")) l$aes_params$size * ggplot2::.pt)))
+  said <- grepl("The figure is too low for its p-values: they are drawn at [0-9.]+ points[.]", sandhill_compare$as_drawn(kept$plot)$size %||% "")
+  if (said != (p < 4.95)) bad <- c(bad, sprintf("a p of %.2f points, and Options… says “%s”", p, sandhill_compare$as_drawn(kept$plot)$size %||% ""))
+  low <- low + c(!said, said)
+  if (length(bad)) wrong <- c(wrong, sprintf("a low figure of %s, %g by %g in: %s", case[[1L]], case[[3L]], case[[4L]], paste(bad, collapse = "; ")))
+}
+if (any(low == 0L)) wrong <- c(wrong, paste("low figures with their p-values large enough, and told to be too low:", paste(low, collapse = ", ")))
 # On real pages, beside the panels' letters: the panels' own widths.
 for (wide in c(89, 183)) {
   pool <- names_in$english[[1L]][c(1:3, 7:9, 13)]

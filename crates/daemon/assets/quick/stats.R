@@ -1925,6 +1925,22 @@ sandhill_compare <- local({
       s$options$text_size <- 0.95 * size
     }
   }
+  # The size of the words of the brackets `drawn` where the figure's height has
+  # them too small to read: NULL where none are, or by less than `slack`.
+  low_words <- function(s, drawn, slack = 0) {
+    low <- unlist(lapply(drawn, function(br) if (isTRUE(attr(br, "low"))) br$words[1L]))
+    if (length(low) && min(low) < readable(s) - slack) min(low)
+  }
+  # `s` with all words a little smaller, for the brackets `drawn` in it, each
+  # what `brackets` gives, whose words the figure's height has too small to
+  # read: the others take less of it then. None where they can be read, or
+  # the smallest of the others, those of the line under the figure, could not.
+  for_low <- function(s, drawn) {
+    size <- s$options$text_size %||% 13
+    if (!is.null(s$figure$one_size) || 0.95 * size * 0.75 < readable(s) || is.null(low_words(s, drawn))) return(NULL)
+    s$options$text_size <- 0.95 * size
+    s
+  }
 
   # The figure's axis: `to` it and `back`. One in steps has no place for 0 or
   # less, which stand under all of it there (-Inf); `on` it they are NA.
@@ -1995,7 +2011,8 @@ sandhill_compare <- local({
   # x axis its words stand: over its middle, and in a panel of a known width
   # further in where it would cut them. Its attributes, for a figure page: `least`,
   # the height of the panel, in points, that leaves the words at their size
-  # clear, and `narrow`, whether the panel is narrower than they are.
+  # clear, and `narrow`, whether the panel is narrower than they are; for any
+  # other figure `low`, whether its height has them smaller than can be read.
   brackets <- function(br, s, ends, back, places, beyond, panels, least, caption, around, width, view) {
     o <- s$options %||% list()
     size <- o$text_size %||% 13
@@ -2070,6 +2087,7 @@ sandhill_compare <- local({
     br$room <- back(y + max(0.75 * step, tall))
     br$words <- min(words, label * axis / line)
     br$axis <- axis
+    attr(br, "low") <- 0.7 / (levels + 1) * axis / line < min(words, readable(s)) - 1e-6
     for_page(br, 1.1 * line * words * (levels + 1) / 0.7, s)
   }
   # What a panel shows on the axis `ax`, under its brackets if any, for its
@@ -2178,6 +2196,8 @@ sandhill_compare <- local({
     if (!is.null(d$narrow)) said$size <- paste(c(said$size, sprintf("The figure is too narrow for its %s.", d$narrow)), collapse = " ")
     small <- attr(p, "sandhill_words")$cut
     if (length(small)) said$size <- paste(c(said$size, sprintf("The figure is too small for its %s.", too_small(small))), collapse = " ")
+    if (!is.null(d$low)) said$size <- paste(c(said$size, sprintf("The figure is too low for its %s: they are drawn at %s points.", if (d$marks == "stars") "stars" else "p-values",
+                                                                 num(round(d$low, 1L)))), collapse = " ")
     if (length(d$lacks)) said$size <- paste(c(said$size, sandhill_font$missing(d$lacks)), collapse = " ")
     two <- attr(p, "sandhill_rows")
     if (!is.null(two)) said$rows <- sprintf("One row would be too narrow for its %s: its measures are in two rows%s.", in_short(two),
@@ -2476,12 +2496,6 @@ sandhill_compare <- local({
       narrow <- narrow_of(s, under, spare = 1.05)
       is.null(narrow) && !length(words_of(s, under)$cut) && (is.null(s$figure$sides) || caption_wide(caption_lines_of(s, under, narrow), s) <= lengths_of(s)$whole)
     }, least = if (is.null(s$figure$sides)) 9 else max(9, readable(s) / 0.71))
-    o <- s$options %||% list()
-    under <- under_of(s)
-    above <- above_of(s, under)
-    narrow <- narrow_of(s, under, above)
-    on <- words_of(s, under)
-    around <- around_of(above) + on$lines
     panel <- function(mm) {
       d <- dots_of(mm)
       u <- d$u
@@ -2518,7 +2532,20 @@ sandhill_compare <- local({
       }
       list(used = tag(u), stat = tag(stat), br = tag(br), faint = tag(faint), shown = shown_of(drawn, br, ax))
     }
-    panels <- lapply(if (several) measures else NA_character_, panel)
+    repeat {
+      o <- s$options %||% list()
+      under <- under_of(s)
+      above <- above_of(s, under)
+      narrow <- narrow_of(s, under, above)
+      on <- words_of(s, under)
+      around <- around_of(above) + on$lines
+      hidden <- 0L
+      panels <- lapply(if (several) measures else NA_character_, panel)
+      # While the panels' width is only guessed at, so are the p-values.
+      smaller <- if (!several || !is.null(s$figure$sides)) for_low(s, lapply(panels, `[[`, "br"))
+      if (is.null(smaller)) break
+      s <- smaller
+    }
     gather <- function(what) do.call(rbind, lapply(panels, `[[`, what))
     used <- gather("used")
     stat <- gather("stat")
@@ -2589,6 +2616,7 @@ sandhill_compare <- local({
     if (any(!is.na(ends))) p <- p + ggplot2::coord_cartesian(ylim = ends)
     p <- drawn_with(p, asked, s, if (!several) ends, absent)
     attr(p, "sandhill_drawn")$narrow <- narrow
+    if (is.null(s$figure$one_size)) attr(p, "sandhill_drawn")$low <- low_words(s, lapply(panels, `[[`, "br"), 0.05)
     attr(p, "sandhill_margin") <- under$margin
     attr(p, "sandhill_words") <- on
     if (!is.null(br)) attr(p, "sandhill_brackets") <- list(words = min(br$words), least = max(vapply(Filter(Negate(is.null), lapply(panels, `[[`, "br")), attr, 1, "least")))
@@ -2931,23 +2959,28 @@ sandhill_compare <- local({
       w <- words_of(s)
       w$around + 0.9 * length(w$caption) + (if (is.null(o$title)) 0 else 1.7)
     }, fits = function(s) !length(words_of(s)$on$cut))
-    o <- s$options %||% list()
-    around <- words_of(s)
-    under <- around$under
-    over <- around$over
-    caption <- around$caption
-    br <- NULL
     # Over every place, so that its brackets stand level with the others'.
     drawn <- ends_on(c(used$value, faint$value, stat$low, stat$high), ax)
     # A column stands on 0 (on 1 of an axis in steps), and so does the axis.
     if (kind == "bars") drawn <- range(drawn, 0)
-    if (marked && !in_names) {
-      # A place's name is its row's and its column's.
-      place <- outer(rows, groups, paste, sep = " · ")
-      at <- function(side) if (inside == "cells") outer(rows, groups, pos)[match(side, place)] else pos(cmp$row, side)
-      ends <- cbind(at(cmp$against), at(cmp$group))
-      br <- data.frame(x = pmin(ends[, 1L], ends[, 2L]) + 0.01, xend = pmax(ends[, 1L], ends[, 2L]) - 0.01, label = said_p)
-      br <- brackets(br, s, drawn, ax$back, length(rows), beyond, 1L, 0.12, length(caption), around$around, 6, ax$to(typed_ends(o, scale)))
+    repeat {
+      o <- s$options %||% list()
+      around <- words_of(s)
+      under <- around$under
+      over <- around$over
+      caption <- around$caption
+      br <- NULL
+      if (marked && !in_names) {
+        # A place's name is its row's and its column's.
+        place <- outer(rows, groups, paste, sep = " · ")
+        at <- function(side) if (inside == "cells") outer(rows, groups, pos)[match(side, place)] else pos(cmp$row, side)
+        ends <- cbind(at(cmp$against), at(cmp$group))
+        br <- data.frame(x = pmin(ends[, 1L], ends[, 2L]) + 0.01, xend = pmax(ends[, 1L], ends[, 2L]) - 0.01, label = said_p)
+        br <- brackets(br, s, drawn, ax$back, length(rows), beyond, 1L, 0.12, length(caption), around$around, 6, ax$to(typed_ends(o, scale)))
+      }
+      smaller <- for_low(s, list(br))
+      if (is.null(smaller)) break
+      s <- smaller
     }
     # No box or violin of only some of its values.
     shaped <- if (scale == "even") used else used[!held, , drop = FALSE]
@@ -2996,6 +3029,7 @@ sandhill_compare <- local({
     if (scale != "even") p <- p + stretched_axis(scale, shown_of(drawn, br, ax), ends, small_text(s))
     if (any(!is.na(ends))) p <- p + ggplot2::coord_cartesian(ylim = ends)
     p <- drawn_with(p, asked, s, ends, absent)
+    if (is.null(s$figure$one_size)) attr(p, "sandhill_drawn")$low <- low_words(s, list(br), 0.05)
     attr(p, "sandhill_words") <- around$on
     marked_for_page(p, asked, list(br), function(s) figure_two_way(long, res, s), under$over)
   }

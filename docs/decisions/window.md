@@ -2776,11 +2776,15 @@ test chosen from the design, a figure with its marks).
   smaller only where one of its words is wider (at least 5 points, and more
   in a PNG or TIFF of under 111 dpi, where R leaves smaller letters out);
   p-values move in from the panel's edge before the width makes them smaller
-  than that (many brackets in a low figure still may); groups'
-  names stand upright where they would lie over one another at an angle; the
+  than that; groups' names stand upright where they would lie over one another at an angle; the
   axis's name and the title go on more lines. Where that is not enough, all the
   figure's words are smaller, and the line under Size says so. A figure whose
   words are all whole with room to spare stays as it was.
+- P-values keep their 5 points in a low figure too, of one measure, several or
+  two things varied (Juanjose, 2026-12-29). Where many brackets would make them
+  smaller, the figure's other words are smaller first, down to 5 points for the
+  line under it. Where that isn't enough, Size in Options… says how small they
+  are: "The figure is too low for its p-values: they are drawn at 4.2 points."
 - Several measures stand in two rows of panels only where one row would cut a
   p-value or a name, or have its groups' names lie over one another (Juanjose,
   2026-12-29: picked over always two rows from five measures on, and over
