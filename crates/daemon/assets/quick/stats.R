@@ -1797,10 +1797,16 @@ sandhill_compare <- local({
     words_under <- function(hidden) c(if (!isFALSE(o$caption)) caption_of(hidden), absent, cut)
     # The names under the figure: beside numbers as high as the brackets take
     # the axis.
-    high <- ends_on(c(used$value, s[["faint"]]$value), ax)
+    top_of <- function(values) { high <- ends_on(values, ax); ax$back(high[2L] + diff(high) / 2) }
     beyond <- if (kind %in% c("bars", "violin")) 0.7 else 0.5
-    highest <- max(ax$back(high[2L] + diff(high) / 2), if (!several) typed_ends(o, scale)[2L], na.rm = TRUE)
-    at_of <- function(s) along_x(s, highest, length(groups), beyond, length(measures), 5)
+    highest <- max(top_of(c(used$value, s[["faint"]]$value)), if (!several) typed_ends(o, scale)[2L], na.rm = TRUE)
+    at_of <- function(s) {
+      at <- along_x(s, highest, length(groups), beyond, length(measures), 5)
+      # Before the first panel of a figure page stand its own numbers alone,
+      # which may be shorter than another measure's: as little as they take.
+      if (several && !is.null(s$figure$one_size)) at$left <- (s$options$text_size %||% 13) * (2.1 + 0.55 * nchar(format(trunc(top_of(first$value)), scientific = FALSE)))
+      at
+    }
     under_of <- function(s) names_under(shown, s, at_of(s), beyond, length(measures))
     above_of <- function(s) if (several) names_above(measures, s, at_of(s)$place * (length(groups) + beyond))
     caption_high <- function(s, under)

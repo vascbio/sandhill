@@ -910,7 +910,7 @@ for (spec in lapply(jsonlite::fromJSON("requests.json", simplifyVector = FALSE)[
 /// each kind of figure that has brackets, no p-value lies over another, a line
 /// or a panel's edge, and the names of groups and measures are whole and clear
 /// of one another; where a panel is narrower than that, the page says which
-/// words it is too narrow for. Slow, as R puts together six whole pages and measures them; a longer
+/// words it is too narrow for. Slow, as R puts together seven whole pages and measures them; a longer
 /// run: `SANDHILL_FIGURES` pages, `SANDHILL_SEED`.
 #[test]
 fn a_figure_pages_p_values_are_clear_of_one_another() {
@@ -954,9 +954,10 @@ two <- function(rows, groups, inside = "rows") list(row_names = TRUE, rows = as.
   column_name = "Treatment", repeat_is = "experiment", inside = inside, figure = list(width = 6.4, height = 3.6),
   table = write(sprintf("two-%d-%d.tsv", rows, groups), tabbed("Treatment", rep(short[1:groups], each = 3)), tabbed("Cell line", rep(experiments[1:3], groups)),
     vapply(1:rows, function(r) tabbed(lines_of[r], sapply(1:groups, function(g) value(g + r - 1, 1:3, 1 + 0.3 * r))), "")))
-several <- function(measures, groups, names = genes) list(measures = as.list(names[1:measures]), groups = as.list(short[1:groups]), one_row_is = "experiment", block_column = "Experiment",
+# (The first measure's numbers are short: they leave the names under it less room at the page's edge.)
+several <- function(measures, groups, names = genes, under = short) list(measures = as.list(names[1:measures]), groups = as.list(under[1:groups]), one_row_is = "experiment", block_column = "Experiment",
   group_column = "Group", figure = list(width = max(5, 2.6 * measures + 0.6), height = 4),
-  table = write(sprintf("several-%s.tsv", nchar(names[1L])), tabbed("Experiment", "Group", names), unlist(lapply(1:4, function(r) vapply(1:5, function(g) tabbed(experiments[r], short[g], value(g + 0:3, r, 1:4)), "")))))
+  table = write(sprintf("several-%s-%s.tsv", nchar(names[1L]), nchar(under[1L])), tabbed("Experiment", "Group", names), unlist(lapply(1:4, function(r) vapply(1:5, function(g) tabbed(experiments[r], under[g], value(g + 0:3, r, c(0.02, 400, 3, 4))), "")))))
 counts <- function(rows) list(figure = list(width = 4, height = 3.8), table = write(sprintf("counts-%d.tsv", rows), tabbed("Line", "Responded", "Not"),
     sprintf("%s\t%d\t%d", short[1:rows], c(5, 22, 34, 41, 12, 30)[1:rows], 48 - c(5, 22, 34, 41, 12, 30)[1:rows])),
   counts = list(layout = "counts", rows = as.list(short[1:rows]), columns = list("Responded", "Not"), rows_name = "Line"))
@@ -988,6 +989,7 @@ look <- function(what, width, columns, points, panels, narrow = NULL) {
     named <- c(named, sprintf("“%s” lies over “%s”", row$word[close + 1L], row$word[close]))
   }
   if (any(grepl("groups' names", told))) named <- grep(" lies over ", named, value = TRUE, invert = TRUE)
+  named <- c(named, sprintf("“%s” is out of the page", n$word[n$slant & n$at - (n$right - n$left) * sqrt(0.5) < -0.3]))
   if (!nrow(w)) {
     if (length(named)) wrong <<- c(wrong, paste0(what, ": ", paste(unique(named), collapse = "; ")))
     return(invisible())
@@ -1009,6 +1011,7 @@ look("three measures", 89, 2, 7, list(panel(two(2, 2)), panel(several(3, 3)), pa
 # Several measures in a narrow column: their names on lines of their own, those
 # of the groups upright, with p-values and without, in rows tall enough.
 for (marks in c("stars", "none")) look(paste("three measures, long names,", marks), 183, 3, 6, rep(list(panel(several(3, 3, assays), list(marks = marks))), 3), character())
+look("a long name at the page's edge", 89, 1, 7, list(panel(several(2, 5, under = long[c(3L, 2L, 4:6)]), list(marks = "stars"))), character())
 for (i in seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "3")))) {
   set.seed(1000 * as.integer(Sys.getenv("SANDHILL_SEED", "1")) + i)
   width <- sample(c(89, 120, 183), 1L)
