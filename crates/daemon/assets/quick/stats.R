@@ -3628,9 +3628,9 @@ sandhill_xy <- local({
   }
   # The same as a coefficient of variation, in per cent.
   read_cv <- function(error) 100 * sqrt(exp((error * log(10))^2) - 1)
-  # The most it may be for an amount to be known (Juanjose, 2026-12-29): the
-  # limit of drLumi's. Standards with no place under it, from the lowest to
-  # the highest, can't tell a low amount from a high one.
+  # The most it may be for an amount to be known: the limit of drLumi's.
+  # Standards with no place under it, from the lowest to the highest, can't
+  # tell a low amount from a high one.
   KNOWN <- 20L
   cv_words <- function(cv) if (cv < 1) "under 1%" else if (cv > 1000) "over 1,000%" else sprintf("%s%%", num(cv, 2L))
   surest <- function(fit, lowest, highest, wells) {
@@ -3640,15 +3640,18 @@ sandhill_xy <- local({
   }
   # Why four numbers find no curve for the standards `d`: they go on as
   # steeply at the highest, so the end of the S is out of sight, or not. That
-  # they change at all is held against their wells' scatter, or their order.
+  # they change one way is held against their order and their wells' scatter;
+  # wells that are copies of one another have none to tell it by.
   unfitted <- function(d, highest) {
     d <- d[d$x > 0, , drop = FALSE]
     x <- sort(unique(d$x))
     y <- vapply(x, function(v) mean(d$value[d$x == v]), numeric(1))
     n <- length(x)
     steps <- diff(y) / diff(log10(x))
-    change <- if (nrow(d) > n) isTRUE(stats::anova(stats::lm(value ~ factor(x), data = d))[["Pr(>F)"]][1L] < 0.001) else
-      abs(stats::cor(x, y, method = "spearman")) >= 0.9
+    order <- abs(stats::cor(x, y, method = "spearman"))
+    scatter <- max(vapply(x, function(v) diff(range(d$value[d$x == v])), numeric(1)))
+    change <- if (scatter > 1e-9 * diff(range(y))) order >= 0.7 && isTRUE(stats::anova(stats::lm(value ~ factor(x), data = d))[["Pr(>F)"]][1L] < 0.001) else
+      order >= 0.9
     onward <- change && y[n] %in% range(y) && abs(steps[n - 1L]) >= max(abs(steps)) / 2
     paste("The standard curve could not be fitted to these standards.", if (onward) sprintf(
       "They are still %s at %s, the highest, so where the S ends can't be told.", if (steps[n - 1L] > 0) "rising" else "falling", highest) else

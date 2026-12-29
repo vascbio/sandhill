@@ -1068,6 +1068,10 @@ says(d$all, "as many numbers as there are standards' wells (4)", "could not be w
 # No curve: the end of the S is out of sight, or they hardly change.
 late <- two(.401, .416, .302, .306, .253, .242, .188, .196, .146, .141, .101, .112, .099, .097)
 says(read(1000 / 2^(0:6), late, cbind(.2, .21))$all, "They are still rising at 1,000 pg/mL, the highest", "Add a higher standard")
+# Going up and down, by more than the wells differ, is not rising on.
+up <- read(c(300, 100, 30, 10, 3, 1), two(.12, .121, .1, .101, .11, .111, .09, .091, .12, .121, .1, .101), samples)$all
+says(up, "Four numbers do not describe them")
+stopifnot(!grepl("still rising", up))
 says(read(x, two(.1, .104, .097, .1, .103, .1, .099, .102, .101, .097, .1, .1, .104, .1, .098, .102), samples)$all, "No sample was read off")
 "#;
     r_code(&rscript, dir.path(), code);
