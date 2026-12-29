@@ -44,7 +44,11 @@ pub(crate) use record::{
 };
 
 /// The measurer: one JSON request on stdin, one JSON reply on stdout.
-pub(crate) const PYTHON: &str = include_str!("../../../assets/quick/blots/blots.py");
+pub(crate) const PYTHON: &str = concat!(
+    include_str!("../../../assets/quick/letters.py"),
+    "\n",
+    include_str!("../../../assets/quick/blots/blots.py"),
+);
 
 /// How deep a folder of pictures is walked.
 const DEPTH: usize = 6;

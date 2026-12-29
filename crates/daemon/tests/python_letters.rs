@@ -1,6 +1,7 @@
 //! Names in Chinese, Japanese or Korean in the figures that Python draws
-//! (Juanjose, 2026-12-29), as the Python Guide's. On a Linux computer without
-//! such a font, as GitHub's, they say which letters are missing.
+//! (Juanjose, 2026-12-29): in the Python Guide, the blot for a figure and the
+//! uncropped blots. On a Linux computer without such a font, as GitHub's, they
+//! say which letters are missing.
 
 use crate::common;
 
@@ -9,6 +10,7 @@ const GUIDE: [&str; 2] = [
     include_str!("../assets/quick/quick.py"),
     include_str!("../assets/quick/python_figures.py"),
 ];
+const BLOTS: &str = include_str!("../assets/quick/blots/blots.py");
 
 /// Runs `check` after the Guides' own `parts` with the test's Python, when it
 /// has `packages`.
@@ -91,4 +93,50 @@ print("done")
 fn what_a_figure_lacks_is_what_matplotlib_warned_of() {
     let [quick, figures] = GUIDE;
     run(&["matplotlib"], &[quick, LETTERS, figures], DRAWN);
+}
+
+/// The blot for a figure and the uncropped blots, from a made-up picture of
+/// four lanes, with a font for their names and without.
+const BLOT: &str = r#"
+import warnings
+import matplotlib
+import tifffile
+from matplotlib.figure import Figure
+
+y, x = np.mgrid[:200, :320]
+tifffile.imwrite("磷酸化 AKT.tif", (60000 - 40000 * np.exp(-((y - 100) / 9.0) ** 2) * (abs(x % 80 - 40) < 28)).astype(np.uint16))
+picture = {"path": "磷酸化 AKT.tif", "name": "磷酸化 AKT.tif", "sha256": "0", "width": 320, "height": 200, "bits": 16,
+           "lanes": [[i * 80 + 10, i * 80 + 70, name, True] for i, name in enumerate(["对照组", "雄激素", "Enza", "2 h"])],
+           "cuts": [{"left": 5, "right": 300, "top": 70, "bottom": 130, "label": "磷酸化 AKT (figure)"}]}
+request = {"out": ".", "lanes": [[i * 80 + 10, i * 80 + 70, i + 1] for i in range(4)], "strips": [{"protein": "磷酸化 AKT", "picture": picture, "top": 70, "bottom": 130}],
+           "header": [{"label": "处理", "values": ["对照组", "雄激素", "Enza", "2 h"]}]}
+own = list(matplotlib.rcParams["font.family"])
+write = Figure.text
+for fonts in (LETTERED, ()):
+    LETTERED = fonts
+    matplotlib.rcParams["font.family"] = own
+    texts = []
+    Figure.text = lambda self, *a, **k: (texts.append((a[2], k.get("rotation"))), write(self, *a, **k))[1]
+    with warnings.catch_warnings(record=True) as heard:
+        warnings.simplefilter("always")
+        figure_action(request)
+        uncropped_action({"out": ".", "pictures": [picture]})
+    boxes = any("Glyph" in str(w.message) for w in heard)
+    assert sum(text == NO_FONT for text, _ in texts) == (2 if boxes else 0), (boxes, texts)
+    assert boxes == (not lettered_fonts()), [str(w.message) for w in heard]
+    # Plain English says nothing of boxes, whatever fonts there are.
+    assert figure_fonts(["Vehicle", "αSMA", "2 h"]) is None
+    # Lanes this far apart have room for three Chinese letters.
+    assert dict(texts)["对照组"] == 0 and dict(texts)["Enza"] == 35, texts
+assert narrow("siR", 1) and narrow("对照组", 20) and not narrow("对照组", 19) and not narrow("siAR", 99)
+print("done")
+"#;
+
+#[test]
+fn a_blots_names_have_a_font_or_the_blot_says_so() {
+    run(
+        &["numpy", "scipy", "tifffile", "PIL.Image", "matplotlib"],
+        &[LETTERS, BLOTS.split("if __name__ ==").next().unwrap()],
+        BLOT,
+    );
 }

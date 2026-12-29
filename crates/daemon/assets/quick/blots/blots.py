@@ -858,9 +858,31 @@ def lane_block(values, lanes, slant, top, bottom):
     return np.array(rows)
 
 
-def figure_action(request):
+def figure_fonts(words):
+    """The figure's fonts, with the computer's for letters that matplotlib's
+    own lacks, and what to say of those of `words` that none has."""
     import matplotlib
     matplotlib.use("Agg")
+    fonts = matplotlib.rcParams["font.family"] = [*matplotlib.rcParams["font.family"], *lettered_fonts()]
+    return NO_FONT if letters_lacking(words, fonts) else None
+
+
+NO_FONT = "Each empty box is a letter that Python finds no font for on this computer."
+
+
+def narrow(value, distance):
+    """Whether a lane's `value` stands level over it: three letters do, as "2 h",
+    and as many Chinese ones, twice as wide, where the lanes stand so far apart."""
+    import unicodedata
+    wide = sum(unicodedata.east_asian_width(letter) in "WF" for letter in value)
+    return len(value) <= 3 and (not wide or 6.5 * (len(value) + wide) / 2 < distance)
+
+
+def figure_action(request):
+    header = request.get("header", [])
+    no_font = figure_fonts([word for line in header for word in (line.get("label", ""), *line.get("values", []),
+                                                                 *(span["label"] for span in line.get("spans", [])))]
+                           + [strip["protein"] for strip in request["strips"]])
     import matplotlib.pyplot as plt
     out = Path(request["out"])
     out.mkdir(parents=True, exist_ok=True)
@@ -889,10 +911,9 @@ def figure_action(request):
     dpi = max(150.0, width / 4.0)
     point = dpi / 72.0
     left_px, right_px = 70 * point, 40 * point
-    header = request.get("header", [])
     head_px = (14 * len(header) + 6) * point
     space = 5 * point
-    total_h = head_px + sum(heights) + space * (len(strips) - 1) + 4 * point
+    total_h = head_px + sum(heights) + space * (len(strips) - 1) + (14 if no_font else 4) * point
     total_w = left_px + width + right_px
     fig = plt.figure(figsize=(total_w / dpi, total_h / dpi), dpi=dpi)
     fx = lambda px: px / total_w
@@ -904,6 +925,7 @@ def figure_action(request):
         for l in run:
             centres.append(x + ((l[0] + l[1]) / 2 - start))
         x += b.shape[1] + gap
+    apart = min((b - a for a, b in zip(centres, centres[1:])), default=width) / point
     for row, line in enumerate(header):
         y = (14 * row + 10) * point
         if line.get("spans"):
@@ -916,7 +938,7 @@ def figure_action(request):
             fig.text(fx(left_px - 4 * point), fy(y), line.get("label", ""), ha="right", va="center", fontsize=7)
             for c, value in zip(centres, line["values"]):
                 fig.text(fx(left_px + c), fy(y), value, ha="center", va="center", fontsize=6.5,
-                         rotation=0 if len(value) <= 3 else 35)
+                         rotation=0 if narrow(value, apart) else 35)
     y = head_px
     for s in strips:
         h = s["blocks"][0].shape[0]
@@ -939,6 +961,8 @@ def figure_action(request):
         y += h + space
     if any(s["marks"] for s in strips):
         fig.text(fx(left_px + width + 8 * point), fy(head_px - 4 * point), "kDa", ha="left", va="bottom", fontsize=6.5)
+    if no_font:
+        fig.text(fx(4 * point), fy(total_h - 3 * point), no_font, ha="left", va="bottom", fontsize=6)
     files = {}
     for kind, suffix in (("png", ".png"), ("pdf", ".pdf"), ("tiff", ".tif")):
         file = out / ("blot-figure" + suffix)
@@ -953,8 +977,8 @@ def uncropped_action(request):
     """Every whole picture on its own page: its lanes numbered and named,
     the marker's sizes, lanes not used marked X, and the cuts boxed (PLOS
     ONE, JCB, Nature); then the list of original files with their SHA-256."""
-    import matplotlib
-    matplotlib.use("Agg")
+    no_font = figure_fonts([word for item in request["pictures"] for word in (item["name"], *(lane[2] for lane in item.get("lanes", [])),
+                                                                              *(cut["label"] for cut in item.get("cuts", [])))])
     import matplotlib.pyplot as plt
     from matplotlib.backends.backend_pdf import PdfPages
     out = Path(request["out"])
@@ -991,6 +1015,8 @@ def uncropped_action(request):
             fig.text(0.1, 0.93, f"SHA-256 {item['sha256']}", fontsize=6, ha="left", family="monospace")
             fig.text(0.1, 0.915, f"{item['width']} × {item['height']} pixels, {item['bits']}-bit; shown with one linear range,"
                      f" {low:g} to {high:g}, every pixel alike", fontsize=6.5, ha="left")
+            if no_font:
+                fig.text(0.1, 0.9, no_font, fontsize=6.5, ha="left")
             pdf.savefig(fig)
             plt.close(fig)
     originals = out / "originals.tsv"
