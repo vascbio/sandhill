@@ -521,8 +521,9 @@ fn find(l: &LeftOut, read: &Values, values: &Values) -> Option<Pos> {
 /// out is in its cells. A result made before by names alone, when those
 /// weren't the values left out now, or against another control than the one
 /// picked, is out of date (`facts.outdated`), and so is one that counted an
-/// experiment's values in one place each on its own, or gave the p of
-/// several curves' comparisons without their adjustment.
+/// experiment's values in one place each on its own, gave the p of several
+/// curves' comparisons without their adjustment, or read samples off a
+/// standard curve without asking how well it knows them.
 pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
     let older = facts.unnamed.is_none();
     let compared = older.then(|| compared_with(facts)).flatten();
@@ -607,6 +608,20 @@ pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
     if !facts.adjusted && facts.outdated.is_none() && not_adjusted(facts) {
         facts.outdated = Some(super::words::NOT_ADJUSTED.into());
     }
+    if !facts.judged && facts.outdated.is_none() && not_judged(facts) {
+        facts.outdated = Some(super::words::NOT_JUDGED.into());
+    }
+}
+
+/// Whether a result made before 29 December 2026 is a standard curve's
+/// (four numbers): it gave amounts whatever the standards told.
+fn not_judged(facts: &MeasureFacts) -> bool {
+    let drawn = facts.drawn.as_ref().and_then(|d| d.xy.as_ref());
+    facts.xy.is_some()
+        && drawn.is_some_and(|xy| {
+            xy.kind == XyKind::Standard
+                && xy.model != Some(sandhill_proto::CurveModel::StandardLine)
+        })
 }
 
 /// Whether a result of X and Y made before 27 December 2026 compared its

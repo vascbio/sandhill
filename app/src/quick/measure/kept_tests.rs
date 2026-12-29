@@ -462,6 +462,36 @@ fn an_older_result_that_counted_each_well_is_out_of_date() {
     }
 }
 
+/// An older Sandhill gave a standard curve's amounts without asking how well
+/// the standards tell them: opened again, such a result says so.
+/// Other results, and one made since, stay.
+#[test]
+fn an_older_standard_curve_is_out_of_date() {
+    for (name, table, standard) in [
+        ("four numbers", made_up::IL6_ELISA, true),
+        ("a line", made_up::FLAT_BCA, false),
+        ("a dose", made_up::DOCETAXEL, false),
+        ("two measures", made_up::HBA1C, false),
+    ] {
+        let (grid, mut facts) = made_up::answered(table, "table-1");
+        facts.one_row_is = Some(Known::told(OneRowIs::Sample));
+        let drawn = request(name, &facts, &grid);
+        facts.recorded = true;
+        (facts.adjusted, facts.averaged) = (true, true);
+        let opened = |judged: bool, made: bool| {
+            let (mut grid, mut facts) = (grid.clone(), facts.clone());
+            facts.drawn = made.then(|| Box::new(drawn.clone()));
+            facts.judged = judged;
+            kept::open(&mut facts, &mut grid);
+            facts.outdated
+        };
+        let said = standard.then(|| crate::quick::measure::words::NOT_JUDGED.to_string());
+        assert_eq!(opened(false, true), said, "{name}");
+        assert_eq!(opened(true, true), None, "{name}, made since");
+        assert_eq!(opened(false, false), None, "{name}, not made");
+    }
+}
+
 /// An older Sandhill gave the p of several curves' comparisons without the
 /// adjustment that its methods named: opened again, such a result says so.
 /// One comparison, curves without a test and a result made since stay.

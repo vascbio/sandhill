@@ -881,6 +881,22 @@ fn line_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
     ))
 }
 
+/// An amount's 95% range, two digits each; an end outside the standards
+/// (`ends`) is said as that: "5.9 to 19", "<3.125 to 22".
+fn range(low: f64, high: f64, ends: (f64, f64)) -> String {
+    let low = if low < ends.0 {
+        format!("<{}", words::sig(ends.0, 6))
+    } else {
+        words::sig(low, 2)
+    };
+    let high = if high > ends.1 {
+        format!(">{}", words::sig(ends.1, 6))
+    } else {
+        words::sig(high, 2)
+    };
+    format!("{low} to {high}")
+}
+
 /// A standard curve's samples, read off or said outside (Q1178).
 fn unknowns_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
     let r = outcome.result.xy.as_ref()?;
@@ -910,10 +926,21 @@ fn unknowns_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
                     format!("above {}", ends(highest)),
                     format!("over {}: dilute more", ends(highest * dil)),
                 ),
-                _ => (
+                "inside" => (
                     u.plate.map_or(String::new(), num),
-                    u.sample.map_or(String::new(), num),
+                    u.sample.map_or(String::new(), |v| match (u.low, u.high) {
+                        (Some(a), Some(b)) => {
+                            format!(
+                                "{} ({})",
+                                num(v),
+                                range(a, b, (lowest * dil, highest * dil))
+                            )
+                        }
+                        _ => num(v),
+                    }),
                 ),
+                // Standards that can't tell a low amount from a high one.
+                other => (other.to_string(), other.to_string()),
             };
             vec![
                 u.row.clone(),
@@ -964,6 +991,18 @@ fn result_title(kind: XyKind) -> &'static str {
     }
 }
 
+/// What was measured, for the prose.
+fn spec_value(outcome: &Outcome) -> String {
+    let name = outcome.spec.values_name.as_deref();
+    name.map_or("value".into(), |v| v.to_lowercase())
+}
+
+/// Whether the standards can't tell a low amount from a high one, so that no
+/// sample was read off.
+fn flat(outcome: &Outcome) -> bool {
+    outcome.result.checks.iter().any(|c| c.kind == "flat")
+}
+
 /// The result's first line, as drawn.
 fn result_prose(outcome: &Outcome, x: &XyFacts) -> String {
     let Some(spec) = outcome.spec.xy.as_ref() else {
@@ -986,20 +1025,25 @@ fn result_prose(outcome: &Outcome, x: &XyFacts) -> String {
             outcome.spec.values_name.as_deref().unwrap_or("Y"),
             x.x_name.to_lowercase()
         ),
-        XyKind::Standard => format!(
-            "{} through the standards, then each sample's {} read off it and multiplied by its dilution. Rows with no {} are the samples; each sample's wells are averaged first.",
-            if spec.model == Some(CurveModel::StandardLine) {
+        XyKind::Standard => {
+            let line = if spec.model == Some(CurveModel::StandardLine) {
                 "A straight line"
             } else {
                 "A four-number curve"
-            },
-            outcome
-                .spec
-                .values_name
-                .as_deref()
-                .map_or("value".to_string(), |v| v.to_lowercase()),
-            x.x_name
-        ),
+            };
+            let value = spec_value(outcome);
+            if flat(outcome) {
+                format!(
+                    "{line} through the standards. No sample's {value} is read off it. Rows with no {} are the samples.",
+                    x.x_name
+                )
+            } else {
+                format!(
+                    "{line} through the standards, then each sample's {value} read off it and multiplied by its dilution. Rows with no {} are the samples; each sample's wells are averaged first.",
+                    x.x_name
+                )
+            }
+        }
         XyKind::Curve => {
             let n = outcome.result.xy.as_ref().and_then(|r| r.n).unwrap_or(0);
             let what = if spec.model == Some(CurveModel::Decay) {
@@ -1179,6 +1223,7 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
     let r = outcome.result.xy.as_ref();
     let look_at = match outcome.spec.xy.as_ref().map(|s| s.kind) {
         Some(XyKind::Line) => "the slope, not only r. r says how close the dots lie to a line, not how much Y changes; and one far point can make a strong r out of a cloud (Anscombe’s fourth set), which is why each row is left out in turn.".to_string(),
+        Some(XyKind::Standard) if flat(&outcome) => "the standards, not the samples: an amount can be read off only where their values change, from the lowest standard to the highest, by much more than one well differs from the next.".to_string(),
         Some(XyKind::Standard) => "the samples near the dashed lines. Near the ends the curve flattens, so a small change in the reading is a large change in what is read off: values there are the least sure.".to_string(),
         _ => match r.and_then(|r| r.guesses.first()) {
             Some(g) => format!(
@@ -1271,6 +1316,8 @@ pub(super) fn result_footer(outcome: &Outcome, series_name: &str) -> String {
             },
             "above" | "below" => "samples outside the standards".into(),
             "standards" => "a standard read back off its value".into(),
+            "flat" => "the standards can’t tell a low amount from a high one".into(),
+            "unchecked" => "too few standards to check the amounts by".into(),
             "cv" => "wells that differ".into(),
             "bend" => "the dots bend away from the line".into(),
             "spread" => "what is left over grows or shrinks along the line".into(),
@@ -1562,7 +1609,7 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
                 if suggested == Some(CurveModel::StandardLine) {
                     "The standards lie on a straight line, so the line is suggested.".into()
                 } else {
-                    "The standards make an S on the tenfold axis, so four numbers are suggested.".into()
+                    "The standards lie on no straight line and span 30-fold or more, so four numbers are suggested: an S on the tenfold axis.".into()
                 },
                 "Each standard is read back from the curve and held to 80 to 120% (75 to 125% at the lowest).".into(),
             ],

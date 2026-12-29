@@ -4046,6 +4046,10 @@ fn a_line_a_standard_curve_and_a_decay_show_their_own_tables() {
         "below 3.125",
         "under 6.25",
         "over 800: dilute more",
+        // One in the flat end: its range beside it, within the standards.
+        "9.25 (<6.25 to 17)",
+        "41.1",
+        "Patient 5 may be more than 20% off: its 95% range stands beside it. An amount near the middle of the curve is known best.",
         "Patient 3 is below the lowest standard: under 3.125 pg/mL on the plate, 6.25 in the sample. It is said as that, never as 0.",
         "Each standard read back from the curve is 95 to 113% of what it is: inside 80 to 120% (75 to 125% at the lowest).",
         "8 samples, 6 read off. 2 warnings: samples outside the standards.",
@@ -4053,6 +4057,55 @@ fn a_line_a_standard_curve_and_a_decay_show_their_own_tables() {
         has(&elisa, want);
     }
     lacks(&elisa, "Top");
+    // Standards that can't tell a low amount from a high one: the
+    // page says why, gives no amount and asks no sample to be diluted.
+    for (table, which, line, ends) in [(
+        m::FLAT_ELISA,
+        "flat",
+        "A four-number curve",
+        "3.125 and 400 pg/mL",
+    )] {
+        let page = texts(xy_answered(
+            table,
+            m::standard_curves_reply(which),
+            ("Absorbance", ""),
+        ));
+        let rows = 6;
+        for want in [
+            &format!(
+                "These standards can’t tell a low amount from a high one: nowhere between {ends} is an amount known to within 20%. No sample was read off."
+            ),
+            &format!(
+                "{line} through the standards. No sample's absorbance is read off it. Rows with no IL-6 are the samples."
+            ),
+            "not read off",
+            &format!(
+                "{rows} samples, 0 read off. 2 warnings: the standards can’t tell a low amount from a high one; a standard read back off its value."
+            ),
+        ] {
+            has(&page, want);
+        }
+        let marked = page.iter().filter(|t| *t == "not read off").count();
+        assert_eq!(marked, 2 * rows, "{page:#?}");
+        for never in ["ilute", "read off the curve", "NA%", "on a straight line"] {
+            assert!(
+                !page.iter().any(|t| t.contains(never)),
+                "{never}: {page:#?}"
+            );
+        }
+    }
+    let few = texts(xy_answered(
+        m::FEW_STANDARDS,
+        m::standard_curves_reply("few"),
+        ("Absorbance", ""),
+    ));
+    for want in [
+        "2 of the 2 samples are inside the standards and read off the curve. With so few standards, how well the amounts are known can’t be checked.",
+        "The curve has as many numbers as there are standards’ wells (4), so it meets each of them whatever they are, and how well an amount is known can’t be checked. Add standards, or a second well of each.",
+        "2 samples, 2 read off. 1 warning: too few standards to check the amounts by.",
+    ] {
+        has(&few, want);
+    }
     // The blank (IL-6 = 0) is not one of the standards (`p3-standard-curve`).
     let (grid, f) = pasted(m::IL6_ELISA);
     let c = super::xy::counts(&grid, &f).unwrap();

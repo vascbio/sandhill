@@ -401,6 +401,11 @@ pub struct MeasureFacts {
     /// before gave each as if it were the only one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub adjusted: bool,
+    /// The result of an X and Y table was made since 29 December 2026: a
+    /// standard curve that can't tell a low amount from a high one gives no
+    /// amounts. One made before gave them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub judged: bool,
     #[serde(default)]
     pub options: GroupFigureOptions,
     /// Typed in Sandhill (`tables/<name>.tsv` in the session): it can be
@@ -467,6 +472,7 @@ impl MeasureFacts {
             outdated: None,
             averaged: false,
             adjusted: false,
+            judged: false,
             options: GroupFigureOptions::default(),
             typed,
             groups_picked: false,
@@ -956,12 +962,18 @@ pub struct XyUnknown {
     pub mean: Option<f64>,
     #[serde(default)]
     pub cv: Option<f64>,
-    /// `inside`, `below` or `above`.
+    /// `inside`, `below` or `above`; `not read off`, all of them, where the
+    /// standards can't tell a low amount from a high one.
     pub status: String,
     #[serde(default)]
     pub plate: Option<f64>,
     #[serde(default)]
     pub sample: Option<f64>,
+    /// The 95% range of `sample`, where it may be more than 20% off.
+    #[serde(default)]
+    pub low: Option<f64>,
+    #[serde(default)]
+    pub high: Option<f64>,
 }
 
 /// A standard read back from its curve (`xy.standards`, Q1179).

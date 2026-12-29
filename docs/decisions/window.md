@@ -2581,6 +2581,27 @@ test chosen from the design, a figure with its marks).
   comparison's own. A result from before gave the p unadjusted: it says
   that it is out of date and stays until the person has it worked out
   again (Juanjose, 2026-12-27, "Do it").
+- A standard curve gives an amount only where it knows it (Juanjose,
+  2026-12-29: "读数有多准，20%", "不给浓度，写明为什么", "写出可能的范围").
+  How well is worked out from the curve's own numbers and the wells'
+  scatter, as a coefficient of variation (the delta method on log10 of the
+  concentration), for a four-number curve (`read_error` in `stats.R`,
+  written so that a straight line can use it too):
+  - Where no place from the lowest to the highest standard has 20% or
+    less (the limit of the drLumi package, Sanz et al. 2017), the standards
+    can't tell a low amount from a high one. No sample is read off or told
+    to be diluted, and the page, the figure, the table, the methods and the
+    file say why; the standards and the curve are still drawn.
+  - On a curve that can, a sample that may be more than 20% off keeps its
+    amount and has its 95% range beside it, "10.6 (5.9 to 19)", a line on the
+    figure and columns of their own in `unknowns.tsv`; an end outside the
+    standards is "<3.125". It is never called unreliable.
+  - With as many numbers in the curve as standards' wells nothing can be
+    checked: the amounts are given as before, and that is said.
+  - The amounts themselves are worked out as before. A result made before
+    says that it is out of date and which amounts to look at again.
+  - Standards that go on rising at the highest, so that four numbers find no
+    curve, are said to do that, not to hardly change.
 - An empty X is a missing value (Juanjose, 2026-12-27, "Do it"): it is
   counted as one, the page and the result say which rows aren't used for
   want of it, and the layout that was read or picked stays. Rows without

@@ -240,8 +240,9 @@ fn about(facts: &MeasureFacts, outcome: &Outcome) -> (String, String) {
 /// or a row, across them, or between curves, survival curves or rows of
 /// counts), Benjamini and Hochberg's across ten measures or more, the
 /// log-rank test's (whose sums Mantel–Haenszel's hazard ratio is made of),
-/// Gehan's and Breslow's for the one of their name, or Cox's model, where
-/// the result holds a hazard ratio of it.
+/// Gehan's and Breslow's for the one of their name, Cox's model, where the
+/// result holds a hazard ratio of it, or drLumi's, whose limit a standard
+/// curve is held to.
 fn papers_of(outcome: &Outcome) -> String {
     let r = &outcome.result;
     let made = &r.comparisons;
@@ -256,6 +257,7 @@ fn papers_of(outcome: &Outcome) -> String {
         || (across && !discoveries)
         || [curves, survival, counts].iter().any(|n| *n > 1);
     let arms = r.survival.as_ref().filter(|s| s.p.is_some());
+    let known = r.methods.contains("Sanz et al. 2017");
     let gehan = arms.is_some_and(|s| s.test == SurvivalTest::Gehan);
     let haenszel = arms.is_some_and(|s| {
         s.hazard == HazardMethod::MantelHaenszel && s.pairs.iter().any(|p| p.hazard_ratio.is_some())
@@ -287,6 +289,10 @@ fn papers_of(outcome: &Outcome) -> String {
                 .as_ref()
                 .is_some_and(|s| s.pairs.iter().any(|p| p.cox.is_some())),
             " Cox DR (1972), Regression models and life-tables, Journal of the Royal Statistical Society B 34:187–220.",
+        ),
+        (
+            known,
+            " Sanz H et al. (2017), drLumi: An open-source package to manage data, calibrate, and conduct quality control of multiplex bead-based immunoassays data analysis, PLoS ONE 12:e0187901.",
         ),
     ] {
         if used {
@@ -352,31 +358,39 @@ mod tests {
             "Therneau T, A Package for Survival Analysis in R (survival 1.2.3).",
             "R Core Team, nlme: Linear and Nonlinear Mixed Effects Models (nlme ",
             "Genz A, Bretz F (2009), Computation of Multivariate Normal and t Probabilities, Springer (mvtnorm 1.2.3).",
+            "Sanz H et al. (2017), drLumi",
         ];
+        const FITS: &str = "The fits use R alone (its nls);";
         for (what, text, reply, needs, cited) in [
-            ("no gap", m::VIABLE, m::two_way_reply(), ALONE, "10000000"),
-            ("a gap", m::CRP, m::gap_reply(), NLME, "10000010"),
+            ("no gap", m::VIABLE, m::two_way_reply(), ALONE, "100000000"),
+            ("a gap", m::CRP, m::gap_reply(), NLME, "100000100"),
             (
                 "one that Dunnett’s needs more for",
                 m::CRP,
                 versions(m::gap_reply(), &["mvtnorm"]),
                 BOTH,
-                "10000011",
+                "100000110",
             ),
             (
                 "several measures, one with a gap",
                 m::CYTOKINES,
                 versions(m::cytokines_reply(), &["nlme"]),
                 NLME,
-                "10000010",
+                "100000100",
             ),
-            ("two arms", m::REMISSION, arms(|_| ()), SURVIVAL, "01001100"),
+            (
+                "two arms",
+                m::REMISSION,
+                arms(|_| ()),
+                SURVIVAL,
+                "010011000",
+            ),
             (
                 "Gehan’s test",
                 m::REMISSION,
                 arms(|s| s.test = SurvivalTest::Gehan),
                 SURVIVAL,
-                "00111100",
+                "001111000",
             ),
             (
                 "Gehan’s with Mantel–Haenszel’s ratio",
@@ -386,7 +400,7 @@ mod tests {
                     s.pairs[0].cox = None;
                 }),
                 SURVIVAL,
-                "01110100",
+                "011101000",
             ),
             (
                 "one curve",
@@ -396,7 +410,28 @@ mod tests {
                     s.pairs.clear();
                 }),
                 SURVIVAL,
-                "00000100",
+                "000001000",
+            ),
+            (
+                "an ELISA",
+                m::IL6_ELISA,
+                m::il6_elisa_reply(),
+                FITS,
+                "000000001",
+            ),
+            (
+                "standards that tell nothing",
+                m::FLAT_ELISA,
+                m::standard_curves_reply("flat"),
+                FITS,
+                "000000001",
+            ),
+            (
+                "too few standards",
+                m::FEW_STANDARDS,
+                m::standard_curves_reply("few"),
+                FITS,
+                "000000000",
             ),
         ] {
             let (grid, mut facts) = m::answered(text, "made-up");

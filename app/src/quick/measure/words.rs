@@ -301,6 +301,11 @@ pub fn counted_unnamed(one: &str) -> String {
 /// had it (`kept::not_adjusted`).
 pub const NOT_ADJUSTED: &str = "The result made before gave the p of several comparisons without Holm’s adjustment, so they can be too small: they are adjusted now.";
 
+/// Why a result made before 29 December 2026 is out of date: it gave amounts
+/// off a standard curve that couldn't tell them, without a word
+/// (`kept::not_judged`).
+pub const NOT_JUDGED: &str = "The result made before gave the samples’ amounts without checking how well the standard curve knows them. Look at any that you copied again: now an amount that may be more than 20% off has its range beside it, and standards that can’t tell a low amount from a high one give none.";
+
 /// Why a result made before is out of date: it was against `was`.
 pub fn other_control(was: &str, now: &str) -> String {
     format!("The result made before compared with {was}, not {now}.")

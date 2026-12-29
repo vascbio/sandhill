@@ -185,6 +185,7 @@ fn back(kept: MeasureFacts, now: &MeasureFacts) -> MeasureFacts {
         outdated: now.outdated,
         averaged: now.averaged,
         adjusted: now.adjusted,
+        judged: now.judged,
         typed: now.typed,
         drawn: now.drawn,
         layouts: now.layouts,

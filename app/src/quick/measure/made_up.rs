@@ -266,6 +266,13 @@ pub const HBA1C: &str = "Sample\tMean glucose (mmol/L)\tHbA1c (%)\nPerson 1\t5.2
 /// patients' sera (diluted 2 times) without an X.
 pub const IL6_ELISA: &str = "Sample\tIL-6 (pg/mL)\tWell 1\tWell 2\nStandard 1\t400\t2.169\t2.140\nStandard 2\t200\t1.527\t1.629\nStandard 3\t100\t1.049\t1.051\nStandard 4\t50\t0.623\t0.651\nStandard 5\t25\t0.363\t0.367\nStandard 6\t12.5\t0.201\t0.200\nStandard 7\t6.25\t0.121\t0.124\nStandard 8\t3.125\t0.078\t0.090\nBlank\t0\t0.048\t0.048\nPatient 1\t\t0.164\t0.158\nPatient 2\t\t0.309\t0.314\nPatient 3\t\t0.068\t0.076\nPatient 4\t\t0.764\t0.776\nPatient 5\t\t0.099\t0.101\nPatient 6\t\t1.303\t1.215\nPatient 7\t\t2.384\t2.453\nPatient 8\t\t0.464\t0.409\n";
 
+/// An ELISA whose standards hardly rise, a protein assay on a line, and 4
+/// standards in one well each: what the engine gave on the first and the
+/// last is [`standard_curves_reply`]'s.
+pub const FLAT_ELISA: &str = "Sample\tIL-6 (pg/mL)\tWell 1\tWell 2\nStandard 1\t400\t0.134\t0.147\nStandard 2\t200\t0.132\t0.129\nStandard 3\t100\t0.127\t0.119\nStandard 4\t50\t0.113\t0.103\nStandard 5\t25\t0.109\t0.111\nStandard 6\t12.5\t0.106\t0.097\nStandard 7\t6.25\t0.103\t0.095\nStandard 8\t3.125\t0.105\t0.102\nBlank\t0\t0.096\t0.098\nPatient 1\t\t0.105\t0.105\nPatient 2\t\t0.107\t0.106\nPatient 3\t\t0.108\t0.11\nPatient 4\t\t0.116\t0.116\nPatient 5\t\t0.133\t0.129\nPatient 6\t\t0.136\t0.131\n";
+pub const FLAT_BCA: &str = "Sample\tBSA (µg/mL)\tWell 1\tWell 2\nStandard 1\t200\t0.094\t0.100\nStandard 2\t150\t0.098\t0.101\nStandard 3\t100\t0.102\t0.107\nStandard 4\t50\t0.093\t0.093\nStandard 5\t25\t0.101\t0.108\nLysate 1\t\t0.096\t0.102\nLysate 2\t\t0.093\t0.101\nLysate 3\t\t0.096\t0.098\n";
+pub const FEW_STANDARDS: &str = "Sample\tIL-6 (pg/mL)\tAbsorbance\nStandard 1\t400\t2.169\nStandard 2\t100\t1.049\nStandard 3\t25\t0.363\nStandard 4\t6.25\t0.121\nPatient 1\t\t0.164\nPatient 2\t\t1.303\n";
+
 /// MYC mRNA after actinomycin D in HeLa cells (% of time 0), 3
 /// experiments.
 pub const MYC_ACTD: &str = "Minutes after actinomycin D\tExp 1\tExp 2\tExp 3\n0\t100.0\t100.0\t100.0\n15\t61.6\t64.4\t67.1\n30\t41.9\t45.5\t41.3\n45\t28.8\t32.1\t30.0\n60\t20.8\t21.7\t21.3\n90\t10.1\t13.6\t11.8\n120\t7.5\t8.5\t8.1\n";
@@ -308,6 +315,13 @@ pub fn enza_dose_reply() -> QuickResult {
 
 pub fn hba1c_reply() -> QuickResult {
     engine_reply(include_str!("made_up_replies/p3-hba1c.json"))
+}
+
+/// The reply on [`FLAT_ELISA`] (`flat`) or [`FEW_STANDARDS`] (`few`).
+pub fn standard_curves_reply(which: &str) -> QuickResult {
+    let replies = include_str!("made_up_replies/p3-standard-curves.json");
+    let replies: serde_json::Value = serde_json::from_str(replies).expect("made-up replies");
+    reply_of(&replies[which])
 }
 
 pub fn il6_elisa_reply() -> QuickResult {
@@ -362,13 +376,16 @@ pub fn stages_reply() -> QuickResult {
 /// A table pasted and answered as its drawing answers it, with the
 /// request its figure would be drawn by (`MeasureFacts::drawn`).
 pub fn answered(text: &str, name: &str) -> (super::grid::Grid, sandhill_proto::MeasureFacts) {
-    use sandhill_proto::{CountIs, Known, NumbersAre, OneRowIs, XyRepeat};
+    use sandhill_proto::{CountIs, Known, NumbersAre, OneRowIs, XyKind, XyRepeat};
     let mut grid = super::grid::Grid::new(3, 5);
     grid.paste(text);
     let mut f = sandhill_proto::MeasureFacts::new(Vec::new(), true, true);
     super::spec::follow(&mut f, &super::grid::Grid::new(3, 5), &grid);
     if let Some(x) = f.xy.as_mut() {
-        x.repeat_is = Some(Known::told(XyRepeat::Experiment));
+        x.repeat_is = Some(Known::told(match x.kind {
+            XyKind::Standard => XyRepeat::Wells,
+            _ => XyRepeat::Experiment,
+        }));
         f.values_name = Some(Known::told("Viability".into()));
         f.unit = Some("% of untreated".into());
     }

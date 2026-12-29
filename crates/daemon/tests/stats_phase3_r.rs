@@ -974,7 +974,7 @@ stopifnot(all(r$xy$standards$percent > 80 & r$xy$standards$percent < 120),
           any(grepl("Each standard read back from the curve is", r$checks$text, fixed = TRUE)),
           any(grepl("Patient 7 is above the highest standard", r$checks$text, fixed = TRUE)),
           any(grepl("never as 0", r$checks$text, fixed = TRUE)),
-          any(grepl("make an S over a 130-fold range", r$checks$text, fixed = TRUE)))
+          any(grepl("span a 130-fold range and lie on no straight line", r$checks$text, fixed = TRUE)))
 # The range has the article its number is said with.
 eighty <- c(729, 243, 81, 27, 9)
 writeLines(c("Sample\tIL-6 (pg/mL)\tWell 1\tWell 2",
@@ -982,7 +982,7 @@ writeLines(c("Sample\tIL-6 (pg/mL)\tWell 1\tWell 2",
              paste(c("Patient 1", "", w(f4(50), 11)), collapse = "\t")), "eighty.tsv")
 s8 <- s; s8$table <- "eighty.tsv"; s8$figure <- NULL; s8$output <- NULL
 r8 <- sandhill_compare$run(s8)
-if (!any(grepl("make an S over an 81-fold range", r8$checks$text, fixed = TRUE))) stop(paste(r8$checks$text, collapse = " | "))
+if (!any(grepl("span an 81-fold range", r8$checks$text, fixed = TRUE))) stop(paste(r8$checks$text, collapse = " | "))
 stopifnot(startsWith(r$sentence, "6 of the 8 samples are inside the standards"), file.exists("std.png"), file.exists("out/unknowns.tsv"))
 # A standard read back outside 80 to 120% is named.
 bad <- readLines("il6.tsv"); bad[4] <- sub("\t[0-9.]+\t[0-9.]+$", "\t1.40\t1.42", bad[4]); writeLines(bad, "bad.tsv")
@@ -1001,6 +1001,169 @@ rl <- sandhill_compare$run(list(table = "bca.tsv", values_name = "Absorbance at 
 stopifnot(rl$xy$model == "standard_line", abs(rl$xy$unknowns$plate - 830) < 15)
 "#;
     r_code(&rscript, dir.path(), code);
+}
+
+/// How well an amount is known (Juanjose, 2026-12-29). Standards that nowhere tell an
+/// amount to within 20% give none, and the sentence, the figure, the table,
+/// the methods and the file say it; an amount that may be more than 20% off
+/// has its range, in the file in columns of its own; too few standards to
+/// check it give the amounts as before, and say so.
+#[test]
+fn a_standard_curve_gives_the_amounts_that_it_knows() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let code = r#"
+read <- function(x, y, u, ...) {
+  wells <- function(v) apply(rbind(v), 1L, paste, collapse = "\t")
+  writeLines(c(paste(c("Sample", "IL-6 (pg/mL)", paste("Well", seq_len(ncol(y)))), collapse = "\t"),
+               paste(paste("Standard", seq_along(x)), x, wells(y), sep = "\t"), paste(paste("Patient", seq_len(nrow(u))), "", wells(u), sep = "\t")), "t.tsv")
+  r <- sandhill_compare$run(list(table = "t.tsv", values_name = "Absorbance", output = "out", figure = list(file = "f.png", format = "object", width = 5, height = 4),
+    xy = c(list(kind = "standard", x_column = 1L, names_column = 0L, x_name = "IL-6", x_unit = "pg/mL",
+                series = list(list(name = "A", columns = 1L + seq_len(ncol(y)), reps = paste("Well", seq_len(ncol(y)))))), list(...))))
+  p <- sandhill_compare$kept$plot
+  shapes <- unlist(lapply(p$layers, function(l) if (inherits(l$geom, "GeomPoint")) l$aes_params$shape))
+  list(r = r, u = r$xy$unknowns, file = if (!is.null(r$xy)) read.delim("out/unknowns.tsv", check.names = FALSE), triangles = 24 %in% shapes,
+       under = gsub("\n", " ", p$labels$caption), all = paste(c(r$sentence, r$checks$text, r$why, r$methods), collapse = "\n"))
+}
+says <- function(x, ...) for (w in c(...)) if (!grepl(w, x, fixed = TRUE)) stop(sprintf("no “%s” in: %s", w, x))
+two <- function(...) matrix(c(...), ncol = 2L, byrow = TRUE)
+x <- 400 / 2^(0:7)
+flat <- two(.134, .147, .132, .129, .127, .119, .113, .103, .109, .111, .106, .097, .103, .095, .105, .102)
+samples <- two(.105, .105, .108, .11, .133, .129)
+cant <- "These standards can't tell a low amount from a high one"
+
+# Hardly rising.
+for (d in list(read(x, flat, samples), read(x, flat, samples, dilution = 5))) {
+  says(d$r$sentence, cant, "is an amount known to within 20%. No sample was read off.")
+  says(d$under, cant, "no sample was read off")
+  says(d$r$methods, "over the limit of 20%", "Sanz et al. 2017", "so no sample was read off")
+  stopifnot(!d$triangles, d$u$status == "not read off", is.na(unlist(d$u[c("plate", "sample", "low", "high")])),
+            is.na(unlist(d$file[c("plate", "sample", "sample_low", "sample_high")])), grepl("no amount to within 20%", d$file$note),
+            !grepl("lie on a straight line|ilute|inside the standards|NA%|read off the curve", d$all))
+}
+
+# A weak curve: one sample in its flat end, and the amounts as before.
+weak <- two(.413, .433, .339, .328, .254, .243, .176, .163, .133, .136, .109, .1, .094, .087, .09, .087)
+d <- read(x, weak, two(.102, .101, .125, .124, .312, .301), dilution = 2)
+stopifnot(d$triangles, d$u$status == "inside", is.finite(d$u$low) == c(TRUE, FALSE, FALSE), abs(d$u$low[1L] - 11.746) < 0.01, abs(d$u$high[1L] - 37.909) < 0.01,
+          abs(d$u$sample - c(21.101, 44.358, 323.48)) < 0.01, abs(d$file$sample / d$u$sample - 1) < 1e-9, abs(d$file$sample_low[1L] / d$u$low[1L] - 1) < 1e-9, grepl("20% off", d$file$note[1L]),
+          !nzchar(d$file$note[-1L]))
+says(d$all, "3 of the 3 samples are inside", "Patient 1 may be more than 20% off: its 95% range stands beside it", "within the limit of 20%", "1 sample over 20% is given with its 95% range")
+says(d$under, "Lines through them: the 95% range")
+# An end outside the standards is said as that.
+off <- weak
+off[5L, ] <- 1.5 * off[5L, ]
+d <- read(x, off, two(.102, .101, .125, .124, .312, .301))
+stopifnot(d$file$sample_low[1L] == "<3.125")
+
+# As many numbers as wells: nothing is left over to check them by.
+d <- read(c(400, 100, 25, 6.25), cbind(c(2.1, 1.05, .36, .13)), cbind(c(.5, 1.2)))
+stopifnot(d$triangles, d$u$status == "inside", is.finite(d$u$sample), is.na(d$u$low), grepl("too few standards to check", d$file$note))
+for (said in c(d$r$sentence, d$under)) says(said, "how well the amounts are known can't be checked")
+says(d$all, "as many numbers as there are standards' wells (4)", "could not be worked out")
+
+# No curve: the end of the S is out of sight, or they hardly change.
+late <- two(.401, .416, .302, .306, .253, .242, .188, .196, .146, .141, .101, .112, .099, .097)
+says(read(1000 / 2^(0:6), late, cbind(.2, .21))$all, "They are still rising at 1,000 pg/mL, the highest", "Add a higher standard")
+says(read(x, two(.1, .104, .097, .1, .103, .1, .099, .102, .101, .097, .1, .1, .104, .1, .098, .102), samples)$all, "No sample was read off")
+"#;
+    r_code(&rscript, dir.path(), code);
+}
+
+/// Any standards, in one well or three, with scatter, a bad
+/// one or no signal: the rule holds against the curve's numbers moved one by
+/// one, no sample is given where they tell nothing, a range is around its
+/// amount, and neither the unit of X nor the scale of Y changes any of it.
+/// A case is three fits: a quarter of `PROPTEST_CASES`, as the weekly checks
+/// set it.
+#[test]
+fn any_standards_are_judged_by_what_their_curve_knows() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let cases = std::env::var("PROPTEST_CASES").unwrap_or_else(|_| "256".into());
+    let code = format!("cases <- {cases}L %/% 4L\n")
+        + r#"
+xy <- sandhill_xy
+read <- function(x, y, u, m, by = 1, line) {
+  cells <- function(v) apply(matrix(sprintf("%.10g", v), ncol = m), 1L, paste, collapse = "\t")
+  writeLines(c(paste(c("Sample", "X", paste("Well", seq_len(m))), collapse = "\t"), paste(paste0("S", seq_along(x)), sprintf("%.10g", x * by), cells(y), sep = "\t"),
+               paste(paste0("U", seq_len(nrow(u))), "", cells(u), sep = "\t")), "t.tsv")
+  suppressWarnings(sandhill_compare$run(list(table = "t.tsv", values_name = "A", xy = list(kind = "standard", x_column = 1L, names_column = 0L, x_name = "X",
+    model = line, dilution = 4, series = list(list(name = "A", columns = 1L + seq_len(m), reps = paste("Well", seq_len(m))))))))
+}
+# An error of log10 of what is read off, from the curve's numbers and the wells
+# moved a little one by one.
+by_hand <- function(fit, y, m) {
+  read <- function(q, y) { fit$p[fit$free] <- as.list(q); suppressWarnings(log10(xy$read_back(fit, y))) }
+  q <- unlist(fit$p[fit$free])
+  h <- 1e-5 * pmax(sqrt(diag(fit$V)), 1e-9 * abs(q))
+  g <- vapply(seq_along(q), function(i) { a <- b <- q; a[i] <- a[i] + h[i]; b[i] <- b[i] - h[i]; (read(a, y) - read(b, y)) / (2 * h[i]) }, numeric(length(y)))
+  s <- sqrt(fit$sse / fit$df)
+  w <- 1e-5 * s
+  g_y <- (read(q, y + w) - read(q, y - w)) / (2 * w)
+  g <- matrix(g, nrow = length(y))
+  sqrt(rowSums((g %*% fit$V) * g) + (g_y * s)^2 / m)
+}
+seen <- c(flat = 0, known = 0, unchecked = 0, none = 0, wide = 0)
+for (i in seq_len(cases)) {
+  set.seed(i)
+  model <- "standard4"
+  m <- sample(3L, 1L)
+  x <- 1000 / sample(c(2, 3, 4), 1L)^(0:(sample(4:8, 1L) - 1L))
+  x <- as.numeric(sprintf("%.10g", if (runif(1) < 0.4) c(x, 0) else x))
+  signal <- if (runif(1) < 0.1) 0 else 10^runif(1, -2, 0.5) * sample(c(1, 1, 1, -1), 1L)
+  low <- 0.1 + max(0, -signal)
+  half <- 10^runif(1, 1.5, 3.3)
+  steep <- runif(1, 0.7, 1.8)
+  f <- function(v) low + signal * if (model == "standard4") v^steep / (v^steep + half^steep) else v / 1000
+  wells <- function(v) matrix(round(rep(v, m) * rnorm(length(v) * m, 1, runif(1, 0.005, 0.08)) + rnorm(length(v) * m, 0, 0.004), 4), ncol = m)
+  y <- wells(f(x) * ifelse(runif(length(x)) < 0.05, 2, 1))
+  u <- wells(f(10^runif(5, log10(min(x[x > 0]) / 3), 3.3)))
+  why <- function(text) stop(sprintf("case %d: %s", i, text))
+  r <- read(x, y, u, m, line = model)
+  if (is.null(r$xy)) { seen["none"] <- seen["none"] + 1; if (!grepl("No sample was read off", r$sentence)) why(r$sentence); next }
+  k <- r$xy$unknowns
+  given <- k$status == "inside"
+  on <- if (model == "standard4") x > 0 else rep(TRUE, length(x))
+  fit <- suppressWarnings(xy$fit_one(model, rep(x[on], m), c(y[on, ])))
+  flat <- "flat" %in% r$checks$kind
+  if (any(is.na(k$sample) == given) || any(is.na(k$plate) == given) || any(is.na(k$low) != is.na(k$high)) || any(is.finite(k$low) & !given)) why("an amount without its place, or a range without its amount")
+  if (any(!(k$low < k$sample & k$sample < k$high), na.rm = TRUE)) why("an amount outside its range")
+  if (("unchecked" %in% r$checks$kind) != (fit$df < 1)) why("not checked, or checked by nothing")
+  if (fit$df < 1) { seen["unchecked"] <- seen["unchecked"] + 1; if (flat || any(is.finite(k$low))) why("judged by nothing"); next }
+  if (any(abs(k$plate - suppressWarnings(xy$read_back(fit, rowMeans(u))))[given] > 1e-6 * k$plate[given])) why("another amount than the curve's")
+  if (flat != all(k$status == "not read off") || flat != grepl("can't tell a low amount", r$sentence)) why("the page's words differ")
+  seen[if (flat) "flat" else "known"] <- seen[if (flat) "flat" else "known"] + 1
+  seen["wide"] <- seen["wide"] + any(is.finite(k$low))
+  # Against the curve moved by hand, but where that can't be told: beside a
+  # limit, or where a number is too loose to move it by its own error.
+  places <- 10^seq(log10(min(x[x > 0])), 3, length.out = 25L)
+  hand <- by_hand(fit, xy$models[[model]]$f(places, fit$p), m)
+  best <- suppressWarnings(min(xy$read_cv(hand), na.rm = TRUE))
+  if (is.finite(best) && abs(best / 20 - 1) > 0.02 && flat != (best > 20)) why(sprintf("flat %s, by hand %.3g%%", flat, best))
+  if (any(given)) {
+    hand <- by_hand(fit, rowMeans(u), m)[given]
+    cv <- xy$read_cv(hand)
+    sure <- is.finite(cv) & abs(cv / 20 - 1) > 0.02
+    if (any((is.finite(k$low[given]) != (cv > 20))[sure])) why("a range where none belongs, or none where one does")
+    half_wide <- log10(k$high[given] / k$sample[given]) / qt(0.975, fit$df)
+    if (any(abs(half_wide / hand - 1)[sure & is.finite(half_wide) & hand < 5] > 0.02)) why("another range")
+  }
+  # In another unit of X and on another scale of Y.
+  s <- read(x, 7 * y + 3, 7 * u + 3, m, by = 1e-3, line = model)
+  if (is.null(s$xy)) next
+  o <- s$xy$unknowns
+  if (is.finite(best) && abs(best / 20 - 1) > 0.02 && best < 1000) {
+    if (("flat" %in% s$checks$kind) != flat) why("judged otherwise in another unit")
+    # An amount that nothing holds in place may land elsewhere.
+    same <- given & o$status == "inside" & xy$read_cv(xy$read_error(fit, rowMeans(u), m)) < 100
+    if (any(abs(o$sample * 1e3 / k$sample - 1)[same] > 1e-3)) why("another amount in another unit")
+  }
+}
+if (cases >= 1000L && any(seen < 5)) stop("too few of a kind: ", paste(names(seen), seen, collapse = ", "))
+cat(names(seen), "\n", seen, "\n")
+"#;
+    r_code(&rscript, dir.path(), &code);
 }
 
 /// Two curves through the request the app sends, then the same through

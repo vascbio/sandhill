@@ -1198,7 +1198,8 @@ impl Workbench {
                                                         || !m.averaged
                                                             && (m.two_way.is_some()
                                                                 || m.several.is_some())
-                                                        || !m.adjusted && m.xy.is_some()
+                                                        || !(m.adjusted && m.judged)
+                                                            && m.xy.is_some()
                                                 })
                                         })
                                         .unwrap_or(false);
@@ -1215,6 +1216,7 @@ impl Workbench {
                                             m.outdated = None;
                                             m.averaged = m.two_way.is_some() || m.several.is_some();
                                             m.adjusted = m.xy.is_some();
+                                            m.judged = m.xy.is_some();
                                         }
                                     });
                                 }

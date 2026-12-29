@@ -3588,17 +3588,73 @@ sandhill_xy <- local({
     # R, or a number made of rounding, by the computer.
     r2 <- if (never_change(y)) 0 else summary(stats::lm(y ~ x))$r.squared
     span <- if (any(pos)) max(x[pos]) / min(x[pos]) else 1
-    if (r2 >= 0.995 || span < 30) list(model = "standard_line", why = sprintf(
-      "The standards lie on a straight line (R² %.3f), so the line is suggested.", r2)) else list(model = "standard4", why = sprintf(
-      "The standards make an S over %s %s-fold range (a straight line explains only R² %.3f), so the four-number curve is suggested.",
-      # An 81-fold, an 11,000-fold: as the number is said.
-      if (grepl("^(8|1[18]([.]|(,...)+$|$))", num(span, 2L))) "an" else "a", num(span, 2L), r2))
+    # An 81-fold, an 11,000-fold: as the number is said.
+    fold <- paste(if (grepl("^(8|1[18]([.]|(,...)+$|$))", num(span, 2L))) "an" else "a", paste0(num(span, 2L), "-fold"))
+    line <- r2 >= 0.995 || span < 30
+    list(model = if (line) "standard_line" else "standard4",
+         why = if (line) sprintf("The standards lie on a straight line (R² %.3f), so the line is suggested.", r2) else
+             sprintf("The standards span %s range and lie on no straight line (R² %.3f), so the four-number curve is suggested.", fold, r2))
   }
   read_back <- function(fit, y) {
     p <- fit$p
     if (fit$model == "standard_line") return((y - p[["intercept"]]) / p[["slope"]])
     ratio <- (p[["top"]] - p[["bottom"]]) / (y - p[["bottom"]]) - 1
     ifelse(ratio > 0, 10^(p[["lic"]] + log10(ratio) / p[["slope"]]), NA_real_)
+  }
+  # How well an amount read off the curve is known, for the four numbers
+  # or a straight line: the standard error of its log10 (delta
+  # method), from the covariance of the curve's numbers and the scatter of the
+  # `wells` averaged in each `y`. Infinite where the curve says nothing; NULL
+  # when the standards leave nothing over to tell the scatter from.
+  read_error <- function(fit, y, wells) {
+    if (fit$df < 1L) return(NULL)
+    p <- fit$p
+    if (fit$model == "standard_line") {
+      x <- read_back(fit, y)
+      x[!(x > 0)] <- NA
+      by_y <- 1 / (p$slope * x * log(10))
+      by <- cbind(intercept = -by_y, slope = -x * by_y)
+    } else {
+      above <- y - p$bottom
+      ratio <- (p$top - p$bottom) / above - 1
+      ratio[!(ratio > 0)] <- NA
+      by_ratio <- 1 / (ratio * log(10) * p$slope)
+      by_y <- -by_ratio * (p$top - p$bottom) / above^2
+      by <- cbind(bottom = by_ratio * (p$top - y) / above^2, top = by_ratio / above, lic = 1, slope = -log10(ratio) / p$slope^2)
+    }
+    by <- by[, fit$free, drop = FALSE]
+    error <- sqrt(pmax(0, rowSums((by %*% fit$V) * by)) + by_y^2 * fit$sse / fit$df / wells)
+    ifelse(is.finite(error), error, Inf)
+  }
+  # The same as a coefficient of variation, in per cent.
+  read_cv <- function(error) 100 * sqrt(exp((error * log(10))^2) - 1)
+  # The most it may be for an amount to be known (Juanjose, 2026-12-29): the
+  # limit of drLumi's. Standards with no place under it, from the lowest to
+  # the highest, can't tell a low amount from a high one.
+  KNOWN <- 20L
+  cv_words <- function(cv) if (cv < 1) "under 1%" else if (cv > 1000) "over 1,000%" else sprintf("%s%%", num(cv, 2L))
+  surest <- function(fit, lowest, highest, wells) {
+    places <- 10^seq(log10(lowest), log10(highest), length.out = 25L)
+    error <- read_error(fit, models[[fit$model]]$f(places, fit$p), wells)
+    if (is.null(error)) NA_real_ else min(read_cv(error))
+  }
+  # Why four numbers find no curve for the standards `d`: they go on as
+  # steeply at the highest, so the end of the S is out of sight, or not. That
+  # they change at all is held against their wells' scatter, or their order.
+  unfitted <- function(d, highest) {
+    d <- d[d$x > 0, , drop = FALSE]
+    x <- sort(unique(d$x))
+    y <- vapply(x, function(v) mean(d$value[d$x == v]), numeric(1))
+    n <- length(x)
+    steps <- diff(y) / diff(log10(x))
+    change <- if (nrow(d) > n) isTRUE(stats::anova(stats::lm(value ~ factor(x), data = d))[["Pr(>F)"]][1L] < 0.001) else
+      abs(stats::cor(x, y, method = "spearman")) >= 0.9
+    onward <- change && y[n] %in% range(y) && abs(steps[n - 1L]) >= max(abs(steps)) / 2
+    paste("The standard curve could not be fitted to these standards.", if (onward) sprintf(
+      "They are still %s at %s, the highest, so where the S ends can't be told.", if (steps[n - 1L] > 0) "rising" else "falling", highest) else
+      "Four numbers do not describe them, as when they hardly change along X or one of them is far off.",
+      "No sample was read off, and no other curve was tried.", if (onward) "Add a higher standard," else "Look for a standard typed in the wrong row,",
+      "or pick the straight line in Change….")
   }
 
   # ---- Words ------------------------------------------------------------------
@@ -3688,8 +3744,8 @@ sandhill_xy <- local({
 
     if (kind == "standard") {
       dil <- as.numeric(xy$dilution %||% 1)
-      wells <- stats::aggregate(value ~ row, data = used, FUN = function(v) c(mean = mean(v), cv = if (length(v) > 1L) stats::sd(v) / mean(v) * 100 else NA))
-      wells <- data.frame(row = wells$row, mean = wells$value[, "mean"], cv = wells$value[, "cv"], stringsAsFactors = FALSE)
+      wells <- stats::aggregate(value ~ row, data = used, FUN = function(v) c(mean = mean(v), cv = if (length(v) > 1L) stats::sd(v) / mean(v) * 100 else NA, n = length(v)))
+      wells <- data.frame(row = wells$row, mean = wells$value[, "mean"], cv = wells$value[, "cv"], n = wells$value[, "n"], stringsAsFactors = FALSE)
       wells$x <- vapply(wells$row, function(r) used$x[used$row == r][1L], numeric(1))
       wells <- wells[order(match(wells$row, used$row)), , drop = FALSE]
       std <- used[is.finite(used$x), , drop = FALSE]
@@ -3704,10 +3760,9 @@ sandhill_xy <- local({
       sug <- suggest_standard(stdm$x, stdm$mean)
       model <- xy$model %||% sug$model
       on <- if (model == "standard4") std[std$x > 0, , drop = FALSE] else std
-      fit <- sandhill_stats$tried(fit_one(model, on$x, on$value), function() paste("The standard curve could not be fitted to these standards.",
-        "Four numbers do not describe them, as when they hardly change along X. No sample was read off, and no other curve was tried.",
-        "Look for a standard typed in the wrong row, or pick the straight line in Change…."))
+      xu <- per_unit(x_unit)
       lowest <- min(std$x[std$x > 0]); highest <- max(std$x)
+      fit <- sandhill_stats$tried(fit_one(model, on$x, on$value), function() unfitted(on, paste0(num(highest, 6L), xu)))
       at <- function(v) models[[model]]$f(v, fit$p)
       y_low <- at(lowest); y_high <- at(highest)
       rising <- y_high > y_low
@@ -3715,8 +3770,21 @@ sandhill_xy <- local({
       unk$status <- ifelse((rising & unk$mean < y_low) | (!rising & unk$mean > y_low) | (is.finite(unk$plate) & unk$plate < lowest), "below",
                     ifelse((rising & unk$mean > y_high) | (!rising & unk$mean < y_high) | (is.finite(unk$plate) & unk$plate > highest) |
                              !is.finite(unk$plate), "above", "inside"))
+      # As sure as the sample with the most wells can be.
+      judged <- model == "standard4"
+      best <- if (judged) surest(fit, lowest, highest, max(1, unk$n)) else NA_real_
+      unchecked <- judged && is.na(best)
+      flat <- judged && !unchecked && best > KNOWN
+      if (flat) unk$status <- rep("not read off", nrow(unk))
       unk$plate[unk$status != "inside"] <- NA_real_
       unk$sample <- unk$plate * dil
+      # The 95% range of an amount that may be more than 20% off.
+      error <- (if (judged) read_error(fit, unk$mean, unk$n)) %||% rep(NA_real_, nrow(unk))
+      wide <- unk$status == "inside" & !is.na(error) & read_cv(error) > KNOWN
+      # Beyond any concentration, and a number still.
+      by <- 10^pmin(stats::qt(0.975, max(fit$df, 1)) * error, 100)
+      unk$low <- ifelse(wide, unk$sample / by, NA_real_)
+      unk$high <- ifelse(wide, unk$sample * by, NA_real_)
       backs <- stdm[stdm$x > 0, , drop = FALSE]
       backs$read <- read_back(fit, backs$mean)
       backs$percent <- backs$read / backs$x * 100
@@ -3726,14 +3794,22 @@ sandhill_xy <- local({
       inside <- sum(unk$status == "inside")
       lo_rows <- unk$row[unk$status == "below"]
       hi_rows <- unk$row[unk$status == "above"]
-      xu <- per_unit(x_unit)
-      sentence <- paste0(sprintf("%d of the %d samples %s inside the standards and read off the curve.", inside, nrow(unk), if (inside == 1L) "is" else "are"),
+      ends <- sprintf("%s and %s%s", num(lowest, 6L), num(highest, 6L), xu)
+      sentence <- if (flat) sprintf(
+        "These standards can't tell a low amount from a high one: nowhere between %s is an amount known to within %d%%. No sample was read off.", ends, KNOWN) else
+        paste0(sprintf("%d of the %d samples %s inside the standards and read off the curve.", inside, nrow(unk), if (inside == 1L) "is" else "are"),
         if (length(lo_rows)) sprintf(" %s %s below the lowest standard (under %s%s in the sample).", paste(lo_rows, collapse = ", "),
                                      if (length(lo_rows) == 1L) "is" else "are", num(lowest * dil, 6L), xu) else "",
         if (length(hi_rows)) sprintf(" %s %s above the highest: dilute %s more and run %s again.", paste(hi_rows, collapse = ", "),
                                      if (length(hi_rows) == 1L) "is" else "are", if (length(hi_rows) == 1L) "it" else "them",
-                                     if (length(hi_rows) == 1L) "it" else "them") else "")
+                                     if (length(hi_rows) == 1L) "it" else "them") else "",
+        if (unchecked && inside) " With so few standards, how well the amounts are known can't be checked." else "")
       checks <- rbind(checks, not_x_check(not_x, standards = TRUE))
+      if (flat) checks <- rbind(checks, check("flat", "warn", sprintf(
+        "The curve goes from %s at the lowest standard to %s at the highest, and a well lies about %s from it. Look whether the right rows are the standards, with their concentrations as made, and whether the plate developed.",
+        num(y_low), num(y_high), num(sqrt(fit$sse / fit$df), 2L))))
+      if (unchecked) checks <- rbind(checks, check("unchecked", "warn", sprintf(
+        "The curve has as many numbers as there are standards' wells (%d), so it meets each of them whatever they are, and how well an amount is known can't be checked. Add standards, or a second well of each.", fit$n)))
       for (r in hi_rows) checks <- rbind(checks, check("above", "warn", sprintf(
         "%s is above the highest standard (%s against %s at %s%s): its value is not read off. Dilute it more and run it again.",
         r, fixed(unk$mean[unk$row == r], 3L), sprintf("%.3f", y_high), num(highest, 6L), xu)))
@@ -3743,9 +3819,13 @@ sandhill_xy <- local({
       checks <- rbind(checks, if (nrow(off)) check("standards", "warn", sprintf(
         "%s read back from the curve %s outside 80 to 120%% of what %s (75 to 125%% at the lowest): %s. The curve may not fit there.",
         plural(nrow(off), "standard", "standards"), if (nrow(off) == 1L) "is" else "are", if (nrow(off) == 1L) "it is" else "they are",
-        paste(sprintf("%s%s at %.0f%%", vapply(off$x, num, ""), xu, off$percent), collapse = ", "))) else check("standards", "ok", sprintf(
+        paste(paste0(vapply(off$x, num, "", 6L), xu, ifelse(!is.finite(off$percent), " beyond the curve's end", sprintf(" at %.0f%%", off$percent))), collapse = ", "))) else check("standards", "ok", sprintf(
         "Each standard read back from the curve is %.0f to %.0f%% of what it is: inside 80 to 120%% (75 to 125%% at the lowest).",
-        min(backs$percent), max(backs$percent))))
+        min(backs$percent), max(backs$percent)))[!unchecked || nrow(off), ])
+      if (inside && judged && !unchecked) checks <- rbind(checks, check("range", "ok", if (any(wide)) sprintf(
+        "%s may be more than %d%% off: %s 95%% range stands beside %s. An amount near the middle of the curve is known best.", named_rows(unk$row[wide]), KNOWN,
+        if (sum(wide) == 1L) "its" else "each one's", if (sum(wide) == 1L) "it" else "the amount") else sprintf(
+        "Each amount read off is known to within %d%%, by the curve and the sample's own wells.", KNOWN)))
       cvs <- unk$cv[is.finite(unk$cv)]
       if (length(cvs)) {
         worst <- unk$row[which.max(unk$cv)]
@@ -3754,7 +3834,7 @@ sandhill_xy <- local({
           "Each sample's wells agree: they differ by at most %s%% (a warning from 15%%).", fixed(max(cvs), 0L))))
       }
       blank <- stdm$mean[stdm$x == 0]
-      if (length(blank)) checks <- rbind(checks, check("blank", "ok", sprintf(
+      if (length(blank) && !flat) checks <- rbind(checks, check("blank", "ok", sprintf(
         "The blank (%s) is %s every standard%s.", sprintf("%.3f", blank[1L]), if (rising) "below" else "above",
         if (model == "standard4") ", so the plate's background is low; it is not drawn on the tenfold axis, which has no 0" else "")))
       checks <- rbind(checks, check("why", "ok", sug$why))
@@ -3763,22 +3843,40 @@ sandhill_xy <- local({
       out$sentence <- sentence
       out$checks <- checks
       out$xy <- list(kind = "standard", model = model, suggested = sug$model, why = sug$why, params = params,
-                     unknowns = unk[, c("row", "mean", "cv", "status", "plate", "sample")],
+                     unknowns = unk[, c("row", "mean", "cv", "status", "plate", "sample", "low", "high")],
                      standards = backs[, c("row", "x", "mean", "read", "percent")], dilution = dil,
                      lowest = lowest, highest = highest)
       out$methods <- paste0(plural(length(unique(std$x[std$x > 0])), "standard", "standards"), " were fitted with ",
         if (model == "standard4") "a four-parameter logistic curve on log10 of the concentration (R's nls)" else "a straight line (R's lm)",
-        "; each sample's wells were averaged, read off the curve and multiplied by its dilution (", num(dil), " times). Samples outside the ",
-        "standards were not read off. Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). ",
+        "; each sample's wells were averaged", if (!flat) paste0(", read off the curve and multiplied by its dilution (", num(dil),
+        " times). Samples outside the standards were not read off"), ". Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). ",
+        if (!judged) "" else if (unchecked) "The curve has as many numbers as there are standards' wells, so how well an amount is known could not be worked out. " else paste0(
+          "How well an amount is known was worked out from the covariance of the curve's numbers and the scatter of the wells (delta method, on log10 of the ",
+          "concentration), as a coefficient of variation. At the best of 25 places from the lowest to the highest standard it was ", cv_words(best),
+          if (flat) sprintf(", over the limit of %d%% (as in drLumi: Sanz et al. 2017), so no sample was read off. ", KNOWN) else
+            sprintf(", within the limit of %d%% (as in drLumi: Sanz et al. 2017). ", KNOWN),
+          if (any(wide)) sprintf("%s over %d%% %s given with %s 95%% range. ", plural(sum(wide), "sample", "samples"), KNOWN,
+                                 if (sum(wide) == 1L) "is" else "are", if (sum(wide) == 1L) "its" else "their") else ""),
         left_words, paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
       if (!is.null(s$output)) {
         dir.create(s$output, recursive = TRUE, showWarnings = FALSE)
         utils::write.table(written(long, samples = TRUE), file.path(s$output, "values.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
-        utils::write.table(out$xy$unknowns, file.path(s$output, "unknowns.tsv"), sep = "\t", row.names = FALSE, quote = FALSE, na = "")
+        # The range in columns of its own, never in the amount's; an end
+        # outside the standards as the page has it, "<3.125".
+        file <- out$xy$unknowns
+        file$low <- ifelse(wide & unk$low < lowest * dil, sprintf("<%.15g", lowest * dil), sprintf("%.15g", unk$low))
+        file$high <- ifelse(wide & unk$high > highest * dil, sprintf(">%.15g", highest * dil), sprintf("%.15g", unk$high))
+        file$low[!wide] <- file$high[!wide] <- NA
+        file$note <- if (flat) sprintf("the standards tell no amount to within %d%%", KNOWN) else if (unchecked)
+          ifelse(unk$status == "inside", "too few standards to check how well it is known", NA) else
+          ifelse(wide, sprintf("may be more than %d%% off: 95%% range", KNOWN), NA)
+        names(file)[names(file) == "low"] <- "sample_low"
+        names(file)[names(file) == "high"] <- "sample_high"
+        utils::write.table(file, file.path(s$output, "unknowns.tsv"), sep = "\t", row.names = FALSE, quote = FALSE, na = "")
         utils::write.table(out$xy$standards, file.path(s$output, "standards.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
       }
       if (!is.null(s$figure) && requireNamespace("ggplot2", quietly = TRUE)) {
-        out$drawn <- shown_in(function() figure_standard(std, unk, fit, model, s, c(y_low, y_high)), s$figure)
+        out$drawn <- shown_in(function() figure_standard(std, unk, fit, model, s, c(y_low, y_high), c(lowest, highest), dil, flat, unchecked), s$figure)
         out$figures <- list(list(file = s$figure$relative %||% s$figure$file, label = s$figure$label %||% "Standard curve"))
       }
       return(out)
@@ -4195,7 +4293,7 @@ sandhill_xy <- local({
     worded(p, s, words, sprintf("Dots: %s. Line: least squares. Band: the line's 95%% interval.", plural(nrow(d), s$xy$row_word %||% "row", s$xy$rows_word %||% "rows")))
   })
 
-  figure_standard <- function(std, unk, fit, model, s, ends) figure_xy(s, function(s, words) {
+  figure_standard <- function(std, unk, fit, model, s, ends, at, dil, flat, unchecked) figure_xy(s, function(s, words) {
     o <- s$options %||% list()
     log_x <- model == "standard4"
     on <- if (log_x) std[std$x > 0, , drop = FALSE] else std
@@ -4207,12 +4305,20 @@ sandhill_xy <- local({
       ggplot2::geom_hline(yintercept = ends, linetype = "dashed", linewidth = 0.3, colour = "grey45") +
       ggplot2::geom_line(data = curve, ggplot2::aes(x = x, y = y), linewidth = 0.7) +
       ggplot2::geom_point(data = on, ggplot2::aes(x = x, y = value), shape = 21, fill = NPG[4L], size = dot(o), stroke = 0.4)
+    # The ranges as far as the standards go.
+    wide <- read[is.finite(read$low), , drop = FALSE]
+    wide$from <- pmax(wide$low / dil, at[1L])
+    wide$to <- pmin(wide$high / dil, at[2L])
+    if (nrow(wide)) p <- p + ggplot2::geom_segment(data = wide, ggplot2::aes(x = from, xend = to, y = mean, yend = mean), linewidth = 0.5, colour = NPG[3L])
     if (nrow(read)) p <- p + ggplot2::geom_point(data = read, ggplot2::aes(x = plate, y = mean), shape = 24, fill = NPG[3L], size = dot(o), stroke = 0.4)
     if (log_x) p <- p + ggplot2::scale_x_log10(labels = function(v) format(v, scientific = FALSE, drop0trailing = TRUE, trim = TRUE))
-    worded(p, s, words, "Circles: standards, each well. Triangles: samples read off. Dashed: the lowest and highest standard.")
+    worded(p, s, words, paste0("Circles: standards, each well. ", if (nrow(read)) "Triangles: samples read off. ",
+      if (nrow(wide)) sprintf("Lines through them: the 95%% range, where it may be more than %d%% off. ", KNOWN), "Dashed: the lowest and highest standard.",
+      if (flat) " These standards can't tell a low amount from a high one: no sample was read off.",
+      if (unchecked && nrow(read)) " With so few standards, how well the amounts are known can't be checked."))
   })
 
-  list(run = run, fit_one = fit_one, fit_series = fit_series, fit_line = fit_line, value_se = value_se, read_back = read_back,
+  list(run = run, fit_one = fit_one, fit_series = fit_series, fit_line = fit_line, value_se = value_se, read_back = read_back, read_error = read_error, read_cv = read_cv, surest = surest, unfitted = unfitted,
        suggest_standard = suggest_standard, models = models, compare_series = compare_series, reached = reached, named_rows = named_rows,
        place_labels = place_labels)
 })
