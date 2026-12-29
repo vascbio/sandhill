@@ -929,15 +929,16 @@ fn unknowns_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
                 ),
                 "inside" => (
                     u.plate.map_or(String::new(), num),
-                    u.sample.map_or(String::new(), |v| match (u.low, u.high) {
-                        (Some(a), Some(b)) => {
-                            format!(
-                                "{} ({})",
-                                num(v),
-                                range(a, b, (lowest * dil, highest * dil))
-                            )
-                        }
-                        _ => num(v),
+                    u.sample.map_or(String::new(), |v| {
+                        let amount = match (u.low, u.high) {
+                            (Some(a), Some(b)) => {
+                                let ends = (lowest * dil, highest * dil);
+                                format!("{} ({})", num(v), range(a, b, ends))
+                            }
+                            _ => num(v),
+                        };
+                        let blank = if u.like_blank { ", like the blank" } else { "" };
+                        amount + blank
                     }),
                 ),
                 // Standards that can't tell a low amount from a high one.
@@ -1323,6 +1324,7 @@ pub(super) fn result_footer(outcome: &Outcome, series_name: &str) -> String {
             "flat" => "the standards can’t tell a low amount from a high one".into(),
             "unchecked" => "too few standards to check the amounts by".into(),
             "cv" => "wells that differ".into(),
+            "blank" => "a blank that reads like a standard".into(),
             "weights" => "the curve could not be weighted".into(),
             "bend" => "the dots bend away from the line".into(),
             "spread" => "what is left over grows or shrinks along the line".into(),

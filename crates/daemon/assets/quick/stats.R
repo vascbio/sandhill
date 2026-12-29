@@ -3757,6 +3757,57 @@ sandhill_xy <- local({
            paste0(", every well weighing the same", if (!is.null(without)) sprintf(" (it could not be weighted: %s)", without)))
   }
 
+  # The blank (X = 0) against the standards and the samples read off: what
+  # reads no further from it than its wells' mean and 2 SD can't be told from
+  # it (the usual limit of a kit's leaflet; one well has no SD). `at_most`:
+  # the most that a sample can hold and not be told from it, from that limit on the
+  # curve and the lowest standards that it reaches. Alike for the four numbers
+  # and the line, and the other way round where the readings fall. NULL
+  # without a blank. The amounts stay as they are.
+  against_blank <- function(std, unk, fit, rising, dil, xu) {
+    wells <- std$value[std$x == 0]
+    if (!length(wells)) return(NULL)
+    way <- if (rising) 1 else -1
+    limit <- mean(wells) + way * if (length(wells) > 1L) 2 * stats::sd(wells) else 0
+    beyond <- function(y) way * (y - limit) > 1e-9 * abs(limit)
+    on <- std[std$x > 0, , drop = FALSE]
+    x <- sort(unique(on$x))
+    means <- vapply(x, function(v) mean(on$value[on$x == v]), numeric(1))
+    like <- !beyond(means)
+    reached <- if (all(like)) max(x) else if (like[1L]) x[which(!like)[1L] - 1L] else 0
+    # As far as the highest standard, where the limit lies beyond its reading.
+    far <- way * (limit - models[[fit$model]]$f(max(x), fit$p)) >= 0
+    on_curve <- if (far) max(x) else suppressWarnings(read_back(fit, limit))
+    at_most <- max(reached, if (is.finite(on_curve) && on_curve >= min(x)) min(on_curve, max(x)))
+    sample <- unk$status == "inside" & unk$plate <= at_most * (1 + 1e-9)
+    n <- length(wells)
+    reads <- if (n == 1L) sprintf("its one well reads %s (one well tells no scatter)", num(wells)) else
+      sprintf("its %d wells read %s on average, %s with 2 SDs %s", n, num(mean(wells)), num(limit), if (rising) "added" else "taken off")
+    under <- if (rising) "below" else "above"
+    those <- unk$row[sample]
+    trust <- if (length(those)) sprintf(": don't trust the %s of %s.", if (length(those) == 1L) "amount" else "amounts", named_rows(those)) else ". No amount given here is that low."
+    most <- paste0(num(at_most, if (at_most %in% x) 6L else 3L), xu)
+    no_more <- sprintf("%s or less%s can't be told from the blank", most, if (dil != 1) sprintf(" on the plate (%s in the sample)", num(at_most * dil, if (at_most %in% x) 6L else 3L)) else "")
+    said <- if (all(like)) sprintf(
+      "The blank isn't %s any standard: %s. Where readings %s as the amount goes up, a blank reads the %s, so look whether the right row has the 0. As it is, no sample can be told from the blank.",
+      under, reads, if (rising) "rise" else "fall", if (rising) "lowest" else "highest") else if (any(like)) {
+      named <- if (sum(like) > 4L && reached == max(x[like])) sprintf("the %d standards from %s to %s%s", sum(like), num(min(x), 6L), num(reached, 6L), xu) else
+        sprintf("the %s at %s%s", if (sum(like) == 1L) "standard" else "standards", named_rows(vapply(x[like], num, "", 6L)), xu)
+      paste0(sprintf("The blank isn't %s every standard: %s, and %s %s no %s", under, reads, named, if (sum(like) == 1L) "reads" else "read", if (rising) "higher" else "lower"),
+             if (at_most > 0) paste0(". A sample of ", no_more, trust) else sprintf(", though lower ones read %s it. Look at %s wells.", if (rising) "above" else "below", if (sum(like) == 1L) "its" else "their"))
+    } else if (any(sample)) paste0(sprintf("The blank is %s every standard: %s. But a sample of ", under, reads), no_more, trust) else
+      paste0(sprintf("The blank is %s every standard: %s, and the lowest standard reads %s.", under, reads, num(means[1L])),
+             if (models[[fit$model]]$log_x) " It is not drawn: the tenfold axis has no 0.")
+    ok <- !any(like) && !any(sample)
+    warned <- at_most > 0 && !ok
+    by <- if (n == 1L) sprintf("the blank's one well (%s)", num(wells)) else sprintf("the mean of the blank's %d wells %s 2 SD (%s)", n, if (rising) "plus" else "minus", num(limit))
+    list(sample = sample, said = check("blank", if (ok) "ok" else "warn", said),
+         sentence = if (all(like)) " No sample can be told from the blank."[any(unk$status == "inside")] else if (length(those)) sprintf(" %s can't be told from the blank.", named_rows(those)),
+         figure = if (all(like)) "No sample can be told from the blank." else if (warned) sprintf("A sample of %s or less can't be told from the blank.", most),
+         methods = paste0(if (any(like)) sprintf("%s did not read %s", plural(sum(like), "standard", "standards"), if (rising) "above" else "below") else sprintf("Every standard read %s", if (rising) "above" else "below"),
+                          " ", by, if (all(like)) "; no sample can be told from the blank" else if (warned) paste0("; a sample of ", most, " or less on the plate can't be told from the blank"), ". "))
+  }
+
   # ---- Words ------------------------------------------------------------------
   per_unit <- function(u) if (nzchar(u %||% "")) paste0(" ", u) else ""
 
@@ -3892,6 +3943,8 @@ sandhill_xy <- local({
       backs$limit_high <- ifelse(backs$x == lowest, 125, 120)
       off <- backs[!is.finite(backs$percent) | backs$percent < backs$limit_low | backs$percent > backs$limit_high, , drop = FALSE]
       inside <- sum(unk$status == "inside")
+      blank <- if (!flat) against_blank(std, unk, fit, rising, dil, xu)
+      unk$like_blank <- blank$sample %||% rep(FALSE, nrow(unk))
       lo_rows <- unk$row[unk$status == "below"]
       hi_rows <- unk$row[unk$status == "above"]
       ends <- sprintf("%s and %s%s", num(lowest, 6L), num(highest, 6L), xu)
@@ -3902,7 +3955,7 @@ sandhill_xy <- local({
                                      if (length(lo_rows) == 1L) "is" else "are", num(lowest * dil, 6L), xu) else "",
         if (length(hi_rows)) sprintf(" %s %s above the highest: dilute %s more and run %s again.", paste(hi_rows, collapse = ", "),
                                      if (length(hi_rows) == 1L) "is" else "are", if (length(hi_rows) == 1L) "it" else "them",
-                                     if (length(hi_rows) == 1L) "it" else "them") else "",
+                                     if (length(hi_rows) == 1L) "it" else "them") else "", blank$sentence,
         if (unchecked && inside) " With so few standards, how well the amounts are known can't be checked." else "")
       checks <- rbind(checks, not_x_check(not_x, standards = TRUE))
       # How far a well lies from the curve: the same all along, or by its weights.
@@ -3936,17 +3989,13 @@ sandhill_xy <- local({
           "%s's wells differ by %s%% (a warning from 15%%): one well may be off.", worst, fixed(max(cvs), 0L))) else check("cv", "ok", sprintf(
           "Each sample's wells agree: they differ by at most %s%% (a warning from 15%%).", fixed(max(cvs), 0L))))
       }
-      blank <- stdm$mean[stdm$x == 0]
-      if (length(blank) && !flat) checks <- rbind(checks, check("blank", "ok", sprintf(
-        "The blank (%s) is %s every standard%s.", sprintf("%.3f", blank[1L]), if (rising) "below" else "above",
-        if (model == "standard4") ", so the plate's background is low; it is not drawn on the tenfold axis, which has no 0" else "")))
-      checks <- rbind(checks, weights$said, check("why", "ok", sug$why))
+      checks <- rbind(checks, blank$said, weights$said, check("why", "ok", sug$why))
       params <- fit_series(on, model, list(combine = "one"), list(fit))$params
       out$test <- models[[model]]$words
       out$sentence <- sentence
       out$checks <- checks
       out$xy <- list(kind = "standard", model = model, weights = weights$weights, suggested = sug$model, why = sug$why, params = params,
-                     unknowns = unk[, c("row", "mean", "cv", "status", "plate", "sample", "low", "high")],
+                     unknowns = unk[, c("row", "mean", "cv", "status", "plate", "sample", "low", "high", "like_blank")],
                      standards = backs[, c("row", "x", "mean", "read", "percent")], dilution = dil,
                      lowest = lowest, highest = highest)
       out$methods <- paste0(plural(length(unique(std$x[std$x > 0])), "standard", "standards"), " were fitted with ",
@@ -3960,7 +4009,7 @@ sandhill_xy <- local({
             sprintf(", within the limit of %d%% (as in drLumi: Sanz et al. 2017). ", KNOWN),
           if (any(wide)) sprintf("%s over %d%% %s given with %s 95%% range. ", plural(sum(wide), "sample", "samples"), KNOWN,
                                  if (sum(wide) == 1L) "is" else "are", if (sum(wide) == 1L) "its" else "their") else ""),
-        left_words, paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
+        blank$methods, left_words, paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
       if (!is.null(s$output)) {
         dir.create(s$output, recursive = TRUE, showWarnings = FALSE)
         utils::write.table(written(long, samples = TRUE), file.path(s$output, "values.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
@@ -3973,6 +4022,8 @@ sandhill_xy <- local({
         file$note <- if (flat) sprintf("the standards tell no amount to within %d%%", KNOWN) else if (unchecked)
           ifelse(unk$status == "inside", "too few standards to check how well it is known", NA) else
           ifelse(wide, sprintf("may be more than %d%% off: 95%% range", KNOWN), NA)
+        file$note <- ifelse(unk$like_blank, paste0(ifelse(is.na(file$note), "", paste0(file$note, "; ")), "can't be told from the blank"), file$note)
+        file$like_blank <- NULL
         file$weights <- weights$weights
         names(file)[names(file) == "low"] <- "sample_low"
         names(file)[names(file) == "high"] <- "sample_high"
@@ -3980,7 +4031,7 @@ sandhill_xy <- local({
         utils::write.table(out$xy$standards, file.path(s$output, "standards.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
       }
       if (!is.null(s$figure) && requireNamespace("ggplot2", quietly = TRUE)) {
-        out$drawn <- shown_in(function() figure_standard(std, unk, fit, model, s, c(y_low, y_high), c(lowest, highest), dil, flat, unchecked, weights$figure), s$figure)
+        out$drawn <- shown_in(function() figure_standard(std, unk, fit, model, s, c(y_low, y_high), c(lowest, highest), dil, flat, unchecked, weights$figure, blank$figure), s$figure)
         out$figures <- list(list(file = s$figure$relative %||% s$figure$file, label = s$figure$label %||% "Standard curve"))
       }
       return(out)
@@ -4397,7 +4448,7 @@ sandhill_xy <- local({
     worded(p, s, words, sprintf("Dots: %s. Line: least squares. Band: the line's 95%% interval.", plural(nrow(d), s$xy$row_word %||% "row", s$xy$rows_word %||% "rows")))
   })
 
-  figure_standard <- function(std, unk, fit, model, s, ends, at, dil, flat, unchecked, weights) figure_xy(s, function(s, words) {
+  figure_standard <- function(std, unk, fit, model, s, ends, at, dil, flat, unchecked, weights, blank) figure_xy(s, function(s, words) {
     o <- s$options %||% list()
     log_x <- model == "standard4"
     on <- if (log_x) std[std$x > 0, , drop = FALSE] else std
@@ -4417,7 +4468,7 @@ sandhill_xy <- local({
     if (nrow(read)) p <- p + ggplot2::geom_point(data = read, ggplot2::aes(x = plate, y = mean), shape = 24, fill = NPG[3L], size = dot(o), stroke = 0.4)
     if (log_x) p <- p + ggplot2::scale_x_log10(labels = function(v) format(v, scientific = FALSE, drop0trailing = TRUE, trim = TRUE))
     worded(p, s, words, paste0("Circles: standards, each well. ", if (nrow(read)) "Triangles: samples read off. ",
-      if (nrow(wide)) sprintf("Lines through them: the 95%% range, where it may be more than %d%% off. ", KNOWN), "Dashed: the lowest and highest standard.", if (!is.null(weights)) paste0(" ", weights),
+      if (nrow(wide)) sprintf("Lines through them: the 95%% range, where it may be more than %d%% off. ", KNOWN), "Dashed: the lowest and highest standard.", if (!is.null(weights)) paste0(" ", weights), if (!is.null(blank)) paste0(" ", blank),
       if (flat) " These standards can't tell a low amount from a high one: no sample was read off.",
       if (unchecked && nrow(read)) " With so few standards, how well the amounts are known can't be checked."))
   })

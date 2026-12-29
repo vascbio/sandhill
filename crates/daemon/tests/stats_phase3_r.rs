@@ -1165,6 +1165,73 @@ stopifnot(is.null(line$weights), !nrow(line$said), is.null(line$file$weights), !
     r_code(&rscript, dir.path(), code);
 }
 
+/// The blank is compared with the standards before anything is said of it
+/// (Juanjose, 2026-12-29): below every one, or not told from which, up to
+/// what amount, and which samples that takes in; by its mean and 2 SD, or
+/// its one well. Alike on a line, the other way round where the readings
+/// fall, and with every amount as it was. Without a blank none is spoken of.
+#[test]
+fn a_blank_is_compared_with_the_standards() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let code = r#"
+read <- function(x, y, u, ...) {
+  wells <- function(v) { v <- rbind(v); v[] <- ifelse(is.na(v), "", v); apply(v, 1L, paste, collapse = "\t") }
+  writeLines(c("Sample\tIL-6 (pg/mL)\tWell 1\tWell 2", paste(paste("Standard", seq_along(x)), x, wells(y), sep = "\t"),
+               paste(paste("Patient", seq_len(nrow(u))), "", wells(u), sep = "\t")), "t.tsv")
+  r <- sandhill_compare$run(list(table = "t.tsv", values_name = "Signal", output = "out", figure = list(file = "f.png", format = "object", width = 5, height = 4),
+    xy = c(list(kind = "standard", x_column = 1L, names_column = 0L, x_name = "IL-6", x_unit = "pg/mL",
+                series = list(list(name = "A", columns = 2:3, reps = c("Well 1", "Well 2")))), list(...))))
+  list(r = r, said = r$checks[r$checks$kind == "blank", ], like = which(r$xy$unknowns$like_blank), noted = which(grepl("can't be told from the blank", read.delim("out/unknowns.tsv")$note)),
+       under = gsub("\n", " ", sandhill_compare$kept$plot$labels$caption))
+}
+two <- function(...) matrix(c(...), ncol = 2L, byrow = TRUE)
+x <- c(400, 200, 100, 50, 25, 12.5, 6.25, 3.125)
+od <- two(2.169, 2.14, 1.527, 1.629, 1.049, 1.051, .623, .651, .363, .367, .201, .2, .121, .124, .078, .09)
+u <- two(.164, .158, .1, .105, .764, .776, 1.3, 1.2)
+none <- read(x, od, u)
+if (nrow(none$said) || length(none$like) || any(grepl("blank", c(none$r$sentence, none$under, none$r$methods)))) stop("a blank that isn't there")
+# With a blank: what is said, the level, the samples like it; no amount moves.
+given <- function(what, blank, level, like, ..., y = od, s = u, dil = 1, from = x, bare = none) {
+  b <- read(c(from, 0), rbind(y, blank), s, dilution = dil)
+  if (!identical(b$said$level, level)) stop(sprintf("%s: %s: %s", what, b$said$level, b$said$text))
+  if (!identical(as.integer(like), b$like) || !identical(b$like, b$noted)) stop(sprintf("%s: like the blank: %s", what, toString(b$like)))
+  if (!is.null(bare) && !identical(b$r$xy$unknowns$plate, bare$r$xy$unknowns$plate)) stop(sprintf("%s: other amounts", what))
+  all <- paste(b$said$text, b$r$sentence, b$under, b$r$methods)
+  for (w in c(...)) if (!grepl(w, all, fixed = TRUE)) stop(sprintf("%s: no “%s” in: %s", what, w, all))
+  if (level == "ok" && grepl("can't be told", all)) stop(sprintf("%s: %s", what, all))
+}
+given("low", c(.048, .05), "ok", NULL, "The blank is below every standard: its 2 wells read 0.049 on average, 0.0518 with 2 SDs added, and the lowest standard reads 0.084. It is not drawn: the tenfold axis has no 0.",
+      "Every standard read above the mean of the blank's 2 wells plus 2 SD (0.0518).")
+given("one well", c(.048, NA), "ok", NULL, "its one well reads 0.048 (one well tells no scatter), and the lowest standard reads 0.084", "Every standard read above the blank's one well (0.048).")
+given("two standards", c(.118, .124), "warn", 2, dil = 2,
+      "The blank isn't below every standard: its 2 wells read 0.121 on average, 0.129 with 2 SDs added, and the standards at 3.125 and 6.25 pg/mL read no higher. A sample of 6.69 pg/mL or less on the plate (13.4 in the sample) can't be told from the blank: don't trust the amount of Patient 2.",
+      "read off the curve. Patient 2 can't be told from the blank.", "Every well weighs the same. A sample of 6.69 pg/mL or less can't be told from the blank.",
+      "2 standards did not read above the mean of the blank's 2 wells plus 2 SD (0.129); a sample of 6.69 pg/mL or less on the plate can't be told from the blank.")
+# As high as a standard, to the last digit, is not below it.
+given("equal", c(.084, .084), "warn", NULL, s = u[-2L, ], bare = NULL, "the standard at 3.125 pg/mL reads no higher. A sample of 3.52 pg/mL or less can't be told from the blank. No amount given here is that low.")
+# Its mean is below every standard, and one of its wells is not.
+given("scattered", c(.05, .11), "warn", 1:2, "its 2 wells read 0.08 on average, 0.165 with 2 SDs added, and the standards at 3.125 and 6.25 pg/mL read no higher", "don't trust the amounts of Patient 1 and Patient 2.")
+given("five", c(.95, .97), "warn", 1:3, "the 5 standards from 3.125 to 50 pg/mL read no higher")
+given("all", c(2.4, 2.5), "warn", 1:4, "The blank isn't below any standard: its 2 wells read 2.45 on average, 2.59 with 2 SDs added. Where readings rise as the amount goes up, a blank reads the lowest, so look whether the right row has the 0. As it is, no sample can be told from the blank.",
+      "read off the curve. No sample can be told from the blank.", "8 standards did not read above the mean of the blank's 2 wells plus 2 SD (2.59); no sample can be told from the blank.")
+odd <- od
+odd[5L, ] <- c(.05, .051)
+given("one odd standard", c(.058, .06), "warn", NULL, y = odd, bare = NULL, "and the standard at 25 pg/mL reads no higher, though lower ones read above it. Look at its wells.")
+# Readings that fall as the amount goes up.
+down <- read(x, 3.2 - od, 3.2 - u)
+given("falling", c(3.16, 3.15), "ok", NULL, y = 3.2 - od, s = 3.2 - u, bare = down, "The blank is above every standard: its 2 wells read 3.16 on average, 3.14 with 2 SDs taken off, and the lowest standard reads 3.12.", "Every standard read below the mean of the blank's 2 wells minus 2 SD (3.14).")
+given("falling, two standards", c(3.08, 3.09), "warn", 2, y = 3.2 - od, s = 3.2 - u, bare = down, "The blank isn't above every standard: its 2 wells read 3.08 on average, 3.07 with 2 SDs taken off, and the standards at 3.125 and 6.25 pg/mL read no lower. A sample of 6.67 pg/mL or less can't")
+given("falling, a blank without the label", c(.05, .052), "warn", 1:4, y = 3.2 - od, s = 3.2 - u, bare = down, "The blank isn't above any standard", "Where readings fall as the amount goes up, a blank reads the highest, so look whether the right row has the 0.")
+# On a line, whose fit has the blank in it.
+bca <- cbind(c(2.2, 1.68, 1.15, .89, .62, .36, .23), c(2.21, 1.67, 1.16, .88, .63, .35, .24))
+to <- c(2000, 1500, 1000, 750, 500, 250, 125)
+given("a line", c(.1, .102), "ok", NULL, y = bca, s = two(.97, .98), from = to, bare = NULL, "The blank is below every standard: its 2 wells read 0.101 on average, 0.104 with 2 SDs added, and the lowest standard reads 0.235.")
+given("a line, one standard", c(.235, .265), "warn", 1, y = bca, s = two(.27, .28, .97, .98), from = to, bare = NULL, "and the standard at 125 pg/mL reads no higher. A sample of 147 pg/mL or less", "don't trust the amount of Patient 1.")
+"#;
+    r_code(&rscript, dir.path(), code);
+}
+
 /// Any standards, an S or a line, in one well or three, with scatter, a bad
 /// one or no signal: the rule holds against the curve's numbers moved one by
 /// one, no sample is given where they tell nothing, a range is around its
@@ -1199,7 +1266,7 @@ by_hand <- function(fit, y, m) {
   g <- matrix(g, nrow = length(y))
   sqrt(rowSums((g %*% fit$V) * g) + (g_y * s)^2 / m)
 }
-seen <- c(flat = 0, known = 0, unchecked = 0, none = 0, wide = 0, weighted = 0)
+seen <- c(flat = 0, known = 0, unchecked = 0, none = 0, wide = 0, weighted = 0, blank = 0)
 for (i in seq_len(cases)) {
   set.seed(i)
   model <- sample(c("standard4", "standard_line"), 1L)
@@ -1225,6 +1292,22 @@ for (i in seq_len(cases)) {
   fit <- if (weights == "equal") suppressWarnings(xy$fit_one(model, rep(x[on], m), c(y[on, ]))) else xy$fit_weighted(rep(x[on], m), c(y[on, ]), if (weights == "1/Y") 1 else 2)
   if (weights != "equal") seen["weighted"] <- seen["weighted"] + 1
   flat <- "flat" %in% r$checks$kind
+  # The blank by hand: said to be below every standard only where it is, and
+  # beside each amount that reads no higher than it, or is under a lowest
+  # standard that doesn't.
+  zero <- c(y[x == 0, ])
+  if (flat || !length(zero)) { if ("blank" %in% r$checks$kind || any(k$like_blank)) why("a blank, spoken of for nothing") } else {
+    said <- r$checks[r$checks$kind == "blank", ]
+    limit <- mean(zero) + if (m > 1L) 2 * sd(zero) else 0
+    way <- if (diff(xy$models[[model]]$f(range(x[x > 0]), fit$p)) > 0) 1 else -1
+    if (way < 0) limit <- 2 * mean(zero) - limit
+    no <- way * (rowMeans(y)[x > 0] - limit) <= 0
+    lows <- cumprod(no[order(x[x > 0])]) > 0
+    like <- given & (way * (k$mean - limit) <= 0 | k$plate <= max(0, sort(x[x > 0])[lows]))
+    if (!identical(like, k$like_blank)) why(sprintf("like the blank: %s, not %s", toString(k$like_blank), toString(like)))
+    if ((said$level == "warn") != (any(no) || any(like)) || grepl(if (way > 0) "is below every" else "is above every", said$text) == any(no)) why(said$text)
+    seen["blank"] <- seen["blank"] + any(no)
+  }
   if (any(is.na(k$sample) == given) || any(is.na(k$plate) == given) || any(is.na(k$low) != is.na(k$high)) || any(is.finite(k$low) & !given)) why("an amount without its place, or a range without its amount")
   if (any(!(k$low < k$sample & k$sample < k$high), na.rm = TRUE)) why("an amount outside its range")
   if (("unchecked" %in% r$checks$kind) != (fit$df < 1)) why("not checked, or checked by nothing")

@@ -43,7 +43,7 @@
       {
         "kind": "blank",
         "level": "ok",
-        "text": "The blank (0.048) is below every standard, so the plate's background is low; it is not drawn on the tenfold axis, which has no 0."
+        "text": "The blank is below every standard: its 2 wells read 0.048 on average, 0.048 with 2 SDs added, and the lowest standard reads 0.084. It is not drawn: the tenfold axis has no 0."
       },
       {
         "kind": "weights",
@@ -104,7 +104,8 @@
           "plate": 8.9561593555757,
           "sample": 17.9123187111514,
           "low": null,
-          "high": null
+          "high": null,
+          "like_blank": false
         },
         {
           "row": "Patient 2",
@@ -114,7 +115,8 @@
           "plate": 20.5378411686488,
           "sample": 41.0756823372975,
           "low": null,
-          "high": null
+          "high": null,
+          "like_blank": false
         },
         {
           "row": "Patient 3",
@@ -124,7 +126,8 @@
           "plate": null,
           "sample": null,
           "low": null,
-          "high": null
+          "high": null,
+          "like_blank": false
         },
         {
           "row": "Patient 4",
@@ -134,7 +137,8 @@
           "plate": 64.7468305722991,
           "sample": 129.493661144598,
           "low": null,
-          "high": null
+          "high": null,
+          "like_blank": false
         },
         {
           "row": "Patient 5",
@@ -144,7 +148,8 @@
           "plate": 4.62266818936002,
           "sample": 9.24533637872005,
           "low": 4.88936019352222,
-          "high": 17.4820920064203
+          "high": 17.4820920064203,
+          "like_blank": false
         },
         {
           "row": "Patient 6",
@@ -154,7 +159,8 @@
           "plate": 133.568778430622,
           "sample": 267.137556861245,
           "low": null,
-          "high": null
+          "high": null,
+          "like_blank": false
         },
         {
           "row": "Patient 7",
@@ -164,7 +170,8 @@
           "plate": null,
           "sample": null,
           "low": null,
-          "high": null
+          "high": null,
+          "like_blank": false
         },
         {
           "row": "Patient 8",
@@ -174,7 +181,8 @@
           "plate": 31.1570901057906,
           "sample": 62.3141802115812,
           "low": null,
-          "high": null
+          "high": null,
+          "like_blank": false
         }
       ],
       "standards": [
@@ -240,7 +248,7 @@
       "highest": 400,
       "weights": "equal"
     },
-    "methods": "8 standards were fitted with a four-parameter logistic curve on log10 of the concentration (R's nls), every well weighing the same; each sample's wells were averaged, read off the curve and multiplied by its dilution (2 times). Samples outside the standards were not read off. Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). How well an amount is known was worked out from the covariance of the curve's numbers and the scatter of the wells (delta method, on log10 of the concentration), as a coefficient of variation. At the best of 25 places from the lowest to the highest standard it was 2.5%, within the limit of 20% (as in drLumi: Sanz et al. 2017). 1 sample over 20% is given with its 95% range. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
+    "methods": "8 standards were fitted with a four-parameter logistic curve on log10 of the concentration (R's nls), every well weighing the same; each sample's wells were averaged, read off the curve and multiplied by its dilution (2 times). Samples outside the standards were not read off. Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). How well an amount is known was worked out from the covariance of the curve's numbers and the scatter of the wells (delta method, on log10 of the concentration), as a coefficient of variation. At the best of 25 places from the lowest to the highest standard it was 2.5%, within the limit of 20% (as in drLumi: Sanz et al. 2017). 1 sample over 20% is given with its 95% range. Every standard read above the mean of the blank's 2 wells plus 2 SD (0.048). R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
   },
   "figures": [
     {

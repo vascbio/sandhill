@@ -4111,6 +4111,23 @@ fn a_line_a_standard_curve_and_a_decay_show_their_own_tables() {
     ] {
         has(&few, want);
     }
+    // A blank that two standards read no higher than: beside the amounts that
+    // it takes in, each one's range kept.
+    let blank = texts(xy_answered(
+        m::HIGH_BLANK,
+        m::standard_curves_reply("blank"),
+        ("Absorbance", ""),
+    ));
+    for want in [
+        "6 of the 8 samples are inside the standards and read off the curve. Patient 3 is below the lowest standard (under 6.25 pg/mL in the sample). Patient 7 is above the highest: dilute it more and run it again. Patient 5 can’t be told from the blank.",
+        "9.25 (<6.25 to 17), like the blank",
+        "The blank isn’t below every standard: its 2 wells read 0.121 on average, 0.129 with 2 SDs added, and the standards at 3.125 and 6.25 pg/mL read no higher. A sample of 6.69 pg/mL or less on the plate (13.4 in the sample) can’t be told from the blank: don’t trust the amount of Patient 5.",
+        "8 samples, 6 read off. 3 warnings: samples outside the standards; a blank that reads like a standard.",
+    ] {
+        has(&blank, want);
+    }
+    let marked = blank.iter().filter(|t| t.ends_with(", like the blank"));
+    assert_eq!(marked.count(), 1);
     // The blank (IL-6 = 0) is not one of the standards (`p3-standard-curve`).
     let (grid, f) = pasted(m::IL6_ELISA);
     let c = super::xy::counts(&grid, &f).unwrap();
@@ -4466,7 +4483,7 @@ fn a_standard_curve_says_and_offers_its_weights() {
             &[
                 "A four-number curve through the standards, then each sample's fluorescence read off it",
                 "The curve could not be weighted by 1/Y²: Standard 8 reads 0 or below. Every well weighs the same instead, so the low amounts are less sure.",
-                "3 samples, 3 read off. 2 warnings: a standard read back off its value; the curve could not be weighted.",
+                "3 samples, 3 read off. 3 warnings: a standard read back off its value; a blank that reads like a standard; the curve could not be weighted.",
             ],
         ),
     ] {

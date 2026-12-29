@@ -2629,6 +2629,29 @@ test chosen from the design, a figure with its marks).
   - The 20% rule and the ranges go by the weights as well. They don't find
     every misread sample: of the 38 low standards on that plate still off by
     more than 20%, 6 had no range beside them.
+- The blank (X = 0) of a standard curve is compared with every standard
+  before anything is said of it (Juanjose, 2026-12-29).
+  - What reads no further from the blank than its wells' mean plus 2 SD
+    can't be told from it; where the readings fall as the amount goes up it
+    is the mean minus 2 SD. That is how the makers of the kits set the
+    lowest amount that one detects (R&D Systems, 20 zero wells; Thermo
+    Fisher's IL-6 kit, 32). The mean alone would pass a sample with nothing
+    in it half the time. Few wells tell the SD only roughly: a limit that
+    allows for that (Student's t) would take in good standards on a plate
+    with two blank wells, half of those 5 SD above it. One well is taken as
+    it reads, and that is said.
+  - A blank below every standard (above, where they fall) is said to be so,
+    with the readings. Otherwise a warning names the standards that aren't
+    told from it and the amount up to which a sample isn't either: the limit
+    read back on the curve, or the highest of the lowest standards that it
+    takes in, whichever is more. The samples under it are named, and marked
+    in the table ("like the blank") and in `unknowns.tsv`; the figure and the
+    methods say the amount.
+  - A blank past every standard is probably the wrong row (in a competitive
+    assay, the wells for non-specific binding): it says to look at that.
+  - No amount changes and none is withheld. Without a blank, or where the
+    standards tell nothing, none is spoken of. Four numbers and a straight
+    line go by the same code (`against_blank` in `stats.R`).
 - A standard curve is refused only when there is none to find (Juanjose,
   2026-12-29). R's nls takes its slopes from small differences, which are
   rounding alone where the readings start near 0; a refused curve is tried

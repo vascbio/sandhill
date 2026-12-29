@@ -1012,6 +1012,9 @@ pub struct XyUnknown {
     pub low: Option<f64>,
     #[serde(default)]
     pub high: Option<f64>,
+    /// Read off, and no further from the blank than the blank's own scatter.
+    #[serde(default)]
+    pub like_blank: bool,
 }
 
 /// A standard read back from its curve (`xy.standards`, Q1179).

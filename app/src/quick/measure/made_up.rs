@@ -266,6 +266,9 @@ pub const HBA1C: &str = "Sample\tMean glucose (mmol/L)\tHbA1c (%)\nPerson 1\t5.2
 /// patients' sera (diluted 2 times) without an X.
 pub const IL6_ELISA: &str = "Sample\tIL-6 (pg/mL)\tWell 1\tWell 2\nStandard 1\t400\t2.169\t2.140\nStandard 2\t200\t1.527\t1.629\nStandard 3\t100\t1.049\t1.051\nStandard 4\t50\t0.623\t0.651\nStandard 5\t25\t0.363\t0.367\nStandard 6\t12.5\t0.201\t0.200\nStandard 7\t6.25\t0.121\t0.124\nStandard 8\t3.125\t0.078\t0.090\nBlank\t0\t0.048\t0.048\nPatient 1\t\t0.164\t0.158\nPatient 2\t\t0.309\t0.314\nPatient 3\t\t0.068\t0.076\nPatient 4\t\t0.764\t0.776\nPatient 5\t\t0.099\t0.101\nPatient 6\t\t1.303\t1.215\nPatient 7\t\t2.384\t2.453\nPatient 8\t\t0.464\t0.409\n";
 
+/// The same with a blank that reads as high as the two lowest standards.
+pub const HIGH_BLANK: &str = "Sample\tIL-6 (pg/mL)\tWell 1\tWell 2\nStandard 1\t400\t2.169\t2.140\nStandard 2\t200\t1.527\t1.629\nStandard 3\t100\t1.049\t1.051\nStandard 4\t50\t0.623\t0.651\nStandard 5\t25\t0.363\t0.367\nStandard 6\t12.5\t0.201\t0.200\nStandard 7\t6.25\t0.121\t0.124\nStandard 8\t3.125\t0.078\t0.090\nBlank\t0\t0.118\t0.124\nPatient 1\t\t0.164\t0.158\nPatient 2\t\t0.309\t0.314\nPatient 3\t\t0.068\t0.076\nPatient 4\t\t0.764\t0.776\nPatient 5\t\t0.099\t0.101\nPatient 6\t\t1.303\t1.215\nPatient 7\t\t2.384\t2.453\nPatient 8\t\t0.464\t0.409\n";
+
 /// An ELISA whose standards hardly rise, a protein assay on a line whose
 /// standards are scatter alone, and 4 standards in one well each: what the
 /// engine gave on them is [`standard_curves_reply`]'s.
@@ -323,7 +326,8 @@ pub fn hba1c_reply() -> QuickResult {
 
 /// The reply on [`FLAT_ELISA`] (`flat`), [`FLAT_BCA`] (`line`),
 /// [`FEW_STANDARDS`] (`few`), or [`IL6_BEADS`]: weighted (`beads`), as before
-/// (`before`), and with a well that reads 0 (`zero`).
+/// (`before`), and with a well that reads 0 (`zero`); or [`HIGH_BLANK`]
+/// (`blank`).
 pub fn standard_curves_reply(which: &str) -> QuickResult {
     let replies = include_str!("made_up_replies/p3-standard-curves.json");
     let replies: serde_json::Value = serde_json::from_str(replies).expect("made-up replies");
