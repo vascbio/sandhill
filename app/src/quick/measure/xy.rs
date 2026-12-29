@@ -1173,6 +1173,7 @@ pub fn compare_spec(
             format: "png".into(),
             width: 6.0,
             height: 4.5,
+            grows: false,
             dpi: 200,
             label: figure_label(facts),
             relative: String::new(),

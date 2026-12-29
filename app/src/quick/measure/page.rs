@@ -107,6 +107,7 @@ pub fn page_spec(page: &FigurePage, panels: Vec<PagePanel>) -> FigurePageSpec {
             format: "png".into(),
             width: page.width_mm / 25.4,
             height: page.width_mm / 25.4,
+            grows: false,
             dpi: 150,
             label: page.name.clone(),
             relative: String::new(),
@@ -448,6 +449,7 @@ impl Workbench {
             self,
             &file,
             base64,
+            None,
             format!("{} · Figure page", page.name),
             QuickRequest::FigurePage {
                 spec: Box::new(spec),

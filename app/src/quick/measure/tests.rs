@@ -68,6 +68,25 @@ fn answered() -> (Grid, MeasureFacts, Outcome) {
     (grid, f, outcome)
 }
 
+/// A figure keeps its own shape on the page where it is wider than the usual
+/// frame, and where it grew to two rows of measures.
+#[test]
+fn a_figure_that_grew_is_shown_as_high_as_it_was_drawn() {
+    let (_, _, mut outcome) = answered();
+    for (width, height, drawn_high, size, shape) in [
+        (5.0, 4.0, None, (5.0, 4.0), None),
+        (12.0, 4.0, None, (12.0, 4.0), Some(3.0)),
+        (12.0, 4.0, Some(6.0), (12.0, 6.0), Some(2.0)),
+        (5.0, 4.0, Some(8.0), (5.0, 8.0), Some(0.625)),
+    ] {
+        let figure = outcome.spec.figure.as_mut().unwrap();
+        (figure.width, figure.height) = (width, height);
+        outcome.result.drawn_high = drawn_high;
+        assert_eq!(outcome.figure_size(), Some(size));
+        assert_eq!(outcome.figure_shape(), shape, "{size:?}");
+    }
+}
+
 // ---- Drawn without a window --------------------------------------------------
 
 /// What a drawing shows.
@@ -1611,6 +1630,7 @@ fn options_say_what_the_figure_cuts_off_and_how_small_its_text_is() {
     let below = "4 dots are below 3: the figure cuts them off.";
     let above = "2 p-values are above 40: the figure cuts them off.";
     let size = "28 points would leave the figure too little room: its words are drawn at 18.6.";
+    let rows = "One row would be too narrow for its p-values: its measures are in two rows, and it is 140 mm tall.";
     let no_place = "This axis has no place for 0 or less: 1 value and 1 bar are not drawn.";
     let (grid, mut f, mut outcome) = answered();
     for o in [&mut f.options, &mut outcome.spec.options] {
@@ -1618,6 +1638,7 @@ fn options_say_what_the_figure_cuts_off_and_how_small_its_text_is() {
     }
     outcome.result.drawn = Some(sandhill_proto::FigureAsDrawn {
         size: size.into(),
+        rows: rows.into(),
         no_place: no_place.into(),
         below: below.into(),
         above: above.into(),
@@ -1631,12 +1652,16 @@ fn options_say_what_the_figure_cuts_off_and_how_small_its_text_is() {
             .unwrap();
         // Each key goes on after what the field holds: 40, 400, 40.
         for (field, key, said) in [
-            ("id:measure-axis-to", "", vec![no_place, below, above, size]),
-            ("id:measure-axis-to", "0", vec![no_place, size]),
+            (
+                "id:measure-axis-to",
+                "",
+                vec![no_place, below, above, size, rows],
+            ),
+            ("id:measure-axis-to", "0", vec![no_place, size, rows]),
             (
                 "id:measure-axis-to",
                 "backspace",
-                vec![no_place, below, above, size],
+                vec![no_place, below, above, size, rows],
             ),
             ("id:measure-text-size", ".5", vec![no_place, below, above]),
             ("id:measure-axis-from", "0", vec![no_place]),
@@ -1649,7 +1674,7 @@ fn options_say_what_the_figure_cuts_off_and_how_small_its_text_is() {
                 _ => app.type_text(field, key).unwrap(),
             }
             let texts = app.screen().texts();
-            for note in [no_place, below, above, size] {
+            for note in [no_place, below, above, size, rows] {
                 let there = texts.iter().any(|t| t == &note);
                 assert_eq!(there, said.contains(&note), "{key} in {field}: {note}");
             }

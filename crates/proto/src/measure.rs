@@ -486,6 +486,11 @@ pub struct CompareFigure {
     pub format: String,
     pub width: f64,
     pub height: f64,
+    /// Nobody typed the height: where one row of panels would cut a p-value
+    /// or a name of several measures, they stand in two, and the figure is
+    /// as high as they need (`GroupResult::drawn_high`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub grows: bool,
     pub dpi: u32,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub label: String,
@@ -1441,6 +1446,10 @@ pub struct FigureAsDrawn {
     /// what the figure is too narrow for even so.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub size: String,
+    /// Several measures stand in two rows of panels: what one would be too
+    /// narrow for, and how high the figure is where its height grew.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub rows: String,
     /// What an axis in steps has no place for: values of 0 or less, and the
     /// lines and bars that would hold them.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -1484,6 +1493,9 @@ pub struct GroupResult {
     /// What Options… says of the figure, where it isn't drawn as asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drawn: Option<FigureAsDrawn>,
+    /// How high the figure is, in inches, where it grew (`CompareFigure::grows`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawn_high: Option<f64>,
     /// Two things varied: the two-way ANOVA's lines.
     #[serde(default)]
     pub anova: Vec<AnovaTerm>,

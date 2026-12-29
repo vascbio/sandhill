@@ -1333,10 +1333,14 @@ impl Workbench {
         } else {
             format!("{} · {what}", figure.label)
         };
+        let drawn_high = ui
+            .outcome
+            .with_untracked(|o| o.as_ref().and_then(|o| o.result.drawn_high));
         self.plot_window.open_compare_png(
             self,
             &figure.file,
             base64,
+            drawn_high,
             title,
             QuickRequest::CompareGroups {
                 spec: Box::new(spec),

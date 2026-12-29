@@ -692,6 +692,7 @@ fn spec_of(file: &str, facts: &MeasureFacts, grid: &Grid, sandhill: &str) -> Opt
             format: "png".into(),
             width: 5.0,
             height: 4.0,
+            grows: false,
             dpi: 200,
             label: figure_label(facts),
             relative: String::new(),

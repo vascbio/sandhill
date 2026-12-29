@@ -1140,7 +1140,7 @@ fn whole_number_aligned_shares_keep_the_pipelines_read_pairs_bars() {
 /// Q874 in the daemon with a real IRkernel: the plot window's Save on Read
 /// quality's figure draws it again with the project's R, from what the
 /// counting measured, at the size and format asked; the step's own
-/// picture stays.
+/// picture stays. Then Save on a figure of Explore's, in the same session.
 #[tokio::test]
 async fn read_qualitys_figure_is_drawn_again_for_a_paper() {
     use sandhill_daemon::{Daemon, StateDir};
@@ -1245,6 +1245,7 @@ async fn read_qualitys_figure_is_drawn_again_for_a_paper() {
                 format: "pdf".into(),
                 width: 7.0,
                 height: 3.0,
+                grows: false,
                 dpi: 300,
             },
         })
@@ -1269,6 +1270,7 @@ async fn read_qualitys_figure_is_drawn_again_for_a_paper() {
                 format: "tiff".into(),
                 width: 7.0,
                 height: 3.0,
+                grows: false,
                 dpi: 600,
             },
         })
@@ -1302,6 +1304,74 @@ async fn read_qualitys_figure_is_drawn_again_for_a_paper() {
         "the step's own picture stays"
     );
     // The folder's kernels stop with it (`common::tempdir`).
+    // Explore's figure the same way: its six measures don't fit in one row at
+    // a journal's column, so they take two, and the file is as high as the
+    // sentence says; a height that was typed stays (Juanjose, 2026-12-29).
+    let mut table = String::from(
+        "Group\tExperiment\tIL-6 (pg/ml)\tTNF\tKLK3 mRNA (fold)\tRelative luciferase activity\tFKBP5 mRNA (fold)\tKi-67 positive cells (%)\n",
+    );
+    for i in 1..=4 {
+        for (group, times) in [("Vehicle", 1.0), ("R1881", 4.0), ("Enzalutamide", 1.5)] {
+            table.push_str(&format!("{group}\tExp {i}"));
+            for (k, base) in [30.0, 11.0, 1.0, 45.0, 1.0, 33.0].iter().enumerate() {
+                let noise = 1.0 + f64::from((i * 7 + k as i32 * 3 + i * times as i32) % 5) / 20.0;
+                table.push_str(&format!("\t{:.3}", base * times * noise));
+            }
+            table.push('\n');
+        }
+    }
+    std::fs::write(folder.join("six.tsv"), table).unwrap();
+    let measures = [
+        "IL-6 (pg/ml)",
+        "TNF",
+        "KLK3 mRNA (fold)",
+        "Relative luciferase activity",
+        "FKBP5 mRNA (fold)",
+        "Ki-67 positive cells (%)",
+    ];
+    let spec: sandhill_proto::CompareSpec = serde_json::from_value(serde_json::json!({
+        "table": "six.tsv", "groups": ["Vehicle", "R1881", "Enzalutamide"], "row_names": false,
+        "one_row_is": "experiment", "compare": "control", "control": "Vehicle",
+        "compare_as": "ratios", "measures": measures,
+        "group_column": "Group", "block_column": "Experiment",
+    }))
+    .unwrap();
+    for (grows, height) in [(true, 4.0), (false, 5.0)] {
+        let paper = dir.path().join(format!("six-{grows}.pdf"));
+        let drawn: QuickResult = client
+            .call(Call::QuickFigureExport {
+                session: session.id.clone(),
+                project: project.clone(),
+                request: sandhill_proto::QuickRequest::CompareGroups {
+                    spec: Box::new(spec.clone()),
+                    live: false,
+                    record: false,
+                },
+                export: FigureExport {
+                    file: paper.to_string_lossy().into_owned(),
+                    format: "pdf".into(),
+                    width: 89.0 / 25.4,
+                    height,
+                    grows,
+                    dpi: 300,
+                },
+            })
+            .await
+            .unwrap();
+        let (_, high) = pdf_size(&std::fs::read(&paper).unwrap()).unwrap();
+        let said = drawn.sentence.unwrap_or_default();
+        let end = if grows {
+            assert!(high > 72.0 * height + 36.0, "{high} points");
+            format!(
+                "are in two rows, and it is {:.0} mm tall.",
+                high / 72.0 * 25.4
+            )
+        } else {
+            assert_eq!(high, 360.0, "the height that was typed");
+            "are in two rows.".into()
+        };
+        assert!(said.ends_with(&end), "{said}, not {end}");
+    }
 }
 
 /// Motifs by bin (Q897): its rows stay 1.3 times their names' size apart

@@ -225,12 +225,17 @@ pub fn compare_script_ran(spec: &CompareSpec, stem: &str, date: &str, ran: Optio
             r(event_value)
         ),
     };
+    // Several measures have a height of their own (80 mm), and more where one
+    // row of them would cut a word, until one is typed.
     let (width_mm, height_mm) = if spec.measures.len() > 1 {
-        (183, 80)
+        (
+            183,
+            "NULL  # or a number: NULL is 80, or as high as two rows need where one would cut a word",
+        )
     } else if spec.repeat_is.is_some() {
-        (120, 80)
+        (120, "80")
     } else {
-        (89, 70)
+        (89, "70")
     };
     let comparisons = if spec.compare == CompareWith::Pairs {
         format!(
@@ -726,6 +731,21 @@ mod tests {
             counts: None,
             as_groups: None,
         };
+        // Several measures: no height until one is typed.
+        let measured = CompareSpec {
+            measures: vec!["TNF".into(), "IL-6".into()],
+            ..spec.clone()
+        };
+        for (spec, size) in [
+            (&spec, "width_mm = 89, height_mm = 70\n)"),
+            (
+                &measured,
+                "width_mm = 183, height_mm = NULL  # or a number: ",
+            ),
+        ] {
+            let script = compare_script(spec, "psa-elisa", "2026-12-09");
+            assert!(script.contains(size), "{script}");
+        }
         let script = compare_script(&spec, "psa-elisa", "2026-12-09");
         // Each argument is indented two spaces inside compare_groups().
         assert!(script.contains("compare_groups(\n  table = "), "{script}");

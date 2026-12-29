@@ -2775,6 +2775,22 @@ test chosen from the design, a figure with its marks).
   axis's name and the title go on more lines. Where that is not enough, all the
   figure's words are smaller, and the line under Size says so. A figure whose
   words are all whole with room to spare stays as it was.
+- Several measures stand in two rows of panels only where one row would cut a
+  p-value or a name, or have its groups' names lie over one another (Juanjose,
+  2026-12-29: picked over always two rows from five measures on, and over
+  never). The figure then grows by itself, to the height that its words and dots
+  need, in whole millimetres and at most a journal's page (247 mm): six
+  measures at 89 mm go from 102 to about 140 mm. A figure that fits in one row
+  stays as it was, to the byte. The rule counts words, not measures: three or
+  four in a narrow figure do the same. A height typed in Save, or in the script,
+  is kept: two rows where they fit in it and leave the dots three lines of
+  text, else one row, which says what is cut. So does a figure that two rows
+  don't help either. Under Size in Options…, and after Save: "One row would be
+  too narrow for its p-values: its measures are in two rows, and it is 140 mm
+  tall." On a figure page a figure does this in the place it has there, its row
+  of the page grows with it, and the notes say so. Under a panel with no panel
+  below it, the groups' names stand upright where they would lean into the
+  one beside it.
 - A figure of one measure does the same with its title and the names of its
   axes (Juanjose, 2026-12-29), whatever its kind: Groups side by side, Two
   factors, X and Y, Counts and Survival, and an Immunofluorescence comparison,

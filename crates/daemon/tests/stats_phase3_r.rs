@@ -402,24 +402,9 @@ for (ic in list(c(10, 14), c(10, 10), c(6, 9, 12, 17, 25), c(400, 700))) for (si
     r_code(&rscript, dir.path(), code);
 }
 
-/// The groups' names under a figure, the colours' names over it and the p
-/// of its brackets stand whole inside it, none over another: for any names,
-/// text sizes and widths, the app's own too, as a PDF and a PNG, alone and
-/// on a figure page, as grid draws them (Juanjose, 2026-12-27). Of several
-/// measures in one figure, at a journal's widths too, their names, the axis's
-/// and the title as well, or the figure says what it is too narrow for
-/// (Juanjose, 2026-12-28). A third of them have Chinese, Japanese and Korean
-/// names. So do the title and the axes' names of one measure stand, for every
-/// kind of figure and on a real figure page: on more lines only where they
-/// don't fit, and where nothing helps the figure says so (Juanjose,
-/// 2026-12-29). A longer run: `SANDHILL_FIGURES` (100 at
-/// most: R names its 100,000th word 1e+05, and can't find it), `SANDHILL_SEED`.
-/// Slow: it draws each figure to look where its names stand.
-#[test]
-fn names_never_lie_over_one_another_or_run_out_of_a_figure() {
-    let Some(rscript) = rscript() else { return };
-    let dir = common::tempdir().unwrap();
-    let code = r#"
+/// For a test's R: where a figure's names and p-values stand (`placed`), and
+/// which are cut, run out of it or lie over another (`faults`).
+const PLACED: &str = r#"
 # Every name and p as it stands on the page, a quad in inches, by the words' own
 # size; and whether its panel, or a measure's strip over it, cuts it.
 kept <- environment(sandhill_compare$draw)$kept
@@ -465,10 +450,11 @@ over <- function(a, b) {
   }
   TRUE
 }
-faults <- function(spec, wanted, width, height, png = FALSE, one_size = NULL) {
-  spec$figure <- list(format = "object", width = width, height = height, one_size = one_size)
+faults <- function(spec, wanted, width, height, png = FALSE, one_size = NULL, grows = FALSE) {
+  spec$figure <- list(format = "object", width = width, height = height, one_size = one_size, grows = grows)
   r <- sandhill_compare$run(spec)
-  stopifnot(isTRUE(r$can_test))
+  stopifnot(isTRUE(r$can_test), grows || is.null(r$drawn_high))
+  if (!is.null(r$drawn_high)) height <- r$drawn_high
   font <- attr(kept$plot, "sandhill_font")
   if (is.null(font) || !nzchar(font)) font <- sandhill_font$USUAL
   if (png) grDevices::png("names.png", width * 200, height * 200, res = 200, type = "cairo", family = font) else grDevices::cairo_pdf("names.pdf", width, height, family = font)
@@ -495,7 +481,26 @@ faults <- function(spec, wanted, width, height, png = FALSE, one_size = NULL) {
   }
   bad
 }
-pool <- c("Vehicle", "R1881", "R1881 + Enza", "DMSO 0.1% and vehicle", "Enzalutamide 10 µM", "Docetaxel 5 nM for 5 days", "siAR_1/siNT", "PC-3", "C4-2B MDVR", "Lutetium-177-PSMA-617",
+"#;
+
+/// The groups' names under a figure, the colours' names over it and the p
+/// of its brackets stand whole inside it, none over another: for any names,
+/// text sizes and widths, the app's own too, as a PDF and a PNG, alone and
+/// on a figure page, as grid draws them (Juanjose, 2026-12-27). Of several
+/// measures in one figure, at a journal's widths too, their names, the axis's
+/// and the title as well, or the figure says what it is too narrow for
+/// (Juanjose, 2026-12-28). A third of them have Chinese, Japanese and Korean
+/// names. So do the title and the axes' names of one measure stand, for every
+/// kind of figure and on a real figure page: on more lines only where they
+/// don't fit, and where nothing helps the figure says so (Juanjose,
+/// 2026-12-29). A longer run: `SANDHILL_FIGURES` (100 at
+/// most: R names its 100,000th word 1e+05, and can't find it), `SANDHILL_SEED`.
+/// Slow: it draws each figure to look where its names stand.
+#[test]
+fn names_never_lie_over_one_another_or_run_out_of_a_figure() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let code = r#"pool <- c("Vehicle", "R1881", "R1881 + Enza", "DMSO 0.1% and vehicle", "Enzalutamide 10 µM", "Docetaxel 5 nM for 5 days", "siAR_1/siNT", "PC-3", "C4-2B MDVR", "Lutetium-177-PSMA-617",
           "Recurrent disease", "Progressive disease", "LPS", "22Rv1 xenograft", "Day 14", "Bicalutamide")
 # Names of measures: short, of several words, and of one that can't be broken.
 assays <- c("TNF", "IL-1β", "KLK3 mRNA", "Relative luciferase activity", "FKBP5 mRNA (fold)", "Ki-67 positive cells (%)", "ENSG00000142515.17", "HALLMARK.ANDROGEN.RESPONSE")
@@ -570,7 +575,7 @@ for (i in seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "40")))) for (what i
   if (ours) { width <- own[[what]][1L]; height <- own[[what]][2L] }
   # Several measures: Sandhill's own size for them, a journal's columns, or any.
   if (what == "measures" && !page) { height <- 4; width <- if (ours) min(12, max(5, 2.6 * n + 0.6)) else sample(c(89 / 25.4, 120 / 25.4, 183 / 25.4, runif(1L, 3, 9)), 1L) }
-  bad <- faults(d[[2L]], d[[1L]], width, height, round %% 4L > 1L, if (page) 7)
+  bad <- faults(d[[2L]], d[[1L]], width, height, round %% 4L > 1L, if (page) 7, grows = what == "measures" && !page && round %% 5L < 3L)
   if (length(bad)) wrong <- c(wrong, sprintf("%d %s, %d names, %g pt, %.1f by %.1f in%s: %s", i, what, n, size, width, height, if (page) ", on a page" else "", paste(bad, collapse = "; ")))
 }
 # On real pages, beside the panels' letters: the panels' own widths.
@@ -601,7 +606,95 @@ if (!grepl("The figure is too small for its axis's name, which is cut.", r$drawn
   wrong <- c(wrong, "an axis's name that is cut isn't told")
 if (length(wrong)) stop(length(wrong), " figures: ", paste(wrong, collapse = "\n"))
 "#;
-    r_code(&rscript, dir.path(), code);
+    r_code(&rscript, dir.path(), &format!("{PLACED}{code}"));
+}
+
+/// Several measures stand in two rows of panels where one would cut a p-value
+/// or a name, and only there (Juanjose, 2026-12-29): the figure is then as high
+/// as they need, unless its height was typed; where two don't help either, one
+/// row stays and says so. On a figure page the same, its row as high. (Slow:
+/// R draws such a figure some eight times over to find its height.)
+#[test]
+fn measures_take_two_rows_only_where_one_would_cut_a_word() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let code = r#"
+groups <- c("Vehicle", "R1881", "Enzalutamide", "R1881 + Enza")
+measures <- c("IL-6 (pg/ml)", "TNF", "KLK3 mRNA (fold)", "Relative luciferase activity", "FKBP5 mRNA (fold)", "Ki-67 positive cells (%)")
+set.seed(3)
+d <- expand.grid(Group = groups, Experiment = 1:4)
+for (i in 1:6) d[[measures[i]]] <- round(c(30, 11, 1, 45, 1, 33)[i] * c(1, 4, 1.5, 2.6)[match(d$Group, groups)] * exp(rnorm(16L, 0, 0.12)), 2)
+utils::write.table(d, "six.tsv", sep = "\t", quote = FALSE, row.names = FALSE)
+six <- function(n = 6L, k = 3L, every = FALSE) list(table = "six.tsv", one_row_is = "experiment", block_column = "Experiment", group_column = "Group", measures = as.list(measures[seq_len(n)]),
+  groups = as.list(groups[seq_len(k)]), control = "Vehicle", compare = if (every) "every pair" else "control", compare_as = "differences")
+mm <- function(x) x / 25.4
+said <- function(r) paste(unlist(r$drawn), collapse = " ")
+told <- "One row would be too narrow for its p-values"
+drawn <- function(s, width, height, grows, file = "one.png") { s$figure <- list(format = "png", file = file, width = mm(width), height = height, dpi = 100, grows = grows); sandhill_compare$run(s) }
+tall <- function(file) { b <- readBin(file, "raw", 24L); sum(as.integer(b[21:24]) * 256^(3:0)) / 100 }
+words <- function(s) c(unlist(s$groups), unlist(s$measures))
+
+# At a journal's column six measures go into two rows, whole, and the figure
+# grows by itself; more p-values need more. The file has that height.
+high <- numeric()
+for (many in c(FALSE, TRUE)) {
+  s <- six(k = if (many) 4L else 3L, every = many)
+  bad <- faults(s, words(s), mm(89), 4, grows = TRUE)
+  if (length(bad)) stop("two rows: ", paste(bad, collapse = "; "))
+  high[many + 1L] <- 25.4 * attr(kept$plot, "sandhill_high")
+  now <- said(list(drawn = sandhill_compare$as_drawn(kept$plot)))
+  stopifnot(startsWith(now, told), endsWith(now, sprintf("its measures are in two rows, and it is %.0f mm tall.", high[many + 1L])),
+            abs(high[many + 1L] - round(high[many + 1L])) < 1e-6)
+}
+if (!(high[1L] > 120 && high[1L] < high[2L] && high[2L] < 185)) stop("heights ", paste(high, collapse = " "))
+
+# Where one row is whole nothing changes, to the byte: wide, or five of them.
+for (s in list(list(six(), 183), list(six(5L), 89))) {
+  r <- drawn(s[[1L]], s[[2L]], 4, TRUE, "grows.png"); drawn(s[[1L]], s[[2L]], 4, FALSE, "typed.png")
+  stopifnot(is.null(r$drawn_high), is.null(r$drawn$rows), tools::md5sum("grows.png") == tools::md5sum("typed.png"))
+}
+
+# A typed height stays: two rows where they fit in it, else one, which says so.
+s <- six()
+bad <- faults(s, words(s), mm(89), 5)
+if (length(bad)) stop("typed: ", paste(bad, collapse = "; "))
+now <- sandhill_compare$as_drawn(kept$plot)$rows
+stopifnot(startsWith(now, told), endsWith(now, "its measures are in two rows."), is.null(attr(kept$plot, "sandhill_high")))
+# Under many p-values the dots would be pressed into a line.
+r <- drawn(six(k = 4L, every = TRUE), 89, 4, FALSE); stopifnot(is.null(r$drawn$rows), grepl("The figure is too narrow for its p-values", said(r), fixed = TRUE))
+r <- drawn(s, 89, 2, FALSE)
+stopifnot(is.null(r$drawn$rows), grepl("The figure is too narrow for its p-values", said(r), fixed = TRUE), tall("one.png") == 2)
+# Nor do two rows help a name that is wider than their panels.
+r <- drawn(six(), 45, 4, TRUE)
+stopifnot(is.null(r$drawn$rows), is.null(r$drawn_high), grepl("The figure is too narrow for its", said(r), fixed = TRUE))
+
+# The script has no height until one is typed; its file is as high as it says.
+script <- function(...) suppressMessages(compare_groups("six.tsv", groups = groups[1:3], one_row_is = "experiment", measures = measures, group_column = "Group",
+  block_column = "Experiment", row_names = FALSE, output = "redrawn", file = "script.png", dpi = 100, ...))
+r <- script(width_mm = 89); stopifnot(!is.null(r$drawn_high), abs(tall("script.png") - r$drawn_high) < 0.02)
+r <- script(width_mm = 183); stopifnot(is.null(r$drawn_high), abs(25.4 * tall("script.png") - 80) < 0.3)
+r <- script(width_mm = 89, height_mm = 100); stopifnot(is.null(r$drawn_high), abs(25.4 * tall("script.png") - 100) < 0.3)
+
+# On a figure page, in the place that it has there: whole, in a taller row.
+# One that fits in its place, as the last, has one row as before.
+page <- function(first) {
+  of <- lapply(list(first, six(1L), six(3L)), function(s) { s$figure <- list(width = min(12, max(5, 2.6 * length(s$measures) + 0.6)), height = 4); s })
+  r <- sandhill_page$run(list(width_mm = 183, columns = 2L, panels = lapply(of, function(s) list(spec = s)), figure = list(format = "object")))
+  stopifnot(isTRUE(r$can_draw))
+  wide <- mm(r$width_mm); high <- mm(r$height_mm)
+  grDevices::cairo_pdf("page.pdf", wide, high, family = sandhill_font$USUAL); print(kept$plot); at <- placed(c(words(first), letters[1:3])); grDevices::dev.off()
+  bad <- character()
+  for (p in at) if (p$cut || any(p$quad < -0.005) || any(p$quad[, 1L] > wide + 0.005) || any(p$quad[, 2L] > high + 0.005)) bad <- c(bad, paste(p$name, "is cut"))
+  for (i in 2:length(at)) for (j in seq_len(i - 1L)) if (over(at[[i]]$quad, at[[j]]$quad)) bad <- c(bad, paste(at[[i]]$name, "lies over", at[[j]]$name))
+  if (length(bad)) stop("a page: ", paste(bad, collapse = "; "))
+  r
+}
+two <- page(six(k = 4L, every = TRUE)); one <- page(six(3L))
+rows <- two$checks$text[two$checks$kind == "rows"]
+if (!identical(rows, "Panel a has its measures in two rows: one would be too narrow for its p-values, measures' names and groups' names.")) stop(paste(rows, collapse = " | "))
+stopifnot(!any(two$checks$level == "warn"), !any(one$checks$kind == "rows"), two$panels$height_mm[1L] > one$panels$height_mm[1L] + 15, two$panels$height_mm[3L] < one$panels$height_mm[3L] + 0.5)
+"#;
+    r_code(&rscript, dir.path(), &format!("{PLACED}{code}"));
 }
 
 /// A figure with Chinese, Japanese or Korean letters is drawn in a font of
@@ -924,6 +1017,7 @@ fn curves_run_as_a_request_and_as_their_script() {
             format: "png".into(),
             width: 6.0,
             height: 4.5,
+            grows: false,
             dpi: 100,
             label: String::new(),
             relative: String::new(),

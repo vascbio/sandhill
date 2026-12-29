@@ -150,6 +150,21 @@ impl Outcome {
             figure: reply.figures.first().map(|f| f.file.clone()),
         })
     }
+
+    /// How wide and high the figure is, in inches: as asked, and higher where
+    /// it grew to two rows of measures.
+    pub fn figure_size(&self) -> Option<(f64, f64)> {
+        let f = self.spec.figure.as_ref()?;
+        Some((f.width, self.result.drawn_high.unwrap_or(f.height)))
+    }
+
+    /// The figure's own shape, where it isn't the usual frame's: wider (a
+    /// panel for each of several measures), or two rows of them.
+    pub fn figure_shape(&self) -> Option<f32> {
+        let (width, height) = self.figure_size()?;
+        let ratio = (width / height) as f32;
+        (ratio > 1.6 || self.result.drawn_high.is_some()).then_some(ratio)
+    }
 }
 
 /// Change…'s choices before Use This Test.

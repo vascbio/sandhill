@@ -485,6 +485,7 @@ fn two_way_spec(table: &str) -> CompareSpec {
             format: "png".into(),
             width: 6.0,
             height: 4.0,
+            grows: false,
             dpi: 100,
             label: String::new(),
             relative: String::new(),
@@ -967,9 +968,11 @@ beside[[one_word]] <- beside$TNF
 beside[paste0("IL-", 7:10)] <- beside$TNF
 utils::write.table(beside, "beside.tsv", sep = "\t", row.names = FALSE, quote = FALSE)
 spec$options <- list()
-for (case in list(list(5.8, long, 1L, NULL), list(3.6, long, 2:4, NULL), list(5.8, one_word, 1L, NULL), list(2.6, one_word, 1L, "measures' names"), list(3.4, paste0("IL-", 7:10), 1L, "p-values"))) {
+for (case in list(list(5.8, long, 1L, NULL), list(3.6, long, 2:4, NULL), list(5.8, one_word, 1L, NULL), list(2.6, one_word, 1L, "measures' names"), list(3.4, paste0("IL-", 7:10), 1L, NULL), list(3.4, paste0("IL-", 7:10), 1L, "p-values", 2.7))) {
   spec$measures <- c(list("IL-6"), as.list(case[[2L]]))
   spec$figure$width <- case[[1L]]
+  # So low that two rows of measures have no place either (as below).
+  if (length(case) > 4L) spec$figure$height <- case[[5L]]
   r <- sandhill_compare$run(spec)
   drawn <- sandhill_compare$kept$plot
   name <- unlist(drawn$facet$params$labeller(data.frame(measure = case[[2L]][1L])))

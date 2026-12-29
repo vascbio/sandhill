@@ -302,6 +302,7 @@ impl Daemon {
             format: drawn_format.into(),
             width: export.width,
             height: export.height,
+            grows: export.grows,
             dpi: export.dpi,
             label: String::new(),
             relative: String::new(),
@@ -345,6 +346,8 @@ impl Daemon {
         let file = export.file.clone();
         blocking(move || figure_options::copy_drawn(&drawn, &export)).await?;
         Ok(serde_json::to_value(QuickResult {
+            // That it has two rows of measures, and how high it is.
+            sentence: reply["facts"]["drawn"]["rows"].as_str().map(Into::into),
             figures: vec![GuidedFigure {
                 file,
                 label: String::new(),

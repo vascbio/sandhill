@@ -427,6 +427,7 @@ pub fn compare_spec(
             format: "png".into(),
             width,
             height: 4.0,
+            grows: true,
             dpi: 200,
             label: super::spec::figure_name(file, facts),
             relative: String::new(),
@@ -679,6 +680,9 @@ Exp 5\t4.4\t30.2\t10.1
         assert_eq!(spec.block_column.as_deref(), Some("Experiment"));
         assert_eq!(spec.groups, ["Vehicle", "LPS", "LPS + Dex"]);
         assert_eq!(spec.left_out.len(), 1);
-        assert!(spec.figure.unwrap().width > 5.0);
+        let figure = spec.figure.unwrap();
+        assert!(figure.width > 5.0);
+        // Nobody typed its height: it may grow to two rows of measures.
+        assert!(figure.grows);
     }
 }
