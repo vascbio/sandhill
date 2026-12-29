@@ -3315,14 +3315,7 @@ jsonlite::write_json(result, "answer.json", auto_unbox = TRUE, na = "null", digi
     fs::create_dir(root.join("plots")).unwrap();
     fs::create_dir(root.join("tables")).unwrap();
     let config = root.join("request.json");
-    let run = |test: &str, pairs: Value| {
-        let payload = serde_json::json!({
-            "action":"compare_image_groups","samples":design,
-            "comparison":{"test":test, "reference":"A","pairs":pairs},
-            "cells":"cells.csv","fields":"fields.csv","plots":"plots","output":"tables",
-            "prefix":"trial","labels":{"positive_1":"Marker 1", "positive_2":"Marker 2"}
-        });
-        fs::write(&config, serde_json::to_vec(&payload).unwrap()).unwrap();
+    let answer = || {
         let process = std::process::Command::new(&rscript)
             .current_dir(root)
             .args(["--vanilla", "statistics.R", "request.json"])
@@ -3334,6 +3327,16 @@ jsonlite::write_json(result, "answer.json", auto_unbox = TRUE, na = "null", digi
             String::from_utf8_lossy(&process.stderr)
         );
         serde_json::from_slice::<Value>(&fs::read(root.join("answer.json")).unwrap()).unwrap()
+    };
+    let run = |test: &str, pairs: Value| {
+        let payload = serde_json::json!({
+            "action":"compare_image_groups","samples":design,
+            "comparison":{"test":test, "reference":"A","pairs":pairs},
+            "cells":"cells.csv","fields":"fields.csv","plots":"plots","output":"tables",
+            "prefix":"trial","labels":{"positive_1":"Marker 1", "positive_2":"Marker 2"}
+        });
+        fs::write(&config, serde_json::to_vec(&payload).unwrap()).unwrap();
+        answer()
     };
     let found = run("automatic", serde_json::json!([]));
     let tests = found["tests"].as_array().unwrap();
@@ -3421,6 +3424,59 @@ jsonlite::write_json(result, "answer.json", auto_unbox = TRUE, na = "null", digi
             .unwrap_or_else(|| panic!("{warnings:#?}"));
         let r_words = exact["r_words"][whole].as_str().unwrap();
         assert!(r_words.contains("Residual standard error: "), "{r_words}");
+    }
+    // Two markers of the same numbers with Chinese names: as empty boxes,
+    // which they were until 2026-12-29 (Juanjose), they gave the same picture.
+    let histogram = serde_json::json!({"edges":[0, 1, 2, 3], "counts":[4, 9, 2]});
+    let named = |marker: &str, channel: u8| serde_json::json!({"channel":channel,"label":marker,"histogram":histogram});
+    let (vessel, muscle) = ("血管", "肌肉");
+    let mut payload: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    for folder in ["zh", "zh-positive", "zh-areas", "zh-tables"] {
+        fs::create_dir(root.join(folder)).unwrap();
+    }
+    for (key, value) in [
+        ("plots", "zh".into()),
+        ("positive_plots", "zh-positive".into()),
+        ("area_plots", "zh-areas".into()),
+        ("output", "zh-tables".into()),
+        (
+            "labels",
+            serde_json::json!({"positive_1":vessel, "positive_2":muscle}),
+        ),
+        (
+            "histograms",
+            serde_json::json!([named(vessel, 1), named(muscle, 2)]),
+        ),
+        (
+            "area_histograms",
+            serde_json::json!([named(vessel, 1), named(muscle, 2)]),
+        ),
+        (
+            "thresholds",
+            serde_json::json!([{"channel":1,"value":3},{"channel":2,"value":3}]),
+        ),
+        (
+            "area_thresholds",
+            serde_json::json!([{"channel":1,"value":3},{"channel":2,"value":3}]),
+        ),
+    ] {
+        payload[key] = value;
+    }
+    fs::write(&config, serde_json::to_vec(&payload).unwrap()).unwrap();
+    let answer = answer();
+    let warnings = answer["warnings"].to_string();
+    for pair in [
+        "zh/trial-positive_",
+        "zh-positive/trial-threshold-",
+        "zh-areas/trial-area-threshold-",
+    ] {
+        let picture = |n: u8| fs::read(root.join(format!("{pair}{n}.png"))).unwrap();
+        // A computer without a font for them says so.
+        let said = !cfg!(target_os = "macos") && warnings.contains("R finds no font for ");
+        assert!(
+            picture(1) != picture(2) || said,
+            "{pair}: boxes, {warnings}"
+        );
     }
     let (as_made, moved) = (",50,90,0.5555555555555556,", ",56,90,0.6222222222222222,");
     assert_eq!(field_rows.matches(as_made).count(), 2);

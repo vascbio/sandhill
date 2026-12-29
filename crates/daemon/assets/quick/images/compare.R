@@ -1,9 +1,16 @@
 # Compare the samples, with their fields shown in the SuperPlots.
 sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
   `%||%` <- function(a, b) if (is.null(a) || length(a) == 0L) b else a
+  # The letters in the figures that no font of this computer has.
+  lacks <- character()
   # Each figure as a PNG at 300 dots per inch and a PDF, drawn by `draw`
-  # when given (Sandhill's, which writes no text in bold) or by ggsave.
+  # when given (Sandhill's, which writes no text in bold) or by ggsave. One
+  # with letters that the device's own font lacks takes a font that has them.
   save_figure <- function(path, plot, width, height) {
+    found <- sandhill_font$font_of(plot)
+    lacks <<- c(lacks, found$lacks)
+    own <- if (nzchar(found$family)) list(family = found$family)
+    if (length(own)) plot <- plot + ggplot2::theme(text = ggplot2::element_text(family = found$family))
     for (ext in c("png", "pdf")) {
       file <- paste0(path, ".", ext)
       if (is.null(draw)) {
@@ -12,12 +19,15 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
       }
       was <- grDevices::dev.cur()
       if (ext == "pdf") {
-        (if (capabilities("cairo")) grDevices::cairo_pdf else grDevices::pdf)(file, width = width, height = height, bg = "white")
+        do.call(if (capabilities("cairo")) grDevices::cairo_pdf else grDevices::pdf,
+                c(list(file, width = width, height = height, bg = "white"), own))
       } else {
-        grDevices::png(file, width = round(width * 300), height = round(height * 300), res = 300, bg = "white",
-                       type = if (capabilities("cairo")) "cairo" else getOption("bitmapType"))
+        do.call(grDevices::png, c(list(file, width = round(width * 300), height = round(height * 300), res = 300, bg = "white",
+                                       type = if (capabilities("cairo")) "cairo" else getOption("bitmapType")), own))
       }
       device <- grDevices::dev.cur()
+      # Or R takes the height of a letter from the figure before, now and then.
+      sandhill_font$forget()
       tryCatch(draw(plot), finally = {
         grDevices::dev.off(device)
         if (was > 1L) grDevices::dev.set(was)
@@ -395,7 +405,11 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
                  faint_words = "every field", each = "sample", values_name = e$label,
                  unit = if (e$share) "%" else "", figure = list(width = max(5, e$k * 1.4), height = 4),
                  options = options)
-    p <- sandhill_compare$figure(long, list(ratios = FALSE, comparisons = cmp), spec)
+    p <- sandhill_font$lettered(function() {
+      sandhill_font$read(long, spec)
+      sandhill_compare$figure(long, list(ratios = FALSE, comparisons = cmp), spec)
+    })
+    lacks <- c(lacks, sandhill_font$font_of(p)$lacks)
     # The same options apply to every SuperPlot. Only describe marks if
     # the engine drew a bracket, after filtering and omitting untestable pairs.
     marked <- marked || any(vapply(p$layers, function(layer) inherits(layer$geom, "GeomSegment"), logical(1)))
@@ -409,6 +423,7 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
                                     width = max(5, e$k * 1.4), height = 4, dpi = 300))
     }
   }
+  if (length(lacks)) warn(sandhill_font$missing(unique(lacks)))
   tests$sentence <- vapply(seq_len(nrow(tests)), function(i) {
     r <- tests[i,]
     share <- is_share(r$source_measure)

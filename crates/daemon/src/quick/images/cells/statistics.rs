@@ -19,7 +19,8 @@ const IMAGE_R: &str = include_str!("../../../../assets/quick/images/compare.R");
 /// What `Rscript` runs, with Sandhill's own code in a file beside it. R
 /// reads the script it runs line by line, starting an unfinished function
 /// again at every line, which took it over a minute for that code;
-/// `source` reads a file in one go (Juanjose, 2026-12-22).
+/// `source` reads a file in one go (Juanjose, 2026-12-22). Before it comes
+/// [`crate::startup::R_CHARACTERS`]: a server may set no language.
 const R_DRIVER: &str = r#"
 args <- commandArgs(trailingOnly = TRUE)
 source(args[[3L]], keep.source = FALSE)
@@ -524,7 +525,7 @@ fn run_r(record: &Path, project: &Path, request: &Value) -> Result<Value> {
         .context("Choose R for this analysis before comparing groups.")?;
     let work = tempfile::tempdir()?;
     let source = work.path().join("compare.R");
-    fs::write(&source, R_DRIVER)?;
+    fs::write(&source, [crate::startup::R_CHARACTERS, R_DRIVER].concat())?;
     let code = work.path().join("sandhill.R");
     fs::write(&code, [QUICK, IMAGE_R].join("\n"))?;
     let input = work.path().join("request.json");
