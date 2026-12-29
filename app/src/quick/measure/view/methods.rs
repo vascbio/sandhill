@@ -242,7 +242,7 @@ fn about(facts: &MeasureFacts, outcome: &Outcome) -> (String, String) {
 /// log-rank test's (whose sums Mantel–Haenszel's hazard ratio is made of),
 /// Gehan's and Breslow's for the one of their name, Cox's model, where the
 /// result holds a hazard ratio of it, or drLumi's, whose limit a standard
-/// curve is held to.
+/// curve is held to, or the weights of one (Azadeh's).
 fn papers_of(outcome: &Outcome) -> String {
     let r = &outcome.result;
     let made = &r.comparisons;
@@ -258,6 +258,7 @@ fn papers_of(outcome: &Outcome) -> String {
         || [curves, survival, counts].iter().any(|n| *n > 1);
     let arms = r.survival.as_ref().filter(|s| s.p.is_some());
     let known = r.methods.contains("Sanz et al. 2017");
+    let weighted = r.methods.contains("Azadeh et al. 2018");
     let gehan = arms.is_some_and(|s| s.test == SurvivalTest::Gehan);
     let haenszel = arms.is_some_and(|s| {
         s.hazard == HazardMethod::MantelHaenszel && s.pairs.iter().any(|p| p.hazard_ratio.is_some())
@@ -289,6 +290,10 @@ fn papers_of(outcome: &Outcome) -> String {
                 .as_ref()
                 .is_some_and(|s| s.pairs.iter().any(|p| p.cox.is_some())),
             " Cox DR (1972), Regression models and life-tables, Journal of the Royal Statistical Society B 34:187–220.",
+        ),
+        (
+            weighted,
+            " Azadeh M et al. (2018), Calibration curves in quantitative ligand binding assays: recommendations and best practices for preparation, design, and editing of calibration curves, The AAPS Journal 20:22.",
         ),
         (
             known,

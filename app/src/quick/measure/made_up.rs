@@ -273,6 +273,10 @@ pub const FLAT_ELISA: &str = "Sample\tIL-6 (pg/mL)\tWell 1\tWell 2\nStandard 1\t
 pub const FLAT_BCA: &str = "Sample\tBSA (µg/mL)\tWell 1\tWell 2\nStandard 1\t200\t0.094\t0.100\nStandard 2\t150\t0.098\t0.101\nStandard 3\t100\t0.102\t0.107\nStandard 4\t50\t0.093\t0.093\nStandard 5\t25\t0.101\t0.108\nLysate 1\t\t0.096\t0.102\nLysate 2\t\t0.093\t0.101\nLysate 3\t\t0.096\t0.098\n";
 pub const FEW_STANDARDS: &str = "Sample\tIL-6 (pg/mL)\tAbsorbance\nStandard 1\t400\t2.169\nStandard 2\t100\t1.049\nStandard 3\t25\t0.363\nStandard 4\t6.25\t0.121\nPatient 1\t\t0.164\nPatient 2\t\t1.303\n";
 
+/// IL-6 on beads, read as fluorescence: standards up to 30,800, a blank, and
+/// 3 patients with 2, 6 and 150 pg/mL.
+pub const IL6_BEADS: &str = "Sample\tIL-6 (pg/mL)\tWell 1\tWell 2\nStandard 1\t2000\t28960\t32670\nStandard 2\t667\t19520\t21860\nStandard 3\t222\t9717\t11110\nStandard 4\t74.1\t3541\t3860\nStandard 5\t24.7\t1203\t1181\nStandard 6\t8.23\t383.8\t354.5\nStandard 7\t2.74\t132.9\t129.9\nStandard 8\t0.914\t61\t63.6\nBlank\t0\t32\t30.5\nPatient 1\t\t95.83\t105.8\nPatient 2\t\t277.3\t290.8\nPatient 3\t\t7390\t7610\n";
+
 /// MYC mRNA after actinomycin D in HeLa cells (% of time 0), 3
 /// experiments.
 pub const MYC_ACTD: &str = "Minutes after actinomycin D\tExp 1\tExp 2\tExp 3\n0\t100.0\t100.0\t100.0\n15\t61.6\t64.4\t67.1\n30\t41.9\t45.5\t41.3\n45\t28.8\t32.1\t30.0\n60\t20.8\t21.7\t21.3\n90\t10.1\t13.6\t11.8\n120\t7.5\t8.5\t8.1\n";
@@ -317,8 +321,9 @@ pub fn hba1c_reply() -> QuickResult {
     engine_reply(include_str!("made_up_replies/p3-hba1c.json"))
 }
 
-/// The reply on [`FLAT_ELISA`] (`flat`), [`FLAT_BCA`] (`line`) or
-/// [`FEW_STANDARDS`] (`few`).
+/// The reply on [`FLAT_ELISA`] (`flat`), [`FLAT_BCA`] (`line`),
+/// [`FEW_STANDARDS`] (`few`), or [`IL6_BEADS`]: weighted (`beads`), as before
+/// (`before`), and with a well that reads 0 (`zero`).
 pub fn standard_curves_reply(which: &str) -> QuickResult {
     let replies = include_str!("made_up_replies/p3-standard-curves.json");
     let replies: serde_json::Value = serde_json::from_str(replies).expect("made-up replies");

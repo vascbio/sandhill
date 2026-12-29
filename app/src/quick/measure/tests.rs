@@ -205,6 +205,7 @@ fn Shown() -> impl IntoElement {
         call(format!("use {:?} {:?}", d.compare, d.test));
         *USED.lock().unwrap() = Some(d);
     });
+    a.xy_weights = std::rc::Rc::new(move |by| call(format!("weights {by:?}")));
     a.redraw = std::rc::Rc::new(move |o: sandhill_proto::GroupFigureOptions| {
         call(format!("redraw {} {:?}", o.kind, o.axis_name))
     });
@@ -4433,6 +4434,122 @@ fn change_names_and_gives_back_the_curve_suggested() {
         });
         assert_eq!(used.xy.unwrap().curve, Some(suggested), "{table}");
     }
+}
+
+/// The weights of a standard curve: said over the results, picked in Change…
+/// for four numbers alone, and an older curve's kept until the person says.
+#[test]
+fn a_standard_curve_says_and_offers_its_weights() {
+    use super::made_up as m;
+    use sandhill_proto::{CurveModel, CurveWeights};
+    let zero = m::IL6_BEADS.replace("61\t63.6", "0\t63.6");
+    for (table, which, says) in [
+        (
+            m::IL6_BEADS,
+            "beads",
+            &[
+                "A four-number curve, weighted by 1/Y², through the standards, then each sample's fluorescence read off it",
+                "The curve is weighted by 1/Y²: the standards read up to 30,800, above 10, so they are taken for fluorescence or luminescence, which scatter more the higher they read. If they are absorbance in thousandths (2,500 for 2.5), pick “Every well the same” in Change….",
+            ][..],
+        ),
+        (
+            m::IL6_BEADS,
+            "before",
+            &[
+                "A four-number curve through the standards, then each sample's fluorescence read off it",
+                "Every well weighs the same, so the high readings decide the curve and the low amounts are the least sure. The standards read up to 30,800, as fluorescence or luminescence does: Automatic in Change… weights them by 1/Y².",
+            ],
+        ),
+        (
+            &zero,
+            "zero",
+            &[
+                "A four-number curve through the standards, then each sample's fluorescence read off it",
+                "The curve could not be weighted by 1/Y²: Standard 8 reads 0 or below. Every well weighs the same instead, so the low amounts are less sure.",
+                "3 samples, 3 read off. 2 warnings: a standard read back off its value; the curve could not be weighted.",
+            ],
+        ),
+    ] {
+        let s = xy_answered(table, m::standard_curves_reply(which), ("Fluorescence", ""));
+        let page = texts(s);
+        for want in says {
+            assert!(
+                page.iter().any(|t| t.contains(want)),
+                "{which}: {want}: {page:#?}"
+            );
+        }
+        lacks(&page, "Worked out the way it was before");
+    }
+
+    // Change…: for four numbers, each of them reaches the draft.
+    let offered = |table: &str, which: &str, curve: Option<CurveModel>| {
+        let mut s = xy_answered(table, m::standard_curves_reply(which), ("Signal", ""));
+        let spec = s.outcome.as_ref().unwrap().spec.clone();
+        s.panel = Panel::Choose(ChooseDraft {
+            compare: spec.compare,
+            compare_as: spec.compare_as,
+            test: spec.test,
+            pairs: Vec::new(),
+            correction: None,
+            inside: None,
+            xy: Some(super::XyDraft {
+                curve,
+                ..Default::default()
+            }),
+            survival: None,
+            counts: None,
+        });
+        s
+    };
+    let same = "Every well the same (as before)";
+    has(&texts(offered(m::IL6_BEADS, "beads", None)), same);
+    let line = Some(CurveModel::StandardLine);
+    lacks(&texts(offered(m::IL6_BEADS, "beads", line)), same);
+    lacks(&texts(offered(m::FLAT_BCA, "line", None)), same);
+    // What Automatic does is read whole, on as many lines as it takes.
+    look_at(offered(m::IL6_BEADS, "beads", None), |app| {
+        let page = frame(app, "id:measure-page");
+        let said = frame(app, "id:measure-weights-said");
+        let line = frame(app, "text:How Sandhill chose").size.height.0;
+        let right = page.origin.x.0 + page.size.width.0 - crate::look::PANE_PAD_X;
+        assert!(
+            said.origin.x.0 + said.size.width.0 <= right + 0.5,
+            "{said:?}"
+        );
+        assert!(said.size.height.0 > 1.5 * line, "on one line: {said:?}");
+    });
+    for (pill, by) in [
+        (same, CurveWeights::Equal),
+        ("1/Y", CurveWeights::OverY),
+        ("1/Y²", CurveWeights::OverYSquared),
+        ("Automatic", CurveWeights::Auto),
+    ] {
+        let used = look_at(offered(m::IL6_BEADS, "beads", None), |app| {
+            app.press("text:1/Y²").unwrap();
+            app.press(&format!("text:{pill}")).unwrap();
+            app.press("id:measure-use-test").unwrap();
+            USED.lock().unwrap().clone().expect("the draft")
+        });
+        assert_eq!(used.xy.unwrap().weights, by, "{pill}");
+    }
+
+    // One from before: its box over the results, and its two answers.
+    let mut older = xy_answered(
+        m::IL6_BEADS,
+        m::standard_curves_reply("before"),
+        ("Fluorescence", ""),
+    );
+    let as_made = Some(Known::found(CurveWeights::Equal));
+    older.d.facts.xy.as_mut().unwrap().weights = as_made;
+    let page = texts(older.clone());
+    has(&page, "Worked out the way it was before");
+    has(&page, super::words::WEIGHS_AS_BEFORE);
+    let pressed = look_at(older, |app| {
+        app.press("id:measure-weigh").unwrap();
+        app.press("id:measure-weigh-as-before").unwrap();
+        CALLS.lock().unwrap().clone()
+    });
+    assert_eq!(pressed, ["weights Auto", "weights Equal"]);
 }
 
 #[test]

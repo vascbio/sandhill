@@ -91,6 +91,9 @@ pub struct Actions {
     pub settle: Rc<dyn Fn(usize, Option<Pos>)>,
     /// Whether the rows' names are X, in a table that can't tell.
     pub which_x: Rc<dyn Fn(bool)>,
+    /// A standard curve from before its wells could be weighted: the new way,
+    /// or kept as it is.
+    pub xy_weights: Rc<dyn Fn(sandhill_proto::CurveWeights)>,
     /// Use This Test.
     pub use_test: Rc<dyn Fn(ChooseDraft)>,
     /// The spread warning's Compare Ratios.
@@ -145,6 +148,7 @@ impl Actions {
             put_back: Rc::new(|_| {}),
             settle: Rc::new(|_, _| {}),
             which_x: Rc::new(|_| {}),
+            xy_weights: Rc::new(|_| {}),
             use_test: Rc::new(|_| {}),
             compare_ratios: nothing.clone(),
             show_options: Rc::new(|_| {}),

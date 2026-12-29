@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    Call, CompareAs, FileText, GroupFigureOptions, Known, MeasureFacts, OneRowIs, QuickCardTable,
-    QuickRequest, QuickResult, QuickTableKind,
+    Call, CompareAs, CurveWeights, FileText, GroupFigureOptions, Known, MeasureFacts, OneRowIs,
+    QuickCardTable, QuickRequest, QuickResult, QuickTableKind,
 };
 use serde_json::Value;
 
@@ -387,6 +387,10 @@ impl Workbench {
             which_x: {
                 let wb = wb.clone();
                 Rc::new(move |names| wb.measure_which_x(names))
+            },
+            xy_weights: {
+                let wb = wb.clone();
+                Rc::new(move |weights| wb.measure_xy_weights(weights))
             },
             use_test: Rc::new(move |draft| test.measure_use_test(draft)),
             compare_ratios: w(|wb| {
@@ -807,6 +811,17 @@ impl Workbench {
         self.measure_edit(|m| {
             if let Some(x) = m.xy.as_mut() {
                 x.dilution = (times > 0.0 && times != 1.0).then_some(times);
+            }
+        });
+        self.measure_settled(false);
+    }
+
+    /// A standard curve from before its wells could be weighted: worked out the
+    /// new way (`Auto`), or kept as it is (`Equal`).
+    pub fn measure_xy_weights(&self, weights: CurveWeights) {
+        self.measure_edit(|m| {
+            if let Some(x) = m.xy.as_mut() {
+                x.weights = (weights != CurveWeights::Auto).then(|| Known::told(weights));
             }
         });
         self.measure_settled(false);
@@ -1421,6 +1436,7 @@ impl Workbench {
                     (!d.compare.is_empty() && d.compare != "ic50").then(|| d.compare.clone());
                 x.correlation = (d.correlation == "spearman").then(|| "spearman".to_string());
                 x.dilution = number(&d.dilution).filter(|v| *v > 0.0);
+                x.weights = (d.weights != CurveWeights::Auto).then(|| Known::told(d.weights));
             }
         });
         // A standard curve picked for a line, or the other way round, is

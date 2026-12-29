@@ -492,6 +492,67 @@ fn an_older_standard_curve_is_out_of_date() {
     }
 }
 
+/// A standard curve of fluorescence from before its wells could be weighted
+/// (Juanjose, 2026-12-29: “打开旧结果仍是旧数”): opened again it is asked for as
+/// it was made, and says so, until the person picks. Absorbance, a line, a
+/// table without a result and a curve made since have nothing to keep.
+#[test]
+fn an_older_fluorescence_curve_stays_as_it_was_made() {
+    use sandhill_proto::CurveWeights;
+    let opened = |table: &str, model: Option<CurveModel>, made: Option<bool>| {
+        let (mut grid, mut facts) = made_up::answered(table, "table-1");
+        if let Some(model) = model {
+            facts.xy.as_mut().unwrap().curve = Some(Known::told(model));
+        }
+        let mut drawn = request("made", &facts, &grid);
+        if made == Some(false) {
+            drawn.xy.as_mut().unwrap().weights = None;
+        }
+        facts.recorded = true;
+        (facts.adjusted, facts.averaged) = (true, true);
+        facts.judged = made == Some(true);
+        facts.drawn = made.map(|_| Box::new(drawn));
+        kept::open(&mut facts, &mut grid);
+        let asked = request("asked", &facts, &grid).xy.unwrap().weights;
+        let as_before = xy::weighs_as_before(facts.xy.as_ref().unwrap());
+        (asked, as_before, facts, grid)
+    };
+    let thousandths = made_up::IL6_ELISA.replace("\t2.169\t2.140", "\t2169\t2140");
+    let (equal, auto) = (Some(CurveWeights::Equal), Some(CurveWeights::Auto));
+    let (beads, before) = (made_up::IL6_BEADS, Some(false));
+    let line = Some(CurveModel::StandardLine);
+    for (what, table, model, made, asked, as_before) in [
+        ("before", beads, None, before, equal, true),
+        ("a high standard", &*thousandths, None, before, equal, true),
+        ("since", beads, None, Some(true), auto, false),
+        ("no result", beads, None, None, auto, false),
+        ("absorbance", made_up::IL6_ELISA, None, before, auto, false),
+        ("a line", beads, line, before, None, false),
+    ] {
+        let got = opened(table, model, made);
+        assert_eq!((got.0, got.1), (asked, as_before), "{what}");
+        // Its own box says what to look at.
+        let said = (made == Some(false) && !as_before)
+            .then(|| crate::quick::measure::words::NOT_JUDGED.to_string());
+        assert_eq!(got.2.outdated, said, "{what}");
+    }
+
+    // Answered, it is as picked, also when opened once more.
+    let (_, _, facts, grid) = opened(beads, None, before);
+    for picked in [None, Some(Known::told(CurveWeights::Equal))] {
+        let (mut facts, mut grid) = (facts.clone(), grid.clone());
+        facts.xy.as_mut().unwrap().weights = picked.clone();
+        facts.drawn = Some(Box::new(request("again", &facts, &grid)));
+        facts.judged = true;
+        kept::open(&mut facts, &mut grid);
+        let x = facts.xy.as_ref().unwrap();
+        assert!(
+            x.weights == picked && !xy::weighs_as_before(x),
+            "{picked:?}"
+        );
+    }
+}
+
 /// An older Sandhill gave the p of several curves' comparisons without the
 /// adjustment that its methods named: opened again, such a result says so.
 /// One comparison, curves without a test and a result made since stay.

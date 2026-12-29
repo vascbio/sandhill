@@ -13,8 +13,8 @@
 //! person answers.
 
 use sandhill_proto::{
-    CompareSpec, Gone, Known, LeftOut, MeasureFacts, OneRowIs, QuickFrom, SeveralMeasures,
-    SurvivalFacts, XyKind,
+    CompareSpec, CurveModel, CurveWeights, Gone, Known, LeftOut, MeasureFacts, OneRowIs, QuickFrom,
+    SeveralMeasures, SurvivalFacts, XyKind,
 };
 
 use super::grid::{Grid, Pos};
@@ -523,7 +523,9 @@ fn find(l: &LeftOut, read: &Values, values: &Values) -> Option<Pos> {
 /// picked, is out of date (`facts.outdated`), and so is one that counted an
 /// experiment's values in one place each on its own, gave the p of several
 /// curves' comparisons without their adjustment, or read samples off a
-/// standard curve without asking how well it knows them.
+/// standard curve without asking how well it knows them. A standard curve of
+/// fluorescence or luminescence from before its wells could be weighted
+/// stays as it was made, and the page says so (`xy::weighs_as_before`).
 pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
     let older = facts.unnamed.is_none();
     let compared = older.then(|| compared_with(facts)).flatten();
@@ -608,9 +610,23 @@ pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
     if !facts.adjusted && facts.outdated.is_none() && not_adjusted(facts) {
         facts.outdated = Some(super::words::NOT_ADJUSTED.into());
     }
-    if !facts.judged && facts.outdated.is_none() && not_judged(facts) {
+    if not_weighed(facts, grid)
+        && let Some(x) = facts.xy.as_mut()
+    {
+        x.weights = Some(Known::found(CurveWeights::Equal));
+    }
+    let as_before = facts.xy.as_ref().is_some_and(xy::weighs_as_before);
+    if !facts.judged && !as_before && facts.outdated.is_none() && not_judged(facts) {
         facts.outdated = Some(super::words::NOT_JUDGED.into());
     }
+}
+
+/// Whether a result is a four-number standard curve's of readings above
+/// absorbance, from before its wells could be weighted (29 December 2026).
+fn not_weighed(facts: &MeasureFacts, grid: &Grid) -> bool {
+    let drawn = facts.drawn.as_ref().and_then(|d| d.xy.as_ref());
+    drawn.is_some_and(|xy| xy.model == Some(CurveModel::Standard4) && xy.weights.is_none())
+        && (facts.xy.as_ref()).is_some_and(|x| x.weights.is_none() && xy::above_absorbance(grid, x))
 }
 
 /// Whether a result made before 29 December 2026 is a standard curve's: it

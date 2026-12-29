@@ -2598,12 +2598,46 @@ test chosen from the design, a figure with its marks).
     standards is "<3.125". It is never called unreliable.
   - With as many numbers in the curve as standards' wells nothing can be
     checked: the amounts are given as before, and that is said.
-  - The amounts themselves are worked out as before. A result made before
-    says that it is out of date and which amounts to look at again.
+  - The amounts themselves are worked out as before, but for the weights
+    below. A result made before says that it is out of date and which
+    amounts to look at again.
   - Standards that go on rising at the highest, so that four numbers find no
     curve, are said to do that, not to hardly change. A straight line that is
     suggested because the standards span under 30-fold isn't said to
     describe them.
+- How much each well weighs in a four-number standard curve goes by the
+  highest standard's reading, the mean of its wells (Juanjose, 2026-12-29:
+  "自动选"). A straight line and RT-qPCR's standard curves have no weights.
+  - Up to 10 it is absorbance: every well weighs the same, as before, and
+    no amount changes. Above 10 it is fluorescence or luminescence, which
+    scatter more the higher they read: 1/Y², Y being the curve's own reading
+    at each standard, as in Prism and as recommended for such assays
+    (Azadeh et al. 2018). On the public fluorescence plate that it was tried
+    on (30 analytes, drLumi's), 53 of 120 low standards were then read to
+    within 20%, against 3.
+  - The page, the figure, the methods and `unknowns.tsv` say which, and the
+    page also what it was judged by. Absorbance typed in thousandths (2,500
+    for 2.5) is taken for fluorescence: the same sentence says so, and
+    where to change it.
+  - Change… has Automatic, "Every well the same (as before)", 1/Y and 1/Y².
+    The second gives exactly the numbers from before.
+  - A standard that reads 0 or below, or no curve found that way: every well
+    weighs the same, and that is said as a warning.
+  - An older result above 10 opens with the amounts it had, and a box over
+    it says that every well weighs the same, with "Weight by 1/Y²" and "Keep
+    It So". An older script gives what it gave.
+  - The 20% rule and the ranges go by the weights as well. They don't find
+    every misread sample: of the 38 low standards on that plate still off by
+    more than 20%, 6 had no range beside them.
+- A standard curve is refused only when there is none to find (Juanjose,
+  2026-12-29). R's nls takes its slopes from small differences, which are
+  rounding alone where the readings start near 0; a refused curve is tried
+  once more with the slopes worked out exactly (`fit_exactly` in `stats.R`).
+  Every curve that was found before is found as it was, to the last digit.
+  - A curve found so, or by weights, counts only where the standards settle
+    all four of its numbers. Of standards that are nothing but scatter R also
+    makes a step between two of them, and the 20% rule would take the step
+    for a place well known.
 - An empty X is a missing value (Juanjose, 2026-12-27, "Do it"): it is
   counted as one, the page and the result say which rows aren't used for
   want of it, and the layout that was read or picked stays. Rows without

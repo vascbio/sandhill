@@ -1084,12 +1084,93 @@ says(read(x, two(.1, .104, .097, .1, .103, .1, .099, .102, .101, .097, .1, .1, .
     r_code(&rscript, dir.path(), code);
 }
 
+/// How much each well weighs (Juanjose, 2026-12-29: "自动选"): the same up to a
+/// reading of 10, by 1/Y² above, or as picked; the page, the figure, the
+/// methods and the file say which, and what it was judged by. A script or a
+/// table from before asks for nothing and keeps its numbers. Readings that
+/// can't be weighted are fitted as before, and that is said.
+#[test]
+fn a_standard_curve_is_weighted_by_what_its_standards_read() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let code = r#"
+read <- function(x, y, u, ...) {
+  wells <- function(v) apply(rbind(v), 1L, paste, collapse = "\t")
+  writeLines(c("Sample\tIL-6 (pg/mL)\tWell 1\tWell 2", paste(paste("Standard", seq_along(x)), x, wells(y), sep = "\t"),
+               paste(paste("Patient", seq_len(nrow(u))), "", wells(u), sep = "\t")), "t.tsv")
+  r <- sandhill_compare$run(list(table = "t.tsv", values_name = "Signal", output = "out", figure = list(file = "f.png", format = "object", width = 5, height = 4),
+    xy = c(list(kind = "standard", x_column = 1L, names_column = 0L, x_name = "IL-6", x_unit = "pg/mL",
+                series = list(list(name = "A", columns = 2:3, reps = c("Well 1", "Well 2")))), list(...))))
+  list(r = r, u = r$xy$unknowns, weights = r$xy$weights, said = r$checks[r$checks$kind == "weights", ], file = read.delim("out/unknowns.tsv"),
+       under = gsub("\n", " ", sandhill_compare$kept$plot$labels$caption))
+}
+says <- function(x, ...) for (w in c(...)) if (!grepl(w, x, fixed = TRUE)) stop(sprintf("no “%s” in: %s", w, x))
+two <- function(...) matrix(c(...), ncol = 2L, byrow = TRUE)
+numbers <- function(d) d$r$xy[c("params", "unknowns", "standards")]
+
+# A plate of fluorescence: the samples hold 2, 6 and 150 pg/mL.
+x <- 2000 / 3^(0:7)
+mfi <- two(28960, 32670, 19520, 21860, 9717, 11110, 3541, 3860, 1203, 1181, 383.8, 354.5, 132.9, 129.9, 61, 63.6)
+u <- two(95.83, 105.8, 277.3, 290.8, 7390, 7610)
+auto <- read(x, mfi, u, weights = "auto")
+stopifnot(auto$weights == "1/Y2", auto$said$level == "ok", auto$file$weights == "1/Y2", abs(auto$u$sample / c(2, 6, 150) - 1) < 0.06, is.na(auto$u$low))
+says(auto$said$text, "weighted by 1/Y²", "the standards read up to 30,800, above 10, so they are taken for fluorescence or luminescence",
+     "If they are absorbance in thousandths (2,500 for 2.5), pick “Every well the same” in Change…")
+says(auto$r$methods, "each well weighted by 1/Y², Y being the curve's own", "read up to 30,800, above 10 (Azadeh et al. 2018)")
+says(auto$under, "The curve is weighted by 1/Y².")
+
+# The way before, picked or in a script from then: that curve's own numbers,
+# which read the 2 pg/mL half too high.
+same <- read(x, mfi, u, weights = "equal")
+fit <- sandhill_xy$fit_one("standard4", c(rep(x, 2)), c(mfi))
+stopifnot(same$weights == "equal", abs(same$u$plate / sandhill_xy$read_back(fit, rowMeans(u)) - 1) < 1e-5, identical(numbers(read(x, mfi, u)), numbers(same)),
+          same$u$sample[1L] > 2.9, is.finite(same$u$low[1:2]))
+says(same$said$text, "Every well weighs the same", "the low amounts are the least sure", "Automatic in Change… weights them by 1/Y²")
+says(same$r$methods, "(R's nls), every well weighing the same;")
+says(same$under, "Every well weighs the same.")
+one <- read(x, mfi, u, weights = "1/Y")
+stopifnot(one$weights == "1/Y", abs(one$u$sample / c(2, 6, 150) - 1) < 0.1)
+says(paste(one$said$text, one$under, one$r$methods), "weighted by 1/Y, as picked", "The curve is weighted by 1/Y.", "each well weighted by 1/Y, Y")
+
+# Absorbance: Automatic changes no number, a highest reading of 10 included,
+# of a curve that falls too.
+od <- mfi / 12000
+for (d in list(list(od, u / 12000), list(10 * od / rowMeans(od)[1L], u / 3000), list(3.2 - od, 3.2 - u / 12000))) {
+  a <- read(x, d[[1L]], d[[2L]], weights = "auto")
+  stopifnot(a$weights == "equal", identical(numbers(a), numbers(read(x, d[[1L]], d[[2L]]))))
+  says(a$said$text, "Every well weighs the same: the standards read up to", "10 or less, as absorbance does")
+}
+stopifnot(read(x, 10.1 * od / rowMeans(od)[1L], u, weights = "auto")$weights == "1/Y2", read(x, 3e4 - 0.9 * mfi, 3e4 - u, weights = "auto")$weights == "1/Y2")
+# In thousandths it is taken for fluorescence, and picking the same for all
+# gives what the absorbance itself does.
+milli <- read(x, 1000 * od, u / 12, weights = "auto")
+stopifnot(milli$weights == "1/Y2", abs(read(x, 1000 * od, u / 12, weights = "equal")$u$sample / read(x, od, u / 12000)$u$sample - 1) < 1e-4)
+
+# A reading of 0 can't be weighted: as before, said, by the standard's name.
+none <- mfi - 62
+none[8L, 1L] <- 0
+z <- read(x, none, u - 62, weights = "auto")
+stopifnot(z$weights == "equal", z$said$level == "warn", identical(numbers(z), numbers(read(x, none, u - 62))))
+says(z$said$text, "could not be weighted by 1/Y²: Standard 8 reads 0 or below. Every well weighs the same instead")
+says(z$r$methods, "every well weighing the same (it could not be weighted: Standard 8 reads 0 or below)")
+# Good standards that R's port gives up on beside the answer, from where it
+# starts: a start a little off finds it.
+hard <- two(684.8, 683.8, 629.1, 593.8, 488.6, 495.9, 335.6, 322.3, 172, 169.4, 80.16, 78.25, 32.69, 33.51, 13.19, 12.98, 5.182, 5.103, 1.989, 2.035)
+h <- read(1000 / 3^(0:9), hard, two(100, 102), weights = "1/Y")
+stopifnot(h$weights == "1/Y", all(abs(h$r$xy$standards$percent - 100) < 10))
+# A straight line has no weights.
+line <- read(x, mfi, u, model = "standard_line", weights = "auto")
+stopifnot(is.null(line$weights), !nrow(line$said), is.null(line$file$weights), !grepl("weigh", paste(line$under, line$r$methods)))
+"#;
+    r_code(&rscript, dir.path(), code);
+}
+
 /// Any standards, an S or a line, in one well or three, with scatter, a bad
 /// one or no signal: the rule holds against the curve's numbers moved one by
 /// one, no sample is given where they tell nothing, a range is around its
 /// amount, and neither the unit of X nor the scale of Y changes any of it.
 /// A case is three fits: a quarter of `PROPTEST_CASES`, as the weekly checks
-/// set it.
+/// set it. A curve of four numbers has any of the weights.
 #[test]
 fn any_standards_are_judged_by_what_their_curve_knows() {
     let Some(rscript) = rscript() else { return };
@@ -1098,12 +1179,12 @@ fn any_standards_are_judged_by_what_their_curve_knows() {
     let code = format!("cases <- {cases}L %/% 4L\n")
         + r#"
 xy <- sandhill_xy
-read <- function(x, y, u, m, by = 1, line) {
+read <- function(x, y, u, m, by = 1, line, weights) {
   cells <- function(v) apply(matrix(sprintf("%.10g", v), ncol = m), 1L, paste, collapse = "\t")
   writeLines(c(paste(c("Sample", "X", paste("Well", seq_len(m))), collapse = "\t"), paste(paste0("S", seq_along(x)), sprintf("%.10g", x * by), cells(y), sep = "\t"),
                paste(paste0("U", seq_len(nrow(u))), "", cells(u), sep = "\t")), "t.tsv")
   suppressWarnings(sandhill_compare$run(list(table = "t.tsv", values_name = "A", xy = list(kind = "standard", x_column = 1L, names_column = 0L, x_name = "X",
-    model = line, dilution = 4, series = list(list(name = "A", columns = 1L + seq_len(m), reps = paste("Well", seq_len(m))))))))
+    model = line, weights = weights, dilution = 4, series = list(list(name = "A", columns = 1L + seq_len(m), reps = paste("Well", seq_len(m))))))))
 }
 # An error of log10 of what is read off, from the curve's numbers and the wells
 # moved a little one by one.
@@ -1112,13 +1193,13 @@ by_hand <- function(fit, y, m) {
   q <- unlist(fit$p[fit$free])
   h <- 1e-5 * pmax(sqrt(diag(fit$V)), 1e-9 * abs(q))
   g <- vapply(seq_along(q), function(i) { a <- b <- q; a[i] <- a[i] + h[i]; b[i] <- b[i] - h[i]; (read(a, y) - read(b, y)) / (2 * h[i]) }, numeric(length(y)))
-  s <- sqrt(fit$sse / fit$df)
+  s <- sqrt(fit$sse / fit$df * y^(if (is.null(fit$power)) 0 else fit$power))
   w <- 1e-5 * s
   g_y <- (read(q, y + w) - read(q, y - w)) / (2 * w)
   g <- matrix(g, nrow = length(y))
   sqrt(rowSums((g %*% fit$V) * g) + (g_y * s)^2 / m)
 }
-seen <- c(flat = 0, known = 0, unchecked = 0, none = 0, wide = 0)
+seen <- c(flat = 0, known = 0, unchecked = 0, none = 0, wide = 0, weighted = 0)
 for (i in seq_len(cases)) {
   set.seed(i)
   model <- sample(c("standard4", "standard_line"), 1L)
@@ -1134,12 +1215,15 @@ for (i in seq_len(cases)) {
   y <- wells(f(x) * ifelse(runif(length(x)) < 0.05, 2, 1))
   u <- wells(f(10^runif(5, log10(min(x[x > 0]) / 3), 3.3)))
   why <- function(text) stop(sprintf("case %d: %s", i, text))
-  r <- read(x, y, u, m, line = model)
+  weights <- sample(c("equal", "1/Y", "1/Y2"), 1L)
+  r <- read(x, y, u, m, line = model, weights = weights)
   if (is.null(r$xy)) { seen["none"] <- seen["none"] + 1; if (!grepl("No sample was read off", r$sentence)) why(r$sentence); next }
   k <- r$xy$unknowns
   given <- k$status == "inside"
   on <- if (model == "standard4") x > 0 else rep(TRUE, length(x))
-  fit <- suppressWarnings(xy$fit_one(model, rep(x[on], m), c(y[on, ])))
+  weights <- if (is.null(r$xy$weights)) "equal" else r$xy$weights
+  fit <- if (weights == "equal") suppressWarnings(xy$fit_one(model, rep(x[on], m), c(y[on, ]))) else xy$fit_weighted(rep(x[on], m), c(y[on, ]), if (weights == "1/Y") 1 else 2)
+  if (weights != "equal") seen["weighted"] <- seen["weighted"] + 1
   flat <- "flat" %in% r$checks$kind
   if (any(is.na(k$sample) == given) || any(is.na(k$plate) == given) || any(is.na(k$low) != is.na(k$high)) || any(is.finite(k$low) & !given)) why("an amount without its place, or a range without its amount")
   if (any(!(k$low < k$sample & k$sample < k$high), na.rm = TRUE)) why("an amount outside its range")
@@ -1163,9 +1247,10 @@ for (i in seq_len(cases)) {
     half_wide <- log10(k$high[given] / k$sample[given]) / qt(0.975, fit$df)
     if (any(abs(half_wide / hand - 1)[sure & is.finite(half_wide) & hand < 5] > 0.02)) why("another range")
   }
-  # In another unit of X and on another scale of Y.
-  s <- read(x, 7 * y + 3, 7 * u + 3, m, by = 1e-3, line = model)
-  if (is.null(s$xy)) next
+  # In another unit of X and on another scale of Y, which weights take from 0.
+  up <- if (weights == "equal") 3 else 0
+  s <- read(x, 7 * y + up, 7 * u + up, m, by = 1e-3, line = model, weights = weights)
+  if (is.null(s$xy) || !identical(s$xy$weights, r$xy$weights)) next
   o <- s$xy$unknowns
   if (is.finite(best) && abs(best / 20 - 1) > 0.02 && best < 1000) {
     if (("flat" %in% s$checks$kind) != flat) why("judged otherwise in another unit")
@@ -1182,7 +1267,8 @@ cat(names(seen), "\n", seen, "\n")
 
 /// Standards that make an S with both ends in sight, rising or falling, from 0 or
 /// from a background, always have their curve, and it lies at least as close to the wells as the
-/// one that they were made from.
+/// one that they were made from; so they have their weighted ones too, and no curve beside one of
+/// those is closer. Standards that are nothing but scatter have none that they don't settle.
 #[test]
 fn good_standards_always_have_their_curve() {
     let Some(rscript) = rscript() else { return };
@@ -1201,25 +1287,59 @@ for (i in seq_len(cases)) {
   y <- signif(curve(x, made) * rnorm(length(x), 1, 0.02), 4)
   fit <- tryCatch(suppressWarnings(xy$fit_one("standard4", x, y)), error = function(e) stop(sprintf("case %d has no curve: %s", i, conditionMessage(e))))
   if (fit$sse > sum((y - curve(x, made))^2) * (1 + 1e-9)) stop(sprintf("case %d: the curve that made them is closer", i))
+  # Weighted: no curve near it is closer by the weights that it gives.
+  power <- sample(2L, 1L)
+  fit <- xy$fit_weighted(x, y, power)
+  if (is.null(fit)) stop(sprintf("case %d has no curve weighted by 1/Y^%d", i, power))
+  by <- 1 / curve(x, fit$p)^power
+  near <- vapply(1:60, function(k) { q <- unlist(fit$p); d <- drop(crossprod(chol(fit$V), rnorm(4L))) * 10^runif(1, -3, 0); sum(by * (y - curve(x, as.list(q + d[match(names(q), colnames(fit$V))])))^2) }, numeric(1))
+  if (abs(fit$sse / sum(by * (y - curve(x, fit$p))^2) - 1) > 1e-6 || min(near) < fit$sse * (1 - 1e-6)) stop(sprintf("case %d: a curve near the weighted one is closer", i))
+}
+# Of standards that are nothing but scatter, a step between two of them is no
+# curve: other slopes and ends draw it as well, and the step would be taken
+# for a place well known.
+x <- rep(c(1, 3, 10, 30, 100, 300), each = 2)
+step <- c(100, 100, 100, 100, 110, 110, 110, 110, 100, 120, 90, 90)
+if (!is.null(xy$fit_weighted(x, step, 2))) stop("a step is taken for a curve")
+for (i in seq_len(cases)) {
+  set.seed(i)
+  y <- 10 * sample(9:12, 12, TRUE)
+  fit <- xy$fit_weighted(x, y, sample(2L, 1L))
+  if (!is.null(fit) && !(rcond(stats::cov2cor(fit$V)) > 1e-14)) stop(sprintf("case %d: the standards don't settle the curve of %s", i, paste(y, collapse = ", ")))
 }
 "#;
     r_code(&rscript, dir.path(), &code);
 }
 
-/// Two curves through the request the app sends, then the same through
-/// the script Script and Methods… writes, run outside Sandhill: the same
-/// parameters and comparisons.
+/// Two curves and a weighted standard curve through the request the app
+/// sends, then the same through the script Script and Methods… writes, run
+/// outside Sandhill: the same parameters and comparisons, the same amounts.
 #[test]
 fn curves_run_as_a_request_and_as_their_script() {
     use sandhill_proto::{
-        CompareAs, CompareFigure, CompareSpec, CompareWith, CurveModel, GroupFigureOptions,
-        GroupResult, OneRowIs, QuickRequest, XyKind, XyRepeat, XySeries, XySpec,
+        CompareAs, CompareFigure, CompareSpec, CompareWith, CurveModel, CurveWeights,
+        GroupFigureOptions, GroupResult, OneRowIs, QuickRequest, XyKind, XyRepeat, XySeries,
+        XySpec,
     };
     use serde_json::Value;
     let Some(rscript) = rscript() else { return };
     let dir = common::tempdir().unwrap();
     let folder = dir.path();
     std::fs::create_dir_all(folder.join("tables")).unwrap();
+    std::fs::write(
+        folder.join("tables/beads.tsv"),
+        "Sample\tIL-6 (pg/mL)\tWell 1\tWell 2\n\
+         Standard 1\t2000\t28960\t32670\n\
+         Standard 2\t667\t19520\t21860\n\
+         Standard 3\t222\t9717\t11110\n\
+         Standard 4\t74.1\t3541\t3860\n\
+         Standard 5\t24.7\t1203\t1181\n\
+         Standard 6\t8.23\t383.8\t354.5\n\
+         Standard 7\t2.74\t132.9\t129.9\n\
+         Standard 8\t0.914\t61\t63.6\n\
+         Patient 1\t\t95.83\t105.8\n",
+    )
+    .unwrap();
     std::fs::write(
         folder.join("tables/docetaxel.tsv"),
         "\tPC-3\t\t\tDU145\t\t\n\
@@ -1297,18 +1417,45 @@ fn curves_run_as_a_request_and_as_their_script() {
         counts: None,
         as_groups: None,
     };
-    std::fs::write(folder.join("quick.R"), sandhill_daemon::quick::run::SCRIPT).unwrap();
-    let request = QuickRequest::CompareGroups {
-        spec: Box::new(spec.clone()),
-        live: false,
-        record: false,
+    let beads = CompareSpec {
+        table: "tables/beads.tsv".into(),
+        values_name: Some("Fluorescence".into()),
+        unit: None,
+        output: Some("results/stats/beads".into()),
+        figure: None,
+        xy: Some(XySpec {
+            kind: XyKind::Standard,
+            header_lines: 1,
+            x_column: 1,
+            names_column: Some(0),
+            series: vec![XySeries {
+                name: "Fluorescence".into(),
+                columns: vec![2, 3],
+                reps: vec!["Well 1".into(), "Well 2".into()],
+            }],
+            repeat_is: Some(XyRepeat::Wells),
+            model: Some(CurveModel::Standard4),
+            dilution: Some(1.0),
+            weights: Some(CurveWeights::Auto),
+            x_name: Some("IL-6".into()),
+            x_unit: Some("pg/mL".into()),
+            ..Default::default()
+        }),
+        ..spec.clone()
     };
-    let resolved =
+    std::fs::write(folder.join("quick.R"), sandhill_daemon::quick::run::SCRIPT).unwrap();
+    let resolved = [&spec, &beads].map(|spec| {
+        let request = QuickRequest::CompareGroups {
+            spec: Box::new(spec.clone()),
+            live: false,
+            record: false,
+        };
         serde_json::to_value(sandhill_daemon::quick::run::resolve(folder, &request).unwrap())
-            .unwrap();
+            .unwrap()
+    });
     std::fs::write(
         folder.join("requests.json"),
-        serde_json::to_string(&vec![resolved]).unwrap(),
+        serde_json::to_string(&resolved).unwrap(),
     )
     .unwrap();
     std::fs::write(
@@ -1354,8 +1501,12 @@ writeLines(as.character(jsonlite::toJSON(out, auto_unbox = TRUE, null = "null", 
         folder.join("results/figures/docetaxel-fit.png").is_file(),
         "no figure"
     );
-    let tsv =
-        std::fs::read_to_string(folder.join("results/stats/docetaxel/parameters.tsv")).unwrap();
+    let r: GroupResult = serde_json::from_value(replies[1]["facts"].clone())
+        .unwrap_or_else(|e| panic!("{e}: {:?}", replies[1]));
+    let xy = r.xy.expect("a standard curve");
+    assert_eq!(xy.weights, Some(CurveWeights::OverYSquared));
+    let amount = xy.unknowns[0].sample.expect("an amount");
+    assert!((amount - 1.96).abs() < 0.02, "{amount}");
 
     // The script outside Sandhill: the same numbers.
     std::fs::create_dir_all(folder.join("scripts")).unwrap();
@@ -1364,23 +1515,30 @@ writeLines(as.character(jsonlite::toJSON(out, auto_unbox = TRUE, null = "null", 
         sandhill_daemon::quick::compare_script::STATS_R,
     )
     .unwrap();
-    let script =
-        sandhill_daemon::quick::compare_script::compare_script(&spec, "docetaxel", "2026-12-09");
-    assert!(script.contains("fit_xy("), "{script}");
-    std::fs::write(folder.join("scripts/docetaxel.R"), script).unwrap();
-    let out = Command::new(&rscript)
-        .args(["--vanilla", "scripts/docetaxel.R"])
-        .current_dir(folder)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert_eq!(
-        std::fs::read_to_string(folder.join("results/redrawn/parameters.tsv")).unwrap(),
-        tsv,
-        "the script's numbers differ from Sandhill's"
-    );
+    for (name, spec, numbers) in [
+        ("docetaxel", &spec, "parameters.tsv"),
+        ("beads", &beads, "unknowns.tsv"),
+    ] {
+        let script =
+            sandhill_daemon::quick::compare_script::compare_script(spec, name, "2026-12-09");
+        assert!(script.contains("fit_xy("), "{script}");
+        let file = format!("scripts/{name}.R");
+        std::fs::write(folder.join(&file), script).unwrap();
+        let out = Command::new(&rscript)
+            .args(["--vanilla", &file])
+            .current_dir(folder)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let read = |at: &str| std::fs::read_to_string(folder.join(at).join(numbers)).unwrap();
+        assert_eq!(
+            read("results/redrawn"),
+            read(&format!("results/stats/{name}")),
+            "the script's numbers differ from Sandhill's"
+        );
+    }
 }

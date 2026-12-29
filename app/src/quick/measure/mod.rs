@@ -210,7 +210,7 @@ pub struct CountsDraft {
 /// Change… for an X and Y table (`p3-curve-choose`): the curve (none: the
 /// one suggested), how the experiments are put together, the ends fixed
 /// or fitted (a typed value kept as typed), what is compared, a line's
-/// correlation, a standard curve's dilution.
+/// correlation, a standard curve's dilution and weights.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct XyDraft {
     pub curve: Option<sandhill_proto::CurveModel>,
@@ -225,6 +225,8 @@ pub struct XyDraft {
     pub correlation: String,
     /// A standard curve's samples' dilution, as typed.
     pub dilution: String,
+    /// How much a standard curve's wells weigh.
+    pub weights: sandhill_proto::CurveWeights,
 }
 
 /// Options… as changed so far, the options before (Cancel), and the

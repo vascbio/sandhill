@@ -306,6 +306,11 @@ pub const NOT_ADJUSTED: &str = "The result made before gave the p of several com
 /// (`kept::not_judged`).
 pub const NOT_JUDGED: &str = "The result made before gave the samples’ amounts without checking how well the standard curve knows them. Look at any that you copied again: now an amount that may be more than 20% off has its range beside it, and standards that can’t tell a low amount from a high one give none.";
 
+/// Over a standard curve that reads above absorbance and was made before 29
+/// December 2026, when its wells could not be weighted
+/// (`xy::weighs_as_before`).
+pub const WEIGHS_AS_BEFORE: &str = "Every well weighs the same, so the amounts are the ones you had. These standards read above 10, as fluorescence or luminescence does: the high readings then decide the curve, and a low amount can be far off. Look at any low one that you copied. Weighted by 1/Y², low amounts are read better, and some will change.";
+
 /// Why a result made before is out of date: it was against `was`.
 pub fn other_control(was: &str, now: &str) -> String {
     format!("The result made before compared with {was}, not {now}.")

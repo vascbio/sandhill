@@ -754,6 +754,10 @@ pub struct XyFacts {
     pub correlation: Option<String>,
     /// A standard curve's samples' dilution (1: not diluted).
     pub dilution: Option<f64>,
+    /// How much a standard curve's wells weigh: picked in Change…, or found
+    /// in a result from before there was a choice, which stays as it was
+    /// made. None: [`CurveWeights::Auto`].
+    pub weights: Option<Known<CurveWeights>>,
     /// Picked in New Table… or the layout cards: the layout stays X and Y
     /// whatever the table's shape.
     pub picked: bool,
@@ -811,6 +815,36 @@ impl CurveModel {
     /// Dose and response: an IC50, ends that may not be reached.
     pub fn is_dose(self) -> bool {
         matches!(self, Self::Dose4 | Self::Dose3 | Self::Dose5)
+    }
+}
+
+/// How much each well weighs in a standard curve of four numbers, where Y is
+/// the curve's own (Juanjose, 2026-12-29).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum CurveWeights {
+    /// By the standards' highest reading: [`Self::Equal`] up to 10, as
+    /// absorbance reads; above, [`Self::OverYSquared`], as fluorescence and
+    /// luminescence scatter more the higher they read.
+    #[default]
+    #[serde(rename = "auto")]
+    Auto,
+    /// The same for all, the only way before.
+    #[serde(rename = "equal")]
+    Equal,
+    #[serde(rename = "1/Y")]
+    OverY,
+    #[serde(rename = "1/Y2")]
+    OverYSquared,
+}
+
+impl CurveWeights {
+    /// "1/Y²", as said of a curve; none when every well weighs the same.
+    pub fn said(self) -> Option<&'static str> {
+        match self {
+            Self::OverY => Some("1/Y"),
+            Self::OverYSquared => Some("1/Y²"),
+            Self::Auto | Self::Equal => None,
+        }
     }
 }
 
@@ -873,6 +907,10 @@ pub struct XySpec {
     /// A standard curve's samples' dilution.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dilution: Option<f64>,
+    /// How much a standard curve's wells weigh. None, in a request from
+    /// before there was a choice: [`CurveWeights::Equal`], as it was then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weights: Option<CurveWeights>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -995,6 +1033,9 @@ pub struct XyStandard {
 pub struct XyResult {
     pub kind: String,
     pub model: Option<CurveModel>,
+    /// How much a standard curve's wells weighed, never
+    /// [`CurveWeights::Auto`]: what that came to.
+    pub weights: Option<CurveWeights>,
     /// A line's correlation as said: `pearson` or `spearman`.
     pub correlation: Option<String>,
     /// A standard curve: the line the standards suggested, and why.

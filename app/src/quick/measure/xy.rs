@@ -13,8 +13,8 @@
 //! the curve to suggest, what waits, and what the request sends.
 
 use sandhill_proto::{
-    CompareAs, CompareFigure, CompareSpec, CompareWith, CurveModel, Known, MeasureFacts, OneRowIs,
-    QuickFrom, XIs, XyFacts, XyKind, XyRepeat, XySeries, XySpec,
+    CompareAs, CompareFigure, CompareSpec, CompareWith, CurveModel, CurveWeights, Known,
+    MeasureFacts, OneRowIs, QuickFrom, XIs, XyFacts, XyKind, XyRepeat, XySeries, XySpec,
 };
 
 use super::grid::{Grid, Pos};
@@ -604,6 +604,28 @@ fn standards(grid: &Grid, shape: &Shape) -> Vec<(f64, f64)> {
             (!v.is_empty()).then(|| (x, v.iter().sum::<f64>() / v.len() as f64))
         })
         .collect()
+}
+
+/// A reading above which standards are not absorbance (`stats.R`'s
+/// `ABSORBANCE`).
+const ABSORBANCE: f64 = 10.0;
+
+/// Whether the standards on the curve read above absorbance.
+pub fn above_absorbance(grid: &Grid, x: &XyFacts) -> bool {
+    read(grid, x).is_some_and(|shape| {
+        standards(grid, &shape)
+            .iter()
+            .any(|&(at, y)| at > 0.0 && y > ABSORBANCE)
+    })
+}
+
+/// Whether a standard curve stays as an earlier Sandhill made it, every well
+/// weighing the same, until the person says (`kept::open`).
+pub fn weighs_as_before(x: &XyFacts) -> bool {
+    x.kind == XyKind::Standard
+        && x.weights
+            .as_ref()
+            .is_some_and(|w| w.value == CurveWeights::Equal && w.from == QuickFrom::Found)
 }
 
 /// The curve suggested from what X is (Q1177 for a standard curve: a
@@ -1218,6 +1240,8 @@ pub fn compare_spec(
             compare: x.compare.clone(),
             correlation: x.correlation.clone(),
             dilution: (shape.kind == XyKind::Standard).then(|| x.dilution.unwrap_or(1.0)),
+            weights: (shape.kind == XyKind::Standard && model != Some(CurveModel::StandardLine))
+                .then(|| x.weights.as_ref().map_or(CurveWeights::Auto, |w| w.value)),
             x_name: Some(x.x_name.clone()),
             x_unit: (!x.x_unit.is_empty()).then(|| x.x_unit.clone()),
             row_word: (shape.kind == XyKind::Line).then_some(row_word),

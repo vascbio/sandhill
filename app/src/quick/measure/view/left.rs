@@ -1,7 +1,10 @@
 //! What is left out, on the page of every kind of table: the values that
 //! are, each with Put Back, and what must be said until the person has
 //! answered it: a result made before that used other values, a value
-//! left out once that can't be found, a table whose X can't be told.
+//! left out once that can't be found, a table whose X can't be told, a
+//! standard curve worked out the way it was before.
+
+use sandhill_proto::CurveWeights;
 
 use super::*;
 
@@ -67,6 +70,13 @@ pub(super) fn first(d: &PageData, a: &Actions, ui: MeasureUi) -> Option<View> {
                 "Out of date".into(),
                 format!("{why} Work it out again for the new one."),
             ));
+        }
+        if facts
+            .xy
+            .as_ref()
+            .is_some_and(crate::quick::measure::xy::weighs_as_before)
+        {
+            said.push(weighs_as_before(a));
         }
         if let Some(or_else) = kept::which_x(facts, grid) {
             said.push(which_x(&or_else, grid.used_rows().len(), a));
@@ -165,6 +175,34 @@ pub(super) fn first(d: &PageData, a: &Actions, ui: MeasureUi) -> Option<View> {
                 .children(said)
         })
     })
+}
+
+/// A standard curve of fluorescence or luminescence, from before its wells
+/// could be weighted: its amounts stay until the person says.
+fn weighs_as_before(a: &Actions) -> View {
+    let (new, before) = (a.xy_weights.clone(), a.xy_weights.clone());
+    stop(
+        "Worked out the way it was before".into(),
+        words::WEIGHS_AS_BEFORE.into(),
+    )
+    .test_id("measure-weighs-as-before")
+    .child(
+        row()
+            .gap(px(look::GAP_6))
+            .pt(px(look::GAP_4))
+            .child(
+                small_button("Weight by 1/Y²", Kind::Primary, true, move || {
+                    new(CurveWeights::Auto)
+                })
+                .test_id("measure-weigh"),
+            )
+            .child(
+                small_button("Keep It So", Kind::Plain, true, move || {
+                    before(CurveWeights::Equal)
+                })
+                .test_id("measure-weigh-as-before"),
+            ),
+    )
 }
 
 /// Which column is X, in a table that an older Sandhill wrote and opened

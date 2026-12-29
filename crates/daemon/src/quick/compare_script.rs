@@ -403,7 +403,7 @@ fit_xy(\n\
 \x20 bottom_fixed_at = {bottom}, top_fixed_at = {top},\n\
 \x20 fit = {fit},             # or \"one\": one curve through every value\n\
 \x20 compare = {compare}, correlation = {correlation},  # or \"all\", \"none\"; \"pearson\", \"spearman\"\n\
-\x20 dilution = {dilution},\n\
+\x20 dilution = {dilution}, weights = {weights},  # a standard curve's: \"auto\", \"equal\", \"1/Y\", \"1/Y2\"\n\
 \x20 x_name = {x_name}, x_unit = {x_unit}, row_word = {row_word}, rows_word = {rows_word},\n\
 \x20 values_name = {values_name}, unit = {unit},\n\
 \x20 left_out = {left_out},\n\
@@ -427,6 +427,7 @@ fit_xy(\n\
         compare = r(xy.compare.as_deref().unwrap_or("ic50")),
         correlation = r(xy.correlation.as_deref().unwrap_or("pearson")),
         dilution = number(xy.dilution),
+        weights = xy.weights.map_or("NULL".to_string(), |w| r(&word_of(&w))),
         x_name = optional(&xy.x_name),
         x_unit = optional(&xy.x_unit),
         row_word = optional(&xy.row_word),

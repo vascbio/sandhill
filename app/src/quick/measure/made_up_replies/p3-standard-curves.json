@@ -32,6 +32,11 @@
           "text": "Each sample's wells agree: they differ by at most 3% (a warning from 15%)."
         },
         {
+          "kind": "weights",
+          "level": "ok",
+          "text": "Every well weighs the same: the standards read up to 0.14, 10 or less, as absorbance does."
+        },
+        {
           "kind": "why",
           "level": "ok",
           "text": "The standards span a 130-fold range and lie on no straight line (R² 0.874), so the four-number curve is suggested."
@@ -40,6 +45,7 @@
       "xy": {
         "kind": "standard",
         "model": "standard4",
+        "weights": "equal",
         "suggested": "standard4",
         "why": "The standards span a 130-fold range and lie on no straight line (R² 0.874), so the four-number curve is suggested.",
         "params": [
@@ -200,7 +206,7 @@
         "lowest": 3.125,
         "highest": 400
       },
-      "methods": "8 standards were fitted with a four-parameter logistic curve on log10 of the concentration (R's nls); each sample's wells were averaged. Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). How well an amount is known was worked out from the covariance of the curve's numbers and the scatter of the wells (delta method, on log10 of the concentration), as a coefficient of variation. At the best of 25 places from the lowest to the highest standard it was 31%, over the limit of 20% (as in drLumi: Sanz et al. 2017), so no sample was read off. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
+      "methods": "8 standards were fitted with a four-parameter logistic curve on log10 of the concentration (R's nls), every well weighing the same; each sample's wells were averaged. Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). How well an amount is known was worked out from the covariance of the curve's numbers and the scatter of the wells (delta method, on log10 of the concentration), as a coefficient of variation. At the best of 25 places from the lowest to the highest standard it was 31%, over the limit of 20% (as in drLumi: Sanz et al. 2017), so no sample was read off. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
     },
     "figures": [
       {
@@ -250,6 +256,7 @@
       "xy": {
         "kind": "standard",
         "model": "standard_line",
+        "weights": null,
         "suggested": "standard_line",
         "why": "The standards span only an 8-fold range, too little for an S, so a straight line is suggested (R² 0.046).",
         "params": [
@@ -375,6 +382,11 @@
           "text": "The curve has as many numbers as there are standards' wells (4), so it meets each of them whatever they are, and how well an amount is known can't be checked. Add standards, or a second well of each."
         },
         {
+          "kind": "weights",
+          "level": "ok",
+          "text": "Every well weighs the same: the standards read up to 2.17, 10 or less, as absorbance does."
+        },
+        {
           "kind": "why",
           "level": "ok",
           "text": "The standards span a 64-fold range and lie on no straight line (R² 0.952), so the four-number curve is suggested."
@@ -383,6 +395,7 @@
       "xy": {
         "kind": "standard",
         "model": "standard4",
+        "weights": "equal",
         "suggested": "standard4",
         "why": "The standards span a 64-fold range and lie on no straight line (R² 0.952), so the four-number curve is suggested.",
         "params": [
@@ -475,7 +488,580 @@
         "lowest": 6.25,
         "highest": 400
       },
-      "methods": "4 standards were fitted with a four-parameter logistic curve on log10 of the concentration (R's nls); each sample's wells were averaged, read off the curve and multiplied by its dilution (1 times). Samples outside the standards were not read off. Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). The curve has as many numbers as there are standards' wells, so how well an amount is known could not be worked out. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
+      "methods": "4 standards were fitted with a four-parameter logistic curve on log10 of the concentration (R's nls), every well weighing the same; each sample's wells were averaged, read off the curve and multiplied by its dilution (1 times). Samples outside the standards were not read off. Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). The curve has as many numbers as there are standards' wells, so how well an amount is known could not be worked out. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
+    },
+    "figures": [
+      {
+        "file": "results/figures/il6-elisa-fit.png",
+        "label": "Standard curve"
+      }
+    ]
+  },
+  "beads": {
+    "sentence": "3 of the 3 samples are inside the standards and read off the curve.",
+    "facts": {
+      "can_test": true,
+      "why": "",
+      "comparisons": [],
+      "groups": [],
+      "spread": null,
+      "left_out_blocks": [],
+      "left_out": [],
+      "versions": {
+        "R": "4.6.2",
+        "ggplot2": "4.0.5",
+        "Sandhill": "0.1.0"
+      },
+      "test": "Standard curve, four numbers",
+      "checks": [
+        {
+          "kind": "standards",
+          "level": "ok",
+          "text": "Each standard read back from the curve is 95 to 106% of what it is: inside 80 to 120% (75 to 125% at the lowest)."
+        },
+        {
+          "kind": "range",
+          "level": "ok",
+          "text": "Each amount read off is known to within 20%, by the curve and the sample's own wells."
+        },
+        {
+          "kind": "cv",
+          "level": "ok",
+          "text": "Each sample's wells agree: they differ by at most 7% (a warning from 15%)."
+        },
+        {
+          "kind": "blank",
+          "level": "ok",
+          "text": "The blank (31.250) is below every standard, so the plate's background is low; it is not drawn on the tenfold axis, which has no 0."
+        },
+        {
+          "kind": "weights",
+          "level": "ok",
+          "text": "The curve is weighted by 1/Y²: the standards read up to 30,800, above 10, so they are taken for fluorescence or luminescence, which scatter more the higher they read. If they are absorbance in thousandths (2,500 for 2.5), pick “Every well the same” in Change…."
+        },
+        {
+          "kind": "why",
+          "level": "ok",
+          "text": "The standards span a 2,200-fold range and lie on no straight line (R² 0.886), so the four-number curve is suggested."
+        }
+      ],
+      "xy": {
+        "kind": "standard",
+        "model": "standard4",
+        "weights": "1/Y2",
+        "suggested": "standard4",
+        "why": "The standards span a 2,200-fold range and lie on no straight line (R² 0.886), so the four-number curve is suggested.",
+        "params": [
+          {
+            "parameter": "top",
+            "estimate": 37071.0390836253,
+            "low": 32990.6842273725,
+            "high": 41151.3939398782,
+            "fixed": false,
+            "each": "37,100"
+          },
+          {
+            "parameter": "bottom",
+            "estimate": 33.8524386459129,
+            "low": 26.2175239973391,
+            "high": 41.4873532944868,
+            "fixed": false,
+            "each": "33.9"
+          },
+          {
+            "parameter": "ic50",
+            "estimate": 518.918594582503,
+            "low": 426.461042572451,
+            "high": 631.421116871966,
+            "fixed": false,
+            "each": "519"
+          },
+          {
+            "parameter": "slope",
+            "estimate": -1.13140239715109,
+            "low": -1.1741768192547,
+            "high": -1.08862797504749,
+            "fixed": false,
+            "each": "−1.13"
+          }
+        ],
+        "unknowns": [
+          {
+            "row": "Patient 1",
+            "mean": 100.815,
+            "cv": 6.99286277679897,
+            "status": "inside",
+            "plate": 1.95677377433405,
+            "sample": 1.95677377433405,
+            "low": null,
+            "high": null
+          },
+          {
+            "row": "Patient 2",
+            "mean": 284.05,
+            "cv": 3.36065535857011,
+            "status": "inside",
+            "plate": 6.30106165986381,
+            "sample": 6.30106165986381,
+            "low": null,
+            "high": null
+          },
+          {
+            "row": "Patient 3",
+            "mean": 7500,
+            "cv": 2.07417989148054,
+            "status": "inside",
+            "plate": 153.728689717689,
+            "sample": 153.728689717689,
+            "low": null,
+            "high": null
+          }
+        ],
+        "standards": [
+          {
+            "row": "Standard 1",
+            "x": 2000,
+            "mean": 30815,
+            "read": 2121.85937949618,
+            "percent": 106.092968974809
+          },
+          {
+            "row": "Standard 2",
+            "x": 667,
+            "mean": 20690,
+            "read": 636.95798015866,
+            "percent": 95.4959490492743
+          },
+          {
+            "row": "Standard 3",
+            "x": 222,
+            "mean": 10413.5,
+            "read": 225.443416831063,
+            "percent": 101.551088662641
+          },
+          {
+            "row": "Standard 4",
+            "x": 74.1,
+            "mean": 3700.5,
+            "read": 73.6877817588206,
+            "percent": 99.44370007938
+          },
+          {
+            "row": "Standard 5",
+            "x": 24.7,
+            "mean": 1192,
+            "read": 24.9573081981834,
+            "percent": 101.041733595884
+          },
+          {
+            "row": "Standard 6",
+            "x": 8.23,
+            "mean": 369.15,
+            "read": 8.17867631463,
+            "percent": 99.3763829238153
+          },
+          {
+            "row": "Standard 7",
+            "x": 2.74,
+            "mean": 131.4,
+            "read": 2.73065615951302,
+            "percent": 99.6589839238329
+          },
+          {
+            "row": "Standard 8",
+            "x": 0.914,
+            "mean": 62.3,
+            "read": 0.917347110012011,
+            "percent": 100.3662045965
+          }
+        ],
+        "dilution": 1,
+        "lowest": 0.914,
+        "highest": 2000
+      },
+      "methods": "8 standards were fitted with a four-parameter logistic curve on log10 of the concentration (R's nls), each well weighted by 1/Y², Y being the curve's own, as for fluorescence and luminescence: the standards read up to 30,800, above 10 (Azadeh et al. 2018); each sample's wells were averaged, read off the curve and multiplied by its dilution (1 times). Samples outside the standards were not read off. Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). How well an amount is known was worked out from the covariance of the curve's numbers and the scatter of the wells (delta method, on log10 of the concentration), as a coefficient of variation. At the best of 25 places from the lowest to the highest standard it was 4%, within the limit of 20% (as in drLumi: Sanz et al. 2017). R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
+    },
+    "figures": [
+      {
+        "file": "results/figures/il6-elisa-fit.png",
+        "label": "Standard curve"
+      }
+    ]
+  },
+  "before": {
+    "sentence": "3 of the 3 samples are inside the standards and read off the curve.",
+    "facts": {
+      "can_test": true,
+      "why": "",
+      "comparisons": [],
+      "groups": [],
+      "spread": null,
+      "left_out_blocks": [],
+      "left_out": [],
+      "versions": {
+        "R": "4.6.2",
+        "ggplot2": "4.0.5",
+        "Sandhill": "0.1.0"
+      },
+      "test": "Standard curve, four numbers",
+      "checks": [
+        {
+          "kind": "standards",
+          "level": "warn",
+          "text": "2 standards read back from the curve are outside 80 to 120% of what they are (75 to 125% at the lowest): 2.74 pg/mL at 133%, 0.914 pg/mL at 251%. The curve may not fit there."
+        },
+        {
+          "kind": "range",
+          "level": "ok",
+          "text": "Patient 1 and Patient 2 may be more than 20% off: each one's 95% range stands beside the amount. An amount near the middle of the curve is known best."
+        },
+        {
+          "kind": "cv",
+          "level": "ok",
+          "text": "Each sample's wells agree: they differ by at most 7% (a warning from 15%)."
+        },
+        {
+          "kind": "blank",
+          "level": "ok",
+          "text": "The blank (31.250) is below every standard, so the plate's background is low; it is not drawn on the tenfold axis, which has no 0."
+        },
+        {
+          "kind": "weights",
+          "level": "ok",
+          "text": "Every well weighs the same, so the high readings decide the curve and the low amounts are the least sure. The standards read up to 30,800, as fluorescence or luminescence does: Automatic in Change… weights them by 1/Y²."
+        },
+        {
+          "kind": "why",
+          "level": "ok",
+          "text": "The standards span a 2,200-fold range and lie on no straight line (R² 0.886), so the four-number curve is suggested."
+        }
+      ],
+      "xy": {
+        "kind": "standard",
+        "model": "standard4",
+        "weights": "equal",
+        "suggested": "standard4",
+        "why": "The standards span a 2,200-fold range and lie on no straight line (R² 0.886), so the four-number curve is suggested.",
+        "params": [
+          {
+            "parameter": "top",
+            "estimate": -47.3773872644059,
+            "low": -966.788685720811,
+            "high": 872.033911191999,
+            "fixed": false,
+            "each": "−47.4"
+          },
+          {
+            "parameter": "bottom",
+            "estimate": 39372.5417479759,
+            "low": 31672.6863012078,
+            "high": 47072.3971947441,
+            "fixed": false,
+            "each": "39,400"
+          },
+          {
+            "parameter": "ic50",
+            "estimate": 597.275018421531,
+            "low": 381.630338722346,
+            "high": 934.772242753959,
+            "fixed": false,
+            "each": "597"
+          },
+          {
+            "parameter": "slope",
+            "estimate": 1.05710697106988,
+            "low": 0.781326908347773,
+            "high": 1.33288703379198,
+            "fixed": false,
+            "each": "1.06"
+          }
+        ],
+        "unknowns": [
+          {
+            "row": "Patient 1",
+            "mean": 100.815,
+            "cv": 6.99286277679897,
+            "status": "inside",
+            "plate": 3.04669611639712,
+            "sample": 3.04669611639712,
+            "low": 6.71001166590099e-05,
+            "high": 138335.932750169
+          },
+          {
+            "row": "Patient 2",
+            "mean": 284.05,
+            "cv": 3.36065535857011,
+            "status": "inside",
+            "plate": 6.5528307957502,
+            "sample": 6.5528307957502,
+            "low": 0.058547724751553,
+            "high": 733.411787049731
+          },
+          {
+            "row": "Patient 3",
+            "mean": 7500,
+            "cv": 2.07417989148054,
+            "status": "inside",
+            "plate": 152.880100413661,
+            "sample": 152.880100413661,
+            "low": null,
+            "high": null
+          }
+        ],
+        "standards": [
+          {
+            "row": "Standard 1",
+            "x": 2000,
+            "mean": 30815,
+            "read": 2009.83377022773,
+            "percent": 100.491688511386
+          },
+          {
+            "row": "Standard 2",
+            "x": 667,
+            "mean": 20690,
+            "read": 659.24077437227,
+            "percent": 98.8366978069371
+          },
+          {
+            "row": "Standard 3",
+            "x": 222,
+            "mean": 10413.5,
+            "read": 227.954225040282,
+            "percent": 102.682083351478
+          },
+          {
+            "row": "Standard 4",
+            "x": 74.1,
+            "mean": 3700.5,
+            "read": 70.8752376269443,
+            "percent": 95.6480939634875
+          },
+          {
+            "row": "Standard 5",
+            "x": 24.7,
+            "mean": 1192,
+            "read": 23.3321615722404,
+            "percent": 94.4621926001637
+          },
+          {
+            "row": "Standard 6",
+            "x": 8.23,
+            "mean": 369.15,
+            "read": 8.15112532115164,
+            "percent": 99.0416199410892
+          },
+          {
+            "row": "Standard 7",
+            "x": 2.74,
+            "mean": 131.4,
+            "read": 3.64111038012111,
+            "percent": 132.887240150406
+          },
+          {
+            "row": "Standard 8",
+            "x": 0.914,
+            "mean": 62.3,
+            "read": 2.28970095182174,
+            "percent": 250.514327332794
+          }
+        ],
+        "dilution": 1,
+        "lowest": 0.914,
+        "highest": 2000
+      },
+      "methods": "8 standards were fitted with a four-parameter logistic curve on log10 of the concentration (R's nls), every well weighing the same; each sample's wells were averaged, read off the curve and multiplied by its dilution (1 times). Samples outside the standards were not read off. Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). How well an amount is known was worked out from the covariance of the curve's numbers and the scatter of the wells (delta method, on log10 of the concentration), as a coefficient of variation. At the best of 25 places from the lowest to the highest standard it was 8.7%, within the limit of 20% (as in drLumi: Sanz et al. 2017). 2 samples over 20% are given with their 95% range. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
+    },
+    "figures": [
+      {
+        "file": "results/figures/il6-elisa-fit.png",
+        "label": "Standard curve"
+      }
+    ]
+  },
+  "zero": {
+    "sentence": "3 of the 3 samples are inside the standards and read off the curve.",
+    "facts": {
+      "can_test": true,
+      "why": "",
+      "comparisons": [],
+      "groups": [],
+      "spread": null,
+      "left_out_blocks": [],
+      "left_out": [],
+      "versions": {
+        "R": "4.6.2",
+        "ggplot2": "4.0.5",
+        "Sandhill": "0.1.0"
+      },
+      "test": "Standard curve, four numbers",
+      "checks": [
+        {
+          "kind": "standards",
+          "level": "warn",
+          "text": "2 standards read back from the curve are outside 80 to 120% of what they are (75 to 125% at the lowest): 2.74 pg/mL at 140%, 0.914 pg/mL at 207%. The curve may not fit there."
+        },
+        {
+          "kind": "range",
+          "level": "ok",
+          "text": "Patient 1 and Patient 2 may be more than 20% off: each one's 95% range stands beside the amount. An amount near the middle of the curve is known best."
+        },
+        {
+          "kind": "cv",
+          "level": "ok",
+          "text": "Each sample's wells agree: they differ by at most 7% (a warning from 15%)."
+        },
+        {
+          "kind": "blank",
+          "level": "ok",
+          "text": "The blank (31.250) is below every standard, so the plate's background is low; it is not drawn on the tenfold axis, which has no 0."
+        },
+        {
+          "kind": "weights",
+          "level": "warn",
+          "text": "The curve could not be weighted by 1/Y²: Standard 8 reads 0 or below. Every well weighs the same instead, so the low amounts are less sure."
+        },
+        {
+          "kind": "why",
+          "level": "ok",
+          "text": "The standards span a 2,200-fold range and lie on no straight line (R² 0.886), so the four-number curve is suggested."
+        }
+      ],
+      "xy": {
+        "kind": "standard",
+        "model": "standard4",
+        "weights": "equal",
+        "suggested": "standard4",
+        "why": "The standards span a 2,200-fold range and lie on no straight line (R² 0.886), so the four-number curve is suggested.",
+        "params": [
+          {
+            "parameter": "top",
+            "estimate": -58.6760499677145,
+            "low": -979.004800329186,
+            "high": 861.652700393757,
+            "fixed": false,
+            "each": "−58.7"
+          },
+          {
+            "parameter": "bottom",
+            "estimate": 39408.3362195772,
+            "low": 31680.6401505631,
+            "high": 47136.0322885914,
+            "fixed": false,
+            "each": "39,400"
+          },
+          {
+            "parameter": "ic50",
+            "estimate": 598.109576262919,
+            "low": 381.59365647709,
+            "high": 937.476446857249,
+            "fixed": false,
+            "each": "598"
+          },
+          {
+            "parameter": "slope",
+            "estimate": 1.05530573150469,
+            "low": 0.779941069052399,
+            "high": 1.33067039395699,
+            "fixed": false,
+            "each": "1.06"
+          }
+        ],
+        "unknowns": [
+          {
+            "row": "Patient 1",
+            "mean": 100.815,
+            "cv": 6.99286277679897,
+            "status": "inside",
+            "plate": 3.23881419098409,
+            "sample": 3.23881419098409,
+            "low": 0.000151974745027398,
+            "high": 69024.0826647138
+          },
+          {
+            "row": "Patient 2",
+            "mean": 284.05,
+            "cv": 3.36065535857011,
+            "status": "inside",
+            "plate": 6.71598074464743,
+            "sample": 6.71598074464743,
+            "low": 0.0697790682230815,
+            "high": 646.388645062981
+          },
+          {
+            "row": "Patient 3",
+            "mean": 7500,
+            "cv": 2.07417989148054,
+            "status": "inside",
+            "plate": 152.792107361743,
+            "sample": 152.792107361743,
+            "low": null,
+            "high": null
+          }
+        ],
+        "standards": [
+          {
+            "row": "Standard 1",
+            "x": 2000,
+            "mean": 30815,
+            "read": 2009.55031952083,
+            "percent": 100.477515976041
+          },
+          {
+            "row": "Standard 2",
+            "x": 667,
+            "mean": 20690,
+            "read": 659.416913892388,
+            "percent": 98.8631055310927
+          },
+          {
+            "row": "Standard 3",
+            "x": 222,
+            "mean": 10413.5,
+            "read": 227.864111615093,
+            "percent": 102.64149171851
+          },
+          {
+            "row": "Standard 4",
+            "x": 74.1,
+            "mean": 3700.5,
+            "read": 70.8511631376376,
+            "percent": 95.6156047741398
+          },
+          {
+            "row": "Standard 5",
+            "x": 24.7,
+            "mean": 1192,
+            "read": 23.4156842258431,
+            "percent": 94.800340995316
+          },
+          {
+            "row": "Standard 6",
+            "x": 8.23,
+            "mean": 369.15,
+            "read": 8.30381729847383,
+            "percent": 100.89692950758
+          },
+          {
+            "row": "Standard 7",
+            "x": 2.74,
+            "mean": 131.4,
+            "read": 3.82740555379959,
+            "percent": 139.686334080277
+          },
+          {
+            "row": "Standard 8",
+            "x": 0.914,
+            "mean": 31.8,
+            "read": 1.88957546630306,
+            "percent": 206.736921914995
+          }
+        ],
+        "dilution": 1,
+        "lowest": 0.914,
+        "highest": 2000
+      },
+      "methods": "8 standards were fitted with a four-parameter logistic curve on log10 of the concentration (R's nls), every well weighing the same (it could not be weighted: Standard 8 reads 0 or below); each sample's wells were averaged, read off the curve and multiplied by its dilution (1 times). Samples outside the standards were not read off. Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). How well an amount is known was worked out from the covariance of the curve's numbers and the scatter of the wells (delta method, on log10 of the concentration), as a coefficient of variation. At the best of 25 places from the lowest to the highest standard it was 8.7%, within the limit of 20% (as in drLumi: Sanz et al. 2017). 2 samples over 20% are given with their 95% range. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
     },
     "figures": [
       {

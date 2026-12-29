@@ -3284,11 +3284,14 @@ sandhill_xy <- local({
     along <- (top - bottom) * log(10) * ifelse(is.finite(odds), odds * part^2, 0)
     structure(bottom + (top - bottom) * part, gradient = cbind(bottom = 1 - part, top = part, lic = along * slope, slope = -along * from))
   }
-  fit_exactly <- function(x, y, control) {
-    st <- starts("standard4", x, y)
+  turned <- function(x, y) {
+    st <- starts("standard4", x, y)[c("bottom", "top", "lic", "slope")]
     if (st[["slope"]] < 0) st[c("bottom", "top")] <- st[c("top", "bottom")]
-    fit <- tryCatch(suppressWarnings(stats::nls(y ~ s_curve(x, bottom, top, lic, slope), data.frame(x = x, y = y), start = as.list(st[c("bottom", "top", "lic", "slope")]),
-                                                algorithm = "port", control = control)), error = function(e) NULL)
+    st
+  }
+  fit_exactly <- function(x, y, w = rep(1, length(y)), st = turned(x, y)) {
+    fit <- tryCatch(suppressWarnings(stats::nls(y ~ s_curve(x, bottom, top, lic, slope), data.frame(x = x, y = y, w = w), start = as.list(st),
+                                                algorithm = "port", weights = w, control = to_the_last)), error = function(e) NULL)
     if (!is.null(fit) && settled(fit$m$gradient())) fit
   }
   # Whether the standards settle all four numbers. Of standards that hardly
@@ -3299,6 +3302,33 @@ sandhill_xy <- local({
     if (!all(is.finite(size) & size > 0)) return(FALSE)
     apart <- svd(sweep(slopes, 2L, size, "/"), 0L, 0L)$d
     apart[4L] > 1e-6 * apart[1L]
+  }
+  to_the_last <- stats::nls.control(maxiter = 1000L, tol = 1e-10, minFactor = 1e-12, warnOnly = FALSE, scaleOffset = 1)
+
+  # The standard curve with each well weighing 1/Y or 1/Y^2 (`power`), Y being the
+  # curve's own at its X, as in Prism: from the standards' means first, then
+  # from the last curve, until it stays. NULL when it can't be weighted so.
+  fit_weighted <- function(x, y, power) {
+    if (any(y <= 0)) return(NULL)
+    at <- stats::ave(y, x)
+    last <- NULL
+    # port may stop beside the answer and find no way on from there: then from
+    # the standards themselves, and from a little off them.
+    off <- list(c(0, 1), c(-0.2, 1), c(0.2, 1), c(0, 0.7), c(0, 1.4))
+    from <- lapply(off, function(by) turned(x, y) * c(1, 1, 1, by[2L]) + c(0, 0, by[1L], 0))
+    for (i in 1:100) {
+      w <- (max(at) / at)^power
+      fit <- NULL
+      for (st in c(list(last), from)) if (is.null(fit) && !is.null(st)) fit <- fit_exactly(x, y, w, st)
+      if (is.null(fit)) return(NULL)
+      last <- stats::coef(fit)
+      now <- models$standard4$f(x, as.list(last))
+      if (any(!(now > 0))) return(NULL)
+      if (max(abs(now / at - 1)) < 1e-7) return(list(model = "standard4", p = as.list(last), free = names(last), V = stats::vcov(fit), df = length(y) - 4L,
+                                                     sse = sum((y - now)^2 / now^power), n = length(y), x = x, y = y, power = power))
+      at <- now
+    }
+    NULL
   }
 
   # One curve fitted by least squares (nls; port, then Gauss-Newton from
@@ -3313,10 +3343,9 @@ sandhill_xy <- local({
     .f <- function(x, ...) m$f(x, c(list(...), fixed))
     form <- stats::as.formula(paste0("y ~ .f(x, ", paste(sprintf("%s = %s", free, free), collapse = ", "), ")"))
     environment(form) <- environment()
-    ctl <- stats::nls.control(maxiter = 1000L, tol = 1e-10, minFactor = 1e-12, warnOnly = FALSE, scaleOffset = 1)
     said <- ""
     attempt <- function(start, algorithm) tryCatch(suppressWarnings(stats::nls(form, d, start = as.list(start), algorithm = algorithm,
-                                                                               control = ctl)), error = function(e) {
+                                                                               control = to_the_last)), error = function(e) {
       said <<- conditionMessage(e)
       NULL
     })
@@ -3325,7 +3354,7 @@ sandhill_xy <- local({
       sse <- function(p) { names(p) <- free; sum((y - m$f(x, c(as.list(p), fixed)))^2) }
       o <- stats::optim(st, sse, control = list(maxit = 5000L, reltol = 1e-14))
       o <- stats::optim(o$par, sse, method = "BFGS", control = list(maxit = 1000L, reltol = 1e-14))
-      fit <- attempt(o$par, "default") %||% attempt(o$par, "port") %||% if (model == "standard4" && !length(fixed)) fit_exactly(x, y, ctl)
+      fit <- attempt(o$par, "default") %||% attempt(o$par, "port") %||% if (model == "standard4" && !length(fixed)) fit_exactly(x, y)
       if (is.null(fit)) stop(said)
     } else {
       # Polish with Gauss-Newton, which keeps the last digits of a
@@ -3458,14 +3487,14 @@ sandhill_xy <- local({
   # Each experiment's curve, then the experiments put together: the mean
   # and its t interval (on the log scale for an IC50 or a half-life). Wells
   # of one experiment are averaged at each X; "one" fits every value at
-  # once. Both of those take the fit's own interval.
-  fit_series <- function(u, model, xy) {
+  # once. Both of those take the fit's own interval. `fits`: those made already.
+  fit_series <- function(u, model, xy, fits = NULL) {
     fixed <- list(bottom = xy$fix_bottom, top = xy$fix_top)
     each <- identical(xy$combine %||% "each", "each") && !identical(xy$repeat_is, "wells")
     groups <- if (each) split(u, u$rep) else {
       if (identical(xy$repeat_is, "wells")) list(all = stats::aggregate(value ~ x, data = u, FUN = mean)) else list(all = u)
     }
-    fits <- lapply(names(groups), function(k) tryCatch(fit_one(model, groups[[k]]$x, groups[[k]]$value, fixed), error = function(e)
+    if (is.null(fits)) fits <- lapply(names(groups), function(k) tryCatch(fit_one(model, groups[[k]]$x, groups[[k]]$value, fixed), error = function(e)
       stop(structure(class = c("no_fit", "error", "condition"), list(message = conditionMessage(e), call = NULL, rep = if (each && length(groups) > 1L) k)))))
     names(fits) <- names(groups)
     what <- shown(model)
@@ -3633,8 +3662,10 @@ sandhill_xy <- local({
   # How well an amount read off the curve is known, alike for the four numbers
   # and the straight line: the standard error of its log10 (delta
   # method), from the covariance of the curve's numbers and the scatter of the
-  # `wells` averaged in each `y`. Infinite where the curve says nothing; NULL
-  # when the standards leave nothing over to tell the scatter from.
+  # `wells` averaged in each `y`, as large there as the curve's weights take it
+  # to be. Infinite where the curve says nothing; NULL when the standards leave
+  # nothing over to tell the scatter from.
+  grown <- function(fit, y) pmax(y, 0)^(fit$power %||% 0)
   read_error <- function(fit, y, wells) {
     if (fit$df < 1L) return(NULL)
     p <- fit$p
@@ -3652,7 +3683,7 @@ sandhill_xy <- local({
       by <- cbind(bottom = by_ratio * (p$top - y) / above^2, top = by_ratio / above, lic = 1, slope = -log10(ratio) / p$slope^2)
     }
     by <- by[, fit$free, drop = FALSE]
-    error <- sqrt(pmax(0, rowSums((by %*% fit$V) * by)) + by_y^2 * fit$sse / fit$df / wells)
+    error <- sqrt(pmax(0, rowSums((by %*% fit$V) * by)) + by_y^2 * fit$sse / fit$df * grown(fit, y) / wells)
     ifelse(is.finite(error), error, Inf)
   }
   # The same as a coefficient of variation, in per cent.
@@ -3687,6 +3718,43 @@ sandhill_xy <- local({
       "Four numbers do not describe them, as when they hardly change along X or one of them is far off.",
       "No sample was read off, and no other curve was tried.", if (onward) "Add a higher standard," else "Look for a standard typed in the wrong row,",
       "or pick the straight line in Change….")
+  }
+
+  # How much each well weighs in the four numbers' curve. Automatic goes by the
+  # standards' highest reading: a plate reader's absorbance is 10 or less;
+  # fluorescence and luminescence are above, and scatter more the higher they
+  # read. A script or a table from before there was a choice asks for nothing:
+  # the same for all, as then. A reading of 0 or below, or no curve that stays,
+  # leaves them the same too, and `without` says why.
+  WEIGHTS <- c(equal = 0, `1/Y` = 1, `1/Y2` = 2)
+  ABSORBANCE <- 10
+  weighed <- function(asked, on, highest) {
+    asked <- asked %||% "equal"
+    if (!asked %in% c("auto", names(WEIGHTS))) stop(sprintf("weights is “%s”: it can be \"auto\", \"equal\", \"1/Y\" or \"1/Y2\".", asked))
+    means <- vapply(split(on$value, on$row), mean, numeric(1))
+    up_to <- max(means)
+    power <- if (asked == "auto") (if (up_to > ABSORBANCE) 2 else 0) else WEIGHTS[[asked]]
+    low <- unique(on$row[on$value <= 0])
+    fit <- if (power) fit_weighted(on$x, on$value, power)
+    without <- if (power && is.null(fit)) (if (length(low)) sprintf("%s %s 0 or below", named_rows(low), if (length(low) == 1L) "reads" else "read") else "no curve was found that way")
+    by <- function(p) if (p == 1) "1/Y" else "1/Y²"
+    much <- num(up_to)
+    said <- if (!is.null(without)) sprintf(
+      "The curve could not be weighted by %s: %s. Every well weighs the same instead, so the low amounts are less sure.", by(power), without) else if (asked == "auto") {
+      if (power) sprintf(paste("The curve is weighted by 1/Y²: the standards read up to %s, above %d, so they are taken for fluorescence or luminescence, which scatter more the higher they read.",
+        "If they are absorbance in thousandths (2,500 for 2.5), pick “Every well the same” in Change…."), much, ABSORBANCE) else
+        sprintf("Every well weighs the same: the standards read up to %s, %d or less, as absorbance does.", much, ABSORBANCE)
+    } else if (power) sprintf("The curve is weighted by %s, as picked.", by(power)) else paste0("Every well weighs the same", if (up_to > ABSORBANCE) sprintf(
+      ", so the high readings decide the curve and the low amounts are the least sure. The standards read up to %s, as fluorescence or luminescence does: Automatic in Change… weights them by 1/Y².", much) else ".")
+    if (is.null(fit)) {
+      power <- 0
+      fit <- sandhill_stats$tried(fit_one("standard4", on$x, on$value), function() unfitted(on, highest))
+    }
+    list(fit = fit, weights = names(WEIGHTS)[WEIGHTS == power], said = check("weights", if (is.null(without)) "ok" else "warn", said),
+         figure = if (power) sprintf("The curve is weighted by %s.", by(power)) else "Every well weighs the same.",
+         methods = if (power) sprintf(", each well weighted by %s, Y being the curve's own%s (Azadeh et al. 2018)", by(power), if (asked == "auto") sprintf(
+           ", as for fluorescence and luminescence: the standards read up to %s, above %d", much, ABSORBANCE) else "") else
+           paste0(", every well weighing the same", if (!is.null(without)) sprintf(" (it could not be weighted: %s)", without)))
   }
 
   # ---- Words ------------------------------------------------------------------
@@ -3794,7 +3862,8 @@ sandhill_xy <- local({
       on <- if (model == "standard4") std[std$x > 0, , drop = FALSE] else std
       xu <- per_unit(x_unit)
       lowest <- min(std$x[std$x > 0]); highest <- max(std$x)
-      fit <- sandhill_stats$tried(fit_one(model, on$x, on$value), function() unfitted(on, paste0(num(highest, 6L), xu)))
+      weights <- if (model == "standard4") weighed(xy$weights, on, paste0(num(highest, 6L), xu))
+      fit <- if (is.null(weights)) sandhill_stats$tried(fit_one(model, on$x, on$value), function() unfitted(on, paste0(num(highest, 6L), xu))) else weights$fit
       at <- function(v) models[[model]]$f(v, fit$p)
       y_low <- at(lowest); y_high <- at(highest)
       rising <- y_high > y_low
@@ -3836,9 +3905,11 @@ sandhill_xy <- local({
                                      if (length(hi_rows) == 1L) "it" else "them") else "",
         if (unchecked && inside) " With so few standards, how well the amounts are known can't be checked." else "")
       checks <- rbind(checks, not_x_check(not_x, standards = TRUE))
+      # How far a well lies from the curve: the same all along, or by its weights.
+      off_by <- vapply(sqrt(fit$sse / fit$df * grown(fit, c(y_low, y_high))), num, "", 2L)
       if (flat) checks <- rbind(checks, check("flat", "warn", sprintf(
-        "The curve goes from %s at the lowest standard to %s at the highest, and a well lies about %s from it. Look whether the right rows are the standards, with their concentrations as made, and whether the plate developed.",
-        num(y_low), num(y_high), num(sqrt(fit$sse / fit$df), 2L))))
+        "The curve goes from %s at the lowest standard to %s at the highest, and a well %s from it. Look whether the right rows are the standards, with their concentrations as made, and whether the plate developed.",
+        num(y_low), num(y_high), if (is.null(fit$power)) paste("lies about", off_by[1L]) else sprintf("there lies about %s and %s", off_by[1L], off_by[2L]))))
       if (unchecked) checks <- rbind(checks, check("unchecked", "warn", sprintf(
         "The curve has as many numbers as there are standards' wells (%d), so it meets each of them whatever they are, and how well an amount is known can't be checked. Add standards, or a second well of each.", fit$n)))
       for (r in hi_rows) checks <- rbind(checks, check("above", "warn", sprintf(
@@ -3869,17 +3940,17 @@ sandhill_xy <- local({
       if (length(blank) && !flat) checks <- rbind(checks, check("blank", "ok", sprintf(
         "The blank (%s) is %s every standard%s.", sprintf("%.3f", blank[1L]), if (rising) "below" else "above",
         if (model == "standard4") ", so the plate's background is low; it is not drawn on the tenfold axis, which has no 0" else "")))
-      checks <- rbind(checks, check("why", "ok", sug$why))
-      params <- fit_series(on, model, list(combine = "one"))$params
+      checks <- rbind(checks, weights$said, check("why", "ok", sug$why))
+      params <- fit_series(on, model, list(combine = "one"), list(fit))$params
       out$test <- models[[model]]$words
       out$sentence <- sentence
       out$checks <- checks
-      out$xy <- list(kind = "standard", model = model, suggested = sug$model, why = sug$why, params = params,
+      out$xy <- list(kind = "standard", model = model, weights = weights$weights, suggested = sug$model, why = sug$why, params = params,
                      unknowns = unk[, c("row", "mean", "cv", "status", "plate", "sample", "low", "high")],
                      standards = backs[, c("row", "x", "mean", "read", "percent")], dilution = dil,
                      lowest = lowest, highest = highest)
       out$methods <- paste0(plural(length(unique(std$x[std$x > 0])), "standard", "standards"), " were fitted with ",
-        if (model == "standard4") "a four-parameter logistic curve on log10 of the concentration (R's nls)" else "a straight line (R's lm)",
+        if (model == "standard4") paste0("a four-parameter logistic curve on log10 of the concentration (R's nls)", weights$methods) else "a straight line (R's lm)",
         "; each sample's wells were averaged", if (!flat) paste0(", read off the curve and multiplied by its dilution (", num(dil),
         " times). Samples outside the standards were not read off"), ". Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). ",
         if (unchecked) "The curve has as many numbers as there are standards' wells, so how well an amount is known could not be worked out. " else paste0(
@@ -3902,13 +3973,14 @@ sandhill_xy <- local({
         file$note <- if (flat) sprintf("the standards tell no amount to within %d%%", KNOWN) else if (unchecked)
           ifelse(unk$status == "inside", "too few standards to check how well it is known", NA) else
           ifelse(wide, sprintf("may be more than %d%% off: 95%% range", KNOWN), NA)
+        file$weights <- weights$weights
         names(file)[names(file) == "low"] <- "sample_low"
         names(file)[names(file) == "high"] <- "sample_high"
         utils::write.table(file, file.path(s$output, "unknowns.tsv"), sep = "\t", row.names = FALSE, quote = FALSE, na = "")
         utils::write.table(out$xy$standards, file.path(s$output, "standards.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
       }
       if (!is.null(s$figure) && requireNamespace("ggplot2", quietly = TRUE)) {
-        out$drawn <- shown_in(function() figure_standard(std, unk, fit, model, s, c(y_low, y_high), c(lowest, highest), dil, flat, unchecked), s$figure)
+        out$drawn <- shown_in(function() figure_standard(std, unk, fit, model, s, c(y_low, y_high), c(lowest, highest), dil, flat, unchecked, weights$figure), s$figure)
         out$figures <- list(list(file = s$figure$relative %||% s$figure$file, label = s$figure$label %||% "Standard curve"))
       }
       return(out)
@@ -4325,7 +4397,7 @@ sandhill_xy <- local({
     worded(p, s, words, sprintf("Dots: %s. Line: least squares. Band: the line's 95%% interval.", plural(nrow(d), s$xy$row_word %||% "row", s$xy$rows_word %||% "rows")))
   })
 
-  figure_standard <- function(std, unk, fit, model, s, ends, at, dil, flat, unchecked) figure_xy(s, function(s, words) {
+  figure_standard <- function(std, unk, fit, model, s, ends, at, dil, flat, unchecked, weights) figure_xy(s, function(s, words) {
     o <- s$options %||% list()
     log_x <- model == "standard4"
     on <- if (log_x) std[std$x > 0, , drop = FALSE] else std
@@ -4345,12 +4417,12 @@ sandhill_xy <- local({
     if (nrow(read)) p <- p + ggplot2::geom_point(data = read, ggplot2::aes(x = plate, y = mean), shape = 24, fill = NPG[3L], size = dot(o), stroke = 0.4)
     if (log_x) p <- p + ggplot2::scale_x_log10(labels = function(v) format(v, scientific = FALSE, drop0trailing = TRUE, trim = TRUE))
     worded(p, s, words, paste0("Circles: standards, each well. ", if (nrow(read)) "Triangles: samples read off. ",
-      if (nrow(wide)) sprintf("Lines through them: the 95%% range, where it may be more than %d%% off. ", KNOWN), "Dashed: the lowest and highest standard.",
+      if (nrow(wide)) sprintf("Lines through them: the 95%% range, where it may be more than %d%% off. ", KNOWN), "Dashed: the lowest and highest standard.", if (!is.null(weights)) paste0(" ", weights),
       if (flat) " These standards can't tell a low amount from a high one: no sample was read off.",
       if (unchecked && nrow(read)) " With so few standards, how well the amounts are known can't be checked."))
   })
 
-  list(run = run, fit_one = fit_one, fit_series = fit_series, fit_line = fit_line, value_se = value_se, read_back = read_back, read_error = read_error, read_cv = read_cv, surest = surest, unfitted = unfitted,
+  list(run = run, fit_one = fit_one, fit_weighted = fit_weighted, fit_series = fit_series, fit_line = fit_line, value_se = value_se, read_back = read_back, read_error = read_error, read_cv = read_cv, surest = surest, unfitted = unfitted,
        suggest_standard = suggest_standard, models = models, compare_series = compare_series, reached = reached, named_rows = named_rows,
        place_labels = place_labels)
 })
@@ -5839,14 +5911,14 @@ compare_groups <- function(table, groups = NULL, one_row_is = "sample", compare_
 # results/redrawn/ unless told otherwise, never over what Sandhill saved.
 fit_xy <- function(table, kind = "curve", x_column = 0, names_column = NULL, header_lines = 1, series = NULL,
                    each_repeat_is = "experiment", curve = NULL, bottom_fixed_at = NULL, top_fixed_at = NULL, fit = "each",
-                   compare = "ic50", correlation = "pearson", dilution = NULL, x_name = NULL, x_unit = NULL, row_word = NULL, rows_word = NULL,
+                   compare = "ic50", correlation = "pearson", weights = "equal", dilution = NULL, x_name = NULL, x_unit = NULL, row_word = NULL, rows_word = NULL,
                    values_name = NULL, unit = NULL, left_out = NULL, colours = NULL, text_size = 13, title = NULL,
                    axis_name = NULL, caption = TRUE, dot_size = "medium", output = "results/redrawn", file = NULL,
                    width_mm = 120, height_mm = 90, dpi = 600) {
   s <- list(table = table, values_name = values_name, unit = unit, left_out = left_out, output = output,
             xy = list(kind = kind, x_column = x_column, names_column = names_column, header_lines = header_lines, series = series,
                       repeat_is = each_repeat_is, model = curve, fix_bottom = bottom_fixed_at, fix_top = top_fixed_at,
-                      combine = fit, compare = compare, correlation = correlation, dilution = dilution, x_name = x_name, x_unit = x_unit,
+                      combine = fit, compare = compare, correlation = correlation, weights = weights, dilution = dilution, x_name = x_name, x_unit = x_unit,
                       row_word = row_word, rows_word = rows_word),
             options = list(colours = colours, text_size = text_size, title = title, axis_name = axis_name, caption = caption,
                            dot_size = dot_size))

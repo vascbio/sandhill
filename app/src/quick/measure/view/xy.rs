@@ -10,7 +10,8 @@ use std::rc::Rc;
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    CurveModel, OneRowIs, QuickFrom, XIs, XyComparison, XyFacts, XyKind, XyParam, XyRepeat,
+    CurveModel, CurveWeights, OneRowIs, QuickFrom, XIs, XyComparison, XyFacts, XyKind, XyParam,
+    XyRepeat,
 };
 
 use super::table::{Width::*, table};
@@ -1026,10 +1027,13 @@ fn result_prose(outcome: &Outcome, x: &XyFacts) -> String {
             x.x_name.to_lowercase()
         ),
         XyKind::Standard => {
+            let weights = outcome.result.xy.as_ref().and_then(|r| r.weights);
             let line = if spec.model == Some(CurveModel::StandardLine) {
-                "A straight line"
+                "A straight line".to_string()
+            } else if let Some(by) = weights.and_then(CurveWeights::said) {
+                format!("A four-number curve, weighted by {by},")
             } else {
-                "A four-number curve"
+                "A four-number curve".to_string()
             };
             let value = spec_value(outcome);
             if flat(outcome) {
@@ -1319,6 +1323,7 @@ pub(super) fn result_footer(outcome: &Outcome, series_name: &str) -> String {
             "flat" => "the standards can’t tell a low amount from a high one".into(),
             "unchecked" => "too few standards to check the amounts by".into(),
             "cv" => "wells that differ".into(),
+            "weights" => "the curve could not be weighted".into(),
             "bend" => "the dots bend away from the line".into(),
             "spread" => "what is left over grows or shrinks along the line".into(),
             "one" => "one row moves the line".into(),
@@ -1588,6 +1593,20 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
                     .child(field(ui.dilution, "1").label("Diluted").w(px(60.0)).test_id("measure-xy-dilution"))
                     .child(line("times: each sample's value read off is multiplied by it.", p.muted)),
             );
+            if curve == Some(CurveModel::Standard4) {
+                let weigh = |name: &str, by: CurveWeights| {
+                    pill(name, dr.weights == by, move || set(ui, |d| d.weights = by))
+                };
+                let four = track()
+                    .child(weigh("Automatic", CurveWeights::Auto))
+                    .child(weigh("Every well the same (as before)", CurveWeights::Equal))
+                    .child(weigh("1/Y", CurveWeights::OverY))
+                    .child(weigh("1/Y²", CurveWeights::OverYSquared));
+                col = col.child(row().child(label("Weights")).child(four)).child(
+                    prose("Automatic: every well the same where the highest standard reads 10 or less, as absorbance does; 1/Y² above, as fluorescence and luminescence scatter more the higher they read. Absorbance in thousandths (2,500 for 2.5) reads above 10 too: pick Every well the same for it.")
+                        .test_id("measure-weights-said"),
+                );
+            }
         }
         let (fit, misfit) = curves_for(xi, kind, no_x);
         let sug = suggested
@@ -1721,5 +1740,6 @@ pub(super) fn draft_of(spec: &sandhill_proto::CompareSpec) -> Option<XyDraft> {
         compare: x.compare.clone().unwrap_or_else(|| "ic50".into()),
         correlation: x.correlation.clone().unwrap_or_else(|| "pearson".into()),
         dilution: text(x.dilution),
+        weights: x.weights.unwrap_or_default(),
     })
 }
