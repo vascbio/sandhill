@@ -365,6 +365,11 @@ impl Kernel {
         let shapes = ask.without.contains(&"scattermore");
         assert_eq!(has(b"/Image"), !shapes, "{}", drawn.code);
         assert!(has(b"/Font") && bytes.len() < 1_000_000, "{}", bytes.len());
+        // A Mac's Helvetica has empty boxes for Chinese names.
+        let chinese = ask.by.as_ref() == column("celltype_zh").as_ref();
+        if cfg!(target_os = "macos") && chinese {
+            assert!(has(b"ArialUnicodeMS"), "{}", drawn.code);
+        }
         std::fs::remove_file(&file).unwrap();
     }
 
@@ -608,6 +613,7 @@ names <- c("CD4 T", "B \"cells\"", "", "\u03b3\u03b4 T", "7")
 group <- factor(sort(sample(names, n, TRUE)), names)
 some <- group; some[runif(n) < 0.1] <- NA
 score <- rnorm(n); score[1:9] <- NA; score[10] <- Inf
+celltype_zh <- factor(sort(sample(c("内皮细胞", "성유아세포", "CD4 → CD8"), n, TRUE)))
 "#;
 
 async fn no_leftovers_in_r(kernel: &mut Kernel) {
@@ -646,7 +652,7 @@ seu <- CreateSeuratObject(as(counts, "CsparseMatrix"))
 seu <- Seurat::NormalizeData(seu, verbose = FALSE)
 seu <- Seurat::ScaleData(seu, features = c("CD3E", "TBCE"), verbose = FALSE)
 seu$group <- group; seu$some <- some; seu$score <- score; seu$plain <- as.character(group)
-seu$doublet <- score > 1 & !is.na(score)
+seu$doublet <- score > 1 & !is.na(score); seu$celltype_zh <- celltype_zh
 adt <- counts[c("CD3E", "MS4A1"), rev(cells)[1:250]] * 10
 seu[["ADT"]] <- CreateAssay5Object(counts = adt, data = adt / 2)
 # In another order than the object's, and without some of its cells.
@@ -675,6 +681,10 @@ split <- seu; split[["RNA"]] <- split(split[["RNA"]], f = rep(c("ctrl", "stim"),
         of(gene("CD3E", None, seurat_layer("ADT", "data"))),
         Ask::of("split", "umap", gene("CD3E", None, data.clone())),
         Ask::of("seu", "part", column("group")),
+        Ask {
+            names: true,
+            ..of(column("celltype_zh"))
+        },
         Ask {
             hidden: &["CD4 T", ""],
             part: Some([-1.0, 1.5, -0.75, 1.0]),

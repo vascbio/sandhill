@@ -568,7 +568,62 @@ fn python_values(object: &str, source: &CellMapSource) -> Vec<String> {
     lines
 }
 
+/// Of the words in a figure, a letter of each alphabet that neither
+/// Helvetica nor matplotlib's own font has all of: Chinese, Korean, arrows.
+fn beyond(figure: &Figure<'_>) -> Vec<char> {
+    let mut words = vec![figure.on];
+    words.extend(figure.names.iter().map(|(name, _)| *name));
+    match &figure.colour {
+        Colour::One(_) => {}
+        Colour::Groups { title, groups, .. } => {
+            words.push(title);
+            words.extend(groups.iter().map(|(label, _)| *label));
+        }
+        Colour::Numbers { title, .. } => words.push(title),
+    }
+    // Hebrew to the last alphabets of its kind, arrows, then signs, kana,
+    // Chinese and Korean; between them are Greek's accents, dashes and
+    // mathematics, which both have.
+    const FIRST: [u32; 9] = [
+        0x590, 0x1d00, 0x2190, 0x2200, 0x2460, 0x3040, 0x3100, 0xac00, 0xd7b0,
+    ];
+    let mut found: BTreeMap<usize, char> = BTreeMap::new();
+    for letter in words.iter().flat_map(|word| word.chars()) {
+        let block = FIRST.partition_point(|first| *first <= letter as u32);
+        if !matches!(block, 0 | 2 | 4) {
+            found.entry(block).or_insert(letter);
+        }
+    }
+    found.into_values().collect()
+}
+
 // ---- R ----
+
+/// The lines by which R finds a `font` for `letters`. On Linux it borrows
+/// those that a font lacks from others by itself; on a Mac it doesn't.
+fn r_font(letters: &[char]) -> String {
+    let all: Vec<String> = letters.iter().map(|l| literal(&l.to_string())).collect();
+    format!(
+        r#"# On a Mac, R's usual font has no letters such as {}
+font <- ""
+if (Sys.info()[["sysname"]] == "Darwin") {{
+  font <- "Arial Unicode MS"
+  # pdf() has to be told of a font before it draws in it
+  if (is.null(grDevices::pdfFonts()[[font]])) {{
+    grDevices::pdfFonts("Arial Unicode MS" = grDevices::pdfFonts()$GB1)
+  }}
+}} else if (nzchar(Sys.which("fc-list"))) {{
+  for (letter in c({})) {{
+    has <- system2("fc-list", sprintf(":charset=%x", utf8ToInt(letter)), stdout = TRUE)
+    if (!length(has)) {{
+      message("No font on this computer has ", letter, ": such letters are empty boxes here")
+    }}
+  }}
+}}"#,
+        letters[0],
+        all.join(", ")
+    )
+}
 
 fn r(figure: &Figure<'_>) -> String {
     let object = &figure.object.code;
@@ -684,6 +739,14 @@ fn r(figure: &Figure<'_>) -> String {
     if !keep.is_empty() {
         body.push(format!("cells <- cells[{}, ]", keep.join(" & ")));
     }
+    let beyond = beyond(figure);
+    // Said only where it is another, so that other figures' code stays as short.
+    let [family, base] = if beyond.is_empty() {
+        ["", ""]
+    } else {
+        body.push(r_font(&beyond));
+        [", family = font", ", base_family = font"]
+    };
     body.push(String::new());
     let mut plot = vec![format!("ggplot2::ggplot(cells, ggplot2::aes(x, y{shade}))")];
     let one = match &figure.colour {
@@ -769,7 +832,7 @@ fn r(figure: &Figure<'_>) -> String {
         let data = indented(&format!("{names},\n{x},\n{y}"), 4);
         plot.push(format!(
             "ggplot2::geom_label(\n  ggplot2::aes(x, y, label = name),\n  data.frame(\n{data}\n  ),\n  \
-             inherit.aes = FALSE, size = 3.5, fill = \"white\", alpha = 0.78, {}\n)",
+             inherit.aes = FALSE, size = 3.5, fill = \"white\", alpha = 0.78, {}{family}\n)",
             // The border's name changed in ggplot2 4.
             if major(&figure.object.packages, "ggplot2") >= 4 {
                 "linewidth = 0"
@@ -790,7 +853,7 @@ fn r(figure: &Figure<'_>) -> String {
         literal(&format!("{} {a}", figure.on)),
         literal(&format!("{} {b}", figure.on))
     ));
-    plot.push("ggplot2::theme_classic(base_size = 13)".into());
+    plot.push(format!("ggplot2::theme_classic(base_size = 13{base})"));
     let (first, rest) = plot.split_first().expect("a plot");
     let rest: Vec<String> = rest.iter().map(|layer| indented(layer, 2)).collect();
     body.push(format!("{first} +\n{}", rest.join(" +\n")));
@@ -1062,6 +1125,53 @@ try:
     cell_map()
 finally:
     del cell_map"##
+        );
+    }
+
+    #[test]
+    fn names_get_a_font_that_has_their_letters() {
+        let r = object(&[("ggplot2", "4.0.5")]);
+        let (source, place) = (by("cell_type"), place());
+        let of = |title, label: &'static str, name: &'static str| {
+            let colour = Colour::Groups {
+                source: &source,
+                title,
+                groups: vec![(label, "#D93A21".into()), ("NK", "#1F8FB0".into())],
+                hidden: false,
+                missing: None,
+            };
+            let mut figure = figure(CellMapObject::Seurat, &r, &place, colour);
+            figure.names = vec![(name, [1.0, 2.0])];
+            (beyond(&figure), code(&figure))
+        };
+        for (title, label, name, letters) in [
+            ("cell_type", "CD8 T", "B", ""),
+            ("TGFβ, °C", "γδ T – naïve", "CD4⁺ ≥ 2 µm", ""),
+            ("细胞类型", "B", "B", "细"),
+            ("cell_type", "内皮细胞", "B", "内"),
+            ("cell_type", "내피 → 内皮", "か", "→か内내"),
+        ] {
+            let (found, code) = of(title, label, name);
+            assert_eq!(
+                found,
+                letters.chars().collect::<Vec<_>>(),
+                "{title} {label}"
+            );
+            let told = code.contains("Arial Unicode MS");
+            let used = code.matches("family = font").count();
+            assert_eq!(
+                (told, used),
+                if letters.is_empty() {
+                    (false, 0)
+                } else {
+                    (true, 2)
+                }
+            );
+        }
+        let code = of("cell_type", "内皮细胞", "か").1;
+        assert!(
+            code.contains("such as か\n") && code.contains("in c(\"か\", \"内\")"),
+            "{code}"
         );
     }
 
