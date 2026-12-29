@@ -1362,8 +1362,8 @@ fn set(ui: MeasureUi, change: impl Fn(&mut XyDraft)) {
 /// A curve that does not fit, and why.
 type Why = (&'static str, &'static str);
 
-/// The curves for what X is: the one suggested first, then the others
-/// that fit, each with when to use it; then those that do not, with why.
+/// The curves for what X is that fit, each with when to use it, the one
+/// suggested among them; then those that do not, with why.
 /// Rows without an X may be a standard curve's samples or lack it: the one
 /// that Sandhill didn't read is among the others (Juanjose, 2026-12-27).
 fn curves_for(x_is: XIs, kind: XyKind, no_x: bool) -> (Vec<(CurveModel, &'static str)>, Vec<Why>) {
@@ -1590,8 +1590,10 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
             );
         }
         let (fit, misfit) = curves_for(xi, kind, no_x);
-        let sug = fit.first().map(|(m, _)| *m).or(suggested);
-        let sug_on = dr.curve.is_none() || dr.curve == suggested;
+        let sug = suggested
+            .filter(|s| fit.iter().any(|(m, _)| m == s))
+            .or(fit.first().map(|(m, _)| *m));
+        let sug_on = dr.curve.is_none() || dr.curve == sug;
         let theirs = match dr.compare.as_str() {
             "all" => "all their numbers",
             _ => "their IC50s",
@@ -1613,7 +1615,12 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
                 "Each standard is read back from the curve and held to 80 to 120% (75 to 125% at the lowest).".into(),
             ],
             (_, XIs::Dose) => vec![
-                "X is a dose in tenfold steps, and Y falls from near its top towards a floor: a top, a bottom, the IC50 between them and how steeply it falls.".into(),
+                if sug == Some(CurveModel::Dose3) {
+                    "X is a dose in tenfold steps, with too few doses to tell how steeply Y falls: a top, a bottom and the IC50 between them, at the usual steepness."
+                } else {
+                    "X is a dose in tenfold steps, and Y falls from near its top towards a floor: a top, a bottom, the IC50 between them and how steeply it falls."
+                }
+                .into(),
                 match repeat {
                     _ if one => "One curve goes through every value of every experiment at once: its IC50 and the interval come from that one fit.".into(),
                     Some(XyRepeat::Wells) => "Each repeat is a well of one experiment, so the wells are averaged at each dose and one curve is fitted.".into(),
@@ -1650,7 +1657,7 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
             .border_color(if sug_on { p.text } else { p.line })
             .max_w(px(780.0))
             .test_id("measure-xy-suggested")
-            .on_press(move || set(ui, |d| d.curve = None))
+            .on_press(move || set(ui, |d| d.curve = sug))
             .child(
                 super::suggested_name(match kind {
                         XyKind::Line => "A straight line, and Pearson’s correlation".to_string(),

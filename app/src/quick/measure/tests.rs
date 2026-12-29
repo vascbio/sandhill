@@ -4338,6 +4338,103 @@ fn change_of_x_and_y_says_what_the_choice_does() {
     }
 }
 
+/// Change… names the curve that Sandhill suggested for this table, never
+/// the first of its list, and pressing it gives that curve back after
+/// another was picked.
+#[test]
+fn change_names_and_gives_back_the_curve_suggested() {
+    use super::made_up as m;
+    use sandhill_proto::CurveModel;
+    let first = |text: &str, rows: usize| -> String {
+        text.lines()
+            .take(rows + 1)
+            .map(|l| format!("{l}\n"))
+            .collect()
+    };
+    let rise = "Minutes after dexamethasone\tExp 1\tExp 2\tExp 3\n0\t1\t1.1\t0.9\n15\t2.4\t2.6\t2.5\n30\t3.6\t3.4\t3.7\n60\t4.6\t4.8\t4.5\n120\t5.1\t5.2\t4.9\n";
+    let few_doses = first(m::ENZA_DOSE, 5);
+    type Row<'a> = (
+        &'a str,
+        sandhill_proto::QuickResult,
+        CurveModel,
+        CurveModel,
+        &'a str,
+    );
+    let rows: [Row; 5] = [
+        (
+            m::FLAT_BCA,
+            m::standard_curves_reply("line"),
+            CurveModel::StandardLine,
+            CurveModel::Standard4,
+            "• The standards span less than 30-fold, too little for an S on the tenfold axis, so the line is suggested.",
+        ),
+        (
+            m::IL6_ELISA,
+            m::il6_elisa_reply(),
+            CurveModel::Standard4,
+            CurveModel::StandardLine,
+            "• The standards lie on no straight line and span 30-fold or more, so four numbers are suggested: an S on the tenfold axis.",
+        ),
+        (
+            &few_doses,
+            m::enza_dose_reply(),
+            CurveModel::Dose3,
+            CurveModel::Dose4,
+            "• X is a dose in tenfold steps, with too few doses to tell how steeply Y falls: a top, a bottom and the IC50 between them, at the usual steepness.",
+        ),
+        (
+            m::ENZA_DOSE,
+            m::enza_dose_reply(),
+            CurveModel::Dose4,
+            CurveModel::Dose3,
+            "• X is a dose in tenfold steps, and Y falls from near its top towards a floor: a top, a bottom, the IC50 between them and how steeply it falls.",
+        ),
+        (
+            rise,
+            m::myc_actd_reply(),
+            CurveModel::Rise,
+            CurveModel::Decay,
+            "• X is a time, so the curve is a decay or a rise, not dose and response.",
+        ),
+    ];
+    for (table, reply, suggested, other, why) in rows {
+        let mut s = xy_answered(table, reply, ("Signal", ""));
+        let spec = s.outcome.as_ref().unwrap().spec.clone();
+        // The other curve was picked and used before.
+        s.panel = Panel::Choose(ChooseDraft {
+            compare: spec.compare,
+            compare_as: spec.compare_as,
+            test: spec.test,
+            pairs: Vec::new(),
+            correction: None,
+            inside: None,
+            xy: Some(super::XyDraft {
+                curve: Some(other),
+                ..Default::default()
+            }),
+            survival: None,
+            counts: None,
+        });
+        let texts = texts(s.clone());
+        let tag = texts.iter().position(|t| t == "Suggested").expect("a tag");
+        assert_eq!(texts[tag - 1], suggested.label(), "{table}");
+        has(&texts, why);
+        let others = texts.iter().position(|t| t == "Other curves that fit");
+        let offered = &texts[others.expect("the others")..];
+        assert!(offered.iter().any(|t| t == other.label()), "{offered:#?}");
+        assert!(
+            !offered.iter().any(|t| t == suggested.label()),
+            "{offered:#?}"
+        );
+        let used = look_at(s, |app| {
+            app.press("id:measure-xy-suggested").unwrap();
+            app.press("id:measure-use-test").unwrap();
+            USED.lock().unwrap().clone().expect("the draft")
+        });
+        assert_eq!(used.xy.unwrap().curve, Some(suggested), "{table}");
+    }
+}
+
 #[test]
 fn options_on_a_curve_offer_only_what_its_figure_takes() {
     use super::made_up as m;
