@@ -161,9 +161,7 @@ pub(crate) fn export(
     figure: &str,
     export: &FigureExport,
 ) -> Result<Export> {
-    use super::report_bulk::{
-        READ_QUALITY_R, READ_QUALITY_TABLES, file_figure, read_quality_figure,
-    };
+    use super::report_bulk::{READ_QUALITY_TABLES, file_figure, read_quality_figure};
     let root = folder.canonicalize()?;
     let analysis = super::guided::read(&root)?;
     ensure!(
@@ -249,7 +247,7 @@ pub(crate) fn export(
         let run = fresh_run(&root)?;
         let picture = stem.trim_start_matches("read-quality-");
         return Ok(Export::File {
-            source: READ_QUALITY_R,
+            source: super::read_quality_figures::ATAC.as_str(),
             name: "atac-read-quality.R",
             args: vec![
                 root.join(READ_QUALITY_TABLES)

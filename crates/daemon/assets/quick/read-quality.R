@@ -1,17 +1,4 @@
 # The counting environment draws these without adding to the person's R libraries.
-# The picture's device: the step's PNG, or with SANDHILL_FIGURE_DEVICE
-# ("pdf 3.5 2.6 300": the format, the width and height in inches and the
-# dpi) a copy for a paper at that size, as the plot window's Save asks.
-sandhill_device <- function(file, ...) {
-    asked <- strsplit(Sys.getenv("SANDHILL_FIGURE_DEVICE"), " ", fixed = TRUE)[[1L]]
-    if (length(asked) != 4L) return(grDevices::png(file, ...))
-    size <- as.numeric(asked[2:4])
-    switch(asked[1L],
-        svg = grDevices::svg(file, width = size[1L], height = size[2L]),
-        pdf = (if (capabilities("cairo")) grDevices::cairo_pdf else grDevices::pdf)(file, width = size[1L], height = size[2L]),
-        grDevices::png(file, width = round(size[1L] * size[3L]), height = round(size[2L] * size[3L]),
-                       res = size[3L], type = if (capabilities("cairo")) "cairo" else getOption("bitmapType")))
-}
 
 args <- commandArgs(TRUE)
 d <- read.delim(args[1], quote = "", check.names = FALSE, colClasses = c(sample = "character", group = "character"))
@@ -55,7 +42,7 @@ draw <- function(name, values, sample, group, units, cutoff, cutoff_name, stack 
     target <- file.path(args[2], paste0(name, ".png"))
     temporary <- tempfile(tmpdir = args[2], fileext = ".png")
     on.exit(unlink(temporary))
-    sandhill_device(temporary, width = min(4200, max(1200, length(sample) * 48)), height = 900, res = 150, type = "cairo")
+    lacks <- sandhill_device(temporary, c(sample, group), width = min(4200, max(1200, length(sample) * 48)), height = 900, res = 150, type = "cairo")
     tryCatch({
         par(mar = c(bottom_margin(sample), 5, 2.5, right_margin(sample, 5, 1)),
             mgp = c(2.7, 0.7, 0))
@@ -86,6 +73,7 @@ draw <- function(name, values, sample, group, units, cutoff, cutoff_name, stack 
         box()
         legend("top", legend = legend_labels, fill = legend_colors, border = NA,
                bty = "n", horiz = length(legend_labels) < 7L, cex = .75)
+        sandhill_boxes(lacks)
     }, finally = dev.off())
     if (!file.rename(temporary, target)) stop("The figure couldn't be saved.")
 }

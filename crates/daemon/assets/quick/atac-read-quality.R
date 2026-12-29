@@ -9,20 +9,6 @@
 # Colours follow the groups in the order of `samples`, the same in every
 # figure. Each function writes `file` as a PNG and returns it.
 
-# The picture's device: the step's PNG, or with SANDHILL_FIGURE_DEVICE
-# ("pdf 3.5 2.6 300": the format, the width and height in inches and the
-# dpi) a copy for a paper at that size, as the plot window's Save asks.
-sandhill_device <- function(file, ...) {
-    asked <- strsplit(Sys.getenv("SANDHILL_FIGURE_DEVICE"), " ", fixed = TRUE)[[1L]]
-    if (length(asked) != 4L) return(grDevices::png(file, ...))
-    size <- as.numeric(asked[2:4])
-    switch(asked[1L],
-        svg = grDevices::svg(file, width = size[1L], height = size[2L]),
-        pdf = (if (capabilities("cairo")) grDevices::cairo_pdf else grDevices::pdf)(file, width = size[1L], height = size[2L]),
-        grDevices::png(file, width = round(size[1L] * size[3L]), height = round(size[2L] * size[3L]),
-                       res = size[3L], type = if (capabilities("cairo")) "cairo" else getOption("bitmapType")))
-}
-
 # The sample names under the bars: their size and slant, and the margins (in
 # lines) that keep them inside the picture (Juanjose, 2026-12-07, Q879). The
 # bottom holds the longest name as drawn, never more than half the picture's
@@ -75,7 +61,7 @@ fragment_sizes_plot <- function(sizes, samples, file, width = 1600, height = 120
     shown <- unique(vapply(names(drawn), group_of, ""))
     temporary <- tempfile(tmpdir = dirname(file), fileext = ".png")
     on.exit(unlink(temporary), add = TRUE)
-    sandhill_device(temporary, width = width, height = height, res = res,
+    lacks <- sandhill_device(temporary, c(samples$sample, samples$group), width = width, height = height, res = res,
         type = if (capabilities("cairo")) "cairo" else getOption("bitmapType"))
     tryCatch({
         par(mar = c(4.5, 5, 1.6 + ceiling(length(shown) / 5) * 1.2, 1.5), mgp = c(2.8, 0.7, 0), las = 1)
@@ -91,6 +77,7 @@ fragment_sizes_plot <- function(sizes, samples, file, width = 1600, height = 120
         box()
         legend(grconvertX(.5, "npc"), grconvertY(1, "npc"), legend = shown, col = colors[shown],
                lwd = 2, bty = "n", xjust = .5, yjust = 0, xpd = NA, ncol = min(length(shown), 5), cex = .8)
+        sandhill_boxes(lacks)
     }, finally = dev.off())
     if (!file.rename(temporary, file)) stop("the figure couldn't be saved.")
     invisible(file)
@@ -111,7 +98,7 @@ gene_starts_plot <- function(profile, samples, file, width = 1600, height = 1200
     top <- max(1, profile$signal) * 1.1
     temporary <- tempfile(tmpdir = dirname(file), fileext = ".png")
     on.exit(unlink(temporary), add = TRUE)
-    sandhill_device(temporary, width = width, height = height, res = res,
+    lacks <- sandhill_device(temporary, c(samples$sample, samples$group), width = width, height = height, res = res,
         type = if (capabilities("cairo")) "cairo" else getOption("bitmapType"))
     tryCatch({
         par(mar = c(4.5, 5, 1.6 + ceiling(length(shown) / 5) * 1.2, 1.5), mgp = c(2.8, 0.7, 0), las = 1)
@@ -127,6 +114,7 @@ gene_starts_plot <- function(profile, samples, file, width = 1600, height = 1200
         box()
         legend(grconvertX(.5, "npc"), grconvertY(1, "npc"), legend = shown, col = colors[shown],
                lwd = 2, bty = "n", xjust = .5, yjust = 0, xpd = NA, ncol = min(length(shown), 5), cex = .8)
+        sandhill_boxes(lacks)
     }, finally = dev.off())
     if (!file.rename(temporary, file)) stop("the figure couldn't be saved.")
     invisible(file)
@@ -155,7 +143,7 @@ usable_fragments_plot <- function(samples, file, width = NULL, height = 1200, re
     shown <- unique(group)
     temporary <- tempfile(tmpdir = dirname(file), fileext = ".png")
     on.exit(unlink(temporary), add = TRUE)
-    sandhill_device(temporary, width = width, height = height, res = res,
+    lacks <- sandhill_device(temporary, c(samples$sample, samples$group), width = width, height = height, res = res,
         type = if (capabilities("cairo")) "cairo" else getOption("bitmapType"))
     tryCatch({
         par(mar = c(bottom_margin(samples$sample), 5, 1.6 + ceiling(length(shown) / 5) * 1.2,
@@ -172,6 +160,7 @@ usable_fragments_plot <- function(samples, file, width = NULL, height = 1200, re
         box()
         legend(grconvertX(.5, "npc"), grconvertY(1, "npc"), legend = shown, fill = colors[shown],
                border = NA, bty = "n", xjust = .5, yjust = 0, xpd = NA, ncol = min(length(shown), 5), cex = .8)
+        sandhill_boxes(lacks)
     }, finally = dev.off())
     if (!file.rename(temporary, file)) stop("the figure couldn't be saved.")
     invisible(file)
@@ -192,7 +181,7 @@ fragments_in_regions_plot <- function(samples, file, width = NULL, height = 1200
     shown <- unique(group)
     temporary <- tempfile(tmpdir = dirname(file), fileext = ".png")
     on.exit(unlink(temporary), add = TRUE)
-    sandhill_device(temporary, width = width, height = height, res = res,
+    lacks <- sandhill_device(temporary, c(samples$sample, samples$group), width = width, height = height, res = res,
         type = if (capabilities("cairo")) "cairo" else getOption("bitmapType"))
     tryCatch({
         par(mar = c(bottom_margin(samples$sample), 5, 1.6 + ceiling(length(shown) / 5) * 1.2,
@@ -209,6 +198,7 @@ fragments_in_regions_plot <- function(samples, file, width = NULL, height = 1200
         box()
         legend(grconvertX(.5, "npc"), grconvertY(1, "npc"), legend = shown, fill = colors[shown],
                border = NA, bty = "n", xjust = .5, yjust = 0, xpd = NA, ncol = min(length(shown), 5), cex = .8)
+        sandhill_boxes(lacks)
     }, finally = dev.off())
     if (!file.rename(temporary, file)) stop("the figure couldn't be saved.")
     invisible(file)

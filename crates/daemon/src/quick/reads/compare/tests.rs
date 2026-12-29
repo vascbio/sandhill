@@ -12,8 +12,13 @@ use sandhill_proto::{
 
 #[test]
 fn the_comparisons_figure_fits_in_rscript_e() {
-    // It runs as `Rscript -e`, which drops a script too long for it.
-    assert!(crate::quick::reads::summary::fits_rscript_e(PLOT));
+    // R drops a longer one, with only a warning, and draws nothing, as Read
+    // quality's once did (2026-12-07). It counts the script as its front end
+    // writes it, each space as `~+~` and each new line as `~n~`, and stops at
+    // 10,000 bytes.
+    let fits = |code: &str| code.replace(' ', "~+~").replace('\n', "~n~").len() + 2 <= 10_000;
+    assert!(fits(PLOT));
+    assert!(!fits(&"x <- 1\n".repeat(2000)));
 }
 
 fn count_mean() -> impl Strategy<Value = f64> {

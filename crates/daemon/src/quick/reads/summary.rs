@@ -6,7 +6,6 @@ use std::fmt::Write;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
-use std::process::Command;
 
 use anyhow::{Result, ensure};
 use flate2::read::MultiGzDecoder;
@@ -18,6 +17,7 @@ use sandhill_proto::{
 use serde::Deserialize;
 
 use super::{Sample, run};
+use crate::quick::read_quality_figures;
 
 pub(super) const MULTIQC: &str = "results/reads/multiqc_report.html";
 pub(super) const TABLE: &str = "results/reads/read_quality.tsv";
@@ -25,15 +25,6 @@ const FIGURES: &[(&str, &str)] = &[
     ("read-pairs-per-sample", "Read pairs per sample"),
     ("ribosomal-rna", "Reads on ribosomal RNA genes"),
 ];
-const PLOTS: &str = include_str!("../../../assets/quick/read-quality.R");
-
-/// Whether `code` fits in Rscript's `-e`: R drops a longer one, with only a
-/// warning, and draws nothing. R counts it as its front end writes it, each
-/// space as `~+~` and each new line as `~n~`, and stops at 10,000 bytes.
-#[cfg(test)]
-pub(crate) fn fits_rscript_e(code: &str) -> bool {
-    code.replace(' ', "~+~").replace('\n', "~n~").len() + 2 <= 10_000
-}
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -759,17 +750,13 @@ fn figures(
         .samples
         .iter()
         .any(|s| s.percent_ribosomal.is_some());
-    let status = Command::new(rscript)
-        .args(["--vanilla", "-e", PLOTS, TABLE])
+    let status = read_quality_figures::command(rscript, &read_quality_figures::QUICK, temp.path())?
+        .arg(TABLE)
         .arg(temp.path())
-        .env_remove("R_HOME")
-        .env_remove("R_LIBS")
-        .env_remove("R_LIBS_USER")
-        .env_remove("R_LIBS_SITE")
         .current_dir(project)
         .status()?;
     let mut figures = Vec::new();
-    let mut notes = Vec::new();
+    let mut notes = Vec::from_iter(read_quality_figures::note(temp.path()));
     for ((stem, label), has_data) in FIGURES.iter().zip([plot_read_depth, plot_rrna]) {
         let name = format!("{stem}.png");
         let source = temp.path().join(&name);
@@ -1026,14 +1013,6 @@ pub(in crate::quick) fn quick_methods(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_read_quality_figures_fit_in_rscript_e() {
-        // They run as `Rscript -e`; the full pipeline's outgrew it once and
-        // drew nothing (2026-12-07).
-        assert!(fits_rscript_e(PLOTS));
-        assert!(!fits_rscript_e(&"x <- 1\n".repeat(2000)));
-    }
 
     #[test]
     fn the_read_quality_cutoffs_are_strict_and_duplication_is_informational() {

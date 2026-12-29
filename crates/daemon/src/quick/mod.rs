@@ -52,6 +52,7 @@ pub mod python;
 pub(crate) mod python_report;
 pub(crate) mod python_run;
 pub(crate) mod qpcr;
+pub mod read_quality_figures;
 mod readings;
 pub mod reads;
 pub mod recognise;

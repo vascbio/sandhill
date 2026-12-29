@@ -6,6 +6,7 @@
 
 use crate::common;
 
+use sandhill_daemon::quick::read_quality_figures;
 use sandhill_proto::skips;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -1089,11 +1090,7 @@ fn whole_number_aligned_shares_keep_the_pipelines_read_pairs_bars() {
     let dir = common::tempdir().unwrap();
     let at = dir.path();
     let script = at.join("pipeline-read-quality.R");
-    std::fs::write(
-        &script,
-        include_str!("../assets/quick/pipeline-read-quality.R"),
-    )
-    .unwrap();
+    std::fs::write(&script, read_quality_figures::PIPELINE.as_str()).unwrap();
     let mut table = String::from(
         "sample\tgroup\tpaired\treads\tkept\tpercent_aligned\tpercent_ribosomal\tlibrary_type\n",
     );
@@ -1135,6 +1132,116 @@ fn whole_number_aligned_shares_keep_the_pipelines_read_pairs_bars() {
         .matches("fill=\"rgb(90.196078%, 29.411765%, 20.784314%)\"")
         .count();
     assert_eq!(fills, 4, "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+/// The legends of Read quality's figures name the groups, Chinese ones as
+/// empty boxes until 2026-12-29 (Juanjose): any two names of as many letters
+/// then gave the same picture, to the byte.
+#[test]
+fn read_qualitys_figures_show_chinese_group_names() {
+    let rscript = rscript();
+    if Command::new(&rscript).arg("--version").output().is_err() {
+        skips::test(skips::r());
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let r = |out: &Path, args: &[&Path]| {
+        let drawn = Command::new(&rscript)
+            .arg("--vanilla")
+            .args(args)
+            .env("R_PROFILE_USER", "/dev/null")
+            .env("R_ENVIRON_USER", "/dev/null")
+            .env("SANDHILL_FIGURE_DEVICE", "svg 7 3 72")
+            .env("SANDHILL_FIGURE_NOTES", out.join("notes.txt"))
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&drawn.stderr).into_owned();
+        assert!(drawn.status.success(), "{said}");
+        said
+    };
+    // The pictures of one of the scripts for two groups, and what it says of
+    // letters that no font here has.
+    let draw = |name: &str, script: &str, groups: [&str; 2]| {
+        let at = dir.path().join(format!("{name}-{}", groups[0]));
+        let out = at.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let program = at.join("draw.R");
+        std::fs::write(&program, script).unwrap();
+        let mut table = String::from(
+            "sample\tgroup\tpaired\tpaired_end\treads\tkept\tcounted\tpercent_aligned\tpercent_ribosomal\tlibrary_type\tusable_fragments\tfrip\n",
+        );
+        for (i, sample) in ["Vehicle_1", "Vehicle_2", "R1881_1", "R1881_2"]
+            .iter()
+            .enumerate()
+        {
+            table.push_str(&format!(
+                "{sample}\t{}\ttrue\ttrue\t31000000\t30000000\t25000000\t88\t2.5\tISR\t{}\t0.3\n",
+                groups[i / 2],
+                20_000_000 + i * 1_000_000,
+            ));
+        }
+        std::fs::write(at.join("samples.tsv"), table).unwrap();
+        let samples = at.join("samples.tsv");
+        let args: Vec<&Path> = match name {
+            "atac" => vec![&program, &at, &out],
+            "pipeline" => vec![&program, &samples, &samples, &out],
+            _ => vec![&program, &samples, &out],
+        };
+        let said = r(&out, &args);
+        let mut pictures = std::collections::BTreeMap::new();
+        for file in std::fs::read_dir(&out).unwrap().flatten() {
+            if file.path().extension().is_some_and(|kind| kind == "png") {
+                let picture = std::fs::read_to_string(file.path()).unwrap();
+                pictures.insert(file.file_name(), picture);
+            }
+        }
+        assert_eq!(pictures.len(), 2, "{name}: {said}");
+        (
+            pictures,
+            std::fs::read_to_string(out.join("notes.txt")).ok(),
+        )
+    };
+    std::thread::scope(|scope| {
+        for (name, script) in [
+            ("quick", &*read_quality_figures::QUICK),
+            ("pipeline", &*read_quality_figures::PIPELINE),
+            ("atac", &*read_quality_figures::ATAC),
+        ] {
+            scope.spawn(move || {
+                let (some, note) = draw(name, script, ["对照组", "雄激素"]);
+                let (others, _) = draw(name, script, ["安慰剂", "处理后"]);
+                for (file, picture) in &some {
+                    // A computer without such a font says so.
+                    let shown = *picture != others[file];
+                    assert!(shown || note.is_some(), "{name}: boxes in {file:?}");
+                }
+                assert!(note.is_none() || !cfg!(target_os = "macos"), "{note:?}");
+            });
+        }
+        // With no font for them: said in the picture's last line and in the
+        // note. (R's own font shows them where R has Pango and they a font.)
+        scope.spawn(|| {
+            let at = dir.path().join("none");
+            std::fs::create_dir_all(&at).unwrap();
+            let program = at.join("draw.R");
+            let code = r#"
+if (!sandhill_font$shows("\u5bf9", "")) {
+  assign("families", "", envir = environment(sandhill_font$shows))
+  lines <- NULL
+  mtext <- function(text, ...) { lines <<- c(lines, text); graphics::mtext(text, ...) }
+  samples <- data.frame(sample = c("A_1", "B_1"), group = c("\u5bf9\u7167", "R1881"), paired_end = "true", usable_fragments = 3e7, frip = .3)
+  usable_fragments_plot(samples, file.path(commandArgs(TRUE)[1], "picture.png"))
+  stopifnot(identical(lines, "Each empty box is a letter that R finds no font for on this computer."))
+} else writeLines("R finds no font for \u5bf9 and \u7167 on this computer: the figure has an empty box for each.", Sys.getenv("SANDHILL_FIGURE_NOTES"), useBytes = TRUE)
+"#;
+            std::fs::write(&program, format!("{}\n{code}", *read_quality_figures::ATAC)).unwrap();
+            r(&at, &[&program, &at]);
+            assert_eq!(
+                std::fs::read_to_string(at.join("notes.txt")).unwrap().trim(),
+                "R finds no font for 对 and 照 on this computer: the figure has an empty box for each."
+            );
+        });
+    });
 }
 
 /// Q874 in the daemon with a real IRkernel: the plot window's Save on Read

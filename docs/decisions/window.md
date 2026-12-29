@@ -2815,7 +2815,9 @@ test chosen from the design, a figure with its marks).
   figure stands "Each empty box is a letter that R finds no font for on this
   computer.", under Size in Options… and in a figure page's notes which letters
   they are. The Guides' figures made in R take the font at the same place, and
-  their step's sentence says it; Python's figures, the pipelines' read quality
+  their step's sentence says it. So do Read quality's figures (Bulk RNA-seq and
+  ATAC-seq), whose legends name the groups: there the sentence stands in the
+  picture's last line, and the page's notes name the letters. Python's figures
   and the Immunofluorescence comparisons don't yet.
 - What no size makes fit is said, never cut in silence (Juanjose, 2026-12-28):
   under the figure, in every saved format, "This figure is too narrow for its

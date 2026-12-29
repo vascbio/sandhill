@@ -6,12 +6,13 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use anyhow::{Result, anyhow};
 use sandhill_proto::{AtacQuality, GuidedFigure};
 
 use super::super::plain_dir;
+use crate::quick::read_quality_figures;
 
 /// The measurement tables the R reads, beside Read quality's own table.
 const TABLES: &str = "results/peaks/read_quality_figures";
@@ -24,7 +25,6 @@ const FIGURES: [(&str, &str); 4] = [
     ("usable-fragments", "Usable fragments per sample"),
     ("fragments-in-regions", "Fragments in consensus regions"),
 ];
-const PLOTS: &str = include_str!("../../../../../assets/quick/atac-read-quality.R");
 const NO_R: &str =
     "Drawing them needs R: the analysis's, Sandhill's counting R, or one on this server.";
 
@@ -117,18 +117,9 @@ fn figures(
     let out = project.join(FOLDER);
     plain_dir(&out)?;
     let temp = tempfile::tempdir_in(&out)?;
-    // Longer than Rscript's -e takes, so it runs from a file.
-    let program = temp.path().join("atac-read-quality.R");
-    fs::write(&program, PLOTS)?;
-    let status = Command::new(rscript)
-        .arg("--vanilla")
-        .arg(&program)
+    let status = read_quality_figures::command(rscript, &read_quality_figures::ATAC, temp.path())?
         .arg(TABLES)
         .arg(temp.path())
-        .env_remove("R_HOME")
-        .env_remove("R_LIBS")
-        .env_remove("R_LIBS_USER")
-        .env_remove("R_LIBS_SITE")
         .current_dir(project)
         .stdin(Stdio::null())
         .status()?;
@@ -157,7 +148,7 @@ fn figures(
         },
     ];
     let mut figures = Vec::new();
-    let mut notes = Vec::new();
+    let mut notes = Vec::from_iter(read_quality_figures::note(temp.path()));
     for (((stem, label), measured), unmeasured) in FIGURES.iter().zip(measured).zip(unmeasured) {
         let source = temp.path().join(format!("{stem}.png"));
         let name = format!("read-quality-{stem}.png");

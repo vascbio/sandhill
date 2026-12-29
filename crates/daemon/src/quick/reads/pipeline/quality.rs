@@ -17,6 +17,7 @@ use sandhill_proto::{
 };
 
 use super::{QUALITY, Work};
+use crate::quick::read_quality_figures;
 use crate::quick::reads::summary::{self, Markers, library_label};
 
 pub(crate) const TABLE: &str = "results/pipeline/read_quality.tsv";
@@ -31,7 +32,6 @@ const FIGURES: &[(&str, &str)] = &[
     ("where-reads-fall", "Where the reads fall"),
     ("coverage-along-genes", "Coverage along genes"),
 ];
-const PLOTS: &str = include_str!("../../../../assets/quick/pipeline-read-quality.R");
 
 fn results(project: &Path) -> PathBuf {
     project.join(PIPELINE_RESULTS)
@@ -523,22 +523,14 @@ fn figures(
     let out = project.join(FIGURES_FOLDER);
     fs::create_dir_all(&out)?;
     let temp = tempfile::tempdir_in(&out)?;
-    // Longer than Rscript's -e takes, so it runs from a file.
-    let program = temp.path().join("pipeline-read-quality.R");
-    fs::write(&program, PLOTS)?;
-    let status = std::process::Command::new(rscript)
-        .arg("--vanilla")
-        .arg(&program)
-        .args([TABLE, COVERAGE])
-        .arg(temp.path())
-        .env_remove("R_HOME")
-        .env_remove("R_LIBS")
-        .env_remove("R_LIBS_USER")
-        .env_remove("R_LIBS_SITE")
-        .current_dir(project)
-        .status()?;
+    let status =
+        read_quality_figures::command(rscript, &read_quality_figures::PIPELINE, temp.path())?
+            .args([TABLE, COVERAGE])
+            .arg(temp.path())
+            .current_dir(project)
+            .status()?;
     let mut figures = Vec::new();
-    let mut notes = Vec::new();
+    let mut notes = Vec::from_iter(read_quality_figures::note(temp.path()));
     for (stem, label) in FIGURES {
         let source = temp.path().join(format!("{stem}.png"));
         let name = format!("pipeline-{stem}.png");

@@ -14,12 +14,11 @@ use sandhill_proto::{
 };
 use serde_json::Value;
 
-use super::guided;
+use super::{guided, read_quality_figures};
 
 /// The drawing functions the figure scripts call.
 const FIGURES_R: &str = include_str!("../../assets/quick/sandhill-figures.R");
 /// ATAC-seq Read quality's drawing functions, copied beside the scripts.
-pub(crate) const READ_QUALITY_R: &str = include_str!("../../assets/quick/atac-read-quality.R");
 const READ_QUALITY: &str = "atac-read-quality.R";
 /// Where Read quality keeps the measurements its figures are drawn from.
 pub(crate) const READ_QUALITY_TABLES: &str = "results/peaks/read_quality_figures";
@@ -307,8 +306,6 @@ const PIPELINE_TABLES: &[(&str, &str)] = &[
     ("coverage", "results/pipeline/coverage_along_genes.tsv"),
 ];
 const COMPARE_TABLES: &[(&str, &str)] = &[("genes", "results/compare/genes.tsv")];
-const QUICK_R: &str = include_str!("../../assets/quick/read-quality.R");
-const PIPELINE_R: &str = include_str!("../../assets/quick/pipeline-read-quality.R");
 const COMPARE_R: &str = include_str!("../../assets/quick/compare-counts.R");
 
 /// The base-R figure saved as `file`, if it is one.
@@ -317,13 +314,13 @@ pub(crate) fn file_figure(file: &str) -> Option<FileFigure> {
         function,
         tables: QUICK_TABLE,
         file: "read-quality.R",
-        source: QUICK_R,
+        source: read_quality_figures::QUICK.as_str(),
     };
     let pipeline = |function| FileFigure {
         function,
         tables: PIPELINE_TABLES,
         file: "pipeline-read-quality.R",
-        source: PIPELINE_R,
+        source: read_quality_figures::PIPELINE.as_str(),
     };
     Some(match file {
         "results/figures/read-pairs-per-sample.png" => quick("read_pairs_plot"),
@@ -1028,7 +1025,7 @@ pub(crate) fn scripts(analysis: &GuidedAnalysis, deck: &Deck) -> Vec<(String, St
             {
                 written.push((
                     format!("{SCRIPTS}/{READ_QUALITY}"),
-                    READ_QUALITY_R.to_owned(),
+                    read_quality_figures::ATAC.clone(),
                 ));
             }
             listed.push(format!(

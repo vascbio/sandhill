@@ -1018,7 +1018,7 @@ sandhill_font <- local({
             if (n < 2L) named else paste(paste(named[-n], collapse = ", "), "and", named[n]))
   }
   # For the reader of a figure with letters that no font shows, if it has any.
-  said <- function() if (length(now$lacks)) "Each empty box is a letter that R finds no font for on this computer."
+  said <- function(lacks = now$lacks) if (length(lacks)) "Each empty box is a letter that R finds no font for on this computer."
 
   # The font in which a figure's words are measured, none for one as wide as
   # Helvetica, whose widths R's own PDF device knows. A computer with no such
