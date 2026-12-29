@@ -706,7 +706,16 @@ page <- function(first) {
 two <- page(six(k = 4L, every = TRUE)); one <- page(six(3L))
 rows <- two$checks$text[two$checks$kind == "rows"]
 if (!identical(rows, "Panel a has its measures in two rows: one would be too narrow for its p-values, measures' names and groups' names.")) stop(paste(rows, collapse = " | "))
-stopifnot(!any(two$checks$level == "warn"), !any(one$checks$kind == "rows"), two$panels$height_mm[1L] > one$panels$height_mm[1L] + 15, two$panels$height_mm[3L] < one$panels$height_mm[3L] + 0.5)
+stopifnot(!any(two$checks$level == "warn"), !any(one$checks$kind == "rows"), two$panels$height_mm[1L] > one$panels$height_mm[1L] + 15, abs(two$panels$height_mm[3L] - one$panels$height_mm[3L]) < 3)
+# Over the whole width all six stand in one row, whose dots aren't pressed flat
+# under their p-values: they have as much height as their panel is wide.
+s <- six(k = 4L, every = TRUE); s$figure <- list(width = 12, height = 4)
+r <- sandhill_page$run(list(width_mm = 183, columns = 2L, panels = list(list(spec = s, wide = TRUE)), figure = list(format = "object")))
+grDevices::cairo_pdf("page.pdf", mm(r$width_mm), mm(r$height_mm), family = sandhill_font$USUAL); print(kept$plot); at <- placed(words(s)); grDevices::dev.off()
+quads <- function(of) lapply(Filter(function(p) of(p$name), at), `[[`, "quad")
+under <- min(vapply(quads(function(name) grepl("^p [<=]", name)), function(q) min(q[, 2L]), 1)) - max(vapply(quads(function(name) name %in% groups), function(q) max(q[, 2L]), 1))
+apart <- diff(sort(vapply(quads(function(name) name %in% measures), function(q) mean(q[, 1L]), 1)))
+if (length(apart) != 5L || under < 0.85 * mean(apart)) stop(sprintf("six measures in one row: %.2f inches for the dots of panels %.2f inches apart", under, mean(apart)))
 "#;
     r_code(&rscript, dir.path(), &format!("{PLACED}{code}"));
 }

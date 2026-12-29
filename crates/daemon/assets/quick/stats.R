@@ -2199,13 +2199,17 @@ sandhill_compare <- local({
   # and `again`, the figure drawn for a panel of the width and height, in
   # points, that it has there, and with its `measures`, how many it has, in so
   # many `rows` of panels. Without brackets the dots keep some height, `low`.
+  # Those of several measures in one row, whose panels are narrow, keep as much
+  # as their panel is wide, between five and ten lines of text.
   marked_for_page <- function(p, s, panels, again, over = FALSE, cut = FALSE, low = 8 * s$figure$one_size, measures = 1L) {
     panels <- Filter(Negate(is.null), panels)
     if (!is.null(s$figure$one_size)) {
       rows <- s$figure$rows %||% 1L
       least <- if (length(panels)) max(vapply(panels, attr, 1, "least")) else low
+      size <- s$figure$one_size
+      wide <- s$figure$panel[1L]
       attr(p, "sandhill_marks") <- list(
-        least = if (rows > 1L) with_dots(least, s$figure$one_size) else least,
+        least = if (rows > 1L) with_dots(least, size) else if (measures > 1L && !is.null(wide)) with_dots(least, size, min(10, max(5, wide / size))) else least,
         narrow = any(vapply(panels, attr, NA, "narrow")), over = isTRUE(over), cut = isTRUE(cut), panel = s$figure$panel, rows = rows, measures = measures,
         again = function(panel, rows = s$figure$rows) {
           s$figure[c("around", "wider")] <- NULL
@@ -2216,9 +2220,9 @@ sandhill_compare <- local({
     }
     p
   }
-  # How high a panel is, in points, that leaves its dots five lines of text of
-  # `size` under brackets that need it to be `least`.
-  with_dots <- function(least, size) max(least, 0.7 * least + 5 * size, 7 * size)
+  # How high a panel is, in points, that leaves its dots so many `lines` of text
+  # of `size` under brackets that need it to be `least`.
+  with_dots <- function(least, size, lines = 5) max(least, 0.7 * least + lines * size, (lines + 2) * size)
 
   # The figure: every value, the line and the bar the options say, one
   # bracket for each comparison with its p (or stars), the project's

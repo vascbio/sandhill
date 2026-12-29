@@ -2761,7 +2761,10 @@ test chosen from the design, a figure with its marks).
   for the room that a panel has on the finished page, and a row is taller
   where they need it. No height helps a panel narrower than a p-value (several
   measures in a narrow column): the page's notes name it and say what does,
-  the whole width, fewer columns or stars.
+  the whole width, fewer columns or stars. Several measures in one row there
+  leave their dots about as much height as a panel is wide, between five and
+  ten lines of text (Juanjose, 2026-12-29): over the whole width six measures
+  with every pair of four groups are 79 mm high, not 68.
 - Names have the room they have there too (Juanjose, 2026-12-28): a measure's
   name wider than its panel goes on more lines, and the names of groups that
   would lie over one another at an angle stand upright, in a row tall enough
