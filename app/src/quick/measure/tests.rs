@@ -1968,7 +1968,11 @@ fn a_changed_table_without_r_says_the_result_is_out_of_date() {
 /// followed, and (when `answered`) one row told one sample of an
 /// experiment.
 fn cytokines(answered: bool) -> (Grid, MeasureFacts) {
-    let rows: Vec<Vec<String>> = super::made_up::CYTOKINES
+    cytokines_of(super::made_up::CYTOKINES, answered)
+}
+
+fn cytokines_of(text: &str, answered: bool) -> (Grid, MeasureFacts) {
+    let rows: Vec<Vec<String>> = text
         .lines()
         .map(|l| l.split('\t').map(str::to_string).collect())
         .collect();
@@ -2151,6 +2155,63 @@ fn a_far_value_is_said_to_be_missing_only_when_looked_for() {
         assert_eq!(found, looked, "{case}");
         assert_eq!(!far.is_empty(), looked == Looked::Found, "{case}");
         assert!(few_values(5, looked).ends_with(says), "{case}");
+    }
+}
+
+/// The names of the measures leave the buttons beside them their room, however
+/// long they are, and the dialog of Options… its status.
+#[test]
+fn many_measures_names_leave_the_buttons_their_room() {
+    use std::cell::RefCell;
+    let long =
+        |n: usize| format!("Relative luciferase activity of the construct number {n} (fold)");
+    let names: [String; 3] = std::array::from_fn(|n| long(n + 1));
+    let long = super::made_up::CYTOKINES
+        .replacen("IL-6", &names[0], 1)
+        .replacen("TNF", &names[1], 1)
+        .replacen("IL-1β", &names[2], 1);
+    let buttons = ["id:measure-add-to-page", "id:measure-options"];
+    // With the short names first: how wide each button is with its words whole.
+    let whole = RefCell::new(Vec::new());
+    for text in [super::made_up::CYTOKINES, long.as_str()] {
+        let (grid, mut f) = cytokines_of(text, true);
+        // Without a name for all the values, the figure has its measures'.
+        f.values_name = None;
+        let spec = spec::compare_spec("cytokines.csv", &f, &grid, "0.1.0").unwrap();
+        let reply = super::made_up::cytokines_reply();
+        let outcome = Outcome::from_reply(spec, (f.clone(), grid.clone()), 1, &reply).unwrap();
+        // A table made in Sandhill: its figure is named by its measures.
+        let mut d = read_in(f);
+        d.file = "tables/table-1.tsv".into();
+        let mut s = Drawn::new(d, grid);
+        s.outcome = Some(outcome);
+        look_at(s, |app| {
+            let figure = frame(app, "id:measure-figure");
+            let now = buttons.map(|id| frame(app, id));
+            if text == super::made_up::CYTOKINES {
+                whole.borrow_mut().extend(now.map(|b| b.size.width));
+            }
+            for (button, whole) in now.iter().zip(whole.borrow().iter()) {
+                assert!(
+                    button.right() <= figure.right() && button.size.width >= *whole,
+                    "{button:?} of {whole:?} under {figure:?}"
+                );
+            }
+            app.press("id:measure-options").unwrap();
+            app.wait_for_within("id:measure-graph-options-dialog", Duration::from_secs(5))
+                .unwrap();
+            app.press("text:Bars").unwrap();
+            let changed = "text:Changed: Preview draws it, Keep saves it.";
+            app.wait_for_within(changed, Duration::from_secs(5))
+                .unwrap();
+            let card = frame(app, "id:measure-graph-options");
+            let name = frame(app, "id:options-dialog-of");
+            let status = frame(app, "id:measure-options-status");
+            assert!(
+                name.right() <= status.left() && status.right() <= card.right(),
+                "{name:?}, {status:?} in {card:?}"
+            );
+        });
     }
 }
 

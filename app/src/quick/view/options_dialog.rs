@@ -18,7 +18,7 @@ use std::rc::Rc;
 
 use nsh_core::prelude::*;
 
-use super::{gp, line, small_button};
+use super::{gives_way, gp, line, small_button};
 use crate::look::motion::Moves as _;
 use crate::look::{self, Floats as _};
 use crate::quick::guided::view::bold;
@@ -82,17 +82,21 @@ pub fn dialog(frame: Frame) -> View {
 }
 
 /// The head: the title in bold, what it is of, and the status at the right
-/// (a region of its own, with `{id}-status`).
+/// (a region of its own, with `{id}-status`). A long name gives way to them.
 pub fn head(title: String, of: Option<String>, status: impl IntoElement) -> View {
     let p = gp();
     view()
         .flex_row()
         .items_center()
         .gap(px(look::GAP_6))
-        .child(bold(title))
-        .children(of.map(|of| line(format!("· {of}"), p.muted)))
+        .child(bold(title).flex_none())
+        .children(
+            of.map(|of| {
+                gives_way(line(format!("· {of}"), p.muted), of).test_id("options-dialog-of")
+            }),
+        )
         .child(view().flex_1())
-        .child(status)
+        .child(view().flex_none().child(status))
 }
 
 /// A button of the dialog's foot: its words, whether it can be pressed,

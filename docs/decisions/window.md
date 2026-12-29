@@ -2776,10 +2776,10 @@ test chosen from the design, a figure with its marks).
   smaller only where one of its words is wider (at least 5 points, and more
   in a PNG or TIFF of under 111 dpi, where R leaves smaller letters out);
   p-values move in from the panel's edge before the width makes them smaller
-  than that; groups' names stand upright where they would lie over one another at an angle; the
-  axis's name and the title go on more lines. Where that is not enough, all the
-  figure's words are smaller, and the line under Size says so. A figure whose
-  words are all whole with room to spare stays as it was.
+  than that; groups' names stand upright where they would lie over one another
+  at an angle; the axis's name and the title go on more lines. Where that is not
+  enough, all the figure's words are smaller, and the line under Size says so. A
+  figure whose words are all whole with room to spare stays as it was.
 - P-values keep their 5 points in a low figure too, of one measure, several or
   two things varied (Juanjose, 2026-12-29). Where many brackets would make them
   smaller, the figure's other words are smaller first, down to 5 points for the
@@ -2801,6 +2801,10 @@ test chosen from the design, a figure with its marks).
   of the page grows with it, and the notes say so. Under a panel with no panel
   below it, the groups' names stand upright where they would lean into the
   one beside it.
+- The buttons under a figure, Add to Page and Options…, are there whatever its
+  name is, as is the status in the title row of an Options… dialog, the Guides'
+  too: a name that names many measures gives way to them, on one line that ends
+  in "…", with the whole of it in its tooltip (Juanjose, 2026-12-29).
 - A figure of one measure does the same with its title and the names of its
   axes (Juanjose, 2026-12-29), whatever its kind: Groups side by side, Two
   factors, X and Y, Counts and Survival, and an Immunofluorescence comparison,

@@ -88,6 +88,17 @@ pub(crate) fn line(s: impl Into<String>, color: AdaptiveColor) -> Text {
         .text_color(color)
 }
 
+/// `words` in the room that a row has left for them, on one line that ends in
+/// "…" when they are longer; the tooltip has the `whole`.
+pub(crate) fn gives_way(words: Text, whole: String) -> Text {
+    words
+        .number_of_lines(1)
+        .text_overflow(nsh_core::EllipsizeMode::Tail)
+        .flex_shrink(1.0)
+        .min_w(px(0.0))
+        .tip(whole)
+}
+
 /// A field of the card's forms, at the small size.
 pub(crate) fn field(value: Signal<String>, placeholder: &str) -> Input {
     widgets::field(value, placeholder).h(move || px(look::control_row()))

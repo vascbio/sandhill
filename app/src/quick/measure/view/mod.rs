@@ -40,7 +40,7 @@ use crate::icons::icon;
 use crate::look;
 use crate::quick::guided::reads::view::{SPINNER, footer_bar};
 use crate::quick::guided::view::{beside_notes, bold, column, row, t, with_r_words};
-use crate::quick::view::{field, gp, line, pill, small_button};
+use crate::quick::view::{field, gives_way, gp, line, pill, small_button};
 use crate::welcome::widgets::Kind;
 
 pub type Act = Rc<dyn Fn()>;
@@ -1171,11 +1171,14 @@ fn figure_cell_wide(d: &Rc<PageData>, a: &Actions, ui: MeasureUi, width: f32) ->
             }
         }))
         .child(
+            // The figure's name gives way to the buttons, however many
+            // measures it names (Juanjose, 2026-12-29).
             view()
                 .flex_row()
                 .items_center()
+                .max_w(px(width))
                 .gap(px(look::GAP_8))
-                .child(t(label))
+                .child(gives_way(t(label.clone()), label))
                 .child({
                     // Add to Page (Q1208): onto the newest figure page, or
                     // a new one; once on a page, it opens that page.
@@ -1189,9 +1192,11 @@ fn figure_cell_wide(d: &Rc<PageData>, a: &Actions, ui: MeasureUi, width: f32) ->
                             small_button(&format!("On {page}"), Kind::Plain, true, move || {
                                 open(page.clone())
                             })
+                            .flex_none()
                             .test_id("measure-on-page")
                         }
                         None => small_button("Add to Page", Kind::Plain, true, move || add())
+                            .flex_none()
                             .test_id("measure-add-to-page"),
                     }
                 })
@@ -1219,6 +1224,7 @@ fn figure_cell_wide(d: &Rc<PageData>, a: &Actions, ui: MeasureUi, width: f32) ->
                         options.options.set(Some(OptionsDraft::new(current)));
                         show(true);
                     })
+                    .flex_none()
                     .test_id("measure-options"),
                 ),
         )
