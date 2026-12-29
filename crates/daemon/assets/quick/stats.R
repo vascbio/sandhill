@@ -3590,9 +3590,9 @@ sandhill_xy <- local({
     span <- if (any(pos)) max(x[pos]) / min(x[pos]) else 1
     # An 81-fold, an 11,000-fold: as the number is said.
     fold <- paste(if (grepl("^(8|1[18]([.]|(,...)+$|$))", num(span, 2L))) "an" else "a", paste0(num(span, 2L), "-fold"))
-    line <- r2 >= 0.995 || span < 30
-    list(model = if (line) "standard_line" else "standard4",
-         why = if (line) sprintf("The standards lie on a straight line (R² %.3f), so the line is suggested.", r2) else
+    list(model = if (r2 >= 0.995 || span < 30) "standard_line" else "standard4",
+         why = if (r2 >= 0.995) sprintf("The standards lie on a straight line (R² %.3f), so the line is suggested.", r2) else
+           if (span < 30) sprintf("The standards span only %s range, too little for an S, so a straight line is suggested (R² %.3f).", fold, r2) else
              sprintf("The standards span %s range and lie on no straight line (R² %.3f), so the four-number curve is suggested.", fold, r2))
   }
   read_back <- function(fit, y) {
@@ -3601,8 +3601,8 @@ sandhill_xy <- local({
     ratio <- (p[["top"]] - p[["bottom"]]) / (y - p[["bottom"]]) - 1
     ifelse(ratio > 0, 10^(p[["lic"]] + log10(ratio) / p[["slope"]]), NA_real_)
   }
-  # How well an amount read off the curve is known, for the four numbers
-  # or a straight line: the standard error of its log10 (delta
+  # How well an amount read off the curve is known, alike for the four numbers
+  # and the straight line: the standard error of its log10 (delta
   # method), from the covariance of the curve's numbers and the scatter of the
   # `wells` averaged in each `y`. Infinite where the curve says nothing; NULL
   # when the standards leave nothing over to tell the scatter from.
@@ -3771,15 +3771,14 @@ sandhill_xy <- local({
                     ifelse((rising & unk$mean > y_high) | (!rising & unk$mean < y_high) | (is.finite(unk$plate) & unk$plate > highest) |
                              !is.finite(unk$plate), "above", "inside"))
       # As sure as the sample with the most wells can be.
-      judged <- model == "standard4"
-      best <- if (judged) surest(fit, lowest, highest, max(1, unk$n)) else NA_real_
-      unchecked <- judged && is.na(best)
-      flat <- judged && !unchecked && best > KNOWN
+      best <- surest(fit, lowest, highest, max(1, unk$n))
+      unchecked <- is.na(best)
+      flat <- !unchecked && best > KNOWN
       if (flat) unk$status <- rep("not read off", nrow(unk))
       unk$plate[unk$status != "inside"] <- NA_real_
       unk$sample <- unk$plate * dil
       # The 95% range of an amount that may be more than 20% off.
-      error <- (if (judged) read_error(fit, unk$mean, unk$n)) %||% rep(NA_real_, nrow(unk))
+      error <- read_error(fit, unk$mean, unk$n) %||% rep(NA_real_, nrow(unk))
       wide <- unk$status == "inside" & !is.na(error) & read_cv(error) > KNOWN
       # Beyond any concentration, and a number still.
       by <- 10^pmin(stats::qt(0.975, max(fit$df, 1)) * error, 100)
@@ -3819,10 +3818,11 @@ sandhill_xy <- local({
       checks <- rbind(checks, if (nrow(off)) check("standards", "warn", sprintf(
         "%s read back from the curve %s outside 80 to 120%% of what %s (75 to 125%% at the lowest): %s. The curve may not fit there.",
         plural(nrow(off), "standard", "standards"), if (nrow(off) == 1L) "is" else "are", if (nrow(off) == 1L) "it is" else "they are",
-        paste(paste0(vapply(off$x, num, "", 6L), xu, ifelse(!is.finite(off$percent), " beyond the curve's end", sprintf(" at %.0f%%", off$percent))), collapse = ", "))) else check("standards", "ok", sprintf(
+        paste(paste0(vapply(off$x, num, "", 6L), xu, ifelse(!is.finite(off$percent), " beyond the curve's end",
+                                                             ifelse(off$percent < 0, " below 0", sprintf(" at %.0f%%", off$percent)))), collapse = ", "))) else check("standards", "ok", sprintf(
         "Each standard read back from the curve is %.0f to %.0f%% of what it is: inside 80 to 120%% (75 to 125%% at the lowest).",
         min(backs$percent), max(backs$percent)))[!unchecked || nrow(off), ])
-      if (inside && judged && !unchecked) checks <- rbind(checks, check("range", "ok", if (any(wide)) sprintf(
+      if (inside && !unchecked) checks <- rbind(checks, check("range", "ok", if (any(wide)) sprintf(
         "%s may be more than %d%% off: %s 95%% range stands beside %s. An amount near the middle of the curve is known best.", named_rows(unk$row[wide]), KNOWN,
         if (sum(wide) == 1L) "its" else "each one's", if (sum(wide) == 1L) "it" else "the amount") else sprintf(
         "Each amount read off is known to within %d%%, by the curve and the sample's own wells.", KNOWN)))
@@ -3850,7 +3850,7 @@ sandhill_xy <- local({
         if (model == "standard4") "a four-parameter logistic curve on log10 of the concentration (R's nls)" else "a straight line (R's lm)",
         "; each sample's wells were averaged", if (!flat) paste0(", read off the curve and multiplied by its dilution (", num(dil),
         " times). Samples outside the standards were not read off"), ". Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). ",
-        if (!judged) "" else if (unchecked) "The curve has as many numbers as there are standards' wells, so how well an amount is known could not be worked out. " else paste0(
+        if (unchecked) "The curve has as many numbers as there are standards' wells, so how well an amount is known could not be worked out. " else paste0(
           "How well an amount is known was worked out from the covariance of the curve's numbers and the scatter of the wells (delta method, on log10 of the ",
           "concentration), as a coefficient of variation. At the best of 25 places from the lowest to the highest standard it was ", cv_words(best),
           if (flat) sprintf(", over the limit of %d%% (as in drLumi: Sanz et al. 2017), so no sample was read off. ", KNOWN) else

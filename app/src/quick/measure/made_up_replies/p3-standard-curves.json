@@ -209,6 +209,149 @@
       }
     ]
   },
+  "line": {
+    "sentence": "These standards can't tell a low amount from a high one: nowhere between 25 and 200 µg/mL is an amount known to within 20%. No sample was read off.",
+    "facts": {
+      "can_test": true,
+      "why": "",
+      "comparisons": [],
+      "groups": [],
+      "spread": null,
+      "left_out_blocks": [],
+      "left_out": [],
+      "versions": {
+        "R": "4.6.2",
+        "ggplot2": "4.0.5",
+        "Sandhill": "0.1.0"
+      },
+      "test": "Standard curve, a straight line",
+      "checks": [
+        {
+          "kind": "flat",
+          "level": "warn",
+          "text": "The curve goes from 0.101 at the lowest standard to 0.0983 at the highest, and a well lies about 0.0056 from it. Look whether the right rows are the standards, with their concentrations as made, and whether the plate developed."
+        },
+        {
+          "kind": "standards",
+          "level": "warn",
+          "text": "5 standards read back from the curve are outside 80 to 120% of what they are (75 to 125% at the lowest): 200 µg/mL at 143%, 150 µg/mL at 79%, 100 µg/mL below 0, 50 µg/mL at 1111%, 25 µg/mL below 0. The curve may not fit there."
+        },
+        {
+          "kind": "cv",
+          "level": "ok",
+          "text": "Each sample's wells agree: they differ by at most 6% (a warning from 15%)."
+        },
+        {
+          "kind": "why",
+          "level": "ok",
+          "text": "The standards span only an 8-fold range, too little for an S, so a straight line is suggested (R² 0.046)."
+        }
+      ],
+      "xy": {
+        "kind": "standard",
+        "model": "standard_line",
+        "suggested": "standard_line",
+        "why": "The standards span only an 8-fold range, too little for an S, so a straight line is suggested (R² 0.046).",
+        "params": [
+          {
+            "parameter": "slope",
+            "estimate": -1.48780487804878e-05,
+            "low": -7.816194634175e-05,
+            "high": 4.84058487807743e-05,
+            "fixed": false,
+            "each": "−0.0000149"
+          },
+          {
+            "parameter": "intercept",
+            "estimate": 0.101262195121951,
+            "low": 0.0934793062853572,
+            "high": 0.109045083958545,
+            "fixed": false,
+            "each": "0.101"
+          }
+        ],
+        "unknowns": [
+          {
+            "row": "Lysate 1",
+            "mean": 0.099,
+            "cv": 4.28549564355483,
+            "status": "not read off",
+            "plate": null,
+            "sample": null,
+            "low": null,
+            "high": null
+          },
+          {
+            "row": "Lysate 2",
+            "mean": 0.097,
+            "cv": 5.83180850463132,
+            "status": "not read off",
+            "plate": null,
+            "sample": null,
+            "low": null,
+            "high": null
+          },
+          {
+            "row": "Lysate 3",
+            "mean": 0.097,
+            "cv": 1.45795212615783,
+            "status": "not read off",
+            "plate": null,
+            "sample": null,
+            "low": null,
+            "high": null
+          }
+        ],
+        "standards": [
+          {
+            "row": "Standard 1",
+            "x": 200,
+            "mean": 0.097,
+            "read": 286.475409836064,
+            "percent": 143.237704918032
+          },
+          {
+            "row": "Standard 2",
+            "x": 150,
+            "mean": 0.0995,
+            "read": 118.442622950819,
+            "percent": 78.9617486338791
+          },
+          {
+            "row": "Standard 3",
+            "x": 100,
+            "mean": 0.1045,
+            "read": -217.622950819672,
+            "percent": -217.622950819672
+          },
+          {
+            "row": "Standard 4",
+            "x": 50,
+            "mean": 0.093,
+            "read": 555.327868852457,
+            "percent": 1110.65573770491
+          },
+          {
+            "row": "Standard 5",
+            "x": 25,
+            "mean": 0.1045,
+            "read": -217.622950819673,
+            "percent": -870.491803278691
+          }
+        ],
+        "dilution": 1,
+        "lowest": 25,
+        "highest": 200
+      },
+      "methods": "5 standards were fitted with a straight line (R's lm); each sample's wells were averaged. Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). How well an amount is known was worked out from the covariance of the curve's numbers and the scatter of the wells (delta method, on log10 of the concentration), as a coefficient of variation. At the best of 25 places from the lowest to the highest standard it was 410%, over the limit of 20% (as in drLumi: Sanz et al. 2017), so no sample was read off. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
+    },
+    "figures": [
+      {
+        "file": "results/figures/il6-elisa-fit.png",
+        "label": "Standard curve"
+      }
+    ]
+  },
   "few": {
     "sentence": "2 of the 2 samples are inside the standards and read off the curve. With so few standards, how well the amounts are known can't be checked.",
     "facts": {

@@ -625,29 +625,40 @@ pub fn suggest(grid: &Grid, shape: &Shape, x_is: XIs) -> CurveModel {
         XIs::Measure => CurveModel::Line,
         XIs::Standard => {
             let s = standards(grid, shape);
-            let n = s.len() as f64;
-            if n < 3.0 {
+            if s.len() < 3 {
                 return CurveModel::Standard4;
             }
-            let mx = s.iter().map(|p| p.0).sum::<f64>() / n;
-            let my = s.iter().map(|p| p.1).sum::<f64>() / n;
-            let sxy: f64 = s.iter().map(|p| (p.0 - mx) * (p.1 - my)).sum();
-            let sxx: f64 = s.iter().map(|p| (p.0 - mx).powi(2)).sum();
-            let syy: f64 = s.iter().map(|p| (p.1 - my).powi(2)).sum();
-            let r2 = if sxx > 0.0 && syy > 0.0 {
-                sxy * sxy / (sxx * syy)
-            } else {
-                0.0
-            };
             let pos: Vec<f64> = s.iter().map(|p| p.0).filter(|&x| x > 0.0).collect();
             let span = pos.iter().cloned().fold(f64::MIN, f64::max)
                 / pos.iter().cloned().fold(f64::MAX, f64::min);
-            if r2 >= 0.995 || span < 30.0 {
+            if on_a_line(&s) || span < 30.0 {
                 CurveModel::StandardLine
             } else {
                 CurveModel::Standard4
             }
         }
+    }
+}
+
+/// Whether the standards lie on a straight line: R² 0.995 or more.
+fn on_a_line(s: &[(f64, f64)]) -> bool {
+    let n = s.len() as f64;
+    let mx = s.iter().map(|p| p.0).sum::<f64>() / n;
+    let my = s.iter().map(|p| p.1).sum::<f64>() / n;
+    let sxy: f64 = s.iter().map(|p| (p.0 - mx) * (p.1 - my)).sum();
+    let sxx: f64 = s.iter().map(|p| (p.0 - mx).powi(2)).sum();
+    let syy: f64 = s.iter().map(|p| (p.1 - my).powi(2)).sum();
+    sxx > 0.0 && syy > 0.0 && sxy * sxy / (sxx * syy) >= 0.995
+}
+
+/// Why a standard curve's line is the one suggested, for Change….
+pub fn suggested_why(grid: &Grid, shape: &Shape) -> &'static str {
+    if suggest(grid, shape, XIs::Standard) == CurveModel::Standard4 {
+        "The standards lie on no straight line and span 30-fold or more, so four numbers are suggested: an S on the tenfold axis."
+    } else if on_a_line(&standards(grid, shape)) {
+        "The standards lie on a straight line, so the line is suggested."
+    } else {
+        "The standards span less than 30-fold, too little for an S on the tenfold axis, so the line is suggested."
     }
 }
 
@@ -1256,7 +1267,9 @@ pub fn picked() -> XyFacts {
 mod tests {
     use super::super::kept;
     use super::*;
-    use crate::quick::measure::made_up::{DOCETAXEL, ENZA_DOSE, HBA1C, IL6_ELISA, MYC_ACTD};
+    use crate::quick::measure::made_up::{
+        DOCETAXEL, ENZA_DOSE, FLAT_BCA, FLAT_ELISA, HBA1C, IL6_ELISA, MYC_ACTD,
+    };
 
     fn grid(text: &str) -> Grid {
         let mut g = Grid::new(3, 5);
@@ -1295,6 +1308,37 @@ mod tests {
         assert_eq!(s.kind, XyKind::Standard);
         assert_eq!(suggest(&g, &s, XIs::Standard), CurveModel::Standard4);
         assert_eq!(guess_repeat(&s), XyRepeat::Wells);
+        // Change… says why the line is suggested: scatter lies on none.
+        let straight = FLAT_BCA
+            .replace("0.094\t0.100", "0.900\t0.900")
+            .replace("0.098\t0.101", "0.700\t0.700")
+            .replace("0.102\t0.107", "0.500\t0.500")
+            .replace("0.093\t0.093", "0.300\t0.300")
+            .replace("0.101\t0.108", "0.200\t0.200");
+        for (table, line, why) in [
+            (
+                IL6_ELISA,
+                false,
+                "lie on no straight line and span 30-fold or more",
+            ),
+            (
+                FLAT_ELISA,
+                false,
+                "lie on no straight line and span 30-fold or more",
+            ),
+            (
+                FLAT_BCA,
+                true,
+                "span less than 30-fold, too little for an S",
+            ),
+            (&straight, true, "The standards lie on a straight line"),
+        ] {
+            let g = grid(table);
+            let s = shape(&g, false).unwrap();
+            let suggested = suggest(&g, &s, XIs::Standard) == CurveModel::StandardLine;
+            assert_eq!(suggested, line, "{table}");
+            assert!(suggested_why(&g, &s).contains(why), "{table}");
+        }
         // Two measures are X and Y only when picked; groups side by side
         // never are.
         let g = grid(HBA1C);

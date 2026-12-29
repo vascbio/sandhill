@@ -4059,24 +4059,28 @@ fn a_line_a_standard_curve_and_a_decay_show_their_own_tables() {
     lacks(&elisa, "Top");
     // Standards that can't tell a low amount from a high one: the
     // page says why, gives no amount and asks no sample to be diluted.
-    for (table, which, line, ends) in [(
-        m::FLAT_ELISA,
-        "flat",
-        "A four-number curve",
-        "3.125 and 400 pg/mL",
-    )] {
+    for (table, which, line, ends) in [
+        (
+            m::FLAT_ELISA,
+            "flat",
+            "A four-number curve",
+            "3.125 and 400 pg/mL",
+        ),
+        (m::FLAT_BCA, "line", "A straight line", "25 and 200 µg/mL"),
+    ] {
         let page = texts(xy_answered(
             table,
             m::standard_curves_reply(which),
             ("Absorbance", ""),
         ));
-        let rows = 6;
+        let rows = if which == "flat" { 6 } else { 3 };
         for want in [
             &format!(
                 "These standards can’t tell a low amount from a high one: nowhere between {ends} is an amount known to within 20%. No sample was read off."
             ),
             &format!(
-                "{line} through the standards. No sample's absorbance is read off it. Rows with no IL-6 are the samples."
+                "{line} through the standards. No sample's absorbance is read off it. Rows with no {} are the samples.",
+                if which == "flat" { "IL-6" } else { "BSA" }
             ),
             "not read off",
             &format!(

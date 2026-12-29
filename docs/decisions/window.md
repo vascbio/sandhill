@@ -2585,8 +2585,8 @@ test chosen from the design, a figure with its marks).
   2026-12-29: "读数有多准，20%", "不给浓度，写明为什么", "写出可能的范围").
   How well is worked out from the curve's own numbers and the wells'
   scatter, as a coefficient of variation (the delta method on log10 of the
-  concentration), for a four-number curve (`read_error` in `stats.R`,
-  written so that a straight line can use it too):
+  concentration), by one piece of code for four numbers and for a straight
+  line (`read_error` in `stats.R`):
   - Where no place from the lowest to the highest standard has 20% or
     less (the limit of the drLumi package, Sanz et al. 2017), the standards
     can't tell a low amount from a high one. No sample is read off or told
@@ -2601,7 +2601,9 @@ test chosen from the design, a figure with its marks).
   - The amounts themselves are worked out as before. A result made before
     says that it is out of date and which amounts to look at again.
   - Standards that go on rising at the highest, so that four numbers find no
-    curve, are said to do that, not to hardly change.
+    curve, are said to do that, not to hardly change. A straight line that is
+    suggested because the standards span under 30-fold isn't said to
+    describe them.
 - An empty X is a missing value (Juanjose, 2026-12-27, "Do it"): it is
   counted as one, the page and the result say which rows aren't used for
   want of it, and the layout that was read or picked stays. Rows without

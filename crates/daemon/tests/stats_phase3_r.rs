@@ -1003,7 +1003,8 @@ stopifnot(rl$xy$model == "standard_line", abs(rl$xy$unknowns$plate - 830) < 15)
     r_code(&rscript, dir.path(), code);
 }
 
-/// How well an amount is known (Juanjose, 2026-12-29). Standards that nowhere tell an
+/// How well an amount is known (Juanjose, 2026-12-29), by one rule for
+/// the four numbers and the straight line. Standards that nowhere tell an
 /// amount to within 20% give none, and the sentence, the figure, the table,
 /// the methods and the file say it; an amount that may be more than 20% off
 /// has its range, in the file in columns of its own; too few standards to
@@ -1032,8 +1033,9 @@ flat <- two(.134, .147, .132, .129, .127, .119, .113, .103, .109, .111, .106, .0
 samples <- two(.105, .105, .108, .11, .133, .129)
 cant <- "These standards can't tell a low amount from a high one"
 
-# Hardly rising.
-for (d in list(read(x, flat, samples), read(x, flat, samples, dilution = 5))) {
+# Hardly rising, an S and a line, and a line of scatter alone.
+bsa <- two(.094, .1, .098, .101, .102, .107, .093, .093, .101, .108)
+for (d in list(read(x, flat, samples), read(x, flat[c(2L, 8L, 5L, 1L, 6L, 3L, 7L, 4L), ], samples, model = "standard_line"), read(c(200, 150, 100, 50, 25), bsa, samples, dilution = 5))) {
   says(d$r$sentence, cant, "is an amount known to within 20%. No sample was read off.")
   says(d$under, cant, "no sample was read off")
   says(d$r$methods, "over the limit of 20%", "Sanz et al. 2017", "so no sample was read off")
@@ -1041,6 +1043,7 @@ for (d in list(read(x, flat, samples), read(x, flat, samples, dilution = 5))) {
             is.na(unlist(d$file[c("plate", "sample", "sample_low", "sample_high")])), grepl("no amount to within 20%", d$file$note),
             !grepl("lie on a straight line|ilute|inside the standards|NA%|read off the curve", d$all))
 }
+says(d$all, "The standards span only an 8-fold range, too little for an S", "at 1111%", "25 pg/mL below 0")
 
 # A weak curve: one sample in its flat end, and the amounts as before.
 weak <- two(.413, .433, .339, .328, .254, .243, .176, .163, .133, .136, .109, .1, .094, .087, .09, .087)
@@ -1070,7 +1073,7 @@ says(read(x, two(.1, .104, .097, .1, .103, .1, .099, .102, .101, .097, .1, .1, .
     r_code(&rscript, dir.path(), code);
 }
 
-/// Any standards, in one well or three, with scatter, a bad
+/// Any standards, an S or a line, in one well or three, with scatter, a bad
 /// one or no signal: the rule holds against the curve's numbers moved one by
 /// one, no sample is given where they tell nothing, a range is around its
 /// amount, and neither the unit of X nor the scale of Y changes any of it.
@@ -1107,7 +1110,7 @@ by_hand <- function(fit, y, m) {
 seen <- c(flat = 0, known = 0, unchecked = 0, none = 0, wide = 0)
 for (i in seq_len(cases)) {
   set.seed(i)
-  model <- "standard4"
+  model <- sample(c("standard4", "standard_line"), 1L)
   m <- sample(3L, 1L)
   x <- 1000 / sample(c(2, 3, 4), 1L)^(0:(sample(4:8, 1L) - 1L))
   x <- as.numeric(sprintf("%.10g", if (runif(1) < 0.4) c(x, 0) else x))

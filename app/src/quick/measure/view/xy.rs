@@ -1606,11 +1606,10 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
             ],
             (XyKind::Standard, _) => vec![
                 "Rows with a concentration are the standards; rows without one are read off their curve.".into(),
-                if suggested == Some(CurveModel::StandardLine) {
-                    "The standards lie on a straight line, so the line is suggested.".into()
-                } else {
-                    "The standards lie on no straight line and span 30-fold or more, so four numbers are suggested: an S on the tenfold axis.".into()
-                },
+                ui.grid
+                    .with_untracked(|g| Some(model::suggested_why(g, &model::read(g, &x)?)))
+                    .unwrap_or_default()
+                    .into(),
                 "Each standard is read back from the curve and held to 80 to 120% (75 to 125% at the lowest).".into(),
             ],
             (_, XIs::Dose) => vec![

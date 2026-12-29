@@ -613,15 +613,11 @@ pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
     }
 }
 
-/// Whether a result made before 29 December 2026 is a standard curve's
-/// (four numbers): it gave amounts whatever the standards told.
+/// Whether a result made before 29 December 2026 is a standard curve's: it
+/// gave amounts whatever the standards told.
 fn not_judged(facts: &MeasureFacts) -> bool {
     let drawn = facts.drawn.as_ref().and_then(|d| d.xy.as_ref());
-    facts.xy.is_some()
-        && drawn.is_some_and(|xy| {
-            xy.kind == XyKind::Standard
-                && xy.model != Some(sandhill_proto::CurveModel::StandardLine)
-        })
+    facts.xy.is_some() && drawn.is_some_and(|xy| xy.kind == XyKind::Standard)
 }
 
 /// Whether a result of X and Y made before 27 December 2026 compared its

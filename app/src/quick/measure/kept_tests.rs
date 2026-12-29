@@ -463,13 +463,13 @@ fn an_older_result_that_counted_each_well_is_out_of_date() {
 }
 
 /// An older Sandhill gave a standard curve's amounts without asking how well
-/// the standards tell them: opened again, such a result says so.
-/// Other results, and one made since, stay.
+/// the standards tell them: opened again, such a result says so,
+/// on a line as on four numbers. Other results, and one made since, stay.
 #[test]
 fn an_older_standard_curve_is_out_of_date() {
     for (name, table, standard) in [
         ("four numbers", made_up::IL6_ELISA, true),
-        ("a line", made_up::FLAT_BCA, false),
+        ("a line", made_up::FLAT_BCA, true),
         ("a dose", made_up::DOCETAXEL, false),
         ("two measures", made_up::HBA1C, false),
     ] {
