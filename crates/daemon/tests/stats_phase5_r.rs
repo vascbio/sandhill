@@ -572,7 +572,8 @@ fn pdf_words(pdf: &[u8]) -> Words {
                 string.push_str(&s);
                 continue;
             }
-            if c.is_whitespace() || c == '[' || c == ']' {
+            // (A `)` alone: packed bytes, read as if they were text.)
+            if c.is_whitespace() || "[])".contains(c) {
                 i += 1;
                 continue;
             }
