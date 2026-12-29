@@ -417,7 +417,13 @@ fn python(figure: &Figure<'_>) -> String {
     if leave_out {
         body.push("order = order[number[order] >= 0]  # Not the groups hidden on the map".into());
     }
+    let beyond = beyond(figure);
+    if !beyond.is_empty() {
+        imports.push("from matplotlib.font_manager import fontManager");
+        body.push(python_fonts(&beyond));
+    }
     body.push(String::new());
+    let drawing = body.len();
     body.push("fig, ax = plt.subplots(figsize=(7, 5.5), layout=\"compressed\")".into());
     let colours = match (&one, &figure.picked) {
         (Some(one), None) => format!("color={one}"),
@@ -504,6 +510,14 @@ fn python(figure: &Figure<'_>) -> String {
     }
     body.push("ax.spines[[\"top\", \"right\"]].set_visible(False)".into());
     body.push("plt.show()".into());
+    if !beyond.is_empty() {
+        // For this figure alone: the session's own fonts stay as they are.
+        let drawn = body.split_off(drawing).join("\n");
+        body.push(format!(
+            "with plt.rc_context({{\"font.family\": plt.rcParams[\"font.family\"] + fonts}}):\n{}",
+            indented(&drawn, 4)
+        ));
+    }
     // `import` lines before `from` lines, each once.
     imports.sort_by_key(|line| line.starts_with("from"));
     imports.dedup();
@@ -512,6 +526,29 @@ fn python(figure: &Figure<'_>) -> String {
         "def {name}():\n{}\n\n{}\n\n\ntry:\n    {name}()\nfinally:\n    del {name}",
         indented(&imports.join("\n"), 4),
         indented(&body.join("\n"), 4)
+    )
+}
+
+/// The line by which Python finds the computer's `fonts` for `letters`.
+/// Matplotlib takes each letter from the first font of its list that has it,
+/// and warns under the cell of one that none has.
+fn python_fonts(letters: &[char]) -> String {
+    let such: Vec<String> = letters.iter().map(char::to_string).collect();
+    let fonts = [
+        "Arial Unicode MS",
+        "Heiti SC",
+        "Noto Sans CJK SC",
+        "Noto Sans CJK JP",
+        "WenQuanYi Micro Hei",
+        "WenQuanYi Zen Hei",
+        "Droid Sans Fallback",
+    ];
+    format!(
+        "# matplotlib's usual font has no letters such as {}\n\
+         here = {{font.name for font in fontManager.ttflist}}\n\
+         fonts = [font for font in {} if font in here]",
+        such.join(", "),
+        row("[", fonts.iter().map(|font| literal(font)), "]", 26)
     )
 }
 
@@ -1130,9 +1167,9 @@ finally:
 
     #[test]
     fn names_get_a_font_that_has_their_letters() {
-        let r = object(&[("ggplot2", "4.0.5")]);
+        let r = object(&[("ggplot2", "4.0.5"), ("matplotlib", "3.11.2")]);
         let (source, place) = (by("cell_type"), place());
-        let of = |title, label: &'static str, name: &'static str| {
+        let of = |kind, title, label: &'static str, name: &'static str| {
             let colour = Colour::Groups {
                 source: &source,
                 title,
@@ -1140,7 +1177,7 @@ finally:
                 hidden: false,
                 missing: None,
             };
-            let mut figure = figure(CellMapObject::Seurat, &r, &place, colour);
+            let mut figure = figure(kind, &r, &place, colour);
             figure.names = vec![(name, [1.0, 2.0])];
             (beyond(&figure), code(&figure))
         };
@@ -1151,7 +1188,7 @@ finally:
             ("cell_type", "内皮细胞", "B", "内"),
             ("cell_type", "내피 → 内皮", "か", "→か内내"),
         ] {
-            let (found, code) = of(title, label, name);
+            let (found, code) = of(CellMapObject::Seurat, title, label, name);
             assert_eq!(
                 found,
                 letters.chars().collect::<Vec<_>>(),
@@ -1167,8 +1204,13 @@ finally:
                     (true, 2)
                 }
             );
+            let code = of(CellMapObject::AnnData, title, label, name).1;
+            assert_eq!(code.contains("fontManager"), !letters.is_empty(), "{code}");
+            assert_eq!(code.contains("rc_context"), !letters.is_empty(), "{code}");
         }
-        let code = of("cell_type", "内皮细胞", "か").1;
+        let code = of(CellMapObject::AnnData, "cell_type", "内皮细胞", "か").1;
+        assert!(code.contains("such as か, 内\n"), "{code}");
+        let code = of(CellMapObject::Seurat, "cell_type", "内皮细胞", "か").1;
         assert!(
             code.contains("such as か\n") && code.contains("in c(\"か\", \"内\")"),
             "{code}"

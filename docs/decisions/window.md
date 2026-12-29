@@ -2835,7 +2835,8 @@ test chosen from the design, a figure with its marks).
   sentence names the letters without a font; the blot for a figure and the
   uncropped blots, with the sentence on the picture; and the names on the
   Immunofluorescence pictures for a paper, with the letters among the Report
-  step's warnings.
+  step's warnings. A cell map's figure finds the font in its own code, in R
+  and in Python.
 - What no size makes fit is said, never cut in silence (Juanjose, 2026-12-28):
   under the figure, in every saved format, "This figure is too narrow for its
   measures' names, which are cut." (or its p-values, or its groups' names,

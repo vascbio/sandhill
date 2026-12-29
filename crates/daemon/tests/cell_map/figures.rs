@@ -365,7 +365,8 @@ impl Kernel {
         let shapes = ask.without.contains(&"scattermore");
         assert_eq!(has(b"/Image"), !shapes, "{}", drawn.code);
         assert!(has(b"/Font") && bytes.len() < 1_000_000, "{}", bytes.len());
-        // A Mac's Helvetica has empty boxes for Chinese names.
+        // A Mac's Helvetica and matplotlib's own font have empty boxes for
+        // Chinese names.
         let chinese = ask.by.as_ref() == column("celltype_zh").as_ref();
         if cfg!(target_os = "macos") && chinese {
             assert!(has(b"ArialUnicodeMS"), "{}", drawn.code);
@@ -513,6 +514,7 @@ names = ["CD4 T", 'B "cells"', "", "\u03b3\u03b4 T", "$7^"]
 adata.obs["group"] = pd.Categorical([names[i] for i in np.sort(rng.integers(0, 5, n))], categories=names)
 adata.obs["some"] = adata.obs["group"].where(rng.random(n) > 0.1)
 adata.obs["cluster"] = pd.Categorical(rng.integers(0, 4, n))
+adata.obs["celltype_zh"] = pd.Categorical(np.array(["内皮细胞", "성유아세포", "CD4 → CD8"])[np.arange(n) * 3 // n])
 adata.obs["cost $a$"] = adata.obs["cluster"].cat.rename_categories(["$1$", "2", "_3", "4"])
 adata.obs["doublet"] = rng.random(n) > 0.8
 adata.obs["score"] = pd.array(rng.normal(size=n), dtype="Float64")
@@ -554,6 +556,10 @@ async fn a_figure_from_python_has_the_maps_own_dots() {
         of(column("cluster")),
         of(column("cost $a$")),
         of(column("doublet")),
+        Ask {
+            names: true,
+            ..of(column("celltype_zh"))
+        },
         of(column("score")),
         of(gene("CD3E", None, raw.clone())),
         of(gene("TBCE", Some(2), raw.clone())),
