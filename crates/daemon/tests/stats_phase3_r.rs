@@ -578,6 +578,20 @@ for (i in seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "40")))) for (what i
   bad <- faults(d[[2L]], d[[1L]], width, height, round %% 4L > 1L, if (page) 7, grows = what == "measures" && !page && round %% 5L < 3L)
   if (length(bad)) wrong <- c(wrong, sprintf("%d %s, %d names, %g pt, %.1f by %.1f in%s: %s", i, what, n, size, width, height, if (page) ", on a page" else "", paste(bad, collapse = "; ")))
 }
+# In a low figure a measure's name is said to be cut only where its strip cuts it.
+for (seed in c(9010, 11029, 12027)) {
+  set.seed(seed); g <- sample(2:4, 1L); k <- sample(2:4, 1L); nm <- sample(names_in$english[[1L]], g); of <- sample(names_in$english[[2L]], k)
+  d <- expand.grid(G = nm, E = 1:3); for (x in of) d[[x]] <- signif(10^runif(1L, 0, 3) * match(d$G, nm) * exp(rnorm(nrow(d), 0, 0.1)), 3)
+  utils::write.table(d, "n.tsv", sep = "\t", quote = FALSE, row.names = FALSE); width <- runif(1L, 2.4, 6); height <- sample(c(2.2, 2.4, 2.6, 3, 4), 1L)
+  s <- list(table = "n.tsv", one_row_is = "experiment", block_column = "E", group_column = "G", measures = as.list(of), groups = as.list(nm), control = nm[1L], compare = "control",
+            compare_as = "differences", options = list(text_size = sample(c(8, 10, 13), 1L)))
+  bad <- faults(s, of, width, height)
+  if (grepl("measures' names", gsub("\n", " ", kept$plot$labels$caption))) {
+    grDevices::cairo_pdf("names.pdf", width, height, family = sandhill_font$USUAL); print(kept$plot)
+    if (!any(vapply(placed(of), `[[`, NA, "cut"))) bad <- c(bad, "a measure's name is whole and said to be cut"); grDevices::dev.off()
+  }
+  if (length(bad)) wrong <- c(wrong, sprintf("a low figure, %.1f by %.1f in: %s", width, height, paste(bad, collapse = "; ")))
+}
 # On real pages, beside the panels' letters: the panels' own widths.
 for (wide in c(89, 183)) {
   pool <- names_in$english[[1L]][c(1:3, 7:9, 13)]

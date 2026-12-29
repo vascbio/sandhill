@@ -982,7 +982,8 @@ for (case in list(list(5.8, long, 1L, NULL), list(3.6, long, 2:4, NULL), list(5.
   if (is.null(said)) stopifnot(!grepl("too narrow", under), !grepl("too narrow", r$drawn$size %||% "")) else
     if (!endsWith(under, paste(" This", said)) || !endsWith(r$drawn$size %||% "", paste("The", said))) stop("what is cut at ", case[[1L]], " inches: ", under, " | ", r$drawn$size)
 }
-# Nor does it say so of names that are whole by a hair.
+# Nor does it say so of names that show whole by a hair: one a little wider than
+# its panel isn't clipped, and still stands clear of its neighbour's.
 spec$measures <- as.list(c("IL-6", long, paste0("IL-", 7:10)))
 for (width in seq(4, 4.3, 0.05)) {
   spec$figure$width <- width
@@ -990,13 +991,16 @@ for (width in seq(4, 4.3, 0.05)) {
   drawn <- sandhill_compare$kept$plot
   names <- unlist(strsplit(unlist(drawn$facet$params$labeller(data.frame(measure = unlist(spec$measures)))), "\n"))
   widest <- max(sandhill_compare$widths_of(names, 1000)) / 1050 * drawn$theme$strip.text$size
-  beside <- sandhill_compare$measured({
-    sides <- ggplot2::ggplotGrob(drawn)$widths
-    sum(grid::convertWidth(sides[grid::unitType(sides) != "null"], "bigpts", valueOnly = TRUE))
+  room <- sandhill_compare$measured({
+    placed <- ggplot2::ggplotGrob(drawn)
+    panels <- sort(placed$layout$l[grepl("^panel", placed$layout$name)])[1:2]
+    size <- function(sides) sum(grid::convertWidth(sides[grid::unitType(sides) != "null"], "bigpts", valueOnly = TRUE))
+    panel <- (width * 72 - size(placed$widths)) / 6
+    c(panel = panel, apart = panel + size(placed$widths[(panels[1L] + 1L):(panels[2L] - 1L)]))
   })
-  part <- widest / ((width * 72 - beside) / 6)
-  if (if (grepl("measures' names", gsub("\n", " ", drawn$labels$caption))) part < 0.996 else part > 1.004)
-    stop("at ", width, " inches the widest name takes ", round(part, 3), " of its panel: ", drawn$labels$caption)
+  told <- grepl("measures' names", gsub("\n", " ", drawn$labels$caption))
+  if (told == identical(drawn$theme$strip.clip, "off") || if (told) widest < 1.004 * room[["panel"]] else widest > 0.98 * room[["apart"]])
+    stop("at ", width, " inches the widest name takes ", round(widest / room[["panel"]], 3), " of its panel: ", drawn$labels$caption)
 }
 # In a picture of few dots Cairo leaves out letters of under 7.6 dots: no word
 # is made so small there, and what is cut then is said.

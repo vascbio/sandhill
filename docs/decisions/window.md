@@ -2826,6 +2826,9 @@ test chosen from the design, a figure with its marks).
   which lie over one another), or "This figure is too small for its title,
   which is cut.", and under Size in Options… where the figure on
   the screen is. An English name without a space, _ or / is never broken.
+  A measure's name a hair wider than its panel is not cut: it stands whole
+  over the panel's edge, clear of its neighbour's, and nothing is said of it
+  (Juanjose, 2026-12-29).
 - An axis's end typed in Options… keeps the brackets and their p-values clear
   of one another (Juanjose, 2026-12-28): their steps are measured on the axis
   as it is shown, not on the values alone. A high "To" leaves them the size

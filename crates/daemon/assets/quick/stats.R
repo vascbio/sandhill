@@ -1707,7 +1707,8 @@ sandhill_compare <- local({
   }
   # The measures' names, each over its panel: on more lines where one is wider
   # than its panel, `room` points, and smaller where a word is, but on a figure
-  # page, which has one size; a word that is wider even so is `cut`. As they
+  # page, which has one size; a word that is wider even so is `cut` (one as
+  # wide as the panel, `full`, shows whole, as no strip clips it). As they
   # are while the panels' width is only guessed at. Gives the labels, their
   # size, how `wide` they are and the lines of text that they take more than
   # one line does.
@@ -1715,7 +1716,7 @@ sandhill_compare <- local({
     size <- small_text(s)
     known <- !is.null(s$figure$one_size) || !is.null(s$figure$sides)
     on <- fitted(names, if (known) room else Inf, size, least = s$figure$one_size %||% readable(s))
-    list(labels = stats::setNames(on$labels, names), size = on$size, wide = on$wide, cut = on$wide > room,
+    list(labels = stats::setNames(on$labels, names), size = on$size, wide = on$wide, cut = on$wide / 1.05 > 1.02 * room, full = on$wide > 0.98 * room,
          lines = ((lines_in(on$labels) - 1) * 0.9 * on$size - (size - on$size)) / (s$options$text_size %||% 13))
   }
   # The names of the colours over a figure, on as many rows as keep them all
@@ -2290,6 +2291,17 @@ sandhill_compare <- local({
       s$figure$sides <- pmax(sides, known %||% sides)
       p <- figure_once(long, res, s, NULL)
     }
+    # What was widest of all may have stood beside an earlier drawing, whose
+    # axes had longer numbers: no word is said to be cut for that.
+    if (!is.null(attr(p, "sandhill_drawn")$narrow)) {
+      own <- s
+      own$figure$sides <- sides_of(p)
+      again <- figure_once(long, res, own, NULL)
+      if (is.null(attr(again, "sandhill_drawn")$narrow) && all(sides_of(again) <= own$figure$sides + 0.02)) {
+        s <- own
+        p <- again
+      }
+    }
     attr(p, "sandhill_sides") <- s$figure$sides
     p
   }
@@ -2411,7 +2423,7 @@ sandhill_compare <- local({
     # wider: p-values count so always; names go a little over their panel.
     narrow_of <- function(s, under = under_of(s), above = above_of(s, under), spare = 1) if (several && !is.null(s$figure$sides)) {
       room <- room_of(s, under)
-      too_narrow(length(all_marks) && max(widths_of(unique(all_marks), readable(s))) / 1.05 * max(spare, 1.02) > room, above$wide * spare > room, isTRUE(under$over))
+      too_narrow(length(all_marks) && max(widths_of(unique(all_marks), readable(s))) / 1.05 * max(spare, 1.02) > room, if (spare > 1) above$wide * spare > room else above$cut, isTRUE(under$over))
     }
     said_narrow <- function(narrow) if (!is.null(narrow)) paste0("This figure is too narrow for its ", narrow, ".")
     caption_lines_of <- function(s, under, narrow) lines_under(c(words_under(isTRUE(o$significant_only)), said_narrow(narrow), said_small(words_of(s, under)$cut)), s, 5, under$margin)
@@ -2560,8 +2572,8 @@ sandhill_compare <- local({
                      plot.caption = ggplot2::element_text(hjust = 0.5, size = ggplot2::rel(0.75)),
                      strip.background = ggplot2::element_blank(), strip.text = ggplot2::element_text(face = "plain")) + under$theme + sized_names(on)
     if (several) p <- p + ggplot2::facet_wrap(ggplot2::vars(measure), scales = "free_y", nrow = in_rows, labeller = ggplot2::as_labeller(above$labels))
+    if (several && !above$cut && (above$full || !is.null(s$figure$sides))) p <- p + ggplot2::theme(strip.clip = "off")
     if (!is.null(s$figure$sides)) {
-      if (!above$cut) p <- p + ggplot2::theme(strip.clip = "off")
       p <- p + ggplot2::theme(strip.text = ggplot2::element_text(size = above$size))
       if (caption_wide(caption, s) > lengths_of(s)$caption) p <- p + ggplot2::theme(plot.caption.position = "plot")
     }
