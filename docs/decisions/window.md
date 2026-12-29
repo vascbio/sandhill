@@ -14,8 +14,11 @@ differs, this wins.
   with no line between them (Juanjose, 2026-11-29: "remove the grey
   vertical grey lines between column panes"; split by thin lines until
   then): their backgrounds set them apart, and their edges still drag,
-  the accent line (ink since 2026-12-18, Q1501 A) showing under the pointer and while dragged; nothing
-  floats. The line over the Console and lines inside panes stay. Their backgrounds are Finder's
+  with an ink line on hover and while dragging (Q1501 A, 2026-12-18).
+  The highlight spans the whole shared edge, from below the title bar
+  to the bottom on both sides and across the middle above the Console,
+  even when folded (Juanjose, 2026-12-29). Nothing floats. The line over
+  the Console and lines inside panes stay. Their backgrounds are Finder's
   (Juanjose, 2026-11-29: "I'd like to have left and right column of
   sandhill the same left background pane settings of finder, and the mid
   column has the same background settings as right column of finder"):

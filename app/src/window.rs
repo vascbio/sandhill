@@ -2078,15 +2078,16 @@ pub fn editor_bar_row() -> View {
 fn splitter(l: Layout, split: Split, shown: impl Fn() -> bool + 'static) -> View {
     let across = split == Split::Console;
     let line = view()
+        .test_id(&format!("split-{split:?}-line").to_lowercase())
         .rounded(px(1.0))
         .bg(look::accent_mark)
         .opacity(0.0)
         .group_hover(|s| s.opacity(0.8))
         .group_active(|s| s.opacity(0.8));
     let line = if across {
-        line.h(px(2.0)).w(relative(0.4))
+        line.h(px(2.0)).w_full()
     } else {
-        line.w(px(2.0)).h(relative(0.4))
+        line.w(px(2.0)).h_full()
     };
     let handle = nsh_base::resize_handle()
         .axis(if across {
