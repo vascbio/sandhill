@@ -409,7 +409,10 @@ for (ic in list(c(10, 14), c(10, 10), c(6, 9, 12, 17, 25), c(400, 700))) for (si
 /// measures in one figure, at a journal's widths too, their names, the axis's
 /// and the title as well, or the figure says what it is too narrow for
 /// (Juanjose, 2026-12-28). A third of them have Chinese, Japanese and Korean
-/// names (Juanjose, 2026-12-29). A longer run: `SANDHILL_FIGURES` (100 at
+/// names. So do the title and the axes' names of one measure stand, for every
+/// kind of figure and on a real figure page: on more lines only where they
+/// don't fit, and where nothing helps the figure says so (Juanjose,
+/// 2026-12-29). A longer run: `SANDHILL_FIGURES` (100 at
 /// most: R names its 100,000th word 1e+05, and can't find it), `SANDHILL_SEED`.
 /// Slow: it draws each figure to look where its names stand.
 #[test]
@@ -498,10 +501,17 @@ pool <- c("Vehicle", "R1881", "R1881 + Enza", "DMSO 0.1% and vehicle", "Enzaluta
 assays <- c("TNF", "IL-1β", "KLK3 mRNA", "Relative luciferase activity", "FKBP5 mRNA (fold)", "Ki-67 positive cells (%)", "ENSG00000142515.17", "HALLMARK.ANDROGEN.RESPONSE")
 # The same in Chinese, Japanese and Korean, mixed with English (Juanjose,
 # 2026-12-29): their letters are twice as wide, and a line ends after any.
-names_in <- list(english = list(pool, assays), others = list(
+names_in <- list(english = list(pool, assays, list(
+  title = c("Growth", "Response of LNCaP cells to androgen after three days", "HALLMARK_ANDROGEN_RESPONSE in GSE52778",
+            "Response of the cells to androgen, three days after it was added to the charcoal-stripped medium"),
+  y = c("PSA (ng/ml)", "Relative luciferase activity (fold of vehicle)", "Concentration of PSA in the medium after 48 hours of treatment (ng/ml)"),
+  x = c("Dose", "Concentration of enzalutamide in the medium after 48 hours (nM)"))), others = list(
   c("对照", "雄激素 R1881", "R1881 + 恩扎卢胺", "多西他赛 5 nM，5 天", "前列腺癌复发患者（未用药）", "进展期疾病", "ルシフェラーゼ", "안드로겐 처리군", "第14天", "恩扎卢胺耐药细胞系C4-2B MDVR",
     "Vehicle", "DMSO 0.1% and vehicle", "空白", "siAR_1/siNT", "淋巴结转移灶", "PC-3"),
-  c("荧光素酶相对活性（倍数）", "Ki-67阳性细胞 (%)", "上清液中前列腺特异性抗原的浓度 (ng/ml)", "TNF", "IL-1β", "细胞数", "KLK3 mRNA 表达量", "ENSG00000142515.17")))
+  c("荧光素酶相对活性（倍数）", "Ki-67阳性细胞 (%)", "上清液中前列腺特异性抗原的浓度 (ng/ml)", "TNF", "IL-1β", "细胞数", "KLK3 mRNA 表达量", "ENSG00000142515.17"),
+  list(title = c("生长", "加入雄激素三天后LNCaP细胞的反应", "在去激素血清培养基中加入雄激素三天以后，细胞对雄激素的反应以及恩扎卢胺的作用（三次独立实验）", "ルシフェラーゼ活性の変化"),
+       y = c("浓度 (ng/ml)", "荧光素酶相对活性（相对于对照组的倍数）", "处理48小时后培养上清液中前列腺特异性抗原的浓度 (ng/ml)"),
+       x = c("剂量", "处理48小时后培养基中恩扎卢胺的浓度 (nM)"))))
 draws <- list(
   groups = function(n, o) { nm <- sample(pool, n); m <- sapply(seq_len(n), function(i) round((5 + 3 * i) * exp(rnorm(4L, 0, 0.1)), 1))
     writeLines(c(paste(c("", nm), collapse = "\t"), paste(paste("Row", 1:4), apply(m, 1L, paste, collapse = "\t"), sep = "\t")), "n.tsv")
@@ -524,9 +534,22 @@ draws <- list(
     list(nm, list(table = "n.tsv", options = o, survival = list(time_column = 0L, event_column = 1L, group_column = 2L, event_value = "1", on_words = TRUE))) },
   counts = function(n, o) { nm <- sample(pool, n + 3L); rows <- nm[1:3]
     writeLines(c(paste(c("", nm[-(1:3)]), collapse = "\t"), apply(cbind(rows, matrix(sample(5:20, 3L * n, TRUE), 3L)), 1L, paste, collapse = "\t")), "n.tsv")
-    list(nm, list(table = "n.tsv", options = o, counts = list(each_is = "person", rows_name = "Stage", columns_name = "Response"))) })
+    list(nm, list(table = "n.tsv", options = o, counts = list(each_is = "person", rows_name = "Stage", columns_name = "Response"))) },
+  line = function(n, o) { x <- round(runif(12L, 0, 50), 1); writeLines(c("Sample\tX\tY", sprintf("S%d\t%s\t%s", 1:12, x, round(3 + 2 * x + rnorm(12L, 0, 5), 1))), "n.tsv")
+    list(character(), list(table = "n.tsv", values_name = "HbA1c", options = o, xy = list(kind = "line", x_column = 1L, names_column = 0L, x_name = "Glucose", series = list(list(name = "Y", columns = 2L, reps = "Y"))))) },
+  standard = function(n, o) { x <- c(400, 200, 100, 50, 25, 12.5, 6.25)
+    writeLines(c("Sample\tIL-6\tWell 1\tWell 2", sprintf("Standard %d\t%s\t%s\t%s", 1:7, x, c(2.17, 1.53, 1.05, 0.62, 0.4, 0.23, 0.14), c(2.14, 1.63, 1.05, 0.65, 0.4, 0.24, 0.15)), "Donor 1\t\t0.81\t0.79"), "n.tsv")
+    list(character(), list(table = "n.tsv", options = o, xy = list(kind = "standard", x_column = 1L, names_column = 0L, x_name = "IL-6", repeat_is = "wells", series = list(list(name = "OD", columns = 2:3, reps = c("Well 1", "Well 2")))))) })
+# A figure of one measure with a title and names of its axes, of `long`.
+worded <- function(d, long) {
+  of <- lapply(long, sample, 1L); s <- d[[2L]]
+  s$options$title <- of$title; s$options$axis_name <- of$y
+  if (!is.null(s$xy)) { s$xy$x_name <- of$x; s$xy$x_unit <- NULL }
+  if (!is.null(s$survival)) s$survival$time_name <- of$x
+  list(c(d[[1L]], of$title, of$y, if (!is.null(s$xy) || !is.null(s$survival)) of$x), s)
+}
 # The sizes that Sandhill asks for.
-own <- list(groups = c(5, 4), measures = c(5.8, 4), two_way = c(6.4, 3.6), curves = c(6, 4.5), survival = c(5, 4.4), counts = c(4, 3.8))
+own <- list(groups = c(5, 4), measures = c(5.8, 4), two_way = c(6.4, 3.6), curves = c(6, 4.5), survival = c(5, 4.4), counts = c(4, 3.8), line = c(5, 4), standard = c(5, 4))
 set.seed(as.integer(Sys.getenv("SANDHILL_SEED", "5")))
 wrong <- character()
 # Columns much taller than what lies between them: their axis starts at 0.
@@ -535,12 +558,13 @@ m <- 100 + outer(c(-2, 1, 2, -1), c(1, 1.2, 0.8, 1)) + rep(c(0, 4, 12, 18), each
 writeLines(c(paste(c("", nm), collapse = "\t"), paste(paste("Row", 1:4), apply(m, 1L, paste, collapse = "\t"), sep = "\t")), "n.tsv")
 for (as in c("differences", "ratios"))
   wrong <- c(wrong, faults(list(table = "n.tsv", groups = as.list(nm), one_row_is = "sample", compare = "control", control = nm[1L], compare_as = as, values_name = "PSA", options = list(kind = "bars")), nm, 5, 4))
-for (i in seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "48")))) for (what in names(draws)[(i - 1L) %% length(draws) + 1L]) {
+for (i in seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "40")))) for (what in names(draws)[(i - 1L) %% length(draws) + 1L]) {
   round <- (i - 1L) %/% length(draws)
   page <- i %% 5L == 0L; ours <- !page && round %% 2L == 0L
   now <- names_in[[if (round %% 3L == 2L) "others" else "english"]]; pool <- now[[1L]]; assays <- now[[2L]]
   n <- sample(2:6, 1L); size <- sample(if (ours) c(13, 20) else c(7, 13, 16, 20, 24), 1L)
   d <- draws[[what]](n, list(text_size = if (page) 7 else size, kind = sample(c("dots", "bars", "violin"), 1L)))
+  if (!page && what != "measures") d <- worded(d, now[[3L]])
   # Large text asks for a figure with room for its other words too.
   width <- if (page) 89 / 25.4 else runif(1L, if (size > 20) 5.5 else 4, 8); height <- width * runif(1L, 0.7, 0.85)
   if (ours) { width <- own[[what]][1L]; height <- own[[what]][2L] }
@@ -549,6 +573,32 @@ for (i in seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "48")))) for (what i
   bad <- faults(d[[2L]], d[[1L]], width, height, round %% 4L > 1L, if (page) 7)
   if (length(bad)) wrong <- c(wrong, sprintf("%d %s, %d names, %g pt, %.1f by %.1f in%s: %s", i, what, n, size, width, height, if (page) ", on a page" else "", paste(bad, collapse = "; ")))
 }
+# On real pages, beside the panels' letters: the panels' own widths.
+for (wide in c(89, 183)) {
+  pool <- names_in$english[[1L]][c(1:3, 7:9, 13)]
+  of <- lapply(1:4, function(i) {
+    what <- c("survival", "counts", "curves", "survival")[i]
+    d <- worded(draws[[what]](2L, list()), lapply(names_in$english[[3L]], function(x) x[-1L]))
+    file <- sprintf("page-%d.tsv", i); file.copy("n.tsv", file, overwrite = TRUE); d[[2L]]$table <- file
+    d[[2L]]$figure <- list(width = own[[what]][1L], height = own[[what]][2L]); d })
+  r <- sandhill_page$run(list(width_mm = wide, columns = if (wide > 100) 2L else 1L, panels = lapply(of, function(d) list(spec = d[[2L]])), figure = list(format = "object")))
+  stopifnot(isTRUE(r$can_draw))
+  wide <- r$width_mm / 25.4; high <- r$height_mm / 25.4
+  grDevices::cairo_pdf("page.pdf", wide, high, family = sandhill_font$USUAL); print(kept$plot)
+  wanted <- c(unique(unlist(lapply(of, `[[`, 1L))), letters[1:4], "Number at risk"); at <- placed(wanted); grDevices::dev.off()
+  bad <- setdiff(wanted, vapply(at, `[[`, "", "name"))
+  for (p in at) if (any(p$quad < -0.005) || any(p$quad[, 1L] > wide + 0.005) || any(p$quad[, 2L] > high + 0.005)) bad <- c(bad, paste(p$name, "runs out"))
+  for (i in 2:length(at)) for (j in seq_len(i - 1L)) if (over(at[[i]]$quad, at[[j]]$quad)) bad <- c(bad, paste(at[[i]]$name, "lies over", at[[j]]$name))
+  if (length(bad)) wrong <- c(wrong, sprintf("a page %.1f in wide: %s", wide, paste(bad, collapse = "; ")))
+}
+# Drawn once where its words fit; and a word that nothing helps is told.
+inner <- environment(sandhill_compare$draw); once <- inner$figure_once; drawings <- 0L
+assign("figure_once", function(...) { drawings <<- drawings + 1L; once(...) }, envir = inner)
+pool <- names_in$english[[1L]]; d <- draws$groups(3L, list(title = "Growth"))[[2L]]
+if (length(faults(d, "Growth", 5, 4)) || drawings != 1L) wrong <- c(wrong, sprintf("a figure whose words fit was drawn %d times", drawings))
+d$options$axis_name <- strrep("phosphatidyl", 16L); d$figure <- list(format = "object", width = 3.5, height = 3); r <- sandhill_compare$run(d)
+if (!grepl("The figure is too small for its axis's name, which is cut.", r$drawn$size, fixed = TRUE) || !grepl("This figure is too small for its axis's name, which is cut.", gsub("\n", " ", kept$plot$labels$caption), fixed = TRUE))
+  wrong <- c(wrong, "an axis's name that is cut isn't told")
 if (length(wrong)) stop(length(wrong), " figures: ", paste(wrong, collapse = "\n"))
 "#;
     r_code(&rscript, dir.path(), code);

@@ -2775,6 +2775,15 @@ test chosen from the design, a figure with its marks).
   axis's name and the title go on more lines. Where that is not enough, all the
   figure's words are smaller, and the line under Size says so. A figure whose
   words are all whole with room to spare stays as it was.
+- A figure of one measure does the same with its title and the names of its
+  axes (Juanjose, 2026-12-29), whatever its kind: Groups side by side, Two
+  factors, X and Y, Counts and Survival, and an Immunofluorescence comparison,
+  which is the same figure. One that runs out of the figure goes on up to three
+  lines, then gets smaller, with the other words where they would leave the
+  panel too little height. A short unit, as (ng/ml), is not broken. A figure
+  whose words were all inside it stays as it was, to the byte. On a figure page
+  a name stays inside its own figure, clear of the panels' letters; a survival
+  figure's row is taller where the name beside its curves needs it.
 - A figure with Chinese, Japanese or Korean letters is drawn in a font of the
   computer that has them (Juanjose, 2026-12-29), on the screen, in every saved
   format and on a figure page, where one such panel gives the whole page that
@@ -2792,7 +2801,8 @@ test chosen from the design, a figure with its marks).
 - What no size makes fit is said, never cut in silence (Juanjose, 2026-12-28):
   under the figure, in every saved format, "This figure is too narrow for its
   measures' names, which are cut." (or its p-values, or its groups' names,
-  which lie over one another), and under Size in Options… where the figure on
+  which lie over one another), or "This figure is too small for its title,
+  which is cut.", and under Size in Options… where the figure on
   the screen is. An English name without a space, _ or / is never broken.
 - An axis's end typed in Options… keeps the brackets and their p-values clear
   of one another (Juanjose, 2026-12-28): their steps are measured on the axis
