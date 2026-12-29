@@ -1437,7 +1437,8 @@ pub struct GroupSpread {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct FigureAsDrawn {
-    /// The text is smaller than its size asks for: how large, and why.
+    /// The text is smaller than its size asks for: how large, and why. And
+    /// what the figure is too narrow for even so.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub size: String,
     /// What an axis in steps has no place for: values of 0 or less, and the

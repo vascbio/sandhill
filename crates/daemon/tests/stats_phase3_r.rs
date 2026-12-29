@@ -405,7 +405,11 @@ for (ic in list(c(10, 14), c(10, 10), c(6, 9, 12, 17, 25), c(400, 700))) for (si
 /// The groups' names under a figure, the colours' names over it and the p
 /// of its brackets stand whole inside it, none over another: for any names,
 /// text sizes and widths, the app's own too, as a PDF and a PNG, alone and
-/// on a figure page, as grid draws them (Juanjose, 2026-12-27). A longer run: `SANDHILL_FIGURES`, `SANDHILL_SEED`.
+/// on a figure page, as grid draws them (Juanjose, 2026-12-27). Of several
+/// measures in one figure, at a journal's widths too, their names, the axis's
+/// and the title as well, or the figure says what it is too narrow for
+/// (Juanjose, 2026-12-28). A longer run: `SANDHILL_FIGURES` (100 at
+/// most: R names its 100,000th word 1e+05, and can't find it), `SANDHILL_SEED`.
 /// Slow: it draws each figure to look where its names stand.
 #[test]
 fn names_never_lie_over_one_another_or_run_out_of_a_figure() {
@@ -413,7 +417,7 @@ fn names_never_lie_over_one_another_or_run_out_of_a_figure() {
     let dir = common::tempdir().unwrap();
     let code = r#"
 # Every name and p as it stands on the page, a quad in inches, by the words' own
-# size; and whether its panel cuts it.
+# size; and whether its panel, or a measure's strip over it, cuts it.
 kept <- environment(sandhill_compare$draw)$kept
 placed <- function(wanted) {
   grid::grid.force()
@@ -430,6 +434,7 @@ placed <- function(wanted) {
     grid::upViewport(0L)
     if (nzchar(attr(at, "vpPath"))) grid::downViewport(attr(at, "vpPath"))
     to <- grid::current.transform()
+    clips <- isTRUE(grid::current.viewport()$clip)
     n <- length(g$label); each <- function(v, or) rep_len(if (is.null(v)) or else v, n)
     x <- rep_len(grid::convertX(g$x, "inches", valueOnly = TRUE), n); y <- rep_len(grid::convertY(g$y, "inches", valueOnly = TRUE), n)
     h <- each(g$hjust, 0.5); v <- each(g$vjust, 0.5); turn <- each(g$rot, 0) * pi / 180
@@ -439,7 +444,7 @@ placed <- function(wanted) {
       w <- grid::convertWidth(grid::grobWidth(word), "inches", valueOnly = TRUE); t <- grid::convertHeight(grid::grobHeight(word), "inches", valueOnly = TRUE)
       cx <- c(-h[i], 1 - h[i], 1 - h[i], -h[i]) * w; cy <- c(-v[i], -v[i], 1 - v[i], 1 - v[i]) * t
       high <- grid::convertHeight(grid::unit(1, "npc"), "inches", valueOnly = TRUE); wide <- grid::convertWidth(grid::unit(1, "npc"), "inches", valueOnly = TRUE)
-      cut <- p[i] && (y[i] + max(cy) > high + 0.005 || x[i] + min(cx) < -0.005 || x[i] + max(cx) > wide + 0.005)
+      cut <- clips && (y[i] + max(cy) > high + 0.005 || x[i] + min(cx) < -0.005 || x[i] + max(cx) > wide + 0.005)
       quad <- cbind(x[i] + cx * cos(turn[i]) - cy * sin(turn[i]), y[i] + cx * sin(turn[i]) + cy * cos(turn[i]), 1) %*% to
       out[[length(out) + 1L]] <- list(name = names[i], cut = cut, quad = quad[, 1:2] / quad[, 3])
     }
@@ -460,26 +465,44 @@ faults <- function(spec, wanted, width, height, png = FALSE, one_size = NULL) {
   spec$figure <- list(format = "object", width = width, height = height, one_size = one_size)
   r <- sandhill_compare$run(spec)
   stopifnot(isTRUE(r$can_test))
-  if (png) grDevices::png("names.png", width * 100, height * 100, res = 100, type = "cairo") else grDevices::cairo_pdf("names.pdf", width, height)
+  if (png) grDevices::png("names.png", width * 200, height * 200, res = 200, type = "cairo") else grDevices::cairo_pdf("names.pdf", width, height)
   on.exit(grDevices::dev.off())
   if (inherits(kept$plot, "gtable")) grid::grid.draw(kept$plot) else print(kept$plot)
   at <- placed(wanted)
   bad <- setdiff(wanted, vapply(at, `[[`, "", "name"))
   if (length(bad)) return(paste("no", bad))
-  for (p in at) if (p$cut) bad <- c(bad, paste(p$name, "is cut by its panel"))
-  for (p in at) if (any(p$quad < -0.005) || any(p$quad[, 1L] > width + 0.005) || any(p$quad[, 2L] > height + 0.005)) bad <- c(bad, paste(p$name, "runs out of the figure"))
-  if (length(at) > 1L) for (i in 2:length(at)) for (j in seq_len(i - 1L)) if (over(at[[i]]$quad, at[[j]]$quad)) bad <- c(bad, paste(at[[i]]$name, "lies over", at[[j]]$name))
+  # What a figure of several measures is too narrow for, it says under it: of
+  # p-values and measures' names that they are cut, and may then lie under
+  # what stands beside their panel, and of its groups' that they lie over
+  # one another. It names each kind.
+  said <- if (inherits(kept$plot, "ggplot")) gsub("\n", " ", kept$plot$labels$caption %||% "") else ""
+  too <- function(what) grepl(paste0("This figure is too narrow for its [^.]*", what), said)
+  cut <- function(name) if (grepl("^p [<=]", name)) too("p-values") else name %in% spec$measures && too("measures' names")
+  for (p in at) if (!cut(p$name)) {
+    if (p$cut) bad <- c(bad, paste(p$name, "is cut by its panel"))
+    if (any(p$quad < -0.005) || any(p$quad[, 1L] > width + 0.005) || any(p$quad[, 2L] > height + 0.005)) bad <- c(bad, paste(p$name, "runs out of the figure"))
+  }
+  if (length(at) > 1L) for (i in 2:length(at)) for (j in seq_len(i - 1L)) {
+    a <- at[[i]]$name; b <- at[[j]]$name
+    if (cut(a) || cut(b) || (all(c(a, b) %in% spec$groups) && too("groups' names"))) next
+    if (over(at[[i]]$quad, at[[j]]$quad)) bad <- c(bad, paste(a, "lies over", b))
+  }
   bad
 }
 pool <- c("Vehicle", "R1881", "R1881 + Enza", "DMSO 0.1% and vehicle", "Enzalutamide 10 µM", "Docetaxel 5 nM for 5 days", "siAR_1/siNT", "PC-3", "C4-2B MDVR", "Lutetium-177-PSMA-617",
           "Recurrent disease", "Progressive disease", "LPS", "22Rv1 xenograft", "Day 14", "Bicalutamide")
+# Names of measures: short, of several words, and of one that can't be broken.
+assays <- c("TNF", "IL-1β", "KLK3 mRNA", "Relative luciferase activity", "FKBP5 mRNA (fold)", "Ki-67 positive cells (%)", "ENSG00000142515.17", "HALLMARK.ANDROGEN.RESPONSE")
 draws <- list(
   groups = function(n, o) { nm <- sample(pool, n); m <- sapply(seq_len(n), function(i) round((5 + 3 * i) * exp(rnorm(4L, 0, 0.1)), 1))
     writeLines(c(paste(c("", nm), collapse = "\t"), paste(paste("Row", 1:4), apply(m, 1L, paste, collapse = "\t"), sep = "\t")), "n.tsv")
     list(nm, list(table = "n.tsv", groups = as.list(nm), one_row_is = "experiment", compare = "control", control = nm[1L], compare_as = "differences", values_name = "PSA", options = o)) },
-  measures = function(n, o) { nm <- sample(pool, min(n, 4L)); d <- expand.grid(G = nm, E = 1:3); for (k in c("TNF", "IL-6")) d[[k]] <- round(20 * match(d$G, nm) * exp(rnorm(nrow(d), 0, 0.1)), 1)
+  measures = function(n, o) { nm <- sample(pool, min(n, 4L)); d <- expand.grid(G = nm, E = 1:3); page <- o$text_size == 7; of <- if (page) c("TNF", "IL-6") else sample(assays, n)
+    for (k in of) d[[k]] <- signif(10^runif(1L, 0, 4) * match(d$G, nm) * exp(rnorm(nrow(d), 0, 0.1)), 3)
     utils::write.table(d, "n.tsv", sep = "\t", quote = FALSE, row.names = FALSE)
-    list(nm, list(table = "n.tsv", one_row_is = "experiment", block_column = "E", group_column = "G", measures = list("TNF", "IL-6"), groups = as.list(nm), control = nm[1L], compare = "control", compare_as = "ratios", options = o)) },
+    if (!page) o$axis_name <- sample(c("Amount", "Concentration in the medium after 48 hours (ng/ml)"), 1L)
+    if (!page && n %% 2L) o$title <- "Response of the cells to androgen, three days after it was added"
+    list(c(nm, of, o$axis_name, o$title), list(table = "n.tsv", one_row_is = "experiment", block_column = "E", group_column = "G", measures = as.list(of), groups = as.list(nm), control = nm[1L], compare = "control", compare_as = "ratios", options = o)) },
   two_way = function(n, o) { nm <- sample(pool, n + 2L); rows <- nm[1:2]; cols <- nm[-(1:2)]; v <- function() paste(round(100 * exp(rnorm(2L * n, 0, 0.1)), 1), collapse = "\t")
     writeLines(c(paste(c("", rep(cols, each = 2L)), collapse = "\t"), paste(c("", rep(c("a", "b"), n)), collapse = "\t"), paste(rows, c(v(), v()), sep = "\t")), "n.tsv")
     list(nm, list(table = "n.tsv", layout = "two_way", rows = as.list(rows), groups = as.list(cols), repeat_is = "sample", compare = "control", control = cols[1L], options = o)) },
@@ -511,6 +534,8 @@ for (i in seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "48")))) for (what i
   # Large text asks for a figure with room for its other words too.
   width <- if (page) 89 / 25.4 else runif(1L, if (size > 20) 5.5 else 4, 8); height <- width * runif(1L, 0.7, 0.85)
   if (ours) { width <- own[[what]][1L]; height <- own[[what]][2L] }
+  # Several measures: Sandhill's own size for them, a journal's columns, or any.
+  if (what == "measures" && !page) { height <- 4; width <- if (ours) min(12, max(5, 2.6 * n + 0.6)) else sample(c(89 / 25.4, 120 / 25.4, 183 / 25.4, runif(1L, 3, 9)), 1L) }
   bad <- faults(d[[2L]], d[[1L]], width, height, round %% 4L > 1L, if (page) 7)
   if (length(bad)) wrong <- c(wrong, sprintf("%d %s, %d names, %g pt, %.1f by %.1f in%s: %s", i, what, n, size, width, height, if (page) ", on a page" else "", paste(bad, collapse = "; ")))
 }

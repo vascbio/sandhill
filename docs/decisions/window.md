@@ -2764,6 +2764,22 @@ test chosen from the design, a figure with its marks).
   would lie over one another at an angle stand upright, in a row tall enough
   for the dots. A word that is wider than its panel, and groups closer than
   a line of text, no height helps: the same note names them.
+- In one figure of several measures every word is whole, at any width that it is
+  saved at, on the screen and in every format (Juanjose, 2026-12-28), as on a
+  figure page: a measure's name wider than its panel goes on more lines, and is
+  smaller only where one of its words is wider (at least 5 points, and more
+  in a PNG or TIFF of under 111 dpi, where R leaves smaller letters out);
+  p-values move in from the panel's edge before the width makes them smaller
+  than that (many brackets in a low figure still may); groups'
+  names stand upright where they would lie over one another at an angle; the
+  axis's name and the title go on more lines. Where that is not enough, all the
+  figure's words are smaller, and the line under Size says so. A figure whose
+  words are all whole with room to spare stays as it was.
+- What no size makes fit is said, never cut in silence (Juanjose, 2026-12-28):
+  under the figure, in every saved format, "This figure is too narrow for its
+  measures' names, which are cut." (or its p-values, or its groups' names,
+  which lie over one another), and under Size in Options… where the figure on
+  the screen is. A name without a space, _ or / is never broken.
 - An axis's end typed in Options… keeps the brackets and their p-values clear
   of one another (Juanjose, 2026-12-28): their steps are measured on the axis
   as it is shown, not on the values alone. A high "To" leaves them the size

@@ -945,17 +945,56 @@ for (k in 1:2) {
   high <- c(300, 3000)[k]
   if (max(numbers, na.rm = TRUE) < high / 4 || sum(numbers > 1.1 * high, na.rm = TRUE) > 1L) stop("the numbers of measure ", k, ": ", paste(numbers, collapse = ", "))
 }
-# Only a figure page, whose columns may be narrow, folds a measure's name.
-names(beside)[names(beside) == "TNF"] <- "Relative luciferase activity"
+# A measure's name wider than its panel goes on more lines, one that fits stays
+# as it is, and one that no size makes fit is said to be cut, under the figure
+# and in Options…; so are p-values.
+long <- "Relative luciferase activity"
+one_word <- "HALLMARK.ANDROGEN.RESPONSE.UP"
+beside[[long]] <- beside$TNF
+beside[[one_word]] <- beside$TNF
+beside[paste0("IL-", 7:10)] <- beside$TNF
 utils::write.table(beside, "beside.tsv", sep = "\t", row.names = FALSE, quote = FALSE)
-spec$measures <- list("IL-6", "Relative luciferase activity")
-spec$figure$width <- 3.6
-for (page in c(FALSE, TRUE)) {
-  if (page) spec$figure$one_size <- 7
-  sandhill_compare$run(spec)
-  over <- sandhill_compare$kept$plot$facet$params$labeller(data.frame(measure = "Relative luciferase activity"))
-  if (grepl("\n", unlist(over), fixed = TRUE) != page) stop("a measure's name over its panel: ", unlist(over))
+spec$options <- list()
+for (case in list(list(5.8, long, 1L, NULL), list(3.6, long, 2:4, NULL), list(5.8, one_word, 1L, NULL), list(2.6, one_word, 1L, "measures' names"), list(3.4, paste0("IL-", 7:10), 1L, "p-values"))) {
+  spec$measures <- c(list("IL-6"), as.list(case[[2L]]))
+  spec$figure$width <- case[[1L]]
+  r <- sandhill_compare$run(spec)
+  drawn <- sandhill_compare$kept$plot
+  name <- unlist(drawn$facet$params$labeller(data.frame(measure = case[[2L]][1L])))
+  if (!length(strsplit(name, "\n")[[1L]]) %in% case[[3L]]) stop("a measure's name at ", case[[1L]], " inches: ", name)
+  said <- if (!is.null(case[[4L]])) sprintf("figure is too narrow for its %s, which are cut.", case[[4L]])
+  under <- gsub("\n", " ", drawn$labels$caption)
+  if (is.null(said)) stopifnot(!grepl("too narrow", under), !grepl("too narrow", r$drawn$size %||% "")) else
+    if (!endsWith(under, paste(" This", said)) || !endsWith(r$drawn$size %||% "", paste("The", said))) stop("what is cut at ", case[[1L]], " inches: ", under, " | ", r$drawn$size)
 }
+# Nor does it say so of names that are whole by a hair.
+spec$measures <- as.list(c("IL-6", long, paste0("IL-", 7:10)))
+for (width in seq(4, 4.3, 0.05)) {
+  spec$figure$width <- width
+  invisible(sandhill_compare$run(spec))
+  drawn <- sandhill_compare$kept$plot
+  names <- unlist(strsplit(unlist(drawn$facet$params$labeller(data.frame(measure = unlist(spec$measures)))), "\n"))
+  widest <- max(sandhill_compare$widths_of(names, 1000)) / 1050 * drawn$theme$strip.text$size
+  beside <- sandhill_compare$measured({
+    sides <- ggplot2::ggplotGrob(drawn)$widths
+    sum(grid::convertWidth(sides[grid::unitType(sides) != "null"], "bigpts", valueOnly = TRUE))
+  })
+  part <- widest / ((width * 72 - beside) / 6)
+  if (if (grepl("measures' names", gsub("\n", " ", drawn$labels$caption))) part < 0.996 else part > 1.004)
+    stop("at ", width, " inches the widest name takes ", round(part, 3), " of its panel: ", drawn$labels$caption)
+}
+# In a picture of few dots Cairo leaves out letters of under 7.6 dots: no word
+# is made so small there, and what is cut then is said.
+where <- environment(sandhill_compare$draw)
+draws <- where$draw
+where$draw <- function(p, f) few <<- p
+spec$measures <- c(list("IL-6", long), as.list(paste0("IL-", 7:10)))
+spec$figure <- list(format = "png", width = 3.4, height = 4, dpi = 72)
+invisible(sandhill_compare$run(spec))
+where$draw <- draws
+marks <- Filter(function(l) inherits(l$geom, "GeomText"), few$layers)[[1L]]$aes_params$size * ggplot2::.pt
+sizes <- c(marks, few$theme$strip.text$size, few$theme$axis.text.x$size, 0.75 * few$theme$text$size)
+if (length(sizes) != 4L || any(sizes < 7.6) || !grepl("too narrow for its p-values and measures' names", gsub("\n", " ", few$labels$caption))) stop("words of ", paste(round(sizes, 1), collapse = ", "), " dots: ", few$labels$caption)
 # None above 0: the answer and its p-values are there all the same.
 writeLines(c("\tA\tB\tC", "1\t0\t-4\t-1", "2\t-5\t-2\t-3", "3\t-30\t-6\t-12"), "none.tsv")
 for (marks in c("p", "none")) for (kind in c("dots", "bars", "box", "violin")) for (ends in list(list(), list(axis_from = 2, axis_to = 9))) {

@@ -1304,9 +1304,27 @@ sandhill_compare <- local({
   # The widths of `labels` in points at `size`, a little over what they take:
   # another device's letters may be wider.
   widths_of <- function(labels, size) {
-    font <- grid::gpar(fontsize = size)
-    1.05 * suppressWarnings(measured(vapply(as.character(labels), function(l)
-      grid::convertWidth(grid::grobWidth(grid::textGrob(l, gp = font)), "bigpts", valueOnly = TRUE), numeric(1), USE.NAMES = FALSE)))
+    labels <- as.character(labels)
+    of <- function(labels, size) {
+      font <- grid::gpar(fontsize = size)
+      suppressWarnings(measured(vapply(labels, function(l)
+        grid::convertWidth(grid::grobWidth(grid::textGrob(l, gp = font)), "bigpts", valueOnly = TRUE), numeric(1), USE.NAMES = FALSE)))
+    }
+    if (!exactly) return(1.05 * of(labels, size))
+    new <- setdiff(labels, names(unit_widths))
+    unit_widths <<- c(unit_widths, stats::setNames(of(new, 1000) / 1000, new))
+    1.05 * size * unname(unit_widths[match(labels, names(unit_widths))])
+  }
+  # That page rounds a size to whole points, which is much for small words.
+  # In panels whose width is known, where words may fill all of it, they are
+  # measured large instead, each once.
+  exactly <- FALSE
+  unit_widths <- numeric()
+  # The least size at which a figure's words can be read: 5 points, and more
+  # in a picture of few dots, where Cairo leaves out letters of under 7.6 dots.
+  readable <- function(s) {
+    f <- s$figure
+    if ((f$format %||% "png") %in% c("png", "tiff")) max(5, 7.7 * 72 / (f$dpi %||% 200)) else 5
   }
   # `labels` with those wider than `room` points on lines that fit it, broken
   # after a space, _ or /. Nothing is left out, and a word is never broken.
@@ -1331,6 +1349,17 @@ sandhill_compare <- local({
     }, character(1))
   }
   lines_in <- function(labels) max(1L, lengths(strsplit(labels, "\n", fixed = TRUE)))
+  # `labels` folded to `room`, and smaller than `size` only where a word is
+  # wider than it or they take more than `most` lines, down to `least` points.
+  # `wide`: the longest line, in points.
+  fitted <- function(labels, room, size, most = Inf, least = 5) {
+    repeat {
+      on <- folded(labels, room, size)
+      wide <- max(0, widths_of(unlist(strsplit(on, "\n", fixed = TRUE)), size))
+      if (size <= least || (wide <= room && lines_in(on) <= most)) return(list(labels = on, size = size, wide = wide / 1.05))
+      size <- max(least, 0.95 * size)
+    }
+  }
   # The names' and the numbers' size in a figure, in points.
   small_text <- function(s) s$figure$one_size %||% (0.8 * (s$options$text_size %||% 13))
   # Along a figure's x axis, in points: `left`, what stands before the first
@@ -1338,9 +1367,13 @@ sandhill_compare <- local({
   # from one place to the next. `places`: the groups or rows along it, which
   # shows `beyond` more; `panels`: those side by side, each with its numbers;
   # `width`: the figure's own, in inches. On a figure page a panel's width is
-  # known once the page is put together.
+  # known once the page is put together, and elsewhere what stands beside the
+  # panels once a figure of several measures was drawn (sides_of).
   along_x <- function(s, high, places, beyond, panels, width) {
     size <- s$options$text_size %||% 13
+    sides <- s$figure$sides
+    if (!is.null(sides)) return(list(left = -size * sides[["before"]],
+      place = max(1, ((s$figure$width %||% width) * 72 - size * sides[["beside"]]) / panels) / (places + beyond)))
     number <- nchar(format(signif(high, 2L), scientific = FALSE))
     numbers <- 1.2 + 0.45 * max(number, 2L)
     list(left = size * (1.5 + numbers),
@@ -1350,10 +1383,13 @@ sandhill_compare <- local({
   # side where they fit, else on lines of their own, else at an angle, and
   # smaller only where they would take more than `part` of its height. A
   # figure page has one size: there they stand upright where they would lie
-  # over one another at an angle, and are `over` where they do even so.
+  # over one another at an angle, and are `over` where they do even so. So they
+  # do beside panels of a known width that are too narrow to read them.
   # `at`: along_x's. Gives the labels, the theme that draws them so, the
-  # lines of text that they take more than one line does, and the points that
-  # they add at the figure's left (`margin`).
+  # lines of text that they take more than one line does, the points that
+  # they add at the figure's left (`margin`), `free`, how far under the axis
+  # they leave its name's place free where they lean into it, and how far to
+  # the left each `leans`.
   names_under <- function(names, s, at, beyond, panels, part = 0.4) {
     base <- s$options$text_size %||% 13
     size <- small_text(s)
@@ -1372,9 +1408,13 @@ sandhill_compare <- local({
     # A panel's width on a page is what the names' own margin has left of it.
     known <- !is.null(s$figure$panel)
     slant <- sqrt(0.5)
-    if (one_size && at$place * slant < 1.05 * size) return(list(
+    # Letters that go below the line reach the next name sooner.
+    tall <- if (one_size) 1 else if (all(grepl("^[A-Za-fh-ik-oq-xz0-9 .+*%<>=:'-]*$", names, perl = TRUE))) 0.74 else 0.93
+    upright <- function(size) list(
       labels = names, theme = ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 90, hjust = 1, vjust = 0.5, size = size)),
-      lines = (max(widths_of(names, size)) - 0.8 * base) / base, margin = 0, over = at$place < size))
+      lines = (max(widths_of(names, size)) - 0.8 * base) / base, margin = 0, over = at$place < tall * size)
+    if (one_size && at$place * slant < 1.05 * size) return(upright(size))
+    least <- if (is.null(s$figure$sides)) 0 else readable(s)
     margin <- 0
     repeat {
       # Longer names lean further out at the left, which leaves less between.
@@ -1395,24 +1435,30 @@ sandhill_compare <- local({
         margin <- max(margin, wide * slant + high * slant - at$left - (first + seq_len(n) - 1) * place)
       }
       reach <- (max(wide) + high) * slant
-      if (one_size || size < 5 || (reach <= part * 72 * (s$figure$height %||% 4) && place * slant >= 1.05 * size)) break
-      size <- 0.93 * size
+      if (one_size || size < 5 || size <= least || (reach <= part * 72 * (s$figure$height %||% 4) && place * slant >= 1.05 * size)) break
+      size <- max(least, 0.93 * size)
     }
+    if (least && place * slant < 1.05 * size) return(upright(max(least, min(small_text(s), at$place / 1.05))))
     theme <- ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1, vjust = 1, size = size))
     # The line under the figure stands in what is left of its width.
     if (margin > 0) theme <- theme + ggplot2::theme(plot.margin = ggplot2::margin(base / 2, base / 2, base / 2, base / 2 + margin),
                                                     plot.caption.position = "plot")
-    list(labels = labels, theme = theme, lines = (reach - 0.8 * base) / base, margin = margin)
+    leans <- (wide + high) * slant
+    free <- at$left + (first + seq_len(n) - 1) * place - 1.7 * base
+    list(labels = labels, theme = theme, lines = (reach - 0.8 * base) / base, margin = margin, free = min(Inf, free[leans > free]), leans = leans)
   }
-  # The measures' names, each over its panel. On a figure page, whose columns
-  # may be narrow, on more lines where one is wider than its panel, `room`
-  # points; a word that is wider is `cut`. Gives the labels and the lines of
-  # text that they take more than one line does.
+  # The measures' names, each over its panel: on more lines where one is wider
+  # than its panel, `room` points, and smaller where a word is, but on a figure
+  # page, which has one size; a word that is wider even so is `cut`. As they
+  # are while the panels' width is only guessed at. Gives the labels, their
+  # size, how `wide` they are and the lines of text that they take more than
+  # one line does.
   names_above <- function(names, s, room) {
-    labels <- if (is.null(s$figure$one_size)) names else folded(names, room, s$figure$one_size)
-    words <- unlist(strsplit(labels, "\n", fixed = TRUE))
-    list(labels = stats::setNames(labels, names), lines = (lines_in(labels) - 1) * 0.9 * small_text(s) / (s$options$text_size %||% 13),
-         cut = max(widths_of(words, small_text(s))) / 1.05 > room)
+    size <- small_text(s)
+    known <- !is.null(s$figure$one_size) || !is.null(s$figure$sides)
+    on <- fitted(names, if (known) room else Inf, size, least = s$figure$one_size %||% readable(s))
+    list(labels = stats::setNames(on$labels, names), size = on$size, wide = on$wide, cut = on$wide > room,
+         lines = ((lines_in(on$labels) - 1) * 0.9 * on$size - (size - on$size)) / (s$options$text_size %||% 13))
   }
   # The names of the colours over a figure, on as many rows as keep them all
   # inside it: ggplot2 stands them over the middle of the panel, on one row
@@ -1458,13 +1504,14 @@ sandhill_compare <- local({
          lines = (tall - 18) / base - 1.5)
   }
 
-  # `s` with all words smaller where those around the panel would take more
-  # than `part` of the figure's height; `lines`: how many lines of text they
-  # take in it. A figure page writes at one size, whatever it leaves.
-  leave_room <- function(s, lines, part = 0.5) {
+  # `s` with all words smaller, down to `least` points, where those around the
+  # panel would take more than `part` of the figure's height, or one is not
+  # whole (`fits`); `lines`: how many lines of text they take in it. A figure
+  # page writes at one size, whatever it leaves.
+  leave_room <- function(s, lines, part = 0.5, fits = function(s) TRUE, least = 9) {
     repeat {
       size <- s$options$text_size %||% 13
-      if (!is.null(s$figure$one_size) || size <= 9 || size * lines(s) <= part * 72 * (s$figure$height %||% 4)) return(s)
+      if (!is.null(s$figure$one_size) || size <= least || (size * lines(s) <= part * 72 * (s$figure$height %||% 4) && fits(s))) return(s)
       s$options$text_size <- 0.95 * size
     }
   }
@@ -1535,8 +1582,8 @@ sandhill_compare <- local({
   # part of `ends`; `caption`: how many lines are under it; `around`: the other lines of words
   # over and under the axis; `width`: the figure's own, in inches; `view`: the
   # axis's typed ends, as `ends` (NA: automatic). Also `at`, where along the
-  # x axis its words stand: over its middle, and on a figure page further in
-  # where the panel would cut them. Its attributes, for a figure page: `least`,
+  # x axis its words stand: over its middle, and in a panel of a known width
+  # further in where it would cut them. Its attributes, for a figure page: `least`,
   # the height of the panel, in points, that leaves the words at their size
   # clear, and `narrow`, whether the panel is narrower than they are.
   brackets <- function(br, s, ends, back, places, beyond, panels, least, caption, around, width, view) {
@@ -1544,6 +1591,7 @@ sandhill_compare <- local({
     size <- o$text_size %||% 13
     # A panel's true width and height, once a figure page has put it in place.
     panel <- s$figure$panel
+    known <- !is.null(panel) || !is.null(s$figure$sides)
     # The axis shows from its lowest to over the highest bracket, or as typed.
     # An end that shows no value or leaves no place over them counts for none.
     lowest <- if (isTRUE(view[1L] < ends[2L])) view[1L] else ends[1L]
@@ -1559,10 +1607,13 @@ sandhill_compare <- local({
     middle <- (br$x + br$xend) / 2
     beside <- min(middle, places + 1 - middle) - (1 - beyond) / 2
     # A figure page writes every word at one size; elsewhere no words are
-    # wider than their place in the panel.
-    words <- s$figure$one_size %||% min(0.8 * size, 2 * beside / (letters_wide * point))
+    # wider than their place in the panel, and further in only where they
+    # could not be read there.
+    in_place <- 2 * beside / (letters_wide * point)
+    if (is.null(panel) && known) in_place <- max(in_place, readable(s))
+    words <- s$figure$one_size %||% min(0.8 * size, in_place)
     wide <- letters_wide * words * point
-    br$at <- if (is.null(panel)) middle else inside_panel(middle, wide, places, beyond)
+    br$at <- if (known) inside_panel(middle, wide, places, beyond) else middle
     from <- pmin(br$x, br$at - wide / 2)
     to <- pmax(br$xend, br$at + wide / 2)
     # Each one's level, from 1, the lowest: over the shorter ones that it or
@@ -1674,6 +1725,14 @@ sandhill_compare <- local({
   # `cut`, what a figure cuts off, in its reader's words.
   cut_words <- function(cut) unlist(lapply(c("below", "above"), function(where) if (!is.null(x <- cut[[where]]))
     sprintf("%s %s %s %s, where the axis %s.", x$what, if (x$n == 1L) "lies" else "lie", where, x$end, if (where == "below") "starts" else "ends")))
+  # What a figure is too narrow for, in words that follow "too narrow for its":
+  # whether its p-values and its measures' names are cut, and the names of its
+  # groups lie over one another.
+  too_narrow <- function(marks, measures, groups) {
+    cut <- c(if (marks) "p-values", if (measures) "measures' names")
+    said <- c(if (length(cut)) paste0(paste(cut, collapse = " and "), ", which are cut"), if (groups) "groups' names, which lie over one another")
+    if (length(said)) paste(said, collapse = ", and its ")
+  }
   # What the figure `p` doesn't show, in its reader's words.
   missing_words <- function(p) {
     d <- attr(p, "sandhill_drawn")
@@ -1695,13 +1754,15 @@ sandhill_compare <- local({
     p
   }
   # What Options… says of the figure: `size`, why its text is smaller than
-  # asked; `no_place`, what its axis has no place for; `below` and `above`, what
-  # lies outside its typed ends. Nothing where all is as asked. `cut`: cut_off's.
+  # asked, and what it is too narrow for; `no_place`, what its axis has no
+  # place for; `below` and `above`, what lies outside its typed ends. Nothing
+  # where all is as asked. `cut`: cut_off's.
   as_drawn <- function(p, cut = attr(p, "sandhill_drawn")$cut) {
     d <- attr(p, "sandhill_drawn")
     said <- list()
     if (isTRUE(d$size < d$asked - 0.05))
       said$size <- sprintf("%s points would leave the figure too little room: its words are drawn at %s.", typed(d$asked), num(round(d$size, 1L)))
+    if (!is.null(d$narrow)) said$size <- paste(c(said$size, sprintf("The figure is too narrow for its %s.", d$narrow)), collapse = " ")
     said$no_place <- d$no_place
     for (where in c("below", "above")) if (!is.null(x <- cut[[where]]))
       said[[where]] <- sprintf("%s %s %s %s: the figure cuts %s off.", x$what, if (x$n == 1L) "is" else "are", where, x$end, if (x$n == 1L) "it" else "them")
@@ -1735,7 +1796,44 @@ sandhill_compare <- local({
   # colours, plain text (no bold). The groups' order and names
   # change the figure only; the table, the test and the words keep the
   # table's own.
-  figure <- function(long, res, s) as_cut(s, function(cut) figure_once(long, res, s, cut))
+  figure <- function(long, res, s) {
+    p <- as_cut(s, function(cut) figure_once(long, res, s, cut))
+    # How wide the panels of several measures are shows once they are drawn.
+    # Where a word is then not whole, they are drawn again for that width,
+    # which their own words may change once more.
+    whole <- attr(p, "sandhill_whole")
+    if (is.null(whole)) return(p)
+    exactly <<- TRUE
+    on.exit(exactly <<- FALSE)
+    for (try in 1:5) {
+      sides <- sides_of(p)
+      known <- s$figure$sides
+      if (if (is.null(known)) whole(sides) else all(sides <= known + 0.02)) break
+      s$figure$sides <- pmax(sides, known %||% sides)
+      p <- figure_once(long, res, s, NULL)
+    }
+    p
+  }
+  # What stands beside the panels of the figure `p`, for each point of its
+  # text: `left`, before the first, and `beside`, in all; without the margin
+  # that names_under gives it. And what stands `around` them, over and under
+  # them in all, and how far that has their middle `off` the figure's. More of
+  # each leaves less room, but names lean out of the figure sooner where less
+  # stands before the first panel: `before` is `left` below 0.
+  sides_of <- function(p) {
+    size <- attr(p, "sandhill_drawn")$size
+    all <- suppressWarnings(measured({
+      g <- ggplot2::ggplotGrob(p)
+      points <- function(x, to) {
+        first <- which(grid::unitType(x) == "null")
+        got <- numeric(length(x))
+        got[-first] <- to(x[-first], "bigpts", valueOnly = TRUE)
+        c(sum(got[seq_len(first[1L])]), sum(got))
+      }
+      c(points(g$widths, grid::convertWidth) - attr(p, "sandhill_margin"), points(g$heights, grid::convertHeight))
+    }))
+    c(left = all[1L], beside = all[2L], around = all[4L], off = abs(2 * all[3L] - all[4L]), before = -all[1L]) / size
+  }
   figure_once <- function(long, res, s, cut) {
     asked <- s
     o <- s$options %||% list()
@@ -1798,29 +1896,79 @@ sandhill_compare <- local({
     # The names under the figure: beside numbers as high as the brackets take
     # the axis.
     top_of <- function(values) { high <- ends_on(values, ax); ax$back(high[2L] + diff(high) / 2) }
-    beyond <- if (kind %in% c("bars", "violin")) 0.7 else 0.5
+    # What the axis shows past the middles of the first and last group: about,
+    # and by how wide each kind's shapes are.
+    past <- c(dots = 0.36, bars = 0.6, box = 0.5, violin = 0.7)[[kind]]
+    beyond_of <- function(s) if (!is.null(s$figure$sides)) past else if (kind %in% c("bars", "violin")) 0.7 else 0.5
     highest <- max(top_of(c(used$value, s[["faint"]]$value)), if (!several) typed_ends(o, scale)[2L], na.rm = TRUE)
     at_of <- function(s) {
-      at <- along_x(s, highest, length(groups), beyond, length(measures), 5)
+      at <- along_x(s, highest, length(groups), beyond_of(s), length(measures), 5)
       # Before the first panel of a figure page stand its own numbers alone,
       # which may be shorter than another measure's: as little as they take.
       if (several && !is.null(s$figure$one_size)) at$left <- (s$options$text_size %||% 13) * (2.1 + 0.55 * nchar(format(trunc(top_of(first$value)), scientific = FALSE)))
       at
     }
-    under_of <- function(s) names_under(shown, s, at_of(s), beyond, length(measures))
-    above_of <- function(s) if (several) names_above(measures, s, at_of(s)$place * (length(groups) + beyond))
-    caption_high <- function(s, under)
-      max(length(lines_under(if (!isFALSE(o$caption)) strrep("nine words ", 16L), s, 5, under$margin)),
-          length(lines_under(words_under(isTRUE(o$significant_only)), s, 5, under$margin)))
+    under_of <- function(s) names_under(shown, s, at_of(s), beyond_of(s), length(measures))
+    # `s` with the width that the names' margin leaves it, once the panels'
+    # own is known.
+    inside <- function(s, under) {
+      if (!is.null(s$figure$sides)) s$figure$width <- (s$figure$width %||% 5) - under$margin / 72
+      s
+    }
+    room_of <- function(s, under) at_of(s)$place * (length(groups) + beyond_of(s)) - under$margin / length(measures)
+    above_of <- function(s, under) if (several) names_above(measures, s, room_of(s, under))
+    # Those below 0.05 alone where Options… asks so, each with its words.
+    marked_of <- function(cmp) if (isTRUE(o$significant_only)) cmp[is.finite(cmp[[p_mark]]) & cmp[[p_mark]] < 0.05, , drop = FALSE] else cmp
+    mark_words <- function(cmp) vapply(cmp[[p_mark]], if (marks == "stars") stars else pword, "")
+    all_marks <- if (several && marks != "none" && nrow(cmp_all)) mark_words(marked_of(cmp_all))
+    # What the panels are too narrow for, once their width is known, or would
+    # be for words `spare` times as wide. A picture's dots make words a little
+    # wider: p-values count so always; names go a little over their panel.
+    narrow_of <- function(s, under = under_of(s), above = above_of(s, under), spare = 1) if (several && !is.null(s$figure$sides)) {
+      room <- room_of(s, under)
+      too_narrow(length(all_marks) && max(widths_of(unique(all_marks), readable(s))) / 1.05 * max(spare, 1.02) > room, above$wide * spare > room, isTRUE(under$over))
+    }
+    said_narrow <- function(narrow) if (!is.null(narrow)) paste0("This figure is too narrow for its ", narrow, ".")
+    caption_lines_of <- function(s, under, narrow) lines_under(c(words_under(isTRUE(o$significant_only)), said_narrow(narrow)), s, 5, under$margin)
+    caption_high <- function(s, under, narrow = NULL)
+      max(length(lines_under(if (!isFALSE(o$caption)) strrep("nine words ", 16L), s, 5, under$margin)), length(caption_lines_of(s, under, narrow)))
+    # The axis's name, the title and the line under the figure run out of it
+    # where they are longer than these, in points: the name stands over the
+    # panel's middle, the title from its left, the line under its middle.
+    y_name <- o$axis_name %||% paste0(s$values_name %||% "Value", if (nzchar(s$unit %||% "")) paste0(" (", s$unit, ")") else "")
+    lengths_of <- function(s) {
+      size <- s$options$text_size %||% 13
+      sides <- size * s$figure$sides
+      high <- 72 * (s$figure$height %||% 4)
+      beside <- 72 * (s$figure$width %||% 5) - sides[["left"]]
+      list(high = max(4 * size, high - sides[["around"]]), name = high - sides[["off"]],
+           title = beside - size / 2, caption = beside + size / 2, whole = 72 * (s$figure$width %||% 5))
+    }
+    long_words <- function(s, under) {
+      if (is.null(s$figure$sides)) return(list(name = list(labels = y_name), title = if (!is.null(o$title)) list(labels = o$title), lines = 0))
+      size <- s$options$text_size %||% 13
+      room <- lengths_of(s)
+      name <- if (widths_of(y_name, size) > min(room$name, room$high + 2 * (under$free %||% Inf))) fitted(y_name, room$high, size, 3L, readable(s)) else list(labels = y_name, size = size)
+      title <- if (!is.null(o$title)) fitted(o$title, room$title - under$margin, 1.2 * size, 3L, readable(s))
+      list(name = name, title = title, lines = if (is.null(title)) 0 else (lines_in(title$labels) - 1) * 0.9 * title$size / size)
+    }
+    caption_wide <- function(caption, s) if (length(caption)) max(widths_of(caption, 0.75 * (s$options$text_size %||% 13))) / 1.05 else 0
     around_of <- function(above) if (several) 4.2 + above$lines else 2.7
     s <- leave_room(s, function(s) {
       under <- under_of(s)
-      around_of(above_of(s)) + under$lines + 0.9 * caption_high(s, under) + (if (is.null(o$title)) 0 else 1.7)
-    })
+      above <- above_of(s, under)
+      around_of(above) + under$lines + 0.9 * caption_high(s, under, narrow_of(s, under, above)) + (if (is.null(o$title)) 0 else 1.7) + long_words(s, under)$lines
+    }, fits = function(s) {
+      under <- under_of(s)
+      narrow <- narrow_of(s, under, spare = 1.05)
+      is.null(narrow) && (is.null(s$figure$sides) || caption_wide(caption_lines_of(s, under, narrow), s) <= lengths_of(s)$whole)
+    }, least = if (is.null(s$figure$sides)) 9 else max(9, readable(s) / 0.71))
     o <- s$options %||% list()
     under <- under_of(s)
-    above <- above_of(s)
-    around <- around_of(above)
+    above <- above_of(s, under)
+    narrow <- narrow_of(s, under, above)
+    written <- long_words(s, under)
+    around <- around_of(above) + written$lines
     panel <- function(mm) {
       d <- dots_of(mm)
       u <- d$u
@@ -1833,10 +1981,10 @@ sandhill_compare <- local({
       cmp <- if (several && nrow(cmp_all)) cmp_all[cmp_all$measure == mm, , drop = FALSE] else cmp_all
       # Leave out those above 0.05: only the comparisons below it are
       # marked, and the line under the figure says so.
-      if (isTRUE(o$significant_only) && nrow(cmp)) {
-        below <- is.finite(cmp[[p_mark]]) & cmp[[p_mark]] < 0.05
-        hidden <<- hidden + sum(!below)
-        cmp <- cmp[below, , drop = FALSE]
+      if (nrow(cmp)) {
+        all <- nrow(cmp)
+        cmp <- marked_of(cmp)
+        hidden <<- hidden + all - nrow(cmp)
       }
       br <- NULL
       # The faint dots too: no bracket goes through one.
@@ -1844,15 +1992,11 @@ sandhill_compare <- local({
       # A column stands on 0 (on 1 of an axis in steps), and so does the axis.
       if (kind == "bars") drawn <- range(drawn, 0)
       if (nrow(cmp) && marks != "none") {
-        lab <- if (marks == "stars") vapply(cmp[[p_mark]], stars, "") else vapply(cmp[[p_mark]], pword, "")
         ends <- cbind(match(cmp$against, groups), match(cmp$group, groups))
-        br <- data.frame(x = pmin(ends[, 1L], ends[, 2L]) + 0.04, xend = pmax(ends[, 1L], ends[, 2L]) - 0.04, label = lab)
-        # What the axis shows past the middles of the first and last group;
-        # for a panel of a known width, by how wide each kind's shapes are.
-        past <- if (is.null(s$figure$panel)) 0.36 else c(dots = 0.36, bars = 0.6, box = 0.5, violin = 0.7)[[kind]]
+        br <- data.frame(x = pmin(ends[, 1L], ends[, 2L]) + 0.04, xend = pmax(ends[, 1L], ends[, 2L]) - 0.04, label = mark_words(cmp))
         # Panels side by side are shorter: their brackets further apart.
-        br <- brackets(br, s, drawn, ax$back, length(groups), past, length(measures), if (several) 0.2 else 0.12,
-                       caption_high(s, under), around + under$lines, 5, if (several) NA_real_ else ax$to(typed_ends(o, scale)))
+        br <- brackets(br, inside(s, under), drawn, ax$back, length(groups), if (is.null(s$figure$panel) && is.null(s$figure$sides)) 0.36 else past,
+                       length(measures), if (several) 0.2 else 0.12, caption_high(s, under, narrow), around + under$lines, 5, if (several) NA_real_ else ax$to(typed_ends(o, scale)))
       }
       tag <- function(d) {
         if (several && !is.null(d) && nrow(d)) d$measure <- factor(mm, levels = measures)
@@ -1910,15 +2054,20 @@ sandhill_compare <- local({
         ggplot2::geom_text(data = br, ggplot2::aes(x = at, y = y, label = label), vjust = -0.4,
                            size = min(br$words) / ggplot2::.pt)
     }
-    caption <- lines_under(words_under(hidden > 0L), s, 5, under$margin)
+    caption <- lines_under(c(words_under(hidden > 0L), said_narrow(narrow)), s, 5, under$margin)
     p <- p + ggplot2::scale_x_continuous(breaks = seq_along(groups), labels = under$labels, expand = ggplot2::expansion(add = 0.5)) +
-      ggplot2::labs(x = NULL, y = o$axis_name %||% paste0(s$values_name %||% "Value", if (nzchar(s$unit %||% "")) paste0(" (", s$unit, ")") else ""),
-                    title = o$title, caption = if (length(caption)) paste(caption, collapse = "\n")) +
+      ggplot2::labs(x = NULL, y = written$name$labels, title = written$title$labels, caption = if (length(caption)) paste(caption, collapse = "\n")) +
       ggplot2::theme_classic(base_size = o$text_size %||% 13) +
       ggplot2::theme(text = ggplot2::element_text(face = "plain"), plot.title = ggplot2::element_text(face = "plain"),
                      plot.caption = ggplot2::element_text(hjust = 0.5, size = ggplot2::rel(0.75)),
                      strip.background = ggplot2::element_blank(), strip.text = ggplot2::element_text(face = "plain")) + under$theme
     if (several) p <- p + ggplot2::facet_wrap(ggplot2::vars(measure), scales = "free_y", nrow = 1L, labeller = ggplot2::as_labeller(above$labels))
+    if (!is.null(s$figure$sides)) {
+      if (!above$cut) p <- p + ggplot2::theme(strip.clip = "off")
+      p <- p + ggplot2::theme(strip.text = ggplot2::element_text(size = above$size), axis.title.y = ggplot2::element_text(size = written$name$size))
+      if (!is.null(written$title)) p <- p + ggplot2::theme(plot.title = ggplot2::element_text(size = written$title$size))
+      if (caption_wide(caption, s) > lengths_of(s)$caption) p <- p + ggplot2::theme(plot.caption.position = "plot")
+    }
     # The axis's ends crop the view and never drop a value from what is
     # drawn (coord_cartesian, not the scale's limits); either may stay
     # automatic. Several measures each keep their own axis.
@@ -1926,6 +2075,32 @@ sandhill_compare <- local({
     if (scale != "even") p <- p + stretched_axis(scale, gather("shown"), ends, small_text(s))
     if (any(!is.na(ends))) p <- p + ggplot2::coord_cartesian(ylim = ends)
     p <- drawn_with(p, asked, s, if (!several) ends, absent)
+    attr(p, "sandhill_drawn")$narrow <- narrow
+    attr(p, "sandhill_margin") <- under$margin
+    # Whether every word of a figure drawn for panels of a width that was only
+    # guessed at is whole with what stands beside them, sides_of's.
+    if (several && is.null(s$figure$one_size)) attr(p, "sandhill_whole") <- function(sides) {
+      s$figure$sides <- sides
+      now <- under_of(s)
+      room <- room_of(s, under)
+      left <- at_of(s)$left
+      place <- room / (length(groups) + past)
+      s$figure$sides <- NULL
+      as_guessed <- room / room_of(s, under)
+      s$figure$sides <- sides
+      other <- long_words(s, now)
+      least <- readable(s)
+      size <- o$text_size %||% 13
+      same <- c("labels", "theme", "lines")
+      # A p-value whose panel is a little narrower may still be inside it.
+      (is.null(br) || (min(br$words) >= least && (as_guessed >= 0.98 ||
+         (as_guessed >= 0.9 && all(abs(br$at - (length(groups) + 1) / 2) * place + widths_of(br$label, min(br$words)) / 2 <= room / 2))))) &&
+        (identical(now[same], under[same]) || as_guessed >= 0.98) &&
+        all(under$leans <= under$margin + 1 + left + ((1 + past) / 2 + seq_along(groups) - 1) * place) &&
+        max(widths_of(measures, above$size)) / 1.05 * 1.02 <= room &&
+        identical(other$name$labels, y_name) && (is.null(o$title) || identical(other$title$labels, o$title)) &&
+        caption_wide(caption, s) <= lengths_of(s)$caption && 0.75 * size >= min(0.75 * (asked$options$text_size %||% 13), least)
+    }
     marked_for_page(p, asked, lapply(panels, `[[`, "br"), function(s) figure(long, res, s), under$over, above$cut)
   }
 
@@ -2450,7 +2625,7 @@ sandhill_compare <- local({
 
   list(run = run, figure = figure, draw = draw, kept = kept, num = num, sig2 = sig2, fixed = fixed, per_cent = per_cent, pct = pct,
        pval = pval, sentences = sentences, pword = pword, read_cells = read_cells, lines_of = lines_of, row_names_of = row_names_of, leave_out = leave_out, read_cells_done = read_cells_done,
-       left_out_words = left_out_words, colours_of = colours_of, along_x = along_x, names_under = names_under, names_over = names_over,
+       left_out_words = left_out_words, colours_of = colours_of, along_x = along_x, too_narrow = too_narrow, names_under = names_under, names_over = names_over,
        measured = measured, widths_of = widths_of, folded = folded, small_text = small_text, leave_room = leave_room,
        inside_panel = inside_panel, for_page = for_page, marked_for_page = marked_for_page, drawn_with = drawn_with, cut_off = cut_off, cut_words = cut_words, as_drawn = as_drawn, caption_lines = caption_lines)
 })
@@ -4764,13 +4939,11 @@ sandhill_page <- local({
     # whose edges cut them, or than its groups' names side by side.
     for (i in which(vapply(marks, function(m) isTRUE(m$narrow) || isTRUE(m$cut) || isTRUE(m$over), NA))) {
       m <- marks[[i]]
-      said <- c(if (m$narrow || m$cut) paste0(paste(c(if (m$narrow) "p-values", if (m$cut) "measures' names"), collapse = " and "), ", which are cut"),
-                if (m$over) "groups' names, which lie over one another")
       ways <- c(if (at[[i]][["from"]] > 1L || at[[i]][["to"]] < cols) c("give it the whole width", "use fewer columns") else
                   c(if (width < 183) "make the page wider", if (pt > 5) "make the text smaller"),
                 if (!m$cut && !m$over && !identical(panels[[i]]$spec$options$marks, "stars")) "mark it with stars")
       k <- length(ways)
-      add("narrow", "warn", paste0(sprintf("Panel %s is too narrow for its %s", tags[i], paste(said, collapse = ", and its ")), if (k) ": ",
+      add("narrow", "warn", paste0(sprintf("Panel %s is too narrow for its %s", tags[i], sandhill_compare$too_narrow(m$narrow, m$cut, m$over)), if (k) ": ",
                                    paste(ways[-k], collapse = ", "), if (k > 1L) " or ", ways[k], "."))
     }
     if (total > page_depth) add("depth", "warn", sprintf(
