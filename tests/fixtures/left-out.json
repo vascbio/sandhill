@@ -428,6 +428,7 @@
     "dpi": 200,
     "file": "results/figures/table-1-by-group.png",
     "format": "png",
+    "grows": true,
     "height": 4.0,
     "label": "IL-6, TNF by group",
     "width": 5.8

@@ -531,17 +531,19 @@ impl PlotWindow {
     /// Explore's Compare Groups figure (statistics and graphs, phase 1):
     /// shown as it was drawn (`base64`, a PNG); its Save
     /// draws `request` again at the size, resolution and format picked,
-    /// TIFF and the journal widths included (Q1076).
+    /// TIFF and the journal widths included (Q1076). `drawn_high`: its height
+    /// where that isn't the request's own.
     pub(crate) fn open_compare_png(
         &self,
         wb: &Workbench,
         file: &str,
         base64: String,
+        drawn_high: Option<f64>,
         title: String,
         request: sandhill_proto::QuickRequest,
     ) {
         // Drawn at the request's own size (5 by 4 inches on the page).
-        let size = match &request {
+        let (width, height) = match &request {
             sandhill_proto::QuickRequest::CompareGroups { spec, .. } => spec
                 .figure
                 .as_ref()
@@ -553,11 +555,17 @@ impl PlotWindow {
                 .map_or((7.2, 5.5), |f| (f.width, f.height)),
             _ => (5.0, 4.0),
         };
-        let note = if matches!(request, sandhill_proto::QuickRequest::FigurePage { .. }) {
+        let size = (width, drawn_high.unwrap_or(height));
+        let mut note = if matches!(request, sandhill_proto::QuickRequest::FigurePage { .. }) {
             "Drawn again at the page’s own size, every word one size.".to_string()
         } else {
             "Drawn again by Compare Groups with this figure's options.".to_string()
         };
+        // Several measures (Juanjose, 2026-12-29).
+        if matches!(&request, sandhill_proto::QuickRequest::CompareGroups { spec, .. } if spec.measures.len() > 1)
+        {
+            note.push_str(" Where one row would cut a p-value or a name, its measures take two rows, and the height grows with them. A height you type is kept.");
+        }
         self.open_guide_png(
             wb,
             file,
@@ -645,6 +653,7 @@ impl PlotWindow {
                 o.column = None;
                 o.width = width;
                 o.height = height;
+                o.height_typed = true;
                 o.dpi = dpi;
             },
             false,

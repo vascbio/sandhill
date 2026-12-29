@@ -483,7 +483,10 @@ fn export_settings(wb: &Workbench, save: &Save, narrow: Memo<bool>) -> View {
                     "Height",
                     "plot-height",
                     |o| &o.height,
-                    |o, s| o.height = s,
+                    |o, s| {
+                        o.height = s;
+                        o.height_typed = true;
+                    },
                     true,
                 ))
                 .child(dynamic(move || {

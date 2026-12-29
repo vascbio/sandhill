@@ -1145,18 +1145,15 @@ fn figure_cell_wide(d: &Rc<PageData>, a: &Actions, ui: MeasureUi, width: f32) ->
         .w(px(width))
         .flex_none()
         .child(dynamic(move || {
-            // A figure wider than the frame (a panel for each of several
-            // measures) keeps its own shape.
-            let shape = ui.outcome.with(|o| {
-                o.as_ref()
-                    .and_then(|o| o.spec.figure.as_ref())
-                    .map(|f| (f.width / f.height) as f32)
-            });
-            let mut frame = figures::frame();
             // Survival curves and counts' bars keep their own shape too, so
             // no band shows beside them (phase 4).
-            let own = phase4;
-            if let Some(ratio) = shape.filter(|r| *r > 1.6 || own) {
+            let shape = ui.outcome.with(|o| {
+                let o = o.as_ref()?;
+                let own = o.figure_size().filter(|_| phase4);
+                own.map(|(w, h)| (w / h) as f32).or(o.figure_shape())
+            });
+            let mut frame = figures::frame();
+            if let Some(ratio) = shape {
                 frame = frame.max_w(px(width)).aspect_ratio(ratio);
             }
             let frame = frame

@@ -52,6 +52,7 @@ fn spec(table: &str) -> CompareSpec {
             format: "png".into(),
             width: 5.0,
             height: 4.0,
+            grows: false,
             dpi: 100,
             label: "PSA by group".into(),
             relative: String::new(),

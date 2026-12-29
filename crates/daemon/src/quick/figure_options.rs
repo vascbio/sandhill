@@ -456,6 +456,7 @@ mod tests {
             format: "jpeg".into(),
             width: 3.5,
             height: 2.6,
+            grows: false,
             dpi: 300,
         };
         assert!(target(&folder, GuidedStepId::Changed, &volcano(), Some(&export)).is_err());
@@ -499,6 +500,7 @@ mod tests {
             format: "tiff".into(),
             width: 3.5,
             height: 2.6,
+            grows: false,
             dpi: 600,
         };
         copy_drawn(&drawn, &export).unwrap();
@@ -540,6 +542,7 @@ mod tests {
             format: "pdf".into(),
             width: 7.0,
             height: 3.0,
+            grows: false,
             dpi: 300,
         };
         let root = folder.canonicalize().unwrap();

@@ -402,20 +402,9 @@ for (ic in list(c(10, 14), c(10, 10), c(6, 9, 12, 17, 25), c(400, 700))) for (si
     r_code(&rscript, dir.path(), code);
 }
 
-/// The groups' names under a figure, the colours' names over it and the p
-/// of its brackets stand whole inside it, none over another: for any names,
-/// text sizes and widths, the app's own too, as a PDF and a PNG, alone and
-/// on a figure page, as grid draws them (Juanjose, 2026-12-27). Of several
-/// measures in one figure, at a journal's widths too, their names, the axis's
-/// and the title as well, or the figure says what it is too narrow for
-/// (Juanjose, 2026-12-28). A longer run: `SANDHILL_FIGURES` (100 at
-/// most: R names its 100,000th word 1e+05, and can't find it), `SANDHILL_SEED`.
-/// Slow: it draws each figure to look where its names stand.
-#[test]
-fn names_never_lie_over_one_another_or_run_out_of_a_figure() {
-    let Some(rscript) = rscript() else { return };
-    let dir = common::tempdir().unwrap();
-    let code = r#"
+/// For a test's R: where a figure's names and p-values stand (`placed`), and
+/// which are cut, run out of it or lie over another (`faults`).
+const PLACED: &str = r#"
 # Every name and p as it stands on the page, a quad in inches, by the words' own
 # size; and whether its panel, or a measure's strip over it, cuts it.
 kept <- environment(sandhill_compare$draw)$kept
@@ -461,11 +450,14 @@ over <- function(a, b) {
   }
   TRUE
 }
-faults <- function(spec, wanted, width, height, png = FALSE, one_size = NULL) {
-  spec$figure <- list(format = "object", width = width, height = height, one_size = one_size)
+faults <- function(spec, wanted, width, height, png = FALSE, one_size = NULL, grows = FALSE) {
+  spec$figure <- list(format = "object", width = width, height = height, one_size = one_size, grows = grows)
   r <- sandhill_compare$run(spec)
-  stopifnot(isTRUE(r$can_test))
-  if (png) grDevices::png("names.png", width * 200, height * 200, res = 200, type = "cairo") else grDevices::cairo_pdf("names.pdf", width, height)
+  stopifnot(isTRUE(r$can_test), grows || is.null(r$drawn_high))
+  if (!is.null(r$drawn_high)) height <- r$drawn_high
+  font <- attr(kept$plot, "sandhill_font")
+  if (is.null(font) || !nzchar(font)) font <- sandhill_font$USUAL
+  if (png) grDevices::png("names.png", width * 200, height * 200, res = 200, type = "cairo", family = font) else grDevices::cairo_pdf("names.pdf", width, height, family = font)
   on.exit(grDevices::dev.off())
   if (inherits(kept$plot, "gtable")) grid::grid.draw(kept$plot) else print(kept$plot)
   at <- placed(wanted)
@@ -489,10 +481,42 @@ faults <- function(spec, wanted, width, height, png = FALSE, one_size = NULL) {
   }
   bad
 }
-pool <- c("Vehicle", "R1881", "R1881 + Enza", "DMSO 0.1% and vehicle", "Enzalutamide 10 µM", "Docetaxel 5 nM for 5 days", "siAR_1/siNT", "PC-3", "C4-2B MDVR", "Lutetium-177-PSMA-617",
+"#;
+
+/// The groups' names under a figure, the colours' names over it and the p
+/// of its brackets stand whole inside it, none over another: for any names,
+/// text sizes and widths, the app's own too, as a PDF and a PNG, alone and
+/// on a figure page, as grid draws them (Juanjose, 2026-12-27). Of several
+/// measures in one figure, at a journal's widths too, their names, the axis's
+/// and the title as well, or the figure says what it is too narrow for
+/// (Juanjose, 2026-12-28). A third of them have Chinese, Japanese and Korean
+/// names. So do the title and the axes' names of one measure stand, for every
+/// kind of figure and on a real figure page: on more lines only where they
+/// don't fit, and where nothing helps the figure says so (Juanjose,
+/// 2026-12-29). A longer run: `SANDHILL_FIGURES` (100 at
+/// most: R names its 100,000th word 1e+05, and can't find it), `SANDHILL_SEED`.
+/// Slow: it draws each figure to look where its names stand.
+#[test]
+fn names_never_lie_over_one_another_or_run_out_of_a_figure() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let code = r#"pool <- c("Vehicle", "R1881", "R1881 + Enza", "DMSO 0.1% and vehicle", "Enzalutamide 10 µM", "Docetaxel 5 nM for 5 days", "siAR_1/siNT", "PC-3", "C4-2B MDVR", "Lutetium-177-PSMA-617",
           "Recurrent disease", "Progressive disease", "LPS", "22Rv1 xenograft", "Day 14", "Bicalutamide")
 # Names of measures: short, of several words, and of one that can't be broken.
 assays <- c("TNF", "IL-1β", "KLK3 mRNA", "Relative luciferase activity", "FKBP5 mRNA (fold)", "Ki-67 positive cells (%)", "ENSG00000142515.17", "HALLMARK.ANDROGEN.RESPONSE")
+# The same in Chinese, Japanese and Korean, mixed with English (Juanjose,
+# 2026-12-29): their letters are twice as wide, and a line ends after any.
+names_in <- list(english = list(pool, assays, list(
+  title = c("Growth", "Response of LNCaP cells to androgen after three days", "HALLMARK_ANDROGEN_RESPONSE in GSE52778",
+            "Response of the cells to androgen, three days after it was added to the charcoal-stripped medium"),
+  y = c("PSA (ng/ml)", "Relative luciferase activity (fold of vehicle)", "Concentration of PSA in the medium after 48 hours of treatment (ng/ml)"),
+  x = c("Dose", "Concentration of enzalutamide in the medium after 48 hours (nM)"))), others = list(
+  c("对照", "雄激素 R1881", "R1881 + 恩扎卢胺", "多西他赛 5 nM，5 天", "前列腺癌复发患者（未用药）", "进展期疾病", "ルシフェラーゼ", "안드로겐 처리군", "第14天", "恩扎卢胺耐药细胞系C4-2B MDVR",
+    "Vehicle", "DMSO 0.1% and vehicle", "空白", "siAR_1/siNT", "淋巴结转移灶", "PC-3"),
+  c("荧光素酶相对活性（倍数）", "Ki-67阳性细胞 (%)", "上清液中前列腺特异性抗原的浓度 (ng/ml)", "TNF", "IL-1β", "细胞数", "KLK3 mRNA 表达量", "ENSG00000142515.17"),
+  list(title = c("生长", "加入雄激素三天后LNCaP细胞的反应", "在去激素血清培养基中加入雄激素三天以后，细胞对雄激素的反应以及恩扎卢胺的作用（三次独立实验）", "ルシフェラーゼ活性の変化"),
+       y = c("浓度 (ng/ml)", "荧光素酶相对活性（相对于对照组的倍数）", "处理48小时后培养上清液中前列腺特异性抗原的浓度 (ng/ml)"),
+       x = c("剂量", "处理48小时后培养基中恩扎卢胺的浓度 (nM)"))))
 draws <- list(
   groups = function(n, o) { nm <- sample(pool, n); m <- sapply(seq_len(n), function(i) round((5 + 3 * i) * exp(rnorm(4L, 0, 0.1)), 1))
     writeLines(c(paste(c("", nm), collapse = "\t"), paste(paste("Row", 1:4), apply(m, 1L, paste, collapse = "\t"), sep = "\t")), "n.tsv")
@@ -515,9 +539,22 @@ draws <- list(
     list(nm, list(table = "n.tsv", options = o, survival = list(time_column = 0L, event_column = 1L, group_column = 2L, event_value = "1", on_words = TRUE))) },
   counts = function(n, o) { nm <- sample(pool, n + 3L); rows <- nm[1:3]
     writeLines(c(paste(c("", nm[-(1:3)]), collapse = "\t"), apply(cbind(rows, matrix(sample(5:20, 3L * n, TRUE), 3L)), 1L, paste, collapse = "\t")), "n.tsv")
-    list(nm, list(table = "n.tsv", options = o, counts = list(each_is = "person", rows_name = "Stage", columns_name = "Response"))) })
+    list(nm, list(table = "n.tsv", options = o, counts = list(each_is = "person", rows_name = "Stage", columns_name = "Response"))) },
+  line = function(n, o) { x <- round(runif(12L, 0, 50), 1); writeLines(c("Sample\tX\tY", sprintf("S%d\t%s\t%s", 1:12, x, round(3 + 2 * x + rnorm(12L, 0, 5), 1))), "n.tsv")
+    list(character(), list(table = "n.tsv", values_name = "HbA1c", options = o, xy = list(kind = "line", x_column = 1L, names_column = 0L, x_name = "Glucose", series = list(list(name = "Y", columns = 2L, reps = "Y"))))) },
+  standard = function(n, o) { x <- c(400, 200, 100, 50, 25, 12.5, 6.25)
+    writeLines(c("Sample\tIL-6\tWell 1\tWell 2", sprintf("Standard %d\t%s\t%s\t%s", 1:7, x, c(2.17, 1.53, 1.05, 0.62, 0.4, 0.23, 0.14), c(2.14, 1.63, 1.05, 0.65, 0.4, 0.24, 0.15)), "Donor 1\t\t0.81\t0.79"), "n.tsv")
+    list(character(), list(table = "n.tsv", options = o, xy = list(kind = "standard", x_column = 1L, names_column = 0L, x_name = "IL-6", repeat_is = "wells", series = list(list(name = "OD", columns = 2:3, reps = c("Well 1", "Well 2")))))) })
+# A figure of one measure with a title and names of its axes, of `long`.
+worded <- function(d, long) {
+  of <- lapply(long, sample, 1L); s <- d[[2L]]
+  s$options$title <- of$title; s$options$axis_name <- of$y
+  if (!is.null(s$xy)) { s$xy$x_name <- of$x; s$xy$x_unit <- NULL }
+  if (!is.null(s$survival)) s$survival$time_name <- of$x
+  list(c(d[[1L]], of$title, of$y, if (!is.null(s$xy) || !is.null(s$survival)) of$x), s)
+}
 # The sizes that Sandhill asks for.
-own <- list(groups = c(5, 4), measures = c(5.8, 4), two_way = c(6.4, 3.6), curves = c(6, 4.5), survival = c(5, 4.4), counts = c(4, 3.8))
+own <- list(groups = c(5, 4), measures = c(5.8, 4), two_way = c(6.4, 3.6), curves = c(6, 4.5), survival = c(5, 4.4), counts = c(4, 3.8), line = c(5, 4), standard = c(5, 4))
 set.seed(as.integer(Sys.getenv("SANDHILL_SEED", "5")))
 wrong <- character()
 # Columns much taller than what lies between them: their axis starts at 0.
@@ -526,20 +563,264 @@ m <- 100 + outer(c(-2, 1, 2, -1), c(1, 1.2, 0.8, 1)) + rep(c(0, 4, 12, 18), each
 writeLines(c(paste(c("", nm), collapse = "\t"), paste(paste("Row", 1:4), apply(m, 1L, paste, collapse = "\t"), sep = "\t")), "n.tsv")
 for (as in c("differences", "ratios"))
   wrong <- c(wrong, faults(list(table = "n.tsv", groups = as.list(nm), one_row_is = "sample", compare = "control", control = nm[1L], compare_as = as, values_name = "PSA", options = list(kind = "bars")), nm, 5, 4))
-for (i in seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "48")))) for (what in names(draws)[(i - 1L) %% length(draws) + 1L]) {
+for (i in seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "40")))) for (what in names(draws)[(i - 1L) %% length(draws) + 1L]) {
   round <- (i - 1L) %/% length(draws)
   page <- i %% 5L == 0L; ours <- !page && round %% 2L == 0L
+  now <- names_in[[if (round %% 3L == 2L) "others" else "english"]]; pool <- now[[1L]]; assays <- now[[2L]]
   n <- sample(2:6, 1L); size <- sample(if (ours) c(13, 20) else c(7, 13, 16, 20, 24), 1L)
   d <- draws[[what]](n, list(text_size = if (page) 7 else size, kind = sample(c("dots", "bars", "violin"), 1L)))
+  if (!page && what != "measures") d <- worded(d, now[[3L]])
   # Large text asks for a figure with room for its other words too.
   width <- if (page) 89 / 25.4 else runif(1L, if (size > 20) 5.5 else 4, 8); height <- width * runif(1L, 0.7, 0.85)
   if (ours) { width <- own[[what]][1L]; height <- own[[what]][2L] }
   # Several measures: Sandhill's own size for them, a journal's columns, or any.
   if (what == "measures" && !page) { height <- 4; width <- if (ours) min(12, max(5, 2.6 * n + 0.6)) else sample(c(89 / 25.4, 120 / 25.4, 183 / 25.4, runif(1L, 3, 9)), 1L) }
-  bad <- faults(d[[2L]], d[[1L]], width, height, round %% 4L > 1L, if (page) 7)
+  bad <- faults(d[[2L]], d[[1L]], width, height, round %% 4L > 1L, if (page) 7, grows = what == "measures" && !page && round %% 5L < 3L)
   if (length(bad)) wrong <- c(wrong, sprintf("%d %s, %d names, %g pt, %.1f by %.1f in%s: %s", i, what, n, size, width, height, if (page) ", on a page" else "", paste(bad, collapse = "; ")))
 }
+# On real pages, beside the panels' letters: the panels' own widths.
+for (wide in c(89, 183)) {
+  pool <- names_in$english[[1L]][c(1:3, 7:9, 13)]
+  of <- lapply(1:4, function(i) {
+    what <- c("survival", "counts", "curves", "survival")[i]
+    d <- worded(draws[[what]](2L, list()), lapply(names_in$english[[3L]], function(x) x[-1L]))
+    file <- sprintf("page-%d.tsv", i); file.copy("n.tsv", file, overwrite = TRUE); d[[2L]]$table <- file
+    d[[2L]]$figure <- list(width = own[[what]][1L], height = own[[what]][2L]); d })
+  r <- sandhill_page$run(list(width_mm = wide, columns = if (wide > 100) 2L else 1L, panels = lapply(of, function(d) list(spec = d[[2L]])), figure = list(format = "object")))
+  stopifnot(isTRUE(r$can_draw))
+  wide <- r$width_mm / 25.4; high <- r$height_mm / 25.4
+  grDevices::cairo_pdf("page.pdf", wide, high, family = sandhill_font$USUAL); print(kept$plot)
+  wanted <- c(unique(unlist(lapply(of, `[[`, 1L))), letters[1:4], "Number at risk"); at <- placed(wanted); grDevices::dev.off()
+  bad <- setdiff(wanted, vapply(at, `[[`, "", "name"))
+  for (p in at) if (any(p$quad < -0.005) || any(p$quad[, 1L] > wide + 0.005) || any(p$quad[, 2L] > high + 0.005)) bad <- c(bad, paste(p$name, "runs out"))
+  for (i in 2:length(at)) for (j in seq_len(i - 1L)) if (over(at[[i]]$quad, at[[j]]$quad)) bad <- c(bad, paste(at[[i]]$name, "lies over", at[[j]]$name))
+  if (length(bad)) wrong <- c(wrong, sprintf("a page %.1f in wide: %s", wide, paste(bad, collapse = "; ")))
+}
+# Drawn once where its words fit; and a word that nothing helps is told.
+inner <- environment(sandhill_compare$draw); once <- inner$figure_once; drawings <- 0L
+assign("figure_once", function(...) { drawings <<- drawings + 1L; once(...) }, envir = inner)
+pool <- names_in$english[[1L]]; d <- draws$groups(3L, list(title = "Growth"))[[2L]]
+if (length(faults(d, "Growth", 5, 4)) || drawings != 1L) wrong <- c(wrong, sprintf("a figure whose words fit was drawn %d times", drawings))
+d$options$axis_name <- strrep("phosphatidyl", 16L); d$figure <- list(format = "object", width = 3.5, height = 3); r <- sandhill_compare$run(d)
+if (!grepl("The figure is too small for its axis's name, which is cut.", r$drawn$size, fixed = TRUE) || !grepl("This figure is too small for its axis's name, which is cut.", gsub("\n", " ", kept$plot$labels$caption), fixed = TRUE))
+  wrong <- c(wrong, "an axis's name that is cut isn't told")
 if (length(wrong)) stop(length(wrong), " figures: ", paste(wrong, collapse = "\n"))
+"#;
+    r_code(&rscript, dir.path(), &format!("{PLACED}{code}"));
+}
+
+/// Several measures stand in two rows of panels where one would cut a p-value
+/// or a name, and only there (Juanjose, 2026-12-29): the figure is then as high
+/// as they need, unless its height was typed; where two don't help either, one
+/// row stays and says so. On a figure page the same, its row as high. (Slow:
+/// R draws such a figure some eight times over to find its height.)
+#[test]
+fn measures_take_two_rows_only_where_one_would_cut_a_word() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let code = r#"
+groups <- c("Vehicle", "R1881", "Enzalutamide", "R1881 + Enza")
+measures <- c("IL-6 (pg/ml)", "TNF", "KLK3 mRNA (fold)", "Relative luciferase activity", "FKBP5 mRNA (fold)", "Ki-67 positive cells (%)")
+set.seed(3)
+d <- expand.grid(Group = groups, Experiment = 1:4)
+for (i in 1:6) d[[measures[i]]] <- round(c(30, 11, 1, 45, 1, 33)[i] * c(1, 4, 1.5, 2.6)[match(d$Group, groups)] * exp(rnorm(16L, 0, 0.12)), 2)
+utils::write.table(d, "six.tsv", sep = "\t", quote = FALSE, row.names = FALSE)
+six <- function(n = 6L, k = 3L, every = FALSE) list(table = "six.tsv", one_row_is = "experiment", block_column = "Experiment", group_column = "Group", measures = as.list(measures[seq_len(n)]),
+  groups = as.list(groups[seq_len(k)]), control = "Vehicle", compare = if (every) "every pair" else "control", compare_as = "differences")
+mm <- function(x) x / 25.4
+said <- function(r) paste(unlist(r$drawn), collapse = " ")
+told <- "One row would be too narrow for its p-values"
+drawn <- function(s, width, height, grows, file = "one.png") { s$figure <- list(format = "png", file = file, width = mm(width), height = height, dpi = 100, grows = grows); sandhill_compare$run(s) }
+tall <- function(file) { b <- readBin(file, "raw", 24L); sum(as.integer(b[21:24]) * 256^(3:0)) / 100 }
+words <- function(s) c(unlist(s$groups), unlist(s$measures))
+
+# At a journal's column six measures go into two rows, whole, and the figure
+# grows by itself; more p-values need more. The file has that height.
+high <- numeric()
+for (many in c(FALSE, TRUE)) {
+  s <- six(k = if (many) 4L else 3L, every = many)
+  bad <- faults(s, words(s), mm(89), 4, grows = TRUE)
+  if (length(bad)) stop("two rows: ", paste(bad, collapse = "; "))
+  high[many + 1L] <- 25.4 * attr(kept$plot, "sandhill_high")
+  now <- said(list(drawn = sandhill_compare$as_drawn(kept$plot)))
+  stopifnot(startsWith(now, told), endsWith(now, sprintf("its measures are in two rows, and it is %.0f mm tall.", high[many + 1L])),
+            abs(high[many + 1L] - round(high[many + 1L])) < 1e-6)
+}
+if (!(high[1L] > 120 && high[1L] < high[2L] && high[2L] < 185)) stop("heights ", paste(high, collapse = " "))
+
+# Where one row is whole nothing changes, to the byte: wide, or five of them.
+for (s in list(list(six(), 183), list(six(5L), 89))) {
+  r <- drawn(s[[1L]], s[[2L]], 4, TRUE, "grows.png"); drawn(s[[1L]], s[[2L]], 4, FALSE, "typed.png")
+  stopifnot(is.null(r$drawn_high), is.null(r$drawn$rows), tools::md5sum("grows.png") == tools::md5sum("typed.png"))
+}
+
+# A typed height stays: two rows where they fit in it, else one, which says so.
+s <- six()
+bad <- faults(s, words(s), mm(89), 5)
+if (length(bad)) stop("typed: ", paste(bad, collapse = "; "))
+now <- sandhill_compare$as_drawn(kept$plot)$rows
+stopifnot(startsWith(now, told), endsWith(now, "its measures are in two rows."), is.null(attr(kept$plot, "sandhill_high")))
+# Under many p-values the dots would be pressed into a line.
+r <- drawn(six(k = 4L, every = TRUE), 89, 4, FALSE); stopifnot(is.null(r$drawn$rows), grepl("The figure is too narrow for its p-values", said(r), fixed = TRUE))
+r <- drawn(s, 89, 2, FALSE)
+stopifnot(is.null(r$drawn$rows), grepl("The figure is too narrow for its p-values", said(r), fixed = TRUE), tall("one.png") == 2)
+# Nor do two rows help a name that is wider than their panels.
+r <- drawn(six(), 45, 4, TRUE)
+stopifnot(is.null(r$drawn$rows), is.null(r$drawn_high), grepl("The figure is too narrow for its", said(r), fixed = TRUE))
+
+# The script has no height until one is typed; its file is as high as it says.
+script <- function(...) suppressMessages(compare_groups("six.tsv", groups = groups[1:3], one_row_is = "experiment", measures = measures, group_column = "Group",
+  block_column = "Experiment", row_names = FALSE, output = "redrawn", file = "script.png", dpi = 100, ...))
+r <- script(width_mm = 89); stopifnot(!is.null(r$drawn_high), abs(tall("script.png") - r$drawn_high) < 0.02)
+r <- script(width_mm = 183); stopifnot(is.null(r$drawn_high), abs(25.4 * tall("script.png") - 80) < 0.3)
+r <- script(width_mm = 89, height_mm = 100); stopifnot(is.null(r$drawn_high), abs(25.4 * tall("script.png") - 100) < 0.3)
+
+# On a figure page, in the place that it has there: whole, in a taller row.
+# One that fits in its place, as the last, has one row as before.
+page <- function(first) {
+  of <- lapply(list(first, six(1L), six(3L)), function(s) { s$figure <- list(width = min(12, max(5, 2.6 * length(s$measures) + 0.6)), height = 4); s })
+  r <- sandhill_page$run(list(width_mm = 183, columns = 2L, panels = lapply(of, function(s) list(spec = s)), figure = list(format = "object")))
+  stopifnot(isTRUE(r$can_draw))
+  wide <- mm(r$width_mm); high <- mm(r$height_mm)
+  grDevices::cairo_pdf("page.pdf", wide, high, family = sandhill_font$USUAL); print(kept$plot); at <- placed(c(words(first), letters[1:3])); grDevices::dev.off()
+  bad <- character()
+  for (p in at) if (p$cut || any(p$quad < -0.005) || any(p$quad[, 1L] > wide + 0.005) || any(p$quad[, 2L] > high + 0.005)) bad <- c(bad, paste(p$name, "is cut"))
+  for (i in 2:length(at)) for (j in seq_len(i - 1L)) if (over(at[[i]]$quad, at[[j]]$quad)) bad <- c(bad, paste(at[[i]]$name, "lies over", at[[j]]$name))
+  if (length(bad)) stop("a page: ", paste(bad, collapse = "; "))
+  r
+}
+two <- page(six(k = 4L, every = TRUE)); one <- page(six(3L))
+rows <- two$checks$text[two$checks$kind == "rows"]
+if (!identical(rows, "Panel a has its measures in two rows: one would be too narrow for its p-values, measures' names and groups' names.")) stop(paste(rows, collapse = " | "))
+stopifnot(!any(two$checks$level == "warn"), !any(one$checks$kind == "rows"), two$panels$height_mm[1L] > one$panels$height_mm[1L] + 15, two$panels$height_mm[3L] < one$panels$height_mm[3L] + 0.5)
+"#;
+    r_code(&rscript, dir.path(), &format!("{PLACED}{code}"));
+}
+
+/// A figure with Chinese, Japanese or Korean letters is drawn in a font of
+/// the computer that has them all, and one of plain English as it always was,
+/// whatever was drawn before it. Where no font has a letter, the figure and
+/// Options… say so (Juanjose, 2026-12-29).
+#[test]
+fn a_figure_with_chinese_names_takes_a_font_that_has_them() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let code = |order: &str| {
+        format!(
+            "order <- strsplit('{order}', '')[[1L]]\n{}",
+            r#"
+draw <- function(names, file, format = "svg", o = list()) {
+  writeLines(c(paste(names, collapse = "\t"), "1.1\t3", "1.2\t3.3", "0.9\t2.8", "1\t3.1"), "f.tsv")
+  sandhill_compare$run(list(table = "f.tsv", groups = as.list(names), one_row_is = "sample", compare = "control", control = names[1L], compare_as = "differences",
+                            values_name = "PSA", options = o, figure = list(format = format, file = file, width = 5, height = 4, dpi = 100)))
+}
+english <- c("Vehicle", "R1881 (10\u207b\u2078 M), 5 \u00b5M \u03b2")
+chinese <- c("\u5bf9\u7167", "\u96c4\u6fc0\u7d20 R1881 \u30eb\u30b7 \uc548\ub4dc, 5 \u00b5M \u03b2")
+for (i in seq_along(order)) for (format in c("svg", "png"))
+  r <- draw(if (order[i] == "e") english else chinese, sprintf("%s%d.%s", paste(order, collapse = ""), i, format), format)
+"#
+        )
+    };
+    r_code(&rscript, dir.path(), &code("e"));
+    let said = r_code(
+        &rscript,
+        dir.path(),
+        &format!(
+            "{}{}",
+            code("cece"),
+            r#"
+shows <- sandhill_font$shows; found <- sandhill_font$font_for(chinese)
+letters <- c("\u5bf9", "\u7167", "\u30eb", "\uc548")
+if (!length(found$lacks)) stopifnot(all(shows(letters, found$family)), is.null(r$drawn$size)) else cat("LACKS\n")
+if (!shows("\u5bf9", "")) stopifnot(nzchar(found$family) || length(found$lacks) > 0L)
+# Signs that a plain figure has are the plain font's own, on a Mac all.
+if (all(shows(c("\u207b", "\u2078", "\u00b5", "\u03b2"), ""))) stopifnot(identical(sandhill_font$font_for(english), list(family = "", lacks = character()))) else
+  stopifnot(Sys.info()[["sysname"]] != "Darwin" || nzchar(Sys.getenv("FONTCONFIG_FILE")))
+# A letter is no box, not even one that looks like one; Pango's box is one,
+# with the letter's number in it.
+ink <- function(l) get("drawn_letters", environment(shows))(l, found$family)
+if (!length(found$lacks)) stopifnot(!vapply(ink(c("\u65e5", "\u53e3", "\u56de", "\u56fd", "\u7530", "M", "B")), sandhill_font$boxed, NA))
+box <- matrix(FALSE, 48L, 48L); box[10:36, c(8L, 40L)] <- TRUE; box[c(10L, 36L), 8:40] <- TRUE; box[14:20, 12:18] <- TRUE
+stopifnot(sandhill_font$boxed(box))
+# With no font at all: said under the figure, for its reader, and in
+# Options…, also with the line under the figure off.
+plain <- !shows("\u5bf9", "")
+assign("families", "", envir = environment(shows))
+if (plain) for (o in list(list(), list(caption = FALSE))) {
+  r <- draw(c("\u5bf9\u7167", "R1881"), "boxes.svg", o = o)
+  drawn <- environment(sandhill_compare$draw)$kept
+  if (!identical(r$drawn$size, "R finds no font for \u5bf9 and \u7167 on this computer: the figure has an empty box for each.")) stop(r$drawn$size)
+  draw(c("\u5bf9\u7167", "R1881"), "boxes.svg", "object", o)
+  under <- gsub("\n", " ", drawn$plot$labels$caption)
+  if (!endsWith(under, "Each empty box is a letter that R finds no font for on this computer.")) stop(under)
+} else cat("NO BOXES\n")
+"#
+        ),
+    );
+    if said.contains("LACKS") {
+        sandhill_proto::skips::part("Chinese, Japanese and Korean letters", "no font has them");
+    }
+    if said.contains("NO BOXES") {
+        sandhill_proto::skips::part("a letter without a font", "this R borrows it from another");
+    }
+    let file = |name: &str| std::fs::read(dir.path().join(name)).unwrap();
+    for format in ["svg", "png"] {
+        let same =
+            |a: &str, b: &str| file(&format!("{a}.{format}")) == file(&format!("{b}.{format}"));
+        assert!(
+            same("e1", "cece2") && same("e1", "cece4"),
+            "English after Chinese, {format}"
+        );
+        assert!(same("cece1", "cece3"), "Chinese after English, {format}");
+        assert!(!same("cece1", "e1"));
+    }
+}
+
+/// Where a name's lines end: every letter stays, in its order; a Chinese,
+/// Japanese or Korean word may go on in the next line after any letter, but
+/// no line begins with what closes or ends with what opens; an English word
+/// is never broken; and a line wider than its room is one part. For any
+/// words; a longer run: `SANDHILL_NAMES`.
+#[test]
+fn a_names_lines_end_where_a_line_may_end() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let code = r#"
+folded <- sandhill_compare$folded
+units <- c(strsplit("对照雄激素处理后细胞，。（）、：；“”《》％ルシフェラーゼカッー々안드로겐αβµ₂⁻", "")[[1L]], letters[1:8], 0:9, "R1881", "siAR", " ", " ", "_", "/", "-", "(", ")", ",", "+", "%", "mRNA")
+closes <- strsplit(")]},.;:!?% _/、。，．・：；？！％）］｝〕〉》」』】〗’”…—～ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ々゛゜ヽヾゝゞ°℃", "")[[1L]]
+opens <- strsplit("([{（［｛〔〈《「『【〖‘“", "")[[1L]]
+own <- function(l) grepl("[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7ff\uff00-\uffef]", l)
+set.seed(as.integer(Sys.getenv("SANDHILL_SEED", "3")))
+names <- unique(vapply(seq_len(as.integer(Sys.getenv("SANDHILL_NAMES", "400"))), function(i) trimws(paste(sample(units, sample(1:24, 1L), TRUE), collapse = "")), ""))
+names <- names[nzchar(names)]
+size <- 10
+# A letter written as two, as in a file's name on a Mac, is not parted.
+stopifnot(identical(environment(folded)$parts_of("\u304b\u3099\u1112\u1161\u11ab"), c("\u304b\u3099", "\u1112\u1161\u11ab")))
+for (room in c(12, 35, 60, 140)) {
+  lines <- strsplit(folded(names, room, size), "\n", fixed = TRUE)
+  wide <- split(sandhill_compare$widths_of(unlist(lines), size), rep(seq_along(lines), lengths(lines)))
+  for (i in seq_along(names)) {
+    on <- lines[[i]]; bad <- NULL; rest <- names[i]
+    for (k in seq_along(on)) {
+      if (!startsWith(rest, on[k])) { bad <- "a letter is lost"; break }
+      rest <- substring(rest, nchar(on[k]) + 1L)
+      last <- substring(on[k], nchar(on[k])); first <- substr(rest, 1L, 1L)
+      # After a space, _ or / any line may end, as in English.
+      if (nzchar(rest) && first != " " && !last %in% c("_", "/")) {
+        if (!own(last) && !own(first)) bad <- "an English word is broken"
+        if (first %in% closes || last %in% opens) bad <- "a line begins or ends wrong"
+      }
+      rest <- sub("^ +", "", rest)
+    }
+    if (nzchar(rest)) bad <- "a letter is lost"
+    for (l in on[wide[[i]] > room * 1.001]) {
+      l <- strsplit(l, "")[[1L]]; n <- length(l)
+      if (any((own(l[-n]) | own(l[-1L])) & !l[-1L] %in% closes & !l[-n] %in% opens)) bad <- "a line is too wide"
+    }
+    if (length(bad)) stop(sprintf("“%s” in %g points: %s: %s", names[i], room, bad, paste(on, collapse = " | ")))
+  }
+}
 "#;
     r_code(&rscript, dir.path(), code);
 }
@@ -736,6 +1017,7 @@ fn curves_run_as_a_request_and_as_their_script() {
             format: "png".into(),
             width: 6.0,
             height: 4.5,
+            grows: false,
             dpi: 100,
             label: String::new(),
             relative: String::new(),

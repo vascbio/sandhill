@@ -383,6 +383,9 @@ pub struct FigureExport {
     pub format: String,
     pub width: f64,
     pub height: f64,
+    /// `CompareFigure::grows`: the height isn't a typed one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub grows: bool,
     pub dpi: u32,
 }
 

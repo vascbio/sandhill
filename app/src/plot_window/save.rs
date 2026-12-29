@@ -2,7 +2,7 @@ use std::{path::Path, time::Duration};
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    Call, FigureExport, FileStat, GuidedStepId, Packages, PlotRedraw, QuickResult,
+    Call, FigureExport, FileStat, GuidedStepId, Packages, PlotRedraw, QuickRequest, QuickResult,
 };
 use serde_json::{Value, json};
 
@@ -105,6 +105,9 @@ pub(super) struct Options {
     pub format: String,
     pub width: String,
     pub height: String,
+    /// The height was typed: an Explore figure is drawn at it, whatever its
+    /// measures need.
+    pub height_typed: bool,
     pub dpi: String,
     /// The resolution was typed: a format no longer changes it.
     pub dpi_typed: bool,
@@ -126,6 +129,7 @@ impl Default for Options {
             format: "png".into(),
             width: String::new(),
             height: String::new(),
+            height_typed: false,
             dpi: "300".into(),
             dpi_typed: false,
             unit: Unit::Pixels,
@@ -457,6 +461,7 @@ impl Save {
             o.column = None;
             o.width = dimension(width, Unit::Inches);
             o.height = dimension(height, Unit::Inches);
+            o.height_typed = false;
         });
         self.can.set(Some(PlotRedraw {
             can: true,
@@ -637,6 +642,7 @@ impl Save {
         view.note.set(None);
         wb.task(async move {
             let outcome = async {
+                let mut said = None;
                 let states = stat.await?;
                 let stamp = states.first().and_then(|f| f.mtime_ms);
                 let recipe_stamp = states.get(2).and_then(|f| f.mtime_ms);
@@ -657,11 +663,13 @@ impl Save {
                 }
                 if let (Some(guide), Some((width, height, dpi))) = (&guide, size) {
                     anyhow::ensure!(!session.is_empty(), "R isn't ready yet.");
+                    let own = own_height(&options, guide);
                     let export = FigureExport {
                         file: path.clone(),
                         format: format.clone(),
                         width,
-                        height,
+                        height: own.unwrap_or(height),
+                        grows: own.is_some(),
                         dpi,
                     };
                     // Explore's Compare Groups figure is drawn again by its
@@ -682,7 +690,9 @@ impl Save {
                         },
                     };
                     let result = daemon.call::<QuickResult>(call).await?;
-                    if result.figures.is_empty() {
+                    if !result.figures.is_empty() {
+                        said = result.sentence;
+                    } else {
                         anyhow::bail!(
                             "{}",
                             result
@@ -753,7 +763,7 @@ impl Save {
                         return Ok(Outcome::RecipeFailed(format!("{e:#}")));
                     }
                 }
-                Ok(Outcome::Saved)
+                Ok(Outcome::Saved(said))
             }
             .await;
             if mine != view.operation.get_untracked() {
@@ -771,12 +781,14 @@ impl Save {
                             .to_string_lossy()
                     )));
                 }
-                Ok(result @ (Outcome::Saved | Outcome::RecipeFailed(_))) => {
+                Ok(result @ (Outcome::Saved(_) | Outcome::RecipeFailed(_))) => {
                     view.replace.set(None);
                     let message = match result {
                         Outcome::RecipeFailed(e) => {
                             format!("Saved {path}. Could not save the recipe: {e}")
                         }
+                        // How it was drawn, where that isn't as it was shown.
+                        Outcome::Saved(Some(said)) => format!("Saved {path}. {said}"),
                         _ => format!("Saved {path}"),
                     };
                     view.note.set(Some(message));
@@ -793,10 +805,21 @@ impl Save {
     }
 }
 
+/// The height, in inches, that Explore's figure asks for until one is typed:
+/// it grows where its measures need two rows.
+fn own_height(options: &Options, guide: &GuideFigure) -> Option<f64> {
+    match guide.explore.as_deref()? {
+        QuickRequest::CompareGroups { spec, .. } if !options.height_typed => {
+            Some(spec.figure.as_ref()?.height)
+        }
+        _ => None,
+    }
+}
+
 enum Outcome {
     Confirm(i64),
     Closed,
-    Saved,
+    Saved(Option<String>),
     RecipeFailed(String),
 }
 
@@ -955,6 +978,57 @@ mod tests {
         };
         o.change_format("png");
         assert_eq!(o.dpi, "300");
+    }
+
+    /// Explore's figure keeps its own height, which may grow, until one is
+    /// typed; a figure page and a Guide's figure have the one shown.
+    #[test]
+    fn explores_figure_has_its_own_height_until_one_is_typed() {
+        let spec: sandhill_proto::CompareSpec = serde_json::from_value(json!({
+            "table": "t.tsv", "groups": ["A", "B"], "row_names": false,
+            "one_row_is": "experiment", "compare": "control", "compare_as": "ratios",
+            "measures": ["TNF", "IL-6"],
+            "figure": {"file": "f.png", "format": "png", "width": 5.8, "height": 4.0, "dpi": 200},
+        }))
+        .unwrap();
+        let page = sandhill_proto::FigurePageSpec {
+            width_mm: 183.0,
+            columns: 2,
+            text_pt: 7.0,
+            letters: Default::default(),
+            panels: Vec::new(),
+            figure: spec.figure.clone(),
+            sandhill: None,
+        };
+        let compare = QuickRequest::CompareGroups {
+            spec: Box::new(spec),
+            live: false,
+            record: false,
+        };
+        let page = QuickRequest::FigurePage {
+            spec: Box::new(page),
+        };
+        for (explore, height_typed, own) in [
+            (Some(compare.clone()), false, Some(4.0)),
+            (Some(compare), true, None),
+            (Some(page), false, None),
+            (None, false, None),
+        ] {
+            let guide = GuideFigure {
+                step: GuidedStepId::CompareGroups,
+                title: String::new(),
+                file: "f.png".into(),
+                note: String::new(),
+                // Shown in two rows already.
+                size: (5.8, 6.1),
+                explore: explore.map(Box::new),
+            };
+            let options = Options {
+                height_typed,
+                ..typed(Unit::Inches, "3.5", "6.10", "300")
+            };
+            assert_eq!(own_height(&options, &guide), own, "{guide:?}");
+        }
     }
 
     #[test]

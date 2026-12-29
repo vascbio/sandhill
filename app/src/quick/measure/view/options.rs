@@ -210,14 +210,11 @@ pub(crate) fn card(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         .w(px(width))
         .flex_none()
         .child(dynamic(move || {
-            // A figure wider than the usual frame keeps its own shape.
-            let shape = ui.outcome.with(|o| {
-                o.as_ref()
-                    .and_then(|o| o.spec.figure.as_ref())
-                    .map(|f| (f.width / f.height) as f32)
-            });
+            let shape = ui
+                .outcome
+                .with(|o| o.as_ref().and_then(|o| o.figure_shape()));
             let mut frame = figures::frame();
-            if let Some(ratio) = shape.filter(|r| *r > 1.6) {
+            if let Some(ratio) = shape {
                 frame = frame.max_w(px(width)).aspect_ratio(ratio);
             }
             let frame = frame.test_id("measure-options-figure");
@@ -691,7 +688,8 @@ fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         ))
         .child(view().child(dynamic(move || {
             let drawn = as_drawn(ui, |now, then| now.text_size == then.text_size)?;
-            (!drawn.size.is_empty()).then(|| line(drawn.size, gp().muted))
+            let said = [drawn.size, drawn.rows].into_iter();
+            Some(column().children(said.filter(|s| !s.is_empty()).map(|s| line(s, gp().muted))))
         })))
         .child(option_row("Title", field(ui.title, "").w(px(200.0))))
         .child(option_row("Caption", caption));

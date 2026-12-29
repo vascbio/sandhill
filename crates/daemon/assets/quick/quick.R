@@ -1409,6 +1409,7 @@ sandhill_quick <- local({
 
   # A figure as a PNG of `width` by `height` pixels at `res` dots per inch;
   # as an SVG or PDF the same size in inches (the plot window's devices).
+  # Gives the letters that no font of this computer shows.
   write_figure <- function(directory, file, plot, draw, width, height, format = "png", res = 200) {
     sc_result_paths(directory)
     part <- tempfile(".sandhill-figure-", tmpdir = directory, fileext = paste0(".", format))
@@ -1424,12 +1425,21 @@ sandhill_quick <- local({
       }
     })
     was <- grDevices::dev.cur()
+    # A letter that the device's own font lacks would be an empty box.
+    found <- sandhill_font$font_of(plot)
+    font <- found$family
+    if (nzchar(font) && inherits(plot, "ggplot")) {
+      own <- ggplot2::theme(text = ggplot2::element_text(family = font))
+      plot <- if (inherits(plot, "patchwork")) plot & own else plot + own
+    }
+    if (!nzchar(font)) font <- sandhill_font$USUAL
     # The graphics device interprets percent signs as page-number formats.
     target <- gsub("%", "%%", part, fixed = TRUE)
     switch(format,
-      svg = grDevices::svg(target, width = width / res, height = height / res),
-      pdf = (if (capabilities("cairo")) grDevices::cairo_pdf else grDevices::pdf)(target, width = width / res, height = height / res),
-      grDevices::png(target, width = width, height = height, res = res,
+      svg = grDevices::svg(target, width = width / res, height = height / res, family = font),
+      pdf = if (capabilities("cairo")) grDevices::cairo_pdf(target, width = width / res, height = height / res, family = font)
+            else grDevices::pdf(target, width = width / res, height = height / res),
+      grDevices::png(target, width = width, height = height, res = res, family = font,
                      type = if (capabilities("cairo")) "cairo" else getOption("bitmapType")))
     device <- grDevices::dev.cur()
     # The live draw already emitted any plot messages and warnings.
@@ -1440,6 +1450,7 @@ sandhill_quick <- local({
     if (!file.exists(part) || !file.rename(part, file.path(directory, file))) {
       fail(paste0("Could not save the figure ", file, "."))
     }
+    found$lacks
   }
 
   decimal_labels <- function(x) format(x, trim = TRUE, scientific = FALSE, drop0trailing = TRUE)
@@ -6301,6 +6312,7 @@ sandhill_quick <- local({
       fail(paste0(style_problem, " to draw this plot."))
     }
     figures <- list()
+    lacks <- character()
     drew <- FALSE
     directory <- request$figure_directory
     if (isTRUE(request$report)) directory <- NULL
@@ -6323,7 +6335,7 @@ sandhill_quick <- local({
       if (!is.null(directory)) {
         file <- paste0(request$figure_prefix, "-", stem, ".", format)
         at <- size(width, height)
-        write_figure(directory, file, plot, draw, at$width, at$height, format, at$res)
+        lacks <<- union(lacks, write_figure(directory, file, plot, draw, at$width, at$height, format, at$res))
         figures[[length(figures) + 1L]] <<- list(file = file.path(relative, file), label = label)
       }
       invisible(NULL)
@@ -6346,6 +6358,7 @@ sandhill_quick <- local({
     if (drew && !is.null(style_problem)) {
       result$plot_style_note <- paste0("Drawn with basic styling. ", style_problem, " for the full plot style.")
     }
+    if (length(lacks)) result$plot_style_note <- paste(c(result$plot_style_note, sandhill_font$missing(lacks)), collapse = " ")
     result
   }
 

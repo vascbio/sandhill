@@ -2775,11 +2775,51 @@ test chosen from the design, a figure with its marks).
   axis's name and the title go on more lines. Where that is not enough, all the
   figure's words are smaller, and the line under Size says so. A figure whose
   words are all whole with room to spare stays as it was.
+- Several measures stand in two rows of panels only where one row would cut a
+  p-value or a name, or have its groups' names lie over one another (Juanjose,
+  2026-12-29: picked over always two rows from five measures on, and over
+  never). The figure then grows by itself, to the height that its words and dots
+  need, in whole millimetres and at most a journal's page (247 mm): six
+  measures at 89 mm go from 102 to about 140 mm. A figure that fits in one row
+  stays as it was, to the byte. The rule counts words, not measures: three or
+  four in a narrow figure do the same. A height typed in Save, or in the script,
+  is kept: two rows where they fit in it and leave the dots three lines of
+  text, else one row, which says what is cut. So does a figure that two rows
+  don't help either. Under Size in Options…, and after Save: "One row would be
+  too narrow for its p-values: its measures are in two rows, and it is 140 mm
+  tall." On a figure page a figure does this in the place it has there, its row
+  of the page grows with it, and the notes say so. Under a panel with no panel
+  below it, the groups' names stand upright where they would lean into the
+  one beside it.
+- A figure of one measure does the same with its title and the names of its
+  axes (Juanjose, 2026-12-29), whatever its kind: Groups side by side, Two
+  factors, X and Y, Counts and Survival, and an Immunofluorescence comparison,
+  which is the same figure. One that runs out of the figure goes on up to three
+  lines, then gets smaller, with the other words where they would leave the
+  panel too little height. A short unit, as (ng/ml), is not broken. A figure
+  whose words were all inside it stays as it was, to the byte. On a figure page
+  a name stays inside its own figure, clear of the panels' letters; a survival
+  figure's row is taller where the name beside its curves needs it.
+- A figure with Chinese, Japanese or Korean letters is drawn in a font of the
+  computer that has them (Juanjose, 2026-12-29), on the screen, in every saved
+  format and on a figure page, where one such panel gives the whole page that
+  font: on a Mac Arial Unicode MS, which a PDF carries in itself, so it reads
+  the same on another computer. A figure with none of them stays as it was, to
+  the byte. No font file and no R package is added. Their words are measured in
+  that font; a line may end after any of their letters, but none begins with a
+  closing mark or ends with an opening one. Where the computer has no such
+  font (a device with Linux), the boxes are not drawn in silence: under the
+  figure stands "Each empty box is a letter that R finds no font for on this
+  computer.", under Size in Options… and in a figure page's notes which letters
+  they are. The Guides' figures made in R take the font at the same place, and
+  their step's sentence says it; Python's figures, the pipelines' read quality
+  and the Immunofluorescence comparisons don't yet.
 - What no size makes fit is said, never cut in silence (Juanjose, 2026-12-28):
   under the figure, in every saved format, "This figure is too narrow for its
   measures' names, which are cut." (or its p-values, or its groups' names,
-  which lie over one another), and under Size in Options… where the figure on
-  the screen is. A name without a space, _ or / is never broken.
+  which lie over one another), or "This figure is too small for its title,
+  which is cut.", and under Size in Options… where the figure on
+  the screen is. An English name without a space, _ or / is never broken.
 - An axis's end typed in Options… keeps the brackets and their p-values clear
   of one another (Juanjose, 2026-12-28): their steps are measured on the axis
   as it is shown, not on the values alone. A high "To" leaves them the size

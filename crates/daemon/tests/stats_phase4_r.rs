@@ -370,6 +370,7 @@ fn spec_for(table: &str, figure: &str) -> sandhill_proto::CompareSpec {
             format: "png".into(),
             width: 4.7,
             height: 3.9,
+            grows: false,
             dpi: 100,
             label: String::new(),
             relative: String::new(),

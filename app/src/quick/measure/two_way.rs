@@ -328,6 +328,7 @@ pub fn compare_spec(
             format: "png".into(),
             width: 6.4,
             height: 3.6,
+            grows: false,
             dpi: 200,
             label: super::spec::figure_name(file, facts),
             relative: String::new(),
