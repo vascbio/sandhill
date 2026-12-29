@@ -2833,7 +2833,9 @@ test chosen from the design, a figure with its marks).
   its warnings. So do the figures that Python draws, each letter from the first
   of the computer's fonts that has it: the Python Guide's, whose step's
   sentence names the letters without a font; the blot for a figure and the
-  uncropped blots, with the sentence on the picture.
+  uncropped blots, with the sentence on the picture; and the names on the
+  Immunofluorescence pictures for a paper, with the letters among the Report
+  step's warnings.
 - What no size makes fit is said, never cut in silence (Juanjose, 2026-12-28):
   under the figure, in every saved format, "This figure is too narrow for its
   measures' names, which are cut." (or its p-values, or its groups' names,

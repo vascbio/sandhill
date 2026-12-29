@@ -50,6 +50,8 @@ pub(crate) use view::{TileRequest, delete_storage, display_request, open, pixel,
 pub(crate) const AREA_HANDOFF: Duration = Duration::from_secs(2);
 
 const PYTHON: &str = concat!(
+    include_str!("../../../assets/quick/letters.py"),
+    "\n",
     include_str!("../../../assets/quick/images/readers.py"),
     "\n",
     include_str!("../../../assets/quick/images/cells.py"),

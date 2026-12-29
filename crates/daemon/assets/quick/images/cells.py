@@ -908,14 +908,21 @@ def write_cell_tables(params):
                     second=share(quadrants[2]+quadrants[3])) if double else None)
 
 
-def paper_font(size):
-    """DejaVu Sans, which comes with matplotlib.
+def paper_font(size, label=''):
+    """DejaVu Sans, which comes with matplotlib, or for a `label` with a letter
+    that it lacks the computer's font that has the most of them.
 
     Pillow's own font has no µ, no ² and no Greek letters: a scale bar read
-    "20 ▯m", and a marker "▯SMA".
+    "20 ▯m", and a marker "▯SMA". It looks for no letter in a second font.
     """
     from importlib.util import find_spec
     from PIL import ImageFont
+    if not label.isascii():
+        fonts = ['DejaVu Sans', *lettered_fonts()]
+        best = min(fonts, key=lambda font: len(letters_lacking([label], [font])))
+        if best != fonts[0]:
+            file = font_file(best)
+            return ImageFont.truetype(str(file), size, index=getattr(file, 'face_index', 0))
     matplotlib = Path(find_spec('matplotlib').origin).parent
     return ImageFont.truetype(matplotlib/'mpl-data/fonts/ttf/DejaVuSans.ttf', size)
 
@@ -933,14 +940,15 @@ def paper_panels(params):
     bar = max(1, round(scale_um/spacing))
     names = []
     inset = max(2, round(diagonal*.025))
-    font = paper_font(max(10, min(80, round(diagonal*.025))))
+    size = max(10, min(80, round(diagonal*.025)))
+    font = paper_font(size)
     def save(stem, label, image):
         pen = ImageDraw.Draw(image)
         y = image.height-inset
         pen.line([(inset, y), (inset+bar, y)], fill='white', width=max(1,inset//4))
         pen.text((inset, y-max(2,inset//4)), f'{scale_um:g} µm', font=font, anchor='lb',
                  fill='white', stroke_width=1, stroke_fill='black')
-        pen.text((inset, inset), label, font=font, fill='white', stroke_width=1, stroke_fill='black')
+        pen.text((inset, inset), label, font=paper_font(size, label), fill='white', stroke_width=1, stroke_fill='black')
         for ext in ('tiff', 'png', 'pdf'):
             name = f'{stem}.{ext}'
             image.save(output/name, **({'compression':'tiff_adobe_deflate'} if ext == 'tiff' else {}))
@@ -978,7 +986,8 @@ def paper_panels(params):
                 outline = (values[core] != 0) & edge[core]
                 merge[window][outline] = (255, 216, 77)
             save(f"vessels-{vessel['channel']+1}", vessel['marker'] + ' vessel outlines', Image.fromarray(merge))
-    return dict(files=names, scale_um=scale_um)
+    lacks = [] if (words := ''.join(label for _, label in names)).isascii() else letters_lacking([words], ['DejaVu Sans', *lettered_fonts()])
+    return dict(files=names, scale_um=scale_um, no_font=no_font_for(lacks) if lacks else None)
 
 
 def check_cell_data(params):

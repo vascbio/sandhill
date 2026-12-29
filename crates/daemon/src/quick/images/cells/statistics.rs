@@ -1144,6 +1144,7 @@ pub(in super::super) fn report(
     let prefix = format!("paper-{}", uuid::Uuid::new_v4().simple());
     let mut figures = Vec::new();
     let mut panels = Vec::new();
+    let mut no_font = BTreeSet::new();
     for (i, field) in report_fields.into_iter().enumerate() {
         println!("Drawing paper figures for {}", field.name);
         let work = tempfile::tempdir()?;
@@ -1180,6 +1181,7 @@ pub(in super::super) fn report(
                 ));
             }
         }
+        no_font.extend(images["no_font"].as_str().map(str::to_owned));
         panels.push(json!({"field":field.id,"name":field.name,"channels":channels,"scale_um":images["scale_um"],"vessel_channel":vessel_channel}));
     }
     let _guard = record_lock(project)?;
@@ -1218,7 +1220,7 @@ pub(in super::super) fn report(
     analysis.steps[REPORT].checks = bleed_checks(&bleed);
     analysis.steps[REPORT]
         .checks
-        .extend(acquisition.iter().cloned().map(warning));
+        .extend(acquisition.iter().cloned().chain(no_font).map(warning));
     analysis.steps[REPORT].facts = json!({"panels":panels,"selection":if fields.is_empty() {"group_median"} else {"by_eye"},"representative_measure":representative_measure,"methods_file":relative(project, &methods_file)?, "bleed_through":bleed});
     analysis.steps[REPORT].methods = Some(format!(
         "{methods} {}",

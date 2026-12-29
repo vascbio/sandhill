@@ -1,7 +1,8 @@
 //! Names in Chinese, Japanese or Korean in the figures that Python draws
 //! (Juanjose, 2026-12-29): in the Python Guide, the blot for a figure and the
-//! uncropped blots. On a Linux computer without such a font, as GitHub's, they
-//! say which letters are missing.
+//! uncropped blots, and the Immunofluorescence Guide's pictures for a paper.
+//! On a Linux computer without such a font, as GitHub's, they say which
+//! letters are missing.
 
 use crate::common;
 
@@ -10,6 +11,7 @@ const GUIDE: [&str; 2] = [
     include_str!("../assets/quick/quick.py"),
     include_str!("../assets/quick/python_figures.py"),
 ];
+const CELLS: &str = include_str!("../assets/quick/images/cells.py");
 const BLOTS: &str = include_str!("../assets/quick/blots/blots.py");
 
 /// Runs `check` after the Guides' own `parts` with the test's Python, when it
@@ -93,6 +95,32 @@ print("done")
 fn what_a_figure_lacks_is_what_matplotlib_warned_of() {
     let [quick, figures] = GUIDE;
     run(&["matplotlib"], &[quick, LETTERS, figures], DRAWN);
+}
+
+/// Pillow takes one font for a whole label.
+const PANELS: &str = r#"
+from PIL import Image, ImageDraw
+
+def drawn(word, label):
+    image = Image.new("L", (60, 60))
+    ImageDraw.Draw(image).text((5, 5), word, font=paper_font(20, label), fill=255)
+    return image.tobytes()
+
+for label in ("CD31（血管）", "平滑肌 αSMA", "세포", "核 DAPI µ²"):
+    lacks = letters_lacking([label], ["DejaVu Sans", *lettered_fonts()])
+    boxes = [letter for letter in label if not letter.isspace() and drawn(letter, label) == drawn("\uffff", label)]
+    assert set(boxes) >= set(lacks) and (lacks or not boxes), (label, boxes, lacks)
+assert paper_font(20, "αSMA + DAPI").path == paper_font(20).path
+print("done")
+"#;
+
+#[test]
+fn a_panels_label_has_a_font_with_all_its_letters() {
+    run(
+        &["numpy", "matplotlib", "PIL.Image"],
+        &[LETTERS, CELLS],
+        PANELS,
+    );
 }
 
 /// The blot for a figure and the uncropped blots, from a made-up picture of
