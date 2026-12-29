@@ -1568,6 +1568,13 @@ pub fn plates_footer(page: &Page, d: &Do) -> View {
 // ---- Targets -------------------------------------------------------------
 
 fn fit_line(fit: &sandhill_proto::QpcrStandardFit) -> String {
+    if fit.slope >= 0.0 || fit.efficiency >= 1e6 {
+        return format!(
+            "Standards: slope {}, no usable efficiency, R² {}",
+            qpcr_half_up(fit.slope, 2),
+            qpcr_half_up(fit.r2, 3)
+        );
+    }
     let interval = match (fit.low, fit.high) {
         (Some(lo), Some(hi)) => format!(
             " (95%: {} to {}%)",
@@ -1600,6 +1607,7 @@ fn kind_word(kind: QpcrTargetKind) -> &'static str {
 /// picked, and what was typed.
 fn efficiency_word(r: &super::TargetRow) -> SharedString {
     match r.efficiency {
+        Efficiency::NeedsChoice => "Choose efficiency".into(),
         Efficiency::Assumed => "100%".into(),
         Efficiency::Standards => "From the standards".into(),
         Efficiency::Typed => format!("{}%", r.percent.get().trim()).into(),
@@ -1654,7 +1662,13 @@ pub fn targets_body(page: &Page, d: &Do) -> View {
         let has_fit = saved.and_then(|t| t.standards.as_ref()).is_some();
         let effs = [
             ("100%", Efficiency::Assumed, true),
-            ("From the standards", Efficiency::Standards, has_fit),
+            (
+                "From the standards",
+                Efficiency::Standards,
+                saved
+                    .and_then(|t| t.standards.as_ref())
+                    .is_some_and(sandhill_proto::QpcrStandardFit::usable),
+            ),
             ("Typed in", Efficiency::Typed, true),
         ];
         let effs = effs.into_iter().filter(|(.., on)| *on).map(|(word, e, _)| {
@@ -1712,7 +1726,7 @@ pub fn targets_body(page: &Page, d: &Do) -> View {
         checks.push(GuidedCheck {
             outcome: GuidedOutcome::Warning,
             text: format!(
-                "{} {} taken as 100% efficient: nothing measured it. MIQE 2.0 says assuming 100% brings a bias that grows with the Cq; the warning stays on the results and in the report.",
+                "{} {} taken as 100% efficient by assumption. MIQE 2.0 says assuming 100% brings a bias that grows with the Cq; the warning stays on the results and in the report.",
                 assumed.join(", "),
                 if assumed.len() == 1 { "is" } else { "are" }
             ),
@@ -1734,21 +1748,9 @@ pub fn targets_body(page: &Page, d: &Do) -> View {
     }
     for t_ in &q.targets {
         if let Some(fit) = &t_.standards {
-            let mut notes = Vec::new();
-            if fit.r2 < 0.99 {
-                notes.push(format!("R² {} is under 0.99", qpcr_half_up(fit.r2, 3)));
-            }
-            if fit.logs < 5.0 {
-                notes.push(format!(
-                    "the standards span {} logs, fewer than 5",
-                    qpcr_half_up(fit.logs, 1)
-                ));
-            }
-            if !(90.0..=110.0).contains(&fit.efficiency) {
-                notes.push(format!(
-                    "{}% is outside 90 to 110%",
-                    qpcr_half_up(fit.efficiency, 1)
-                ));
+            let mut notes = fit.cautions();
+            if !fit.usable() {
+                notes.push("curve unavailable. Choose 100%, type a verified efficiency and source, or repeat the dilution series".into());
             }
             if !notes.is_empty() {
                 checks.push(GuidedCheck {
@@ -1772,8 +1774,15 @@ pub fn targets_footer(page: &Page, d: &Do) -> View {
         .targets
         .iter()
         .any(|r| r.kind == QpcrTargetKind::Interest);
+    let pending = page
+        .g
+        .targets
+        .iter()
+        .any(|r| r.kind != QpcrTargetKind::NotUsed && r.efficiency == Efficiency::NeedsChoice);
     plain_bar(
-        if interest {
+        if pending {
+            "Choose an efficiency for each target in use.".into()
+        } else if interest {
             "Save the targets to continue.".into()
         } else {
             "Choose at least one gene of interest.".into()
@@ -1781,7 +1790,7 @@ pub fn targets_footer(page: &Page, d: &Do) -> View {
         vec![button(
             "Save Targets",
             Kind::Primary,
-            interest && !page.g.sending,
+            interest && !pending && !page.g.sending,
             "guided-continue",
             d.act(|wb| wb.qpcr_save_targets()),
         )],

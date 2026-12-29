@@ -1070,6 +1070,20 @@ pub(crate) fn scripts(analysis: &GuidedAnalysis, deck: &Deck) -> Vec<(String, St
         format!("{SCRIPTS}/{WHOLE}"),
         whole_analysis(analysis, &outputs),
     ));
+    if let Some(q) = analysis.qpcr.as_deref() {
+        let words = super::qpcr::efficiency_words(q);
+        for (name, text) in &mut written {
+            if !name.ends_with("sandhill-figures.R") {
+                text.insert_str(
+                    0,
+                    &format!(
+                        "message({})\n",
+                        r_string(&format!("Amplification efficiency: {words}."))
+                    ),
+                );
+            }
+        }
+    }
     written.push((format!("{SCRIPTS}/README.txt"), readme(&listed)));
     written
 }

@@ -274,8 +274,39 @@ pub(crate) enum Next {
 }
 
 impl RunFile {
-    pub fn new(project: String, start: StepRunStart, now_ms: i64) -> Result<Self> {
+    pub fn new(project: String, mut start: StepRunStart, now_ms: i64) -> Result<Self> {
         let mut analysis = guided::read(Path::new(&project))?;
+        if let Some(q) = analysis.qpcr.as_deref() {
+            for request in &mut start.requests {
+                match request {
+                    QuickRequest::QpcrCompare { .. } => {
+                        if let Some(reason) = q.efficiency_block() {
+                            anyhow::bail!("{reason}");
+                        }
+                        if q.efficiency_review.is_some()
+                            && !analysis.steps.iter().any(|s| {
+                                s.id == GuidedStepId::ReferenceGenes
+                                    && matches!(
+                                        s.status,
+                                        sandhill_proto::GuidedStatus::Done
+                                            | sandhill_proto::GuidedStatus::Warning
+                                    )
+                            })
+                        {
+                            anyhow::bail!("Continue Reference genes again before comparing.");
+                        }
+                    }
+                    QuickRequest::Plot {
+                        plot:
+                            sandhill_proto::QuickPlot::QpcrByGroup
+                            | sandhill_proto::QuickPlot::QpcrFoldChanges,
+                        settings,
+                        ..
+                    } => settings.efficiency_note = q.efficiency_caption(),
+                    _ => {}
+                }
+            }
+        }
         let reads = if analysis.kind.bench() {
             read_now(Path::new(&project), &start.requests)
         } else {

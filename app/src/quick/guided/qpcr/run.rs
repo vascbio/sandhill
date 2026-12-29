@@ -607,6 +607,7 @@ impl Workbench {
                     target: r.target.clone(),
                     kind: r.kind,
                     efficiency: match r.efficiency {
+                        Efficiency::NeedsChoice => QpcrEfficiency::NeedsChoice,
                         Efficiency::Assumed => QpcrEfficiency::Assumed,
                         Efficiency::Standards => QpcrEfficiency::Standards,
                         Efficiency::Typed => QpcrEfficiency::Typed {
@@ -803,6 +804,12 @@ pub(super) fn target_rows(qpcr: &GuidedQpcr) -> Vec<TargetRow> {
         .iter()
         .map(|t| {
             let (efficiency, percent, source) = match &t.efficiency {
+                QpcrEfficiency::Standards if t.needs_efficiency() => {
+                    (Efficiency::NeedsChoice, String::new(), String::new())
+                }
+                QpcrEfficiency::NeedsChoice => {
+                    (Efficiency::NeedsChoice, String::new(), String::new())
+                }
                 QpcrEfficiency::Assumed => (Efficiency::Assumed, String::new(), String::new()),
                 QpcrEfficiency::Standards => (Efficiency::Standards, String::new(), String::new()),
                 QpcrEfficiency::Typed { percent, source } => (

@@ -630,7 +630,7 @@ sandhill_qpcr <- function(env) local({
               if (fixed) paste("On each blot the geometric mean of", reference, "is fixed at 1."))
     p <- titled(p, s)
     width <- as.integer(max(1600L, min(3200L, 520L * length(targets) + 300L)))
-    draw_by_group(p, levels(tab$group), length(targets), y, render, s, width, 1200L, note = note)
+    draw_by_group(p, levels(tab$group), length(targets), y, render, s, width, 1200L, note = c(note, s$efficiency_note))
     list(facts = list(targets = I(targets), bars = bars))
   }
 
@@ -669,6 +669,14 @@ sandhill_qpcr <- function(env) local({
     }
     room <- across - max(name_widths(rows, text)) - text$size
     x <- axis_title(if (common) c("Fold change against", reference) else "Fold change", ggplot2::calc_element("axis.title.x", theme), room)
+    if (!is.null(s$efficiency_note)) {
+      font <- ggplot2::calc_element("plot.caption", theme)
+      note <- axis_title(s$efficiency_note, font, across - 2 * font$size)
+      p <- p + ggplot2::labs(caption = note)
+      if (is.null(attr(render, "inches"))) {
+        height <- as.integer(height + round(length(strsplit(note, "\n", fixed = TRUE)[[1L]]) * 1.2 * font$size * 200 / 72))
+      }
+    }
     render(p + ggplot2::labs(x = x) + theme, width = 1600L, height = height)
     list(facts = list(rows = nrow(tab)))
   }

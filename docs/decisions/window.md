@@ -2848,3 +2848,15 @@ test chosen from the design, a figure with its marks).
   blanks after each ("Dose, 0, blank, 10, blank") it could as well be
   values and is read as them. A table without headings goes where it
   always did.
+
+### RT-qPCR standard curves (Juanjose, 2026-12-29, Q1671–Q1673)
+
+Use a standard curve automatically only for a negative slope, efficiency
+90–110% inclusive and R² at least 0.99. Flag a span under five logs and
+a missing or outlying 95% efficiency interval without rejecting the curve
+on those grounds alone. For a failed curve wait for a sourced manual
+value, explicit 100% or new standards. No measurement still defaults to
+100% with the existing warning. Apply the same checks to agent requests.
+Keep the choice and cautions with results, figures, methods and scripts.
+Preserve old results and keep the affected targets and original values
+visible until the user resolves them and reruns the comparison.

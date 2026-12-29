@@ -783,6 +783,10 @@ holds, Cq, the machine's flags, left out and why).
 
 ## 11. RT-qPCR: targets and efficiency
 
+The 2026-12-29 decision in `docs/decisions/window.md` (Q1671–Q1673)
+limits automatic use to 90–110% and R² ≥ 0.99 and keeps a warning on
+old results until the comparison runs again.
+
 A **target** is one gene's assay. The step lists the targets found and
 asks two things.
 

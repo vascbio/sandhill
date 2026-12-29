@@ -390,22 +390,24 @@ fn methods(refs: &QpcrReferences, qpcr: &GuidedQpcr) -> String {
 }
 
 /// "100% assumed for every target" or each target's efficiency.
-pub(super) fn efficiency_words(qpcr: &GuidedQpcr) -> String {
+pub(crate) fn efficiency_words(qpcr: &GuidedQpcr) -> String {
     use sandhill_proto::{QpcrEfficiency, QpcrTargetKind};
     let used: Vec<_> = qpcr
         .targets
         .iter()
         .filter(|t| t.kind != QpcrTargetKind::NotUsed)
         .collect();
-    if used
-        .iter()
-        .all(|t| matches!(t.efficiency, QpcrEfficiency::Assumed))
+    if qpcr.efficiency_notes().is_empty()
+        && used
+            .iter()
+            .all(|t| matches!(t.efficiency, QpcrEfficiency::Assumed))
     {
         return "100% assumed for every target".into();
     }
     let parts: Vec<String> = used
         .iter()
         .map(|t| match &t.efficiency {
+            QpcrEfficiency::NeedsChoice => format!("{} efficiency pending", t.target),
             QpcrEfficiency::Assumed => format!("{} 100% assumed", t.target),
             QpcrEfficiency::Standards => match &t.standards {
                 Some(f) => format!(
@@ -423,7 +425,12 @@ pub(super) fn efficiency_words(qpcr: &GuidedQpcr) -> String {
             ),
         })
         .collect();
-    and_list(&parts)
+    let mut words = and_list(&parts);
+    for note in qpcr.efficiency_notes() {
+        words.push_str(". ");
+        words.push_str(note.trim_end_matches('.'));
+    }
+    words
 }
 
 /// Writes Reference genes' two tables, and on Continue the table of
@@ -558,6 +565,9 @@ pub(crate) fn save_references(
     );
     let at = index(&analysis, GuidedStepId::ReferenceGenes)?;
     let qpcr = qpcr_mut(&mut analysis);
+    if let Some(reason) = qpcr.efficiency_block() {
+        anyhow::bail!("{reason}");
+    }
     let chosen = used.or_else(|| qpcr.references.as_ref().and_then(|r| r.chosen.clone()));
     let refs = references(qpcr, chosen);
     ensure!(

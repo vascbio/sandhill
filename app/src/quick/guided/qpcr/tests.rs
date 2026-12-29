@@ -1665,3 +1665,38 @@ fn every_steps_table_cuts_nothing_at_any_size() {
         &["id:qpcr-references"],
     );
 }
+
+#[test]
+fn failed_standards_need_a_choice_in_targets() {
+    let mut qpcr = swapped_record();
+    qpcr.targets = klk3_and_gapdh();
+    qpcr.targets[0].efficiency = QpcrEfficiency::Standards;
+    qpcr.targets[0].standards = Some(sandhill_proto::QpcrStandardFit {
+        slope: -0.1,
+        intercept: 23.,
+        efficiency: 1e6,
+        r2: 1.,
+        low: None,
+        high: None,
+        logs: 2.,
+        steps: 3,
+        wells: 3,
+    });
+    let words = texts(
+        qpcr,
+        |g| g.targets = super::run::target_rows(g.qpcr.as_ref().unwrap()),
+        GuidedStepId::Targets,
+        "text:Save Targets",
+    );
+    for phrase in [
+        "no usable efficiency",
+        "Choose an efficiency",
+        "repeat the dilution series",
+    ] {
+        assert!(
+            words.iter().any(|t| t.contains(phrase)),
+            "{phrase}: {words:?}"
+        );
+    }
+    assert!(!words.iter().any(|t| t == "From the standards"));
+}

@@ -213,4 +213,53 @@ mod tests {
         assert!(fit(&[(1.0, 30.0), (10.0, 26.7), (10.0, 26.6)]).is_none());
         assert!(fit(&[(0.0, 30.0), (10.0, 26.7), (100.0, 23.2)]).is_none());
     }
+
+    #[test]
+    fn only_sound_curves_are_selected_but_uncertainty_stays_visible() {
+        let base = fit(&[(1., 30.), (100., 23.356), (100000., 13.39)]).unwrap();
+        for (efficiency, r2, usable) in [
+            (60., 1., false),
+            (80., 1., false),
+            (90., 0.99, true),
+            (100., 0.98999, false),
+            (110., 0.99, true),
+            (115., 1., false),
+            (130., 1., false),
+        ] {
+            let f = QpcrStandardFit {
+                efficiency,
+                r2,
+                ..base.clone()
+            };
+            assert_eq!(f.usable(), usable, "{f:?}");
+        }
+        for slope in [-0.1, 0., 0.2] {
+            let bad = fit(&[(1., 23.), (10., 23. + slope), (100., 23. + 2. * slope)]).unwrap();
+            assert!(!bad.usable());
+        }
+        for (high, word) in [(None, "incomplete"), (Some(37943.), "extends outside")] {
+            let f = QpcrStandardFit {
+                high,
+                ..base.clone()
+            };
+            assert!(f.usable());
+            assert!(f.cautions().join(" ").contains(word));
+        }
+    }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::test_runner::Config::with_cases(10001))]
+        #[test]
+        fn accepted_curves_keep_the_original_weight(percent in 90.2f64..109.8, intercept in 21.0f64..35.0, noise in -0.05f64..0.05){
+            use sandhill_proto::{GuidedQpcr,QpcrTarget,QpcrEfficiency,QpcrTargetKind};
+            let slope=-1.0/(1.+percent/100.).log10();
+            let points=(0..6).map(|i|(10f64.powi(i),intercept+slope*i as f64+if i==2 {noise}else{0.})).collect::<Vec<_>>();
+            let f=fit(&points).unwrap();
+            let old=100.0*(10f64.powf(-1.0/f.slope)-1.0);
+            proptest::prop_assert!(f.usable());
+            let q=GuidedQpcr{targets:vec![QpcrTarget{target:"KLK3".into(),kind:QpcrTargetKind::Interest,guessed:false,efficiency:QpcrEfficiency::Standards,standards:Some(f),wells:0,samples:0}],..Default::default()};
+            let m=super::super::expression::Measured::of(&q);
+            proptest::prop_assert_eq!(m.efficiency["KLK3"].to_bits(),(1.+old/100.).log2().to_bits());
+        }
+    }
 }

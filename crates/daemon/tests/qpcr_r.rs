@@ -272,11 +272,13 @@ draw <- function(plot, table, settings, name) {
 stopifnot(identical(draw("qpcr_by_group", "qpcr_samples", s, "dots")$facts$bars, FALSE))
 caption <- function() gsub("\n", " ", ggplot2::last_plot()$labels$caption, fixed = TRUE)
 stopifnot(grepl("Line: the geometric mean. Whisker: its 95% interval.", caption(), fixed = TRUE))
-bars <- s; bars$figure <- list(bars = TRUE, text_size = 18, title = "KLK3 and friends")
+bars <- s; bars$efficiency_note <- "Efficiency: 100% assumed for KLK3."; bars$figure <- list(bars = TRUE, text_size = 18, title = "KLK3 and friends")
 bars$colours <- list(scheme = "colour_blind", groups = list(list("R1881", "#123456")))
 stopifnot(identical(draw("qpcr_by_group", "qpcr_samples", bars, "bars")$facts$bars, TRUE))
 stopifnot(grepl("Column: the geometric mean. Whisker: its 95% interval.", caption(), fixed = TRUE))
-draw("qpcr_fold_changes", "qpcr_fold_changes", s, "forest")
+stopifnot(grepl(bars$efficiency_note, caption(), fixed = TRUE))
+draw("qpcr_fold_changes", "qpcr_fold_changes", bars, "forest")
+stopifnot(grepl(bars$efficiency_note, caption(), fixed = TRUE))
 stopifnot(ggplot2::last_plot()$labels$x == "Fold change against Vehicle")
 # Two rows for Enza, each with its own reference, even though Vehicle
 # is still the reference of the by-group figure.

@@ -14,6 +14,7 @@ mod plan;
 mod read;
 mod record;
 mod reference;
+pub(super) use reference::efficiency_words;
 pub(crate) mod report;
 mod reread;
 mod standards;

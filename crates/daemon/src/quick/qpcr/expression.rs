@@ -170,7 +170,11 @@ impl Measured {
             }
         }
         for t in &qpcr.targets {
+            if t.needs_efficiency() {
+                continue;
+            }
             let percent = match &t.efficiency {
+                QpcrEfficiency::NeedsChoice => continue,
                 QpcrEfficiency::Assumed => 100.0,
                 QpcrEfficiency::Standards => t.standards.as_ref().map_or(100.0, |f| f.efficiency),
                 QpcrEfficiency::Typed { percent, .. } => *percent,

@@ -230,12 +230,20 @@ fn keep_compared(
         BLOTS_COMPARE
     };
     remember_compared(analysis, &requests);
+    let efficiency = analysis
+        .qpcr
+        .as_deref()
+        .and_then(|q| q.efficiency_caption());
     if let Some(step) = step_mut(analysis, GuidedStepId::CompareGroups) {
         step.status = status(&checks);
         step.requests = requests;
         step.checks = checks;
         step.sentence = compared.sentence;
         step.methods = compared.facts["methods"].as_str().map(str::to_owned);
+        if let (Some(words), Some(note)) = (&mut step.methods, efficiency) {
+            words.push(' ');
+            words.push_str(&note);
+        }
         step.facts = compared.facts;
         step.outputs = vec![output.into()];
         step.figures.clear();
@@ -305,6 +313,7 @@ fn remember_compared(analysis: &mut GuidedAnalysis, requests: &[QuickRequest]) {
         if groups == asked { samples } else { Vec::new() }
     };
     if let Some(qpcr) = analysis.qpcr.as_deref_mut() {
+        qpcr.efficiency_review = None;
         qpcr.compared = made_of(qpcr.bench_samples());
     }
     if let Some(blots) = analysis.blots.as_deref_mut() {

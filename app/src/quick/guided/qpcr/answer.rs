@@ -91,12 +91,17 @@ pub fn comparison(analysis: &GuidedAnalysis) -> ImageComparison {
 }
 
 fn plot_settings(
+    analysis: &GuidedAnalysis,
     levels: &[String],
     pairs: &[(String, String)],
     reference: Option<String>,
     tests: Option<String>,
 ) -> Box<QuickSettings> {
     Box::new(QuickSettings {
+        efficiency_note: analysis
+            .qpcr
+            .as_deref()
+            .and_then(|q| q.efficiency_caption()),
         group_levels: levels.to_vec(),
         groups: pairs.to_vec(),
         group_name: Some("group".into()),
@@ -150,7 +155,7 @@ pub fn reference_requests(analysis: &GuidedAnalysis) -> Vec<QuickRequest> {
         QuickRequest::Plot {
             plot: QuickPlot::QpcrReferenceCq,
             table: REFERENCE_CQ.into(),
-            settings: plot_settings(&levels, &pairs, reference.clone(), None),
+            settings: plot_settings(analysis, &levels, &pairs, reference.clone(), None),
             output: None,
         },
     ];
@@ -158,7 +163,7 @@ pub fn reference_requests(analysis: &GuidedAnalysis) -> Vec<QuickRequest> {
         requests.push(QuickRequest::Plot {
             plot: QuickPlot::QpcrStability,
             table: STABILITY.into(),
-            settings: plot_settings(&levels, &pairs, reference, None),
+            settings: plot_settings(analysis, &levels, &pairs, reference, None),
             output: None,
         });
     }
@@ -197,6 +202,7 @@ pub fn compare_requests(
             plot: QuickPlot::QpcrByGroup,
             table: SAMPLES.into(),
             settings: plot_settings(
+                analysis,
                 &levels,
                 &pairs,
                 reference.clone(),
@@ -207,7 +213,7 @@ pub fn compare_requests(
         QuickRequest::Plot {
             plot: QuickPlot::QpcrFoldChanges,
             table: FOLD_CHANGES.into(),
-            settings: plot_settings(&levels, &pairs, reference, None),
+            settings: plot_settings(analysis, &levels, &pairs, reference, None),
             output: None,
         },
     ]

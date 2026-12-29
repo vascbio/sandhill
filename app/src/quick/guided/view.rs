@@ -1293,7 +1293,21 @@ fn page(s: &Shown) -> View {
             ) {
             sc::python::view::step_body(s, &step)
         } else {
-            step_body(s, &step)
+            let body = step_body(s, &step);
+            if let Some(q) = s.analysis.qpcr.as_deref()
+                && let Some(reason) = q.efficiency_review.clone().or_else(|| q.efficiency_block())
+            {
+                column()
+                    .gap(px(look::GAP_6))
+                    .child(images::view::mark_line(
+                        images::view::Mark::Again,
+                        reason,
+                        false,
+                    ))
+                    .child(body)
+            } else {
+                body
+            }
         }
         .px(px(look::PANE_PAD_X))
         .py(px(look::PANE_PAD_Y)),

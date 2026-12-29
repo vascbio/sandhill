@@ -412,3 +412,46 @@ fn the_methods_name_the_samples_left_out_and_the_reasons_given() {
         "{report}"
     );
 }
+
+#[test]
+fn an_old_bad_curve_stays_visible_until_recomputed_and_cannot_be_resubmitted() {
+    let mut bench = Bench::new(&["Veh_1", "Veh_2", "R1881_1", "R1881_2"]);
+    let mut a = bench.analysis();
+    a.steps
+        .iter_mut()
+        .find(|s| s.id == GuidedStepId::CompareGroups)
+        .unwrap()
+        .status = GuidedStatus::Done;
+    let q = a.qpcr.as_mut().unwrap();
+    let t = q.targets.iter_mut().find(|t| t.target == "KLK3").unwrap();
+    t.standards = super::standards::fit(&[(1., 23.), (10., 23.), (100., 23.)]);
+    t.efficiency = QpcrEfficiency::Standards;
+    fs::write(
+        bench.project.join(".sandhill/analysis.json"),
+        serde_json::to_vec(&a).unwrap(),
+    )
+    .unwrap();
+    let old = bench.qpcr();
+    assert!(old.efficiency_block().unwrap().contains("KLK3 (1000000.0%"));
+    let choices = old
+        .targets
+        .iter()
+        .map(|t| QpcrTargetChoice {
+            target: t.target.clone(),
+            kind: t.kind,
+            efficiency: t.efficiency.clone(),
+        })
+        .collect();
+    assert!(
+        save_targets(&bench.project, old.revision, choices)
+            .unwrap_err()
+            .to_string()
+            .contains("90–110%")
+    );
+    bench.targets(|t| t.efficiency = QpcrEfficiency::Assumed);
+    let q = bench.qpcr();
+    assert!(q.efficiency_block().is_none());
+    assert_eq!(q.efficiency_review, old.efficiency_block());
+    assert!(super::efficiency_words(&q).contains("slope must be negative"));
+    assert!(q.efficiency_caption().unwrap().contains("100% assumed"));
+}

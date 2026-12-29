@@ -479,6 +479,8 @@ pub enum QpcrEfficiency {
     /// 100%: nothing measured, with a warning that stays.
     #[default]
     Assumed,
+    /// Standards failed review and the person has not chosen a replacement.
+    NeedsChoice,
     /// Fitted to the plates' standards.
     Standards,
     /// Typed in, with where it came from.
@@ -504,6 +506,145 @@ pub struct QpcrStandardFit {
     pub steps: u32,
     /// The amounts' span in powers of ten.
     pub logs: f64,
+}
+
+impl QpcrStandardFit {
+    pub fn usable(&self) -> bool {
+        self.slope.is_finite()
+            && self.slope < 0.0
+            && (90.0..=110.0).contains(&self.efficiency)
+            && (0.99..=1.0).contains(&self.r2)
+    }
+
+    pub fn cautions(&self) -> Vec<String> {
+        let mut notes = Vec::new();
+        if self.slope >= 0.0 || !self.slope.is_finite() {
+            notes.push("the slope must be negative".into());
+        } else if self.efficiency >= 1e6 || !self.efficiency.is_finite() {
+            notes.push("the slope is too close to zero".into());
+        } else if !(90.0..=110.0).contains(&self.efficiency) {
+            notes.push(format!(
+                "{}% is outside 90 to 110%",
+                qpcr_half_up(self.efficiency, 1)
+            ));
+        }
+        if self.r2 < 0.99 {
+            notes.push(format!("R² {} is under 0.99", qpcr_half_up(self.r2, 3)));
+        }
+        if self.logs < 5.0 {
+            notes.push(format!(
+                "the standards span {} logs, fewer than 5",
+                qpcr_half_up(self.logs, 1)
+            ));
+        }
+        match (self.low, self.high) {
+            (Some(l), Some(h)) if l.is_finite() && h.is_finite() => {
+                if l < 90.0 || h > 110.0 {
+                    notes.push("the 95% efficiency interval extends outside 90 to 110%".into());
+                }
+            }
+            _ => notes.push("the 95% efficiency interval is incomplete".into()),
+        }
+        notes
+    }
+}
+
+impl QpcrTarget {
+    pub fn needs_efficiency(&self) -> bool {
+        self.efficiency == QpcrEfficiency::NeedsChoice
+            || (self.efficiency == QpcrEfficiency::Standards
+                && !self.standards.as_ref().is_some_and(QpcrStandardFit::usable))
+    }
+}
+
+impl GuidedQpcr {
+    pub fn efficiency_block(&self) -> Option<String> {
+        let targets = self
+            .targets
+            .iter()
+            .filter(|t| t.kind != QpcrTargetKind::NotUsed && t.needs_efficiency())
+            .map(|t| {
+                let detail = t.standards.as_ref().map_or_else(
+                    || "no curve".into(),
+                    |f| {
+                        if t.efficiency == QpcrEfficiency::NeedsChoice {
+                            "curve failed".into()
+                        } else {
+                            format!(
+                                "{}%, R² {}",
+                                qpcr_half_up(f.efficiency, 1),
+                                qpcr_half_up(f.r2, 3)
+                            )
+                        }
+                    },
+                );
+                format!("{} ({detail})", t.target)
+            })
+            .collect::<Vec<_>>();
+        (!targets.is_empty()).then(||format!("Check efficiency for {}. In Targets, type a verified efficiency and source, choose 100%, or repeat the dilution series. Then run the comparison again.", targets.join(", ")))
+    }
+
+    pub fn efficiency_notes(&self) -> Vec<String> {
+        self.targets
+            .iter()
+            .filter(|t| t.kind != QpcrTargetKind::NotUsed)
+            .filter_map(|t| {
+                let fit = t.standards.as_ref()?;
+                let mut notes = fit.cautions();
+                if notes.is_empty() {
+                    return None;
+                }
+                let used = match &t.efficiency {
+                    QpcrEfficiency::Assumed => "100% assumed".into(),
+                    QpcrEfficiency::Typed { percent, .. } => format!("{percent}% entered"),
+                    QpcrEfficiency::Standards if fit.usable() => {
+                        format!("{}% from standards", qpcr_half_up(fit.efficiency, 1))
+                    }
+                    _ => format!(
+                        "check old result before use ({}%)",
+                        qpcr_half_up(fit.efficiency, 1)
+                    ),
+                };
+                notes.insert(0, used);
+                Some(format!("{}: {}.", t.target, notes.join(", ")))
+            })
+            .collect()
+    }
+
+    pub fn efficiency_caption(&self) -> Option<String> {
+        let mut notes = Vec::new();
+        let mut assumed = Vec::new();
+        let mut check = Vec::new();
+        for t in self
+            .targets
+            .iter()
+            .filter(|t| t.kind != QpcrTargetKind::NotUsed)
+        {
+            if t.needs_efficiency() {
+                notes.push(format!("{}: review old efficiency before use.", t.target));
+                continue;
+            }
+            match t.efficiency {
+                QpcrEfficiency::Assumed => assumed.push(t.target.as_str()),
+                QpcrEfficiency::Typed { percent, .. } => {
+                    notes.push(format!("{}: {percent}% entered.", t.target))
+                }
+                _ => {}
+            }
+            if let Some(f) = &t.standards
+                && !f.cautions().is_empty()
+            {
+                check.push(t.target.as_str());
+            }
+        }
+        if !assumed.is_empty() {
+            notes.push(format!("100% assumed for {}.", assumed.join(", ")));
+        }
+        if !check.is_empty() {
+            notes.push(format!("Check standard curves for {}.", check.join(", ")));
+        }
+        (!notes.is_empty()).then(|| format!("Efficiency: {}", notes.join(" ")))
+    }
 }
 
 /// A target, as Targets shows it.
@@ -718,6 +859,9 @@ pub struct QpcrPlotSettings {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct GuidedQpcr {
     pub revision: u64,
+    /// Original warning until Compare groups replaces the old results.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub efficiency_review: Option<String>,
     /// The exports linked in `data/`.
     pub sources: Vec<QpcrCandidate>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -794,7 +938,7 @@ pub fn qpcr_one_reference(gene: &str) -> String {
 /// The warnings that stay in Compare groups and the report: an assumed
 /// efficiency (Q1027) and one reference gene (Q1028).
 pub fn qpcr_lasting_warnings(qpcr: &GuidedQpcr) -> Vec<String> {
-    let mut out = Vec::new();
+    let mut out = qpcr.efficiency_notes();
     let used: Vec<&QpcrTarget> = qpcr
         .targets
         .iter()
@@ -805,7 +949,7 @@ pub fn qpcr_lasting_warnings(qpcr: &GuidedQpcr) -> Vec<String> {
         .filter(|t| match t.efficiency {
             QpcrEfficiency::Assumed => true,
             QpcrEfficiency::Standards => t.standards.is_none(),
-            QpcrEfficiency::Typed { .. } => false,
+            QpcrEfficiency::NeedsChoice | QpcrEfficiency::Typed { .. } => false,
         })
         .map(|t| t.target.as_str())
         .collect();

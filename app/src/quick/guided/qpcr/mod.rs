@@ -56,6 +56,7 @@ pub enum Asking {
 /// Where a target's efficiency comes from, as Targets is being filled in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Efficiency {
+    NeedsChoice,
     Assumed,
     Standards,
     Typed,

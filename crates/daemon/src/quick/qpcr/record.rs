@@ -1020,9 +1020,19 @@ fn update_targets(qpcr: &mut GuidedQpcr) {
             guessed: was.is_none(),
             efficiency: match was.map(|said| &said.efficiency) {
                 // Standards gone (a change to the wells): back to 100%.
-                Some(QpcrEfficiency::Standards) if fit.is_none() => QpcrEfficiency::Assumed,
+                Some(QpcrEfficiency::Standards | QpcrEfficiency::NeedsChoice) if fit.is_none() => {
+                    QpcrEfficiency::Assumed
+                }
+                Some(QpcrEfficiency::Standards | QpcrEfficiency::NeedsChoice) | None
+                    if fit.is_some() =>
+                {
+                    if fit.as_ref().is_some_and(QpcrStandardFit::usable) {
+                        QpcrEfficiency::Standards
+                    } else {
+                        QpcrEfficiency::NeedsChoice
+                    }
+                }
                 Some(said) => said.clone(),
-                None if fit.is_some() => QpcrEfficiency::Standards,
                 None => QpcrEfficiency::Assumed,
             },
             standards: fit,
@@ -1271,7 +1281,15 @@ pub(super) fn read_analysis(project: &Path) -> Result<GuidedAnalysis> {
 }
 
 pub(super) fn qpcr_mut(analysis: &mut GuidedAnalysis) -> &mut GuidedQpcr {
-    analysis.qpcr.as_mut().expect("read RT-qPCR analysis")
+    let compared = analysis
+        .steps
+        .iter()
+        .any(|s| s.id == GuidedStepId::CompareGroups && s.status != GuidedStatus::NotRun);
+    let q = analysis.qpcr.as_mut().expect("read RT-qPCR analysis");
+    if compared && q.efficiency_review.is_none() {
+        q.efficiency_review = q.efficiency_block();
+    }
+    q
 }
 
 pub(super) fn revision(analysis: &GuidedAnalysis, expected: u64) -> Result<()> {
@@ -1568,15 +1586,20 @@ pub(crate) fn save_targets(
         "Give each target once."
     );
     for choice in &targets {
+        if choice.kind == QpcrTargetKind::NotUsed
+            && !matches!(choice.efficiency, QpcrEfficiency::Typed { .. })
+        {
+            continue;
+        }
         let fitted = qpcr
             .targets
             .iter()
             .find(|t| t.target == choice.target)
-            .is_some_and(|t| t.standards.is_some());
+            .is_some_and(|t| t.standards.as_ref().is_some_and(QpcrStandardFit::usable));
         match &choice.efficiency {
-            QpcrEfficiency::Standards => ensure!(
-                fitted,
-                "{} has no standards on the plates: choose 100% or type its efficiency.",
+            QpcrEfficiency::Standards | QpcrEfficiency::NeedsChoice => ensure!(
+                fitted && choice.efficiency == QpcrEfficiency::Standards,
+                "{} needs a standard curve with 90–110% efficiency and R² ≥ 0.99. Choose 100%, type a verified efficiency and source, or repeat the dilution series.",
                 choice.target
             ),
             QpcrEfficiency::Typed { percent, source } => {
@@ -1630,12 +1653,19 @@ pub(crate) fn save_targets(
         .iter()
         .filter(|t| t.kind == QpcrTargetKind::Interest)
         .count();
-    let mut checks = Vec::new();
+    let mut checks: Vec<_> = qpcr
+        .efficiency_notes()
+        .into_iter()
+        .map(|text| GuidedCheck {
+            outcome: GuidedOutcome::Warning,
+            text,
+        })
+        .collect();
     if !assumed.is_empty() {
         checks.push(GuidedCheck {
             outcome: GuidedOutcome::Warning,
             text: format!(
-                "{} {} taken as 100% efficient: nothing measured it. MIQE 2.0 says assuming 100% brings a bias that grows with the Cq; the warning stays on the results and in the report.",
+                "{} {} taken as 100% efficient by assumption. MIQE 2.0 says assuming 100% brings a bias that grows with the Cq; the warning stays on the results and in the report.",
                 and_list(&assumed),
                 if assumed.len() == 1 { "is" } else { "are" }
             ),

@@ -1124,6 +1124,8 @@ pub struct QuickSettings {
     /// RT-qPCR's figures: the reference group and the tests' table.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub qpcr: Option<Box<crate::QpcrPlotSettings>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub efficiency_note: Option<String>,
 }
 
 /// How Find changed regions normalises: by each sample's usable fragments
