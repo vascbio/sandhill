@@ -830,7 +830,7 @@ sandhill_stats <- local({
 
   list(compare_groups = compare_groups, two_way = two_way, adjust = adjust, dunnett_p = dunnett_p,
        dunnett_q = dunnett_q, spread_limit = spread_limit, contrasts_of = contrasts_of, dunnett_any = dunnett_any,
-       no_answer = no_answer, no_test = no_test, tried = tried, NOTHING = NOTHING, AS_MEASURED = AS_MEASURED)
+       no_answer = no_answer, fit_said = fit_said, no_test = no_test, tried = tried, NOTHING = NOTHING, AS_MEASURED = AS_MEASURED)
 })
 
 # Compare Groups as one request: a table of measurements by group, read
@@ -1467,7 +1467,8 @@ sandhill_compare <- local({
   # names_under's, which moves them. Gives the labels, the guide and the
   # theme (none: one row, as ggplot2 has it) and the lines of text that they
   # take more than one row does.
-  names_over <- function(names, s, left, width, margin = 0) {
+  # `all`: the caller puts them over the whole figure with any ggplot2.
+  names_over <- function(names, s, left, width, margin = 0, all = FALSE) {
     base <- s$options$text_size %||% 13
     size <- small_text(s)
     whole <- (s$figure$width %||% width) * 72 - margin
@@ -1482,7 +1483,7 @@ sandhill_compare <- local({
       sum(vapply(seq_len(across), function(k) max(w[seq(k, n, by = across)]), numeric(1))) + 0.5 * base <= room
     }
     if (fits(names, n)) return(list(labels = names, guide = NULL, theme = NULL, lines = 0))
-    if (new) room <- whole - base
+    if (new || all) room <- whole - base
     repeat {
       rows <- Find(function(r) fits(names, ceiling(n / r)), seq_len(n))
       labels <- names
@@ -3027,9 +3028,12 @@ sandhill_xy <- local({
   # Suggested from the standards: a straight line when they lie on one
   # (R^2 of 0.995 or more over their range), four numbers otherwise, when
   # they span at least 30-fold (an S on the tenfold axis).
+  never_change <- function(y) diff(range(y)) <= 1e-10 * max(abs(y))
   suggest_standard <- function(x, y) {
     pos <- x > 0
-    r2 <- summary(stats::lm(y ~ x))$r.squared
+    # A straight line explains nothing of standards that never change: 0/0 in
+    # R, or a number made of rounding, by the computer.
+    r2 <- if (never_change(y)) 0 else summary(stats::lm(y ~ x))$r.squared
     span <- if (any(pos)) max(x[pos]) / min(x[pos]) else 1
     if (r2 >= 0.995 || span < 30) list(model = "standard_line", why = sprintf(
       "The standards lie on a straight line (R² %.3f), so the line is suggested.", r2)) else list(model = "standard4", why = sprintf(
@@ -3139,6 +3143,11 @@ sandhill_xy <- local({
       unk <- wells[!is.finite(wells$x), , drop = FALSE]
       stdm <- wells[is.finite(wells$x), , drop = FALSE]
       if (length(unique(std$x[std$x > 0])) < 4L) return(fail("A standard curve needs at least 4 standards with a value above 0."))
+      # A straight line fits these, and then nothing can be read off it.
+      if (never_change(stdm$mean)) sandhill_stats$no_answer(paste(
+        "The standard curve could not be fitted to these standards. They all have the same value, so a sample's value says nothing of its amount.",
+        "No sample was read off, and no other curve was tried. Look whether the right columns are the standards, or a value was typed in the wrong row."),
+        sandhill_stats$fit_said(data.frame(value = stdm$mean, x = stdm$x), "x"))
       sug <- suggest_standard(stdm$x, stdm$mean)
       model <- xy$model %||% sug$model
       on <- if (model == "standard4") std[std$x > 0, , drop = FALSE] else std
@@ -4274,7 +4283,7 @@ sandhill_survival <- local({
     named <- function(s, rows) {
       if (k < 2L) return(list(labels = groups, lines = -1.4))
       before <- if (rows$beside) sandhill_compare$widths_of(groups, sandhill_compare$small_text(s)) + 0.5 * (s$options$text_size %||% 13)
-      sandhill_compare$names_over(groups, s, max(before, rows$left), 5)
+      sandhill_compare$names_over(groups, s, max(before, rows$left), 5, all = TRUE)
     }
     # The names of the curves and the rows under the axis are as many as the
     # curves: with large text, all words are smaller where the curves would
@@ -4362,6 +4371,13 @@ sandhill_survival <- local({
     g1 <- ggplot2::ggplotGrob(main)
     g2 <- ggplot2::ggplotGrob(under)
     if (ncol(g1) != ncol(g2)) return(main)
+    # ggplot2 before 3.5.0 keeps the names over the curves alone, where long
+    # ones take twice the rows, and leave the curves no height.
+    if (!is.null(over$guide) && utils::packageVersion("ggplot2") < "3.5.0") {
+      names_at <- g1$layout$name == "guide-box"
+      g1$layout$l[names_at] <- 1
+      g1$layout$r[names_at] <- ncol(g1)
+    }
     w <- grid::unit.pmax(g1$widths, g2$widths)
     g1$widths <- w; g2$widths <- w
     g2$heights[unique(g2$layout$t[grepl("^panel", g2$layout$name)])] <- grid::unit(k * rows$high, "pt")

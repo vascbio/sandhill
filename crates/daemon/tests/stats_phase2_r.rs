@@ -404,10 +404,22 @@ if (!identical(r$why, "No curve could be fitted to these values. “Dose and res
   wrong <- c(wrong, paste("no line has a curve:", r$why))
 r <- curves(hill(20, 1), hill(20, 1), hill(80, 1), hill(80, 1))
 if (!startsWith(r$why, "LNCaP and PC-3 can't be compared by these experiments. Their IC50s differ in exactly the same way in every experiment") || r$r_words != "data are essentially constant") wrong <- c(wrong, paste("copied experiments:", r$why, r$sentence))
-standard <- sandhill_compare$run(list(table = tab(c("Conc\tA", paste(c(0, 1, 10, 100, 1000, ""), 0.1, sep = "\t"))), values_name = "A450",
-                                      xy = list(kind = "standard", x_name = "Conc", model = "standard4", series = list(list(name = "A450", columns = list(1))))))
-if (!startsWith(standard$why, "The standard curve could not be fitted to these standards. ") || !grepl("No sample was read off, and no other curve was tried.", standard$why, fixed = TRUE) || !nzchar(standard$r_words))
-  wrong <- c(wrong, paste("standards:", standard$why))
+# Standards that are all the same. R's R² of them is 0/0 where the numbers'
+# rounding leaves nothing: of zeros on every computer, of any number on
+# GitHub's.
+for (v in c(0, 0.1, 2)) for (xs in list(c(0, 1, 10, 100, 1000, ""), c(1, 2, 4, 8, 10, ""))) for (model in list(NULL, "standard4", "standard_line")) {
+  at <- paste("standards of", v, "up to", xs[5], model)
+  xy <- list(kind = "standard", x_name = "Conc", series = list(list(name = "A450", columns = list(1, 1))))
+  xy$model <- model
+  standard <- sandhill_compare$run(list(table = tab(c("Conc\tA\tA", paste(xs, c(rep(v, 5), 0.4), c(rep(v, 5), 0.5), sep = "\t"))), values_name = "A450", xy = xy))
+  if (!identical(standard$why, paste("The standard curve could not be fitted to these standards. They all have the same value, so a sample's value says nothing of its amount.",
+      "No sample was read off, and no other curve was tried. Look whether the right columns are the standards, or a value was typed in the wrong row.")) || !nzchar(standard$r_words))
+    wrong <- c(wrong, paste0(at, ": ", standard$why, standard$sentence))
+}
+xy$model <- "standard4"
+standard <- sandhill_compare$run(list(table = tab(c("Conc\tA", paste(c(1, 3, 10, 30, 100, 300, ""), c(0.1, 0.12, 0.09, 0.11, 0.1, 0.12, 0.3), sep = "\t"))), values_name = "A450", xy = xy))
+if (!is.null(standard$why) && (!startsWith(standard$why, "The standard curve could not be fitted to these standards. Four numbers do not describe them") || !nzchar(standard$r_words)))
+  wrong <- c(wrong, paste("standards that hardly change:", standard$why))
 
 # Times: a ratio without a limit is said, and everyone at one time.
 times <- function(time, event, ...) sandhill_compare$run(list(table = tab(c("Months\tDied\tArm", paste(time, event, rep(c("A", "B"), each = 4), sep = "\t"))),
