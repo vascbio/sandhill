@@ -174,7 +174,14 @@ fn pages_in_turn(s: &mut Screen, lost: &mut Vec<String>) {
             s.wait_for("id:document");
             s.say("rendered");
         } else {
-            s.wait_for("id:cell-4 >> text:/row/ >> nth=0");
+            // Its own words: the notebook before it has a `cell-4` too, and
+            // stands until this one takes its place.
+            let own = if file == "second.ipynb" {
+                "second"
+            } else {
+                "inside"
+            };
+            s.wait_for(&format!("id:cell-4 >> text:/{own}/ >> nth=0"));
             s.app.type_text("id:cell-4", "").unwrap();
         }
         s.wait_for(page);
@@ -327,7 +334,9 @@ fn a_document_is_as_it_was_left_after_another_tab() {
         fs::write(project.join(kind.file), contents(kind.file)).unwrap();
     }
     fs::write(project.join("disk.R"), contents("disk.R")).unwrap();
-    fs::write(project.join("second.ipynb"), contents("second.ipynb")).unwrap();
+    // Told from `cells.ipynb` by the words in its functions.
+    let second = contents("second.ipynb").replace("inside", "second");
+    fs::write(project.join("second.ipynb"), second).unwrap();
     fs::write(project.join("other.txt"), "nothing here\n").unwrap();
     let methods = "GSE52778: airway cells, dexamethasone against untreated. ".repeat(12);
     let reading: String = GENES
