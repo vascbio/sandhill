@@ -39,6 +39,43 @@ fn line_x(app: &Headless, id: &str) -> f32 {
         .unwrap_or_else(|| panic!("the line {id}"))
 }
 
+/// The hover and drag mark fills its pane edge, including when the Console
+/// is folded. Compare the actual indicator with the panes, not its hit area.
+fn splitter_lines(app: &Headless) {
+    // Allow a point for centering an even stroke on an odd-width handle.
+    for side in ["left", "right"] {
+        let column = bounds(app, &format!("id:{side}-column"));
+        let line = bounds(app, &format!("id:split-{side}-line"));
+        let edge = column.origin.x.0
+            + if side == "left" {
+                column.size.width.0
+            } else {
+                0.
+            };
+        assert_eq!(
+            (line.origin.y, line.size.height),
+            (column.origin.y, column.size.height),
+            "{side}"
+        );
+        assert_eq!(line.size.width, px(2.));
+        assert!(
+            (line.origin.x.0 + 1. - edge).abs() <= 1.,
+            "{side}: {line:?} vs {column:?}"
+        );
+    }
+    let console = bounds(app, "id:console-panel");
+    let line = bounds(app, "id:split-console-line");
+    assert_eq!(
+        (line.origin.x, line.size.width),
+        (console.origin.x, console.size.width)
+    );
+    assert_eq!(line.size.height, px(2.));
+    assert!(
+        (line.origin.y.0 + 1. - console.origin.y.0).abs() <= 1.,
+        "{line:?} vs {console:?}"
+    );
+}
+
 /// The title bar's backdrop over each column: the left edge and width of
 /// the column under it, the middle's between the side columns, and
 /// nothing over a hidden one (Juanjose, 2026-11-29: "Match what's below").
@@ -327,6 +364,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     assert_eq!(line_x(&app, "split-left"), 294.0);
     assert_eq!(line_x(&app, "split-right"), 1029.0);
     title_follows_columns(&app);
+    splitter_lines(&app);
 
     // The title bar's capsules stand 5 points clear of the panes' top line
     // (Juanjose, 2026-11-28: "leave some space between top capsule and
@@ -911,6 +949,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
             .is_some_and(|n| n.bounds.size.height.0 > 200.0)
     })
     .unwrap();
+    splitter_lines(&app);
     app.press("id:console-fold").unwrap();
     app.wait_until("the Console minimized", long, console_is(65.0))
         .unwrap();
