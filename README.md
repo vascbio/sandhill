@@ -28,7 +28,8 @@ about 7 to 23 times as much memory as the earlier Sandhill build.
 **Work keeps running when you leave.** R and Python sessions, long jobs,
 terminals and AI agents run in a background program on your Mac or server.
 Choose **Keep Running and Quit** and come back to your results later. A
-server can keep working while your Mac is asleep or offline.
+Guide's step also runs to its end with the project closed. A server can
+keep working while your Mac is asleep or offline.
 
 **AI agents in your live sessions.** Claude Code and Codex can see the
 variables, tables and plots you have in memory. They can run code in the
@@ -36,8 +37,8 @@ same R and Python sessions you use.
 
 **Guides from the bench to the sequencer.** Guided analyses take you
 from your own files to figures and a report with your methods, one step
-at a time. They cover RNA-seq, ATAC-seq and ChIP-seq reads, microscope
-images, Western blots and RT-qPCR.
+at a time. They cover RNA-seq, ATAC-seq, ChIP-seq, CUT&RUN and CUT&Tag
+reads, microscope images, Western blots and RT-qPCR.
 
 ### Measured against Positron
 
@@ -63,22 +64,28 @@ the project, shows which step is running and for how long, and writes a
 report with your methods. Sandhill asks before installing tools or
 downloading a reference. An AI account is optional.
 
-**Before sequencing.** Choose **An experiment I’m planning** for Bulk
-RNA-seq or ATAC-seq. **Experiment design** suggests how to prepare the
-samples and what to ask the sequencing facility for, each suggestion with
-its source, and writes the facility's sheet. When the reads arrive, the
-Guide compares them with the plan.
+**Before the experiment**
+
+- **Plan sample size.** Work out how many animals or independent samples
+  a new study needs, from the way it will be done: two groups, before and
+  after, two factors, time to an event and others. Sandhill gives the
+  number with a paragraph for your methods and the R code.
+- **An experiment I’m planning.** For bulk RNA-seq, ATAC-seq, ChIP-seq,
+  CUT&RUN and CUT&Tag, **Experiment design** suggests how to prepare the
+  samples and what to ask the sequencing facility for, each suggestion
+  with its source, and writes the facility's sheet. When the reads
+  arrive, the Guide compares them with the plan. For a Western blot or
+  RT-qPCR, it plans the gel's lanes or the plates, and the Guide reads
+  that layout back.
 
 **Sequencing**
 
 - **Bulk RNA-seq.** Start with a gene count table or with FASTQ files on
-  your Mac or a connected Linux server. The quick count uses Salmon. On a
-  server, the full pipeline, nf-core/rnaseq, also keeps the alignments. A
-  metro map on the run page shows each step as it runs. For the full
-  pipeline it opens in its own **Pipeline map** tab, where each station
-  shows its samples' state, time and log. The Guide uses the counts to
-  check sample quality, find genes that differ between groups, and look
-  for enriched pathways.
+  your Mac or a connected Linux server. The quick count uses Salmon, and
+  can count a folder of several experiments once and make an analysis for
+  each. On a server, the full pipeline, nf-core/rnaseq, also keeps the
+  alignments. The Guide uses the counts to check sample quality, find
+  genes that differ between groups, and look for enriched pathways.
 - **Single-cell RNA-seq.** Start with filtered 10x data from Cell Ranger,
   one output per sample, or count reads from a 10x Chromium 3′ library's
   FASTQ files. Choose R with Seurat and scop or Python with OmicVerse. The
@@ -91,13 +98,18 @@ Guide compares them with the plan.
   them and looks for enriched pathways. **Motifs** finds the factors
   whose DNA motifs mark the regions that changed most, and those more
   common in the open regions than in the rest of the genome.
-- **ChIP-seq.** Start with FASTQ files for each sample and its input
-  control on a Linux server, where nf-core/chipseq finds the peaks. The
-  Guide finds peaks gained and lost between groups, and looks for motifs
-  when the antibody is for a transcription factor.
-- **The Signal tab.** In the ATAC-seq and ChIP-seq Guides, see the
-  coverage tracks with the genes below them, step through the changed
-  regions, save a view as a figure, and copy the tracks to your Mac.
+- **ChIP-seq, CUT&RUN and CUT&Tag.** Start with FASTQ files on a Linux
+  server, where nf-core/chipseq or nf-core/cutandrun finds the peaks.
+  ChIP-seq needs each sample's input control. CUT&RUN and CUT&Tag can use
+  IgG, input DNA or no control. The Guide finds peaks gained and lost
+  between groups, and looks for motifs when the antibody is for a
+  transcription factor.
+- **The Pipeline map tab.** While an nf-core pipeline runs, a metro map
+  shows each step. Each station shows its samples' state, time and log.
+- **The Signal tab.** In the ATAC-seq Guide and the one for ChIP-seq,
+  CUT&RUN and CUT&Tag, see the coverage tracks with the genes below them,
+  step through the changed regions, save a view as a figure, and copy the
+  tracks to your Mac.
 
 **Images, blots and qPCR**
 
@@ -134,21 +146,23 @@ Guide compares them with the plan.
   from how the experiment was done: two groups or more, two things varied,
   the same subjects measured again, repeats inside each sample, or several
   measures in one table. It says the answer in a sentence, draws every
-  value, and writes an R script and a methods paragraph. The image,
-  Western blot and RT-qPCR Guides compare their groups the same way, and
+  value, and writes an R script and a methods paragraph. There are also
+  tables for dose curves and correlations, for survival times and for
+  counts. **Add to Page** puts several figures on one page, and **Save as
+  One File…** packs the session to send to someone. The image, Western
+  blot and RT-qPCR Guides compare their groups the same way, and
   **Explore This Table** opens their numbers here.
 
 **Figures and the report**
 
-- **Figure options.** In the Bulk RNA-seq and ATAC-seq Guides,
-  **Options…** changes a figure's labels, text size, axes and title. One
-  set of colours serves the whole project, with a colour-blind safe
-  choice.
-- **Slides and scripts.** In the Bulk RNA-seq, ATAC-seq, ChIP-seq,
-  Western blot and RT-qPCR Guides, **Write the Report** also makes
-  PowerPoint slides of the figures the steps saved, a methods slide for
-  each step, and the R script behind each figure, ready for a paper or a
-  grant.
+- **Figure options.** In Explore a Table and every Guide but the
+  single-cell one, **Options…** changes how a figure looks, such as its
+  labels, text size, axes and title. One set of colours serves the whole
+  project, with a colour-blind safe choice.
+- **Slides and scripts.** **Write the Report** also makes PowerPoint
+  slides of the figures the steps saved, a methods slide for each step,
+  and the R script behind each figure, ready for a paper or a grant. The
+  single-cell and image Guides write the report without these.
 
 ## What's in it
 
@@ -159,8 +173,9 @@ Guide compares them with the plan.
 - **Notebooks and scripts.** Run R and Python scripts, Jupyter notebooks
   (`.ipynb`), Quarto documents (`.qmd`) and R Markdown (`.Rmd`). Notebook
   outputs appear under the cell. A Quarto or R Markdown document opens as
-  one page, exactly as the file is, with each chunk's results under it.
-  Outputs come back when you reopen the file. Quarto and R Markdown keep
+  one page, exactly as the file is, with each chunk's results under it,
+  interactive tables and plots included. Outputs come back when you
+  reopen the file. Quarto and R Markdown keep
   them in a folder beside the document, such as `.analysis.qmd.out/`. In
   R, completion offers templates whose blanks you fill in with Tab.
 - **Familiar panes.** The left column has Files, Variables, Git and
@@ -223,10 +238,12 @@ page shows what is ready and helps install what is missing.
 or update checks. It goes online only for what you ask. Sandhill uses SSH for servers. It can
 download packages, public studies from GEO, analysis references, nf-core
 pipelines with their containers, and the tools that find cells in
-microscope images. It also loads images linked in documents, fetches
-skills you choose to install and reaches the connectors you add. When
-you use Claude Code or Codex, your messages and the data the agent reads
-can go to Anthropic or OpenAI under your account.
+microscope images. It also loads images linked in documents and the web
+files an interactive plot needs, fetches skills you choose to install and
+reaches the connectors you add. If you choose g:Profiler for pathways,
+your gene lists go to its website. When you use Claude Code or Codex, your
+messages and the data the agent reads can go to Anthropic or OpenAI under
+your account.
 
 ## Work on a server
 
@@ -293,6 +310,10 @@ Settings → Agents**.
 - **Code and edits.** New conversations send code to the **Console**.
   Choose **Code File** in a notebook or script to put it in the document.
   Use **Review** to see the file changes the agent reports.
+- **In a Guide.** The AI can see the step you have open. **Ask AI** puts a
+  question about a step, a figure or a warning in the message box. A
+  change the AI suggests waits for you to press **Apply**, and a step it
+  wants to run waits for **Run**.
 - **Skills, connectors and usage.** These are tabs under **Agents** in
   Welcome. Add skills (instructions an agent can follow) and connectors
   (such as Open Targets or BioMCP) on the device where you need them. Both
@@ -300,6 +321,9 @@ Settings → Agents**.
   conversations.
 - **Conversations.** **Keep Running and Quit** lets an agent finish its
   work in the background. Open the project again to see the conversation.
+  When you edit a message or choose **Ask Again**, the earlier version is
+  kept. While Sandhill is open, a notification can tell you when an agent
+  is waiting for you or a long turn has ended.
 
 ## How it fits together
 
