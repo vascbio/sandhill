@@ -72,6 +72,7 @@ mod preview;
 mod project_notes;
 mod project_packages;
 mod projects;
+mod python_letters;
 mod qmd_rules;
 mod qpcr;
 mod qpcr_r;

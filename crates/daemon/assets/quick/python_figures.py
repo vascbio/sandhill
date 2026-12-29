@@ -25,6 +25,9 @@ def guide_plot_style(ov):
                 verbosity=3, dpi=80, facecolor="white", ipython_format="retina",
                 dpi_save=300, scanpy=True, fontsize=14, show_monitor=False,
             )
+            # OmicVerse adds a few fonts with Chinese letters by itself.
+            for fonts in ("font.family", "font.sans-serif"):
+                mpl.rcParams[fonts] = list(dict.fromkeys([*mpl.rcParams[fonts], *lettered_fonts()]))
             yield
         finally:
             ov.settings.mode = old_mode
@@ -74,6 +77,17 @@ def plain_weights():
         yield
 
 
+def figure_lacks(figure):
+    """The letters of a drawn `figure` that its fonts lack."""
+    from matplotlib.text import Text
+
+    words = {}
+    for text in figure.findobj(Text):
+        if text.get_visible():
+            words.setdefault(tuple(text.get_fontfamily()), []).append(text.get_text())
+    return list(dict.fromkeys(letter for fonts, said in words.items() for letter in letters_lacking(said, fonts)))
+
+
 @contextlib.contextmanager
 def guide_write_lock(output):
     import fcntl
@@ -109,7 +123,7 @@ def publish_guided_object(output, adata, figures, designs, tables=()):
                 figure.savefig(temporary_png, dpi=300, facecolor="white", transparent=False)
             target = Path(figures["directory"]) / name
             pending.append((temporary_png, target))
-            reported.append({"file": f"results/figures/{name}", "label": label})
+            reported.append({"file": f"results/figures/{name}", "label": label, "lacks": figure_lacks(figure)})
 
         with guide_write_lock(output):
             # Roll back the CSV and PNGs if publishing the object fails.

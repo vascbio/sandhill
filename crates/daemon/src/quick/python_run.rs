@@ -26,6 +26,8 @@ pub(super) const SCRIPT: &str = concat!(
     "\n",
     include_str!("../../assets/quick/python_sheets.py"),
     "\n",
+    include_str!("../../assets/quick/letters.py"),
+    "\n",
     include_str!("../../assets/quick/python_figures.py"),
     "\n",
     include_str!("../../assets/quick/python_quality.py"),

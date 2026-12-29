@@ -2830,7 +2830,9 @@ test chosen from the design, a figure with its marks).
   ATAC-seq), whose legends name the groups: there the sentence stands in the
   picture's last line, and the page's notes name the letters. So do all of the
   Immunofluorescence comparison's figures, whose page names the letters among
-  its warnings. Python's figures don't yet.
+  its warnings. So do the figures that Python draws, each letter from the first
+  of the computer's fonts that has it: the Python Guide's, whose step's
+  sentence names the letters without a font.
 - What no size makes fit is said, never cut in silence (Juanjose, 2026-12-28):
   under the figure, in every saved format, "This figure is too narrow for its
   measures' names, which are cut." (or its p-values, or its groups' names,

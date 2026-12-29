@@ -317,6 +317,10 @@ def sandhill_quick(request_json, token, context_json, figures_json="null", answe
     try:
         result = run_guide(json.loads(request_json), json.loads(context_json), json.loads(figures_json),
                            Path(source) if source else None)
+        # What the figures' fonts lack is said once, after the step's sentence.
+        lacks = dict.fromkeys(letter for figure in result.get("figures") or [] for letter in figure.pop("lacks", []))
+        if lacks:
+            result["sentence"] = f"{result['sentence']} {no_font_for(list(lacks))}"
         if "methods" in result.get("facts", {}):
             result["facts"]["methods"] = result["facts"]["methods"].strip()
     except GuideProblem as error:
