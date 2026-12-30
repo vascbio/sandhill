@@ -4446,6 +4446,26 @@ sandhill_xy <- local({
         }
       }
     }
+    # A saturating curve that is not halfway at the highest X: its half-maximal X
+    # lies beyond every value, and so does the plateau, unless it was given.
+    # The numbers stay, said to be a guess.
+    beyond <- character()
+    if (saturates) for (nm in names(per)) {
+      highest <- max(u$x[u$series == nm])
+      own <- params$series == nm
+      if (!(params$estimate[own & params$parameter == "half"] > highest)) next
+      beyond <- c(beyond, nm)
+      free <- is.null(xy$fix_top)
+      params$guess[own & params$parameter %in% c("half", if (free) "top")] <- "highest"
+      top <- params[own & params$parameter == "top", ]
+      still <- sprintf("%s is still %s at %s%s", nm, if (top$estimate < 0) "falling" else "rising", num(highest), per_unit(x_unit))
+      checks <- rbind(checks, check("end", "warn", paste0(still, ", your highest X: its ",
+        if (free) sprintf("plateau is a guess%s, and so is its half-maximal X, which lies beyond every X measured.",
+                          if (is.finite(top$low) && is.finite(top$high)) sprintf(" (%s to %s%s)", sig2(top$low), sig2(top$high), unit_after(y_unit)) else "") else
+          "half-maximal X is a guess, as it lies beyond every X measured.", " Add higher X.")))
+      guesses <- c(guesses, nm)
+      guess_said <- c(guess_said, paste0(still, if (free) ", so its plateau and its half-maximal X are a guess" else ", so its half-maximal X is a guess"))
+    }
     flat <- setdiff(names(per), guesses)
     if (dose && length(flat)) checks <- rbind(checks, check("ends", "ok", sprintf(
       "%s flat at both ends inside your doses, so %s top and bottom are measured, not guessed.",
@@ -4501,7 +4521,7 @@ sandhill_xy <- local({
         sprintf("as separate experiments (%s)", test_on("Welch's test")))))
     if (dose && length(per)) checks <- rbind(checks, check("halfway", "ok",
       "Each IC50 is where the curve is halfway between its own top and bottom, not where the response is 50."))
-    if (model %in% c("decay", "rise") && identical(xy$fix_top, 100)) checks <- rbind(checks, check("start", "ok",
+    if (model == "decay" && identical(xy$fix_top, 100)) checks <- rbind(checks, check("start", "ok",
       "Each value is a per cent of its own time 0, so the start is 100 in every experiment and is not fitted."))
     # The sentence.
     pv <- function(nm, w) params[params$series == nm & params$parameter == w, , drop = FALSE]
@@ -4543,8 +4563,8 @@ sandhill_xy <- local({
     } else if (model == "saturating") {
       nm <- names(per)[1L]
       hf <- pv(nm, "half"); tp <- pv(nm, "top")
-      sprintf("%s reaches half its plateau (%s) at %s%s (95%% interval %s to %s).", y_name, num(tp$estimate), sig2(hf$estimate), xu,
-              sig2(hf$low), sig2(hf$high))
+      paste0(sprintf("%s reaches half its plateau (%s) at %s%s (95%% interval %s to %s).", y_name, num(tp$estimate), sig2(hf$estimate), xu,
+                     sig2(hf$low), sig2(hf$high)), guess_note)
     } else {
       nm <- names(per)[1L]
       sl <- pv(nm, "slope")
@@ -4616,8 +4636,11 @@ sandhill_xy <- local({
           "one wrong way" = paste0(its, if (model == "rise") " values fall in " else " values rise in ", join_and(q[[1L]]$against), "."),
           paste("not every one of", its, "curves", if (saturates) "rises to a plateau." else "slows down.")))
       }, ""), collapse = ""),
+      if (length(beyond)) sprintf(" The %s%s %s above the highest X measured, so %s extrapolated.", number_word("half", model, length(beyond) > 1L),
+                                  if (length(series) > 1L) paste(" of", join_and(beyond)) else "", if (length(beyond) > 1L) "lie" else "lies",
+                                  if (length(beyond) > 1L) (if (is.null(xy$fix_top)) "they and the plateaus are" else "they are") else if (is.null(xy$fix_top)) "it and the plateau are" else "it is") else "",
       if (!is.null(xy$fix_bottom)) sprintf(" The bottom was fixed at %s.", num(xy$fix_bottom)) else "",
-      if (!is.null(xy$fix_top)) sprintf(" The %s was fixed at %s.", if (model == "decay") "start" else "top", num(xy$fix_top)) else "",
+      if (!is.null(xy$fix_top)) sprintf(" The %s was fixed at %s.", number_word("top", model), num(xy$fix_top)) else "",
       if (ratio_only) sprintf(" %s were compared%s %s, without a test.", compared, if (length(others)) "," else "", as_what) else if (nrow(cmp))
         sprintf(" %s were compared %s, %s%s with 95%% intervals%s.", compared,
           paste0(c(inside = sprintf("inside each experiment (%s)", on_log10("paired t-test")),
@@ -4630,8 +4653,10 @@ sandhill_xy <- local({
       dir.create(s$output, recursive = TRUE, showWarnings = FALSE)
       utils::write.table(long, file.path(s$output, "values.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
       file <- params[names(params) != "guess"]
+      if (length(silent) || length(beyond)) file$note <- rep(NA_character_, nrow(file))
+      if (length(beyond)) file$note[params$guess != ""] <- "a guess: the half-maximal X is above the highest X measured"
       # The row of a number that isn't given is empty and says why.
-      if (length(silent)) file <- rbind(cbind(file, note = rep(NA_character_, nrow(file))), data.frame(
+      if (length(silent)) file <- rbind(file, data.frame(
         series = names(silent), parameter = shown(model)[shown(model) %in% c("ic50", "half_life", "half")], estimate = NA_real_, low = NA_real_, high = NA_real_, fixed = NA, each = NA_character_,
         note = vapply(silent, function(q) switch(q$why,
           "little change" = if (saturates) "not given: the curve changes by little more than the values lie from it" else "not given: the values change by little more than they differ by chance",
@@ -4831,7 +4856,8 @@ sandhill_xy <- local({
                    paste(if (length(nms) > 1L) "each series' curve" else "the curve", if (identical(s$xy$repeat_is, "wells")) "through the wells' averages" else
                      if (identical(s$xy$combine, "one")) "through every value" else if (length(nms) > 1L) "from its experiments" else "from the experiments"),
                    # A line has no such point; a saturating curve, no IC50.
-                   if (marked) sprintf(" Dashed: the %s.", number_word(intersect(c("ic50", "half_life", "half"), shown(model))[1L], model)) else "")
+                   if (marked) sprintf(" Dashed: the %s%s.", number_word(intersect(c("ic50", "half_life", "half"), shown(model))[1L], model),
+                                       if (model == "saturating" && any(params$guess == "highest")) ", a guess beyond the highest X" else "") else "")
     worded(p, s, words, paste0(cap, untold)) + over$theme + (if (length(all) < 2L) ggplot2::theme(legend.position = "none") else NULL)
   })
 

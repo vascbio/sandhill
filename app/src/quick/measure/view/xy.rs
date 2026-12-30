@@ -490,7 +490,8 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
 
 /// A dose curve's ends that its doses do not reach: the series, its top or
 /// bottom, and whether that is at the highest doses. A result from before 29
-/// December 2026 says only which series.
+/// December 2026 says only which series. Of a saturating curve, a half-maximal X
+/// beyond the highest X and the plateau with it.
 fn guessed(r: &XyResult) -> Vec<(&str, &str, bool)> {
     let said = r.params.iter().filter(|p| !p.guess.is_empty());
     let said: Vec<_> = said
@@ -509,7 +510,13 @@ fn guessed(r: &XyResult) -> Vec<(&str, &str, bool)> {
 
 /// What each number of a curve is, for its table; `rises`: its top is at the
 /// highest doses.
-fn what_it_is(p: &XyParam, x: &XyFacts, y_unit: &str, rises: bool) -> String {
+fn what_it_is(
+    p: &XyParam,
+    x: &XyFacts,
+    y_unit: &str,
+    rises: bool,
+    model: Option<CurveModel>,
+) -> String {
     let each = if p.each.contains(',') {
         format!(
             "; {} in the {}",
@@ -528,27 +535,32 @@ fn what_it_is(p: &XyParam, x: &XyFacts, y_unit: &str, rises: bool) -> String {
         "bottom" if rises => "top",
         other => other,
     };
+    let unit = if y_unit.is_empty() {
+        String::new()
+    } else {
+        format!(", {y_unit}")
+    };
+    match (end, model) {
+        ("top", Some(CurveModel::Rise | CurveModel::Saturating)) => {
+            return format!("where it levels off{unit}");
+        }
+        ("bottom", Some(CurveModel::Rise)) => return format!("at time 0{unit}"),
+        ("half_life", Some(CurveModel::Rise)) => {
+            return format!("the time to rise halfway to the plateau{each}");
+        }
+        ("slope", Some(CurveModel::Line)) => return "how much Y changes with 1 more of X".into(),
+        ("slope", Some(CurveModel::LineLog)) => {
+            return "how much Y changes with 10 times the dose".into();
+        }
+        ("intercept", Some(CurveModel::LineLog)) => return "the line at a dose of 1".into(),
+        _ => {}
+    }
     match end {
-        "top" if x_is(x) == XIs::Time => "time 0, each experiment’s own 100".into(),
-        "top" => format!(
-            "with no {} at all{}",
-            x_words(x).0,
-            if y_unit.is_empty() {
-                String::new()
-            } else {
-                format!(", {y_unit}")
-            }
-        ),
+        "top" if x_is(x) == XIs::Time && p.fixed => "time 0, each experiment’s own 100".into(),
+        "top" if x_is(x) == XIs::Time => format!("at time 0{unit}"),
+        "top" => format!("with no {} at all{unit}", x_words(x).0),
         "bottom" if x_is(x) == XIs::Time => "what is left once the fall is over".into(),
-        "bottom" => format!(
-            "at the highest {}{}",
-            x_words(x).1,
-            if y_unit.is_empty() {
-                String::new()
-            } else {
-                format!(", {y_unit}")
-            }
-        ),
+        "bottom" => format!("at the highest {}{unit}", x_words(x).1),
         "ic50" => format!("the {} halfway between top and bottom{each}", x_words(x).0),
         "slope" => "how steep it is; 1 is the usual".into(),
         "asym" => "how much steeper one side is; 1 is the same on both".into(),
@@ -567,6 +579,7 @@ fn param_name(p: &str, model: Option<CurveModel>) -> &'static str {
         ("bottom", Some(CurveModel::Decay)) => "Floor",
         ("top", Some(CurveModel::Rise)) => "Plateau",
         ("bottom", Some(CurveModel::Rise)) => "Start",
+        ("top", Some(CurveModel::Saturating)) => "Plateau",
         ("top", _) => "Top",
         ("bottom", _) => "Bottom",
         ("ic50", _) => "IC50",
@@ -630,6 +643,7 @@ fn params_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
         .filter(|s| s.kind == XyKind::Curve)?
         .model;
     let r = outcome.result.xy.as_ref()?;
+    let saturates = model == Some(CurveModel::Saturating);
     let silent = |s: &str| r.no_response.iter().any(|n| n.series == s);
     let series: Vec<String> = {
         let mut out: Vec<String> = Vec::new();
@@ -681,7 +695,7 @@ fn params_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
                 param_name(&p.parameter, model).to_string(),
                 NOT_GIVEN.into(),
                 String::new(),
-                what_it_is(&p, x, &y_unit, false),
+                what_it_is(&p, x, &y_unit, false, model),
             ]
         });
         let rows = r
@@ -690,9 +704,17 @@ fn params_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
             .map(|p| {
                 vec![
                     param_name(&p.parameter, model).to_string(),
-                    value_of(p, &unit_for(&p.parameter), &y_unit, model),
+                    format!(
+                        "{}{}",
+                        value_of(p, &unit_for(&p.parameter), &y_unit, model),
+                        if saturates && !p.guess.is_empty() {
+                            " (a guess)"
+                        } else {
+                            ""
+                        }
+                    ),
                     interval_of(p, model),
-                    what_it_is(p, x, &y_unit, r.rising.contains(&p.series)),
+                    what_it_is(p, x, &y_unit, r.rising.contains(&p.series), model),
                 ]
             })
             .chain(not_given)
@@ -1329,6 +1351,11 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
             XIs::Time => "the dots, from the first time to the last: a half-life can be told only where they go one way, and by much more than one dot differs from the next.".to_string(),
             _ => format!("the dots, from the lowest {0} to the highest: an IC50 can be told only where they change by much more than one dot differs from the next.", x_words(&x).0),
         },
+        _ if saturates => match r.and_then(|r| guessed(r).first().copied()) {
+            Some((g, ..)) => format!("the right end of {g}’s curve. It doesn’t level off inside your X: one more, higher X could move its plateau and its half-maximal X a lot."),
+            None => "whether the dots level off towards the highest X. A curve that is still far from its plateau there has a half-maximal X that one more, higher X could move.".to_string(),
+        },
+        _ if spec.is_some_and(|s| matches!(s.model, Some(CurveModel::Line | CurveModel::LineLog))) => "whether the dots lie along the line from one end to the other. Where they bend away from it, one slope doesn’t describe them.".to_string(),
         _ => match r.and_then(|r| guessed(r).first().copied()) {
             Some((g, end, highest)) => format!(
                 "the {} end of {g}’s curve. With its {end} unmeasured, one more {} could move its IC50 a lot{}.",
@@ -1336,7 +1363,10 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
                 x_words(&x).0,
                 if outcome.spec.xy.as_ref().is_some_and(|s| s.series.len() > 1) { "; the others are held at both ends" } else { "" }
             ),
-            None if x_is(&x) == XIs::Time => "the first values. A treatment takes a few minutes to act, so an early point above the curve is expected; a later one is not.".to_string(),
+            None if x_is(&x) == XIs::Time => format!(
+                "the first values. A treatment takes a few minutes to act, so an early point {} the curve is expected; a later one is not.",
+                if spec.is_some_and(|s| s.model == Some(CurveModel::Rise)) { "below" } else { "above" }
+            ),
             None => {
                 let (going, end) = if r.is_some_and(|r| !r.rising.is_empty()) { ("rising", "top") } else { ("falling", "bottom") };
                 format!("whether the dots flatten at both ends. A curve that is still {going} at the highest dose has no measured {end}, and its IC50 is then a guess with a wide interval.")
@@ -1421,6 +1451,17 @@ pub(super) fn result_footer(outcome: &Outcome, series_name: &str) -> String {
     let mut why: Vec<String> = Vec::new();
     for kind in &warns {
         let said = match *kind {
+            // Its plateau and its half-maximal X stand together.
+            "end" if spec.model == Some(CurveModel::Saturating) => {
+                let ends = warns.iter().filter(|k| **k == "end").count();
+                match r.and_then(|r| guessed(r).first().copied()) {
+                    Some((one, ..)) if ends == 1 && spec.series.len() > 1 => {
+                        format!("{one}’s plateau is not reached")
+                    }
+                    _ if ends == 1 => "the plateau is not reached".to_string(),
+                    _ => "some plateaus are not reached".to_string(),
+                }
+            }
             "end" => match r.map(guessed).unwrap_or_default().as_slice() {
                 [(one, end, _)] if spec.series.len() > 1 => format!("{one}’s {end} is not reached"),
                 [(_, end, _)] => format!("the {end} is not reached"),
@@ -1650,7 +1691,7 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
             col = col
                 .child(
                     row()
-                        .child(label(if matches!(curve, Some(CurveModel::Decay)) { "Floor" } else { "Bottom" }))
+                        .child(label(param_name("bottom", curve)))
                         .child(
                             track()
                                 .child(pill("Fitted", dr.bottom.is_empty(), move || set(ui, |d| d.bottom.clear())))
@@ -1668,7 +1709,7 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
                 )
                 .child(
                     row()
-                        .child(label(if matches!(curve, Some(CurveModel::Decay | CurveModel::Rise)) { "Start" } else { "Top" }))
+                        .child(label(param_name("top", curve)))
                         .child(
                             track()
                                 .child(pill("Fitted", dr.top.is_empty(), move || set(ui, |d| d.top.clear())))
@@ -1683,7 +1724,11 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
                     row().child(label("Compare")).child(
                         track()
                             .child(pill(
-                                if matches!(curve, Some(CurveModel::Decay | CurveModel::Rise)) { "The half-lives" } else { "The IC50s" },
+                                match curve {
+                                    Some(CurveModel::Decay | CurveModel::Rise) => "The half-lives",
+                                    Some(CurveModel::Saturating) => "The half-maximal X values",
+                                    _ => "The IC50s",
+                                },
                                 dr.compare.is_empty() || dr.compare == "ic50",
                                 move || set(ui, |d| d.compare = "ic50".into()),
                             ))
@@ -1839,7 +1884,11 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
         ))
         .child(note(
             "The words",
-            "IC50: the dose halfway between top and bottom. Slope: how steep it is; 1 is the usual. Fixed: a number you give, not fitted.",
+            match (kind, xi) {
+                (XyKind::Curve, XIs::Time) => "Half-life: the time to go halfway to where the curve levels off. Floor and plateau: where it levels off. Fixed: a number you give, not fitted.",
+                (XyKind::Curve, XIs::Measure) => "Plateau: where the curve levels off. Half-maximal X: the X where it reaches half its plateau. Fixed: a number you give, not fitted.",
+                _ => "IC50: the dose halfway between top and bottom. Slope: how steep it is; 1 is the usual. Fixed: a number you give, not fitted.",
+            },
         ));
     beside_notes(d.beside, head, results, notes)
 }

@@ -318,6 +318,18 @@ pub fn one_goes_up_reply(which: &str) -> QuickResult {
     reply_of(&replies[which])
 }
 
+/// Estradiol on a receptor that binds it too weakly to level off in these X (made
+/// up), alone and beside the wild type.
+pub const WEAK_BINDING: &str = "Estradiol (nM)\tExp 1\tExp 2\tExp 3\n0.5\t2.5\t1.9\t2.9\n1\t4.6\t5.1\t4.7\n2\t10.1\t10.1\t7.3\n3\t13.1\t15.1\t10.7\n5\t21.0\t21.3\t17.0\n8\t29.8\t32.2\t26.3\n10\t35.4\t37.2\t31.0\n";
+pub const WEAK_BESIDE_WT: &str = "Receptor\tWT\tWT\tWT\tG400V\tG400V\tG400V\nEstradiol (nM)\tExp 1\tExp 2\tExp 3\tExp 1\tExp 2\tExp 3\n0.5\t35.8\t41.3\t38.0\t2.5\t1.9\t2.9\n1\t58.8\t57.5\t57.4\t4.6\t5.1\t4.7\n2\t81.3\t74.7\t82.3\t10.1\t10.1\t7.3\n3\t89.8\t87.0\t91.3\t13.1\t15.1\t10.7\n5\t100.7\t99.5\t98.0\t21.0\t21.3\t17.0\n8\t104.5\t102.4\t108.2\t29.8\t32.2\t26.3\n10\t110.4\t108.8\t105.8\t35.4\t37.2\t31.0\n";
+
+/// The reply on [`WEAK_BINDING`] (`alone`) or [`WEAK_BESIDE_WT`] (`beside`).
+pub fn weak_binding_reply(which: &str) -> QuickResult {
+    let replies = include_str!("made_up_replies/p3-beyond.json");
+    let replies: serde_json::Value = serde_json::from_str(replies).expect("made-up replies");
+    reply_of(&replies[which])
+}
+
 /// [`DOCETAXEL`] with PC-3's first experiment typed three times, and an ELISA with
 /// each sample's reading typed twice.
 pub const ONE_COPIED: &str = "Cell line\tPC-3\tPC-3\tPC-3\tDU145\tDU145\tDU145\nDocetaxel (nM)\tExp 1\tExp 2\tExp 3\tExp 1\tExp 2\tExp 3\n0.1\t97.5\t97.5\t97.5\t100.4\t98.6\t97.2\n0.3\t95.6\t95.6\t95.6\t99.9\t98.7\t99.7\n1\t78.8\t78.8\t78.8\t94.3\t99.1\t98.3\n3\t53.5\t53.5\t53.5\t95.9\t93.6\t87.9\n10\t28.2\t28.2\t28.2\t78.9\t80.5\t80.7\n30\t21.3\t21.3\t21.3\t60.7\t60.6\t65.6\n100\t22.3\t22.3\t22.3\t32.5\t38.3\t32.2\n300\t19.5\t19.5\t19.5\t18.7\t27.7\t22.1\n";

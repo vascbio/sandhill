@@ -1869,7 +1869,8 @@ cat(names(seen), "\n", seen, "\n")
 /// the same, and got an IC50 or a half-life (Juanjose, 2026-12-30: none then, and
 /// why). None is on the page, in the figure, the methods or the files, and none
 /// is compared. A decay that goes up has no half-life. The others keep theirs.
-/// The same for a saturating curve's half-maximal X. Values that go down had
+/// The same for a saturating curve's half-maximal X, which is said to be a guess where it
+/// lies beyond the highest X. Values that go down had
 /// none, and no result at all: the figure stopped at it (Juanjose, 2026-12-30).
 /// One experiment of several that goes the other way is named, and there is no
 /// half-life: how fast it rose was a third of their mean (Juanjose, 2026-12-30).
@@ -1996,6 +1997,27 @@ says(d$r$sentence, both$r$sentence, "Dead's values can't tell a half-maximal X: 
 d <- fill(list(Dead = dead, WT = W, R248Q = M)); none(d, "half", "little change", "not given", TRUE); stopifnot(!NROW(d$r$xy$comparisons), is.null(d$compared)); says(d$all, "so nothing is compared with it.")
 # A plateau below 0, as a probe that is quenched has, is a response all the same.
 stopifnot(is.null(sandhill_xy$no_response(list(fits = list(list(x = u, p = list(top = -80, half = 25), sse = 8, df = 6L, n = 8L))), "saturating")))
+# A half-maximal X beyond the highest X is given, and said to be a guess with its plateau: on the page, in the methods, under the figure and in the file.
+far <- cbind(take(400, 500, 1), take(420, 540, 2), take(390, 480, 3)); guess <- "a guess: the half-maximal X is above the highest X measured"
+told <- function(d, series, rows) {
+  p <- d$r$xy$params; stopifnot(identical(unique(p$series[p$guess == "highest"]), series), sum(p$guess != "") == rows, identical(d$file$note %in% guess, p$guess != ""),
+    sum(d$r$checks$kind == "end") == length(series), is.finite(p$estimate), identical(as.character(d$r$xy$guesses), series), is.null(d$r$xy$no_response))
+  says(d$under, "Dashed: the half-maximal X, a guess beyond the highest X.")
+}
+d <- fill(list(R248Q = far)); told(d, "R248Q", 2L)
+top <- d$r$xy$params[1L, ]; stopifnot(d$r$xy$params$estimate[2L] > 200, endsWith(d$r$sentence, "). R248Q is still rising at 200 nM, so its plateau and its half-maximal X are a guess: see the warning."))
+says(d$all, sprintf("R248Q is still rising at 200 nM, your highest X: its plateau is a guess (%.0f to %.0f%%), and so is its half-maximal X, which lies beyond every X measured. Add higher X.", signif(top$low, 2), signif(top$high, 2)),
+     "The half-maximal X lies above the highest X measured, so it and the plateau are extrapolated.")
+d <- fill(list(WT = W, R248Q = far)); told(d, "R248Q", 2L); stopifnot(NROW(d$r$xy$comparisons) == 1L, is.finite(d$r$xy$comparisons$p)); says(d$all, "The half-maximal X of R248Q lies above the highest X measured", "against", "R248Q is still rising at 200 nM, so its plateau and its half-maximal X are a guess")
+d <- fill(list(WT = far, R248Q = far * 1.1)); told(d, c("WT", "R248Q"), 4L); says(d$all, "The half-maximal X values of WT and R248Q lie above the highest X measured, so they and the plateaus are extrapolated.", "see the warnings.")
+d <- fill(list(Probe = -take(400, 500, 4))); told(d, "Probe", 2L); says(d$all, "Probe is still falling at 200 nM, your highest X")
+# A plateau that was given is no guess.
+d <- fill(list(R248Q = far), fix_top = 400); told(d, "R248Q", 1L); stopifnot(d$r$xy$params$parameter[d$r$xy$params$guess != ""] == "half", !grepl("plateau is a guess|and the plateau", d$all))
+says(d$all, "your highest X: its half-maximal X is a guess, as it lies beyond every X measured. Add higher X.", "so its half-maximal X is a guess: see", "so it is extrapolated. The plateau was fixed at 400.")
+# Up to the highest X nothing is said.
+for (d in list(both, fill(list(WT = take(100, 150, 1))))) if (any(d$r$xy$params$guess != "") || any(d$r$checks$kind == "end") || grepl("guess|extrapolated", d$all) || !is.null(d$file$note)) stop("said to be a guess inside the X")
+# A rise whose plateau is given doesn't start there.
+d <- time(list(mRNA = 100 - B3[, 1:2] * 0.98), "rise", fix_top = 100); stopifnot(!"start" %in% d$r$checks$kind); says(d$r$methods, "The plateau was fixed at 100.")
 "#;
     r_code(&rscript, dir.path(), &code);
 }
@@ -2019,7 +2041,7 @@ fn any_curve_gives_its_number_only_where_the_values_tell_it() {
 # The curves that the engine itself fitted.
 its <- environment(sandhill_xy$run); fit <- its$fit_series; fits <- NULL
 its$fit_series <- function(...) { one <- fit(...); fits <<- one$fits; one }
-seen <- c(given = 0, "little change" = 0, "wrong way" = 0, "one wrong way" = 0, "no slowing" = 0, none = 0, named = 0)
+seen <- c(given = 0, "little change" = 0, "wrong way" = 0, "one wrong way" = 0, "no slowing" = 0, none = 0, named = 0, beyond = 0)
 for (i in first - 1L + seq_len(cases)) {
   set.seed(i)
   model <- sample(c("dose4", "dose3", "dose5", "decay", "rise", "saturating"), 1L, prob = c(2, 4, 1, 4, 1, 4)); dose <- startsWith(model, "dose"); fills <- model == "saturating"; k <- sample(1:3, 1L); combine <- sample(c("each", "each", "one"), 1L)
@@ -2032,7 +2054,7 @@ for (i in first - 1L + seq_len(cases)) {
   more <- model %in% c("decay", "rise") && i %% 3 < 2; start <- if (more && model == "decay" && i %% 4 < 2) 100
   if (more) { y <- cbind(y, round(100 + (100 - y[, k]) * c(0.3, 1)[i %% 2 + 1], 2)); k <- k + 1L; combine <- "each" }
   # From 0 to its plateau in half of them; else flat, with a background left on, or going down.
-  if (fills) { x <- c(if (i %% 3 == 0) 0, 200 / 2.5^(sample(2:7, 1L):0)); half <- exp(runif(1, log(1), log(300))); way <- sample(4L, 1L, prob = c(3, 1, 1, 1)); level <- sample(c(0, 50), 1L)
+  if (fills) { x <- c(if (i %% 3 == 0) 0, 200 / 2.5^(sample(2:7, 1L):0)); half <- exp(runif(1, log(1), log(1000))); way <- sample(4L, 1L, prob = c(3, 1, 1, 1)); level <- sample(c(0, 50), 1L)
     size <- sample(c(15, 40, 90), 1L); mean_y <- switch(way, 0, level, 50, 100) + switch(way, size, 0, size, -size) * x / (half + x); y <- vapply(seq_len(k), function(e) round(mean_y + rnorm(length(x), 0, sd), 2), x) }
   about <- sprintf("case %d, %s, %d experiments, %s", i, model, k, combine)
   why <- function(...) stop(about, ": ", paste0(...))
@@ -2071,7 +2093,13 @@ for (i in first - 1L + seq_len(cases)) {
   row <- d$file[d$file$parameter == main, ]
   number <- 10^mean(vapply(fits, function(f) sandhill_xy$value_se(f, main)[["est"]], 0))
   if (got == "given") {
-    if (!is.null(d$file$note) || abs(row$estimate / number - 1) > 1e-9 || draw && !d$lines) why("its number isn't the curve's own")
+    # A half-maximal X beyond the highest X is a guess, and so is its plateau, wherever they stand; no other number is.
+    beyond <- fills && number > max(x)
+    places <- c(d$r$xy$params$guess == "highest", "end" %in% d$r$checks$kind, grepl("its half-maximal X are a guess", d$r$sentence, fixed = TRUE), grepl("extrapolated", d$r$methods, fixed = TRUE), if (draw) grepl("a guess beyond the highest X", d$under, fixed = TRUE),
+                if (is.null(d$file$note)) FALSE else startsWith(d$file$note, "a guess: "))
+    if (fills && abs(number / max(x) - 1) > 1e-9 && any(places != beyond) || !fills && !is.null(d$file$note)) why("its half-maximal X, ", signif(number, 4), ", is ", if (beyond) "not " else "", "said to be a guess, up to X = ", max(x))
+    if (fills) seen[["beyond"]] <- seen[["beyond"]] + beyond
+    if (abs(row$estimate / number - 1) > 1e-9 || draw && !d$lines) why("its number isn't the curve's own")
   } else if (nrow(d$file) != 1L || !is.na(row$estimate) || !startsWith(row$note, "not given") || NROW(d$r$xy$params) || length(d$r$xy$curves) || d$lines || d$dashed ||
              !endsWith(d$r$sentence, paste("No", word, "is given.")) || grepl("95% interval [0-9]|halves every|is reached at|half its plateau|measured, not guessed", d$all)) why("something is left of what isn't given")
   # In another unit, over a background.
@@ -2081,7 +2109,7 @@ for (i in first - 1L + seq_len(cases)) {
   # Of a decay that goes up, R can find another curve in another unit: there is no half-life by either.
   if (abs(ratio - 3) > 1e-3 && !is.null(again$r$xy) && is.null(again$r$xy$no_response$why) != (got == "given")) why("the verdict changes with the unit (", again$r$xy$no_response$why, ")")
 }
-if (cases >= 64 && any(seen[c("given", "little change", "wrong way")] == 0) || cases >= 250 && any(seen[c("one wrong way", "named")] == 0)) stop("too few of a kind: ", paste(names(seen), seen, collapse = ", "))
+if (cases >= 64 && any(seen[c("given", "little change", "wrong way")] == 0) || cases >= 250 && any(seen[c("one wrong way", "named", "beyond")] == 0)) stop("too few of a kind: ", paste(names(seen), seen, collapse = ", "))
 cat(paste(names(seen), seen, collapse = ", "), "\n")
 "#;
     r_code(&rscript, dir.path(), &code);

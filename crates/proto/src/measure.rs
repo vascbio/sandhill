@@ -428,7 +428,8 @@ pub struct MeasureFacts {
     pub saturating_judged: bool,
     /// The same for a decay or a rise with one experiment that goes the other
     /// way, since the end of 30 December 2026: it gives no half-life. One made
-    /// before counted how fast that one goes as a half-life.
+    /// before counted how fast that one goes as a half-life. And a half-maximal X
+    /// beyond the highest X is said to be a guess, which one made before isn't.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub directions_judged: bool,
     /// An older Sandhill gave amounts from these standards, which this one
@@ -979,7 +980,8 @@ pub struct XyParam {
     #[serde(default)]
     pub fixed: bool,
     /// A dose curve's end that the doses do not reach, so that it is a guess:
-    /// `highest` or `lowest`, the doses that it is at (Q1174).
+    /// `highest` or `lowest`, the doses that it is at (Q1174). Also a saturating
+    /// curve's half-maximal X beyond the highest X, and its plateau with it.
     #[serde(default)]
     pub guess: String,
     /// Each experiment's own value, as said ("2.3, 2.9, 1.9").

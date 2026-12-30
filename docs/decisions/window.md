@@ -2687,6 +2687,30 @@ test chosen from the design, a figure with its marks).
     three experiments a 25% rise in 4, and a 50% rise in none.
   - With the blank left on, the half-maximal X was more than 10 times off in all
     400 of those with binding; 382 have none now.
+- A half-maximal X beyond the highest X measured is given, and said to be a
+  guess (Juanjose, 2026-12-30: "加一句提醒"). The curve isn't halfway to its plateau
+  there, so both are read off a part of it that nobody measured:
+  - Said where a dose curve's end that isn't reached is said, in the same
+    words: in the warning, the sentence and the table of numbers ("a guess").
+    Also in the methods, under the figure and in `parameters.tsv`. The warning
+    gives the plateau's 95% interval and asks for a higher X.
+  - Asked of the number that is given, so of the mean of the experiments. A
+    plateau that the person fixed is no guess, and only the half-maximal X is
+    said to be one.
+  - No number, interval or p changes, and of the figure only the words under it.
+    An older result is worked out anew when it is opened, with the rule for one
+    experiment that goes up (next point).
+  - How often, on the public binding data above: 99 of the 360 runs with a
+    number. The authors' own Kd lies beyond the highest X in 66 of them. In the
+    other 33 it lies inside, and so does the lower end of Sandhill's 95%
+    interval. The interval is 19-fold wide, mostly, against 4 in the others.
+  - What it misses: it knows only its own number. Of the 261 without the reminder
+    the authors' Kd lies beyond the highest X in 28. In simulated tables with the
+    true one there, 61 to 68 of 100 numbers have it; the others came out too low.
+    With the true one at half the highest X or less, 2 of 100 have it, all with a
+    number more than twice too high.
+  - A saturating curve's page speaks of X and its plateau, never of doses, a top or
+    an IC50. A rise and a straight line have their own words too.
 - One experiment of a decay that goes up leaves no half-life, and is named
   (Juanjose, 2026-12-30: "不给数，写明是哪一次往上走"). A half-life is the mean of
   the experiments' own, on the log scale. One that goes up has none, only how

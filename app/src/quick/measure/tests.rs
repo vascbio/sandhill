@@ -4210,6 +4210,109 @@ fn values_without_a_response_show_no_ic50_and_say_why() {
     assert!(place("PC-3 TxR") < place("DU145"), "{shown:#?}");
 }
 
+/// A half-maximal X beyond the highest X stays, and it and its plateau are said to be a
+/// guess (Juanjose, 2026-12-30). A saturating curve speaks of X and its plateau, never
+/// of doses, a top or an IC50, and a rise and a line in their own words too.
+#[test]
+fn each_curve_is_said_in_its_own_words() {
+    use super::made_up as m;
+    use sandhill_proto::CurveModel::{Line, LineLog, Rise, Saturating};
+    let bound = ("Specific binding", "fmol/mg");
+    let y = ("Viability", "% of untreated");
+    let mrna = ("MYC mRNA", "% of time 0");
+    let of_a_dose = ["dose", "IC50", "Top"];
+    let of_a_decay = ["100", "to the floor", "above the curve", "Floor"];
+    // The same without the guess: a reply of before, or X that go far enough.
+    let inside = |which: &str| {
+        let mut reply = m::weak_binding_reply(which);
+        for p in reply.facts["xy"]["params"].as_array_mut().unwrap() {
+            p["guess"] = "".into();
+        }
+        reply.facts["xy"]["guesses"] = serde_json::json!([]);
+        (reply.facts["checks"].as_array_mut().unwrap()).retain(|c| c["kind"] != "end");
+        reply
+    };
+    let further = "the right end of G400V’s curve. It doesn’t level off inside your X: one more, higher X could move its plateau and its half-maximal X a lot.";
+    let levels = "whether the dots level off towards the highest X. A curve that is still far from its plateau there has a half-maximal X that one more, higher X could move.";
+    let along = "whether the dots lie along the line from one end to the other. Where they bend away from it, one slope doesn’t describe them.";
+    for (at, (table, reply, values, model, wants, not)) in [
+        (
+            m::WEAK_BESIDE_WT,
+            m::weak_binding_reply("beside"),
+            bound,
+            Saturating,
+            &[
+                "G400V’s half-maximal X is 25 times WT’s (95% interval 11 to 55, 3 experiments, p = 0.003): 26 nM against 1.0 nM. G400V is still rising at 10 nM, so its plateau and its half-maximal X are a guess: see the warning.",
+                "G400V is still rising at 10 nM, your highest X: its plateau is a guess (83 to 170 fmol/mg), and so is its half-maximal X, which lies beyond every X measured. Add higher X.",
+                "Plateau",
+                "Specific binding by estradiol",
+                "120",
+                "126 (a guess)",
+                "1.0 nM",
+                "26 nM (a guess)",
+                "2 receptors, 3 curves each. 1 warning: G400V’s plateau is not reached.",
+                further,
+            ][..],
+            &of_a_dose[..],
+        ),
+        (
+            m::WEAK_BINDING,
+            m::weak_binding_reply("alone"),
+            bound,
+            Saturating,
+            &[
+                "126 (a guess)",
+                "82.9 to 169",
+                "where it levels off, fmol/mg",
+                "26 nM (a guess)",
+                "12 to 55",
+                "3 curves, one for each experiment, and their half-maximal X together. 1 warning: the plateau is not reached.",
+            ],
+            &of_a_dose,
+        ),
+        (
+            m::WEAK_BESIDE_WT,
+            inside("beside"),
+            bound,
+            Saturating,
+            &["Plateau", "126", "26 nM", "2 receptors, 3 curves each.", levels],
+            &["dose", "IC50", "Top", "(a guess)", "not reached"],
+        ),
+        (
+            m::MYC_ACTD,
+            m::myc_actd_reply(),
+            mrna,
+            Rise,
+            &[
+                "where it levels off, % of time 0",
+                "at time 0, % of time 0",
+                "the first values. A treatment takes a few minutes to act, so an early point below the curve is expected; a later one is not.",
+            ],
+            &of_a_decay,
+        ),
+        (m::MYC_ACTD, m::myc_actd_reply(), mrna, Line, &[along], &[]),
+        (m::DOCETAXEL, m::docetaxel_reply(), y, LineLog, &[along], &[]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut s = xy_answered(table, reply, values);
+        let spec = &mut s.outcome.as_mut().unwrap().spec;
+        spec.xy.as_mut().unwrap().model = Some(model);
+        let result = texts(s);
+        for want in wants {
+            assert!(result.iter().any(|t| t == want), "{at}: lacks {want:?} in {result:#?}");
+        }
+        for unwanted in not {
+            let has = |t: &&String| match *unwanted {
+                "100" => t.contains("each experiment’s own 100"),
+                word => t.contains(word),
+            };
+            assert_eq!(result.iter().find(has), None, "{at}: has {unwanted:?}");
+        }
+    }
+}
+
 #[test]
 fn a_line_a_standard_curve_and_a_decay_show_their_own_tables() {
     use super::made_up as m;
@@ -4509,7 +4612,37 @@ fn change_of_x_and_y_says_what_the_choice_does() {
             Some(Known::told(sandhill_proto::XyRepeat::Wells));
         s
     };
-    let rows: [Table; 8] = [
+    let binding = || {
+        xy_answered(
+            m::WEAK_BESIDE_WT,
+            m::weak_binding_reply("beside"),
+            ("Specific binding", "fmol/mg"),
+        )
+    };
+    let rows: [Table; 10] = [
+        // Each curve's ends and number are named as in its result.
+        (
+            binding(),
+            Some(CurveModel::Saturating),
+            "each",
+            &[
+                "Plateau",
+                "The half-maximal X values",
+                "Plateau: where the curve levels off. Half-maximal X: the X where it reaches half its plateau. Fixed: a number you give, not fitted.",
+            ],
+            &["Top", "The IC50s"],
+        ),
+        (
+            time(),
+            Some(CurveModel::Rise),
+            "each",
+            &[
+                "Start",
+                "Plateau",
+                "Half-life: the time to go halfway to where the curve levels off. Floor and plateau: where it levels off. Fixed: a number you give, not fitted.",
+            ],
+            &["Top", "Bottom", "Floor"],
+        ),
         // R averages the wells of one experiment whichever is picked.
         (
             wells(),
@@ -4556,7 +4689,13 @@ fn change_of_x_and_y_says_what_the_choice_does() {
             ],
         ),
         (one_dose(), None, "each", &[each], &[one]),
-        (time(), None, "each", &[each_time], &[one_time]),
+        (
+            time(),
+            None,
+            "each",
+            &[each_time, "Floor", "Start"],
+            &[one_time, "Plateau", "Top"],
+        ),
         (time(), None, "one", &[one_time], &[each_time]),
     ];
     for (at, (mut s, curve, combine, shown, not)) in rows.into_iter().enumerate() {

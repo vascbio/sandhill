@@ -1,0 +1,179 @@
+{
+  "alone": {
+    "sentence": "Specific binding reaches half its plateau (126) at 26 nM (95% interval 12 to 55). Specific binding is still rising at 10 nM, so its plateau and its half-maximal X are a guess: see the warning.",
+    "facts": {
+      "can_test": true,
+      "why": "",
+      "comparisons": [],
+      "groups": [],
+      "spread": null,
+      "left_out_blocks": [],
+      "left_out": [],
+      "versions": {
+        "R": "4.6.2",
+        "ggplot2": "4.0.5"
+      },
+      "test": "Rises to a plateau (Michaelis–Menten, binding)",
+      "checks": [
+        {
+          "kind": "end",
+          "level": "warn",
+          "text": "Specific binding is still rising at 10 nM, your highest X: its plateau is a guess (83 to 170 fmol/mg), and so is its half-maximal X, which lies beyond every X measured. Add higher X."
+        },
+        {
+          "kind": "unit",
+          "level": "ok",
+          "text": "3 experiments, each fitted on its own: each number comes from its 3 curves (on the log scale), so n is 3."
+        }
+      ],
+      "xy": {
+        "kind": "curve",
+        "model": "saturating",
+        "params": [
+          {
+            "series": "Specific binding",
+            "parameter": "top",
+            "estimate": 125.87427561732,
+            "low": 82.9014104745113,
+            "high": 168.847140760128,
+            "fixed": false,
+            "each": "113, 119, 146",
+            "guess": "highest"
+          },
+          {
+            "series": "Specific binding",
+            "parameter": "half",
+            "estimate": 26.1211585499108,
+            "low": 12.4764609719131,
+            "high": 54.6881784446408,
+            "fixed": false,
+            "each": "22.1, 21.9, 36.8",
+            "guess": "highest"
+          }
+        ],
+        "comparisons": [],
+        "curves": {
+          "Specific binding": {
+            "top": 125.87427561732,
+            "half": 26.9416288967933
+          }
+        },
+        "guesses": ["Specific binding"],
+        "rising": [],
+        "n": 3
+      },
+      "methods": "Specific binding was measured at 7 values of estradiol, 0.5 to 10 nM, in 3 independent experiments. A saturating curve (plateau and half-maximal X) was fitted by least squares (R's nls) to each experiment, and each number put together across the experiments as a mean with its 95% interval (the half-maximal X on the log scale). The half-maximal X lies above the highest X measured, so it and the plateau are extrapolated. R 4.6.2; ggplot2 4.0.5."
+    },
+    "figures": []
+  },
+  "beside": {
+    "sentence": "G400V's half-maximal X is 25 times WT's (95% interval 11 to 55, 3 experiments, p = 0.003): 26 nM against 1.0 nM. G400V is still rising at 10 nM, so its plateau and its half-maximal X are a guess: see the warning.",
+    "facts": {
+      "can_test": true,
+      "why": "",
+      "comparisons": [],
+      "groups": [],
+      "spread": null,
+      "left_out_blocks": [],
+      "left_out": [],
+      "versions": {
+        "R": "4.6.2",
+        "ggplot2": "4.0.5"
+      },
+      "test": "Rises to a plateau (Michaelis–Menten, binding)",
+      "checks": [
+        {
+          "kind": "end",
+          "level": "warn",
+          "text": "G400V is still rising at 10 nM, your highest X: its plateau is a guess (83 to 170 fmol/mg), and so is its half-maximal X, which lies beyond every X measured. Add higher X."
+        },
+        {
+          "kind": "unit",
+          "level": "ok",
+          "text": "3 experiments, each fitted on its own: each number comes from its 3 curves (on the log scale), so n is 3."
+        },
+        {
+          "kind": "compare",
+          "level": "ok",
+          "text": "3 experiments, each with every series: the half-maximal X values compared inside each experiment (a paired test on their logarithms), so a more sensitive day counts once."
+        }
+      ],
+      "xy": {
+        "kind": "curve",
+        "model": "saturating",
+        "params": [
+          {
+            "series": "WT",
+            "parameter": "top",
+            "estimate": 119.710447898147,
+            "low": 115.081005902739,
+            "high": 124.339889893556,
+            "fixed": false,
+            "each": "122, 118, 120",
+            "guess": ""
+          },
+          {
+            "series": "WT",
+            "parameter": "half",
+            "estimate": 1.0440744921869,
+            "low": 0.969080979057273,
+            "high": 1.12487146976694,
+            "fixed": false,
+            "each": "1.08, 1.04, 1.02",
+            "guess": ""
+          },
+          {
+            "series": "G400V",
+            "parameter": "top",
+            "estimate": 125.87427561732,
+            "low": 82.9014104745113,
+            "high": 168.847140760128,
+            "fixed": false,
+            "each": "113, 119, 146",
+            "guess": "highest"
+          },
+          {
+            "series": "G400V",
+            "parameter": "half",
+            "estimate": 26.1211585499108,
+            "low": 12.4764609719131,
+            "high": 54.6881784446408,
+            "fixed": false,
+            "each": "22.1, 21.9, 36.8",
+            "guess": "highest"
+          }
+        ],
+        "comparisons": [
+          {
+            "parameter": "half",
+            "series": "G400V",
+            "against": "WT",
+            "ratio": 25.0184816748065,
+            "difference": null,
+            "low": 11.3119799601005,
+            "high": 55.3328796126212,
+            "p": 0.00326706217606468,
+            "paired": true,
+            "n": 3,
+            "p_adjusted": 0.00326706217606468
+          }
+        ],
+        "curves": {
+          "WT": {
+            "top": 119.710447898147,
+            "half": 1.04438906935137
+          },
+          "G400V": {
+            "top": 125.87427561732,
+            "half": 26.9416288967933
+          }
+        },
+        "guesses": ["G400V"],
+        "rising": [],
+        "n": 3
+      },
+      "methods": "Specific binding was measured at 7 values of estradiol, 0.5 to 10 nM, in 3 independent experiments, for each of WT and G400V. A saturating curve (plateau and half-maximal X) was fitted by least squares (R's nls) to each experiment, and each number put together across the experiments as a mean with its 95% interval (the half-maximal X on the log scale). The half-maximal X of G400V lies above the highest X measured, so it and the plateau are extrapolated. Half-maximal X values were compared inside each experiment (paired t-test on log10 half-maximal X), as ratios with 95% intervals. R 4.6.2; ggplot2 4.0.5."
+    },
+    "figures": []
+  }
+}
