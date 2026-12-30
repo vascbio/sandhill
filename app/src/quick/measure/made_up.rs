@@ -306,6 +306,18 @@ pub fn no_response_reply(which: &str) -> QuickResult {
     reply_of(&replies[which])
 }
 
+/// mRNAs after actinomycin D (made up): MYC, whose third experiment goes up, and it
+/// between two that fall each time.
+pub const ONE_GOES_UP: &str = "Hours after actinomycin D\tExp 1\tExp 2\tExp 3\n0\t100.0\t100.0\t100.0\n1\t70.4\t74.8\t110.4\n2\t51.2\t47.9\t109.8\n4\t24.1\t28.6\t113.9\n6\t14.3\t11.7\t115.6\n8\t5.2\t8.1\t113.7\n";
+pub const ONE_GOES_UP_AMONG: &str = "Gene\tJUN\tJUN\tJUN\tMYC\tMYC\tMYC\tFOS\tFOS\tFOS\nHours after actinomycin D\tExp 1\tExp 2\tExp 3\tExp 1\tExp 2\tExp 3\tExp 1\tExp 2\tExp 3\n0\t100.0\t100.0\t100.0\t100.0\t100.0\t100.0\t100.0\t100.0\t100.0\n1\t82.4\t80.7\t85.1\t70.4\t74.8\t110.4\t58.2\t61.4\t55.9\n2\t64.8\t68.3\t66.6\t51.2\t47.9\t109.8\t36.1\t33.7\t38.8\n4\t45.1\t41.2\t43.9\t24.1\t28.6\t113.9\t11.9\t15.2\t13.4\n6\t30.2\t27.5\t31.8\t14.3\t11.7\t115.6\t6.3\t4.1\t7.7\n8\t19.8\t22.4\t17.9\t5.2\t8.1\t113.7\t2.8\t3.9\t1.6\n";
+
+/// The reply on [`ONE_GOES_UP`] (`one`) or [`ONE_GOES_UP_AMONG`] (`among`).
+pub fn one_goes_up_reply(which: &str) -> QuickResult {
+    let replies = include_str!("made_up_replies/p3-one-goes-up.json");
+    let replies: serde_json::Value = serde_json::from_str(replies).expect("made-up replies");
+    reply_of(&replies[which])
+}
+
 /// [`DOCETAXEL`] with PC-3's first experiment typed three times, and an ELISA with
 /// each sample's reading typed twice.
 pub const ONE_COPIED: &str = "Cell line\tPC-3\tPC-3\tPC-3\tDU145\tDU145\tDU145\nDocetaxel (nM)\tExp 1\tExp 2\tExp 3\tExp 1\tExp 2\tExp 3\n0.1\t97.5\t97.5\t97.5\t100.4\t98.6\t97.2\n0.3\t95.6\t95.6\t95.6\t99.9\t98.7\t99.7\n1\t78.8\t78.8\t78.8\t94.3\t99.1\t98.3\n3\t53.5\t53.5\t53.5\t95.9\t93.6\t87.9\n10\t28.2\t28.2\t28.2\t78.9\t80.5\t80.7\n30\t21.3\t21.3\t21.3\t60.7\t60.6\t65.6\n100\t22.3\t22.3\t22.3\t32.5\t38.3\t32.2\n300\t19.5\t19.5\t19.5\t18.7\t27.7\t22.1\n";

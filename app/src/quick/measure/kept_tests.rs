@@ -618,6 +618,39 @@ fn a_curve_without_the_ic50_that_an_older_one_gave_says_so() {
         kept::made(&mut facts, now.clone(), &none);
         assert_eq!(facts.gave_amounts, said, "{name}, once more");
     }
+    let mut decay = curve.clone();
+    decay.xy.as_mut().unwrap().model = Some(sandhill_proto::CurveModel::Decay);
+    // Whether each was judged by then, and why there is none now.
+    for (name, curves, directions, why, said) in [
+        ("one goes up", true, false, "one wrong way", true),
+        (
+            "one goes up, long before",
+            false,
+            false,
+            "one wrong way",
+            true,
+        ),
+        (
+            "one goes up, judged since",
+            true,
+            true,
+            "one wrong way",
+            false,
+        ),
+        ("all go up, judged", true, false, "wrong way", false),
+        ("all go up, long before", false, false, "wrong way", true),
+    ] {
+        let mut none = none.clone();
+        none.xy.as_mut().unwrap().no_response[0].why = why.into();
+        let mut facts = facts.clone();
+        facts.drawn = Some(Box::new(decay.clone()));
+        (facts.responses_judged, facts.directions_judged) = (curves, directions);
+        kept::made(&mut facts, decay.clone(), &none);
+        assert_eq!(facts.gave_amounts, said, "{name}");
+        assert!(facts.directions_judged, "{name}");
+        kept::made(&mut facts, decay.clone(), &none);
+        assert_eq!(facts.gave_amounts, said, "{name}, once more");
+    }
 }
 
 /// An older Sandhill could have a dose curve that rises upside down: opened

@@ -1,0 +1,192 @@
+{
+  "one": {
+    "sentence": "These values can't tell a half-life: in Exp 3 they go up, and a decay goes down. No half-life is given.",
+    "facts": {
+      "can_test": true,
+      "why": "",
+      "comparisons": [],
+      "groups": [],
+      "spread": null,
+      "left_out_blocks": [],
+      "left_out": [],
+      "versions": {
+        "R": "4.6.2",
+        "ggplot2": "4.0.5"
+      },
+      "test": "Decay to a plateau",
+      "checks": [
+        {
+          "kind": "no_response",
+          "level": "warn",
+          "text": "In Exp 3 the curve goes up, from 100 at the start to 114 at the end, and a decay goes down. So there is no half-life. In the mean of the experiments, how fast it goes up would count as a half-life. Look at Exp 3: whether its values are in the right column, and what was different in it. No experiment is left out by itself. Where the values only scatter, later times or the mean of more wells at each time show the decay."
+        },
+        {
+          "kind": "start",
+          "level": "ok",
+          "text": "Each value is a per cent of its own time 0, so the start is 100 in every experiment and is not fitted."
+        }
+      ],
+      "xy": {
+        "kind": "curve",
+        "model": "decay",
+        "params": [],
+        "comparisons": [],
+        "curves": {},
+        "guesses": [],
+        "rising": [],
+        "n": 3,
+        "no_response": [
+          {
+            "series": "mRNA",
+            "why": "one wrong way"
+          }
+        ]
+      },
+      "methods": "mRNA was measured at 6 times (hours after actinomycin D, 0 to 8) in 3 independent experiments. A one-phase decay to a plateau (start, floor and half-life) was fitted by least squares (R's nls) to each experiment, and each number put together across the experiments as a mean with its 95% interval (the half-life on the log scale). No half-life is given: its values rise in Exp 3. The start was fixed at 100. R 4.6.2; ggplot2 4.0.5."
+    },
+    "figures": []
+  },
+  "among": {
+    "sentence": "FOS's half-life is 0.38 times JUN's (95% interval 0.28 to 0.53, 3 experiments, p = 0.006): 1.3 h against 3.4 h. MYC's values can't tell a half-life: in Exp 3 they go up, and a decay goes down. No half-life is given for MYC, so it is not compared.",
+    "facts": {
+      "can_test": true,
+      "why": "",
+      "comparisons": [],
+      "groups": [],
+      "spread": null,
+      "left_out_blocks": [],
+      "left_out": [],
+      "versions": {
+        "R": "4.6.2",
+        "ggplot2": "4.0.5"
+      },
+      "test": "Decay to a plateau",
+      "checks": [
+        {
+          "kind": "no_response",
+          "level": "warn",
+          "text": "In Exp 3 the curve of MYC goes up, from 100 at the start to 114 at the end, and a decay goes down. So MYC has no half-life, and it is not compared. In the mean of the experiments, how fast it goes up would count as a half-life. Look at Exp 3: whether its values are in the right column, and what was different in it. No experiment is left out by itself. Where the values only scatter, later times or the mean of more wells at each time show the decay."
+        },
+        {
+          "kind": "unit",
+          "level": "ok",
+          "text": "3 experiments, each fitted on its own: each half-life comes from its 3 curves (on the log scale), so n is 3."
+        },
+        {
+          "kind": "compare",
+          "level": "ok",
+          "text": "3 experiments, each with every series: the half-lives compared inside each experiment (a paired test on their logarithms), so a more sensitive day counts once."
+        },
+        {
+          "kind": "start",
+          "level": "ok",
+          "text": "Each value is a per cent of its own time 0, so the start is 100 in every experiment and is not fitted."
+        }
+      ],
+      "xy": {
+        "kind": "curve",
+        "model": "decay",
+        "params": [
+          {
+            "series": "JUN",
+            "parameter": "half_life",
+            "estimate": 3.39702910835661,
+            "low": 2.47264307421078,
+            "high": 4.66699253255764,
+            "fixed": false,
+            "each": "3.31, 3.03, 3.9",
+            "guess": ""
+          },
+          {
+            "series": "JUN",
+            "parameter": "bottom",
+            "estimate": -0.0125788464068703,
+            "low": -16.1127811191229,
+            "high": 16.0876234263092,
+            "fixed": false,
+            "each": "1.8, 5.37, −7.21",
+            "guess": ""
+          },
+          {
+            "series": "JUN",
+            "parameter": "top",
+            "estimate": 100,
+            "low": null,
+            "high": null,
+            "fixed": true,
+            "each": "100, 100, 100",
+            "guess": ""
+          },
+          {
+            "series": "FOS",
+            "parameter": "half_life",
+            "estimate": 1.29814317822375,
+            "low": 1.25594319294902,
+            "high": 1.34176109288189,
+            "fixed": false,
+            "each": "1.28, 1.31, 1.3",
+            "guess": ""
+          },
+          {
+            "series": "FOS",
+            "parameter": "bottom",
+            "estimate": 1.79443203404208,
+            "low": 1.23118847166166,
+            "high": 2.3576755964225,
+            "fixed": false,
+            "each": "1.73, 1.61, 2.05",
+            "guess": ""
+          },
+          {
+            "series": "FOS",
+            "parameter": "top",
+            "estimate": 100,
+            "low": null,
+            "high": null,
+            "fixed": true,
+            "each": "100, 100, 100",
+            "guess": ""
+          }
+        ],
+        "comparisons": [
+          {
+            "parameter": "half_life",
+            "series": "FOS",
+            "against": "JUN",
+            "ratio": 0.382140728506078,
+            "difference": null,
+            "low": 0.275784686882523,
+            "high": 0.529512853066281,
+            "p": 0.00615274735230242,
+            "paired": true,
+            "n": 3,
+            "p_adjusted": 0.00615274735230242
+          }
+        ],
+        "curves": {
+          "JUN": {
+            "bottom": -0.0125788464068703,
+            "rate": 0.20514519489488,
+            "top": 100
+          },
+          "FOS": {
+            "bottom": 1.79443203404208,
+            "rate": 0.533984331573945,
+            "top": 100
+          }
+        },
+        "guesses": [],
+        "rising": [],
+        "n": 3,
+        "no_response": [
+          {
+            "series": "MYC",
+            "why": "one wrong way"
+          }
+        ]
+      },
+      "methods": "mRNA was measured at 6 times (hours after actinomycin D, 0 to 8) in 3 independent experiments, for each of JUN, MYC and FOS. A one-phase decay to a plateau (start, floor and half-life) was fitted by least squares (R's nls) to each experiment, and each number put together across the experiments as a mean with its 95% interval (the half-life on the log scale). No half-life is given for MYC: its values rise in Exp 3. The start was fixed at 100. Half-lives were compared inside each experiment (paired t-test on log10 half-life), as ratios with 95% intervals. R 4.6.2; ggplot2 4.0.5."
+    },
+    "figures": []
+  }
+}

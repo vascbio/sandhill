@@ -426,6 +426,11 @@ pub struct MeasureFacts {
     /// before gave them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub saturating_judged: bool,
+    /// The same for a decay or a rise with one experiment that goes the other
+    /// way, since the end of 30 December 2026: it gives no half-life. One made
+    /// before counted how fast that one goes as a half-life.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub directions_judged: bool,
     /// An older Sandhill gave amounts from these standards, which this one
     /// reads nothing off (29 December 2026), or an IC50, a half-life or a
     /// half-maximal X where this one gives none (30 December 2026): the page
@@ -503,6 +508,7 @@ impl MeasureFacts {
             lines_judged: false,
             responses_judged: false,
             saturating_judged: false,
+            directions_judged: false,
             gave_amounts: false,
             options: GroupFigureOptions::default(),
             typed,
@@ -1071,8 +1077,9 @@ pub struct XyStandard {
 pub struct XyNoResponse {
     pub series: String,
     /// `little change` (little more than its values differ by chance), `wrong
-    /// way` (a decay that goes up, a rise or a saturating curve that goes down)
-    /// or `no slowing` (a curve that gets steeper all the way).
+    /// way` (a decay that goes up, a rise or a saturating curve that goes down),
+    /// `one wrong way` (some of a decay's or a rise's experiments do) or `no
+    /// slowing` (a curve that gets steeper all the way).
     pub why: String,
 }
 

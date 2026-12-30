@@ -632,13 +632,17 @@ pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
 /// they are withheld.
 pub fn made(facts: &mut MeasureFacts, drawn: CompareSpec, result: &GroupResult) {
     let withheld = result.xy.as_ref().map_or("", |xy| &xy.withheld);
-    let no_response = (result.xy.as_ref()).is_some_and(|xy| !xy.no_response.is_empty());
-    // A saturating curve was judged later than the others.
+    let without = result.xy.as_ref().map_or(&[][..], |xy| &xy.no_response);
+    let one_way = without.iter().any(|n| n.why == "one wrong way");
+    // A saturating curve was judged later than the others, and one experiment that
+    // goes the other way later still.
     let saturates = |xy: &sandhill_proto::XySpec| xy.model == Some(CurveModel::Saturating);
     let kind = |spec: &CompareSpec| spec.xy.as_ref().map(|xy| (xy.kind, saturates(xy)));
     let before = facts.drawn.as_deref().and_then(kind);
     let curve_judged = if drawn.xy.as_ref().is_some_and(saturates) {
         facts.saturating_judged
+    } else if one_way {
+        facts.directions_judged
     } else {
         facts.responses_judged
     };
@@ -646,7 +650,7 @@ pub fn made(facts: &mut MeasureFacts, drawn: CompareSpec, result: &GroupResult) 
     let gave = match withheld {
         "many curves" | "no order" => Some(facts.judged && !facts.top_is_highest),
         "little change" => Some(facts.judged && !facts.lines_judged),
-        _ if no_response => Some(before == kind(&drawn) && !curve_judged),
+        _ if !without.is_empty() => Some(before == kind(&drawn) && !curve_judged),
         _ => None,
     };
     let still = facts.gave_amounts && before == kind(&drawn);
@@ -658,6 +662,7 @@ pub fn made(facts: &mut MeasureFacts, drawn: CompareSpec, result: &GroupResult) 
     (facts.adjusted, facts.judged) = (xy, xy);
     (facts.top_is_highest, facts.lines_judged) = (xy, xy);
     (facts.responses_judged, facts.saturating_judged) = (xy, xy);
+    facts.directions_judged = xy;
 }
 
 /// Whether a result made before 29 December 2026 is a dose curve's that

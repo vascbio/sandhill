@@ -3721,7 +3721,9 @@ sandhill_xy <- local({
   # counts as having an effect (Inglese et al. 2006). A decay must go down
   # as well, and a rise up, and each curve slow down on its way: one that gets
   # steeper has no half-life. Experiments are judged together, by the mean
-  # of their curves. NULL where there is a response, and why not where there is none.
+  # of their curves, but for the way they go: a half-life is the mean of the experiments'
+  # own, and one that goes the other way has none to put into it, only how
+  # fast it rises (`against`). NULL where there is a response, and why not where there is none.
   # As many numbers as values leave nothing to tell the scatter by.
   # A saturating curve is 0 at X = 0 whatever the values are, so it counts from the
   # lowest X above 0, and by its two ends: one that goes down, or gets steeper, has
@@ -3734,10 +3736,11 @@ sandhill_xy <- local({
     if (!timed && !saturates && !model %in% c("dose4", "dose3", "dose5")) return(NULL)
     places <- if (saturates) 2L else 60L
     ends <- function(x) range(if (timed || !any(x > 0)) x else x[x > 0])
-    along <- rowMeans(vapply(one$fits, function(f) {
+    each <- vapply(one$fits, function(f) {
       x <- ends(f$x)
       models[[model]]$f(if (timed || saturates) seq(x[1L], x[2L], length.out = places) else 10^seq(log10(x[1L]), log10(x[2L]), length.out = places), f$p)
-    }, numeric(places)))
+    }, numeric(places))
+    along <- rowMeans(each)
     of <- function(what) vapply(one$fits, function(f) as.numeric(what(f)), numeric(1))
     from <- along[1L]
     to <- along[places]
@@ -3747,21 +3750,39 @@ sandhill_xy <- local({
     mean_of <- value / sqrt(length(one$fits) * mean(of(function(f) f$n / length(unique(f$x)))))
     lost <- if (timed || saturates) names(one$fits)[!(of(function(f) if (timed) f$p$rate else f$p$half) > 0)]
     wrong <- if (timed) (to > from) != (model == "rise") else length(lost) > 0L && to < from
+    against <- if (timed && length(one$fits) > 1L) (each[places, ] - each[1L, ]) * (if (model == "rise") -1 else 1) > 1e-10 * abs(each[1L, ])
     why <- if (never_change(along) || (is.finite(mean_of) && change < LEAST_CHANGE * mean_of)) "little change" else
-      if (wrong) "wrong way" else if (length(lost)) "no slowing"
+      if (wrong) "wrong way" else if (any(against)) "one wrong way" else if (length(lost)) "no slowing"
     if (!is.null(why)) list(why = why, from = from, to = to, change = change, value = value, mean = mean_of, curves = length(one$fits), lost = lost,
-                            x = ends(unlist(lapply(one$fits, `[[`, "x"))))
+                            against = names(one$fits)[against], ends = each[c(1L, places), against, drop = FALSE], x = ends(unlist(lapply(one$fits, `[[`, "x"))))
+  }
+  # The experiments that clearly go the other way where one of them has no curve:
+  # that nls finds none for a decay that rises says nothing of values that hardly
+  # change. Along a straight line they change by 3 times what they lie from it.
+  goes_against <- function(u, model, xy) {
+    if (!model %in% c("decay", "rise") || identical(xy$repeat_is, "wells") || !identical(xy$combine %||% "each", "each")) return(character())
+    runs <- split(u, factor(u$rep, unique(u$rep)))
+    if (length(runs) < 2L) return(character())
+    names(runs)[vapply(runs, function(d) {
+      if (length(unique(d$x)) < 3L || never_change(d$value)) return(FALSE)
+      l <- stats::lm(value ~ x, data = d)
+      up <- stats::coef(l)[[2L]] * diff(range(d$x)) * (if (model == "rise") -1 else 1)
+      up > 0 && up >= LEAST_CHANGE * sqrt(stats::deviance(l) / l$df.residual)
+    }, NA)]
   }
   # Why, after the values' name: "they change by little more than they differ by chance".
   # Values with a background left on do change, and only the saturating curve,
   # which starts at 0, hardly does: so it is the curve that is said to.
-  no_response_words <- function(why, model) if (model == "saturating") switch(why,
+  # `q`: what `no_response` found.
+  other_way_words <- function(against, model) sprintf("in %s they %s", join_and(against), if (model == "rise") "go down, and a rise goes up" else "go up, and a decay goes down")
+  no_response_words <- function(q, model) if (model == "saturating") switch(q$why,
     "little change" = "from the lowest X above 0 to the highest, the curve through them changes by little more than they lie from it",
     "wrong way" = "they go down, and this curve goes up",
-    "not every curve through them rises to a plateau") else switch(why,
+    "not every curve through them rises to a plateau") else switch(q$why,
     "little change" = paste(if (model %in% c("decay", "rise")) "from the first time to the last" else "from the lowest dose to the highest",
                             "they change by little more than they differ by chance"),
     "wrong way" = if (model == "rise") "they go down, and a rise goes up" else "they go up, and a decay goes down",
+    "one wrong way" = other_way_words(q$against, model),
     paste("not every curve through them slows down, as a", if (model == "rise") "rise to a plateau" else "decay", "does"))
 
   # ---- The line and the correlation --------------------------------
@@ -4312,10 +4333,16 @@ sandhill_xy <- local({
     main <- number_word(intersect(c("ic50", "half_life", "half", "slope"), shown(model))[1L], model)
     r_words <- paste(sprintf("%s%s: %s", names(none), vapply(none, function(e) if (is.null(e$rep)) "" else paste0(", ", e$rep), ""),
                              vapply(none, conditionMessage, "")), collapse = "; ")
+    # One that goes the other way is named, also where another one stopped nls.
+    against <- Filter(length, lapply(stats::setNames(nm = names(none)), function(nm) goes_against(u[u$series == nm, , drop = FALSE], model, xy)))
+    look_at <- function(runs) sprintf(if (length(runs) > 1L) "Look at %s: whether their values are in the right columns, and what was different in them" else
+      "Look at %s: whether its values are in the right column, and what was different in it", join_and(runs))
     if (!length(fitted)) sandhill_stats$no_answer(paste(if (length(none) > 1L) "No curve could be fitted to these values." else "The curve could not be fitted to these values.",
-      sprintf("“%s” does not describe them, as when they hardly change along X.", models[[model]]$words),
+      if (length(against)) sprintf("“%s” does not describe them: %s.", models[[model]]$words, if (length(series) == 1L) other_way_words(against[[1L]], model) else
+        paste(vapply(names(against), function(nm) sprintf("%s's %s", nm, sub("^in (.*) they go", "values in \\1 go", other_way_words(against[[nm]], model))), ""), collapse = "; ")) else
+        sprintf("“%s” does not describe them, as when they hardly change along X.", models[[model]]$words),
       sprintf("No %s was calculated, and no other curve was tried.", main),
-      "Look for a value typed in the wrong row, or pick another curve in Change…."), r_words)
+      if (length(against) && length(series) == 1L) paste0(look_at(against[[1L]]), ", or pick another curve in Change….") else "Look for a value typed in the wrong row, or pick another curve in Change…."), r_words)
     # The others are compared with the first series: without its curve,
     # never with the next one instead.
     lost_first <- series[1L] %in% c(names(none), names(silent))
@@ -4324,11 +4351,12 @@ sandhill_xy <- local({
     if (length(none)) {
       out$r_words <- r_words
       for (nm in names(none)) checks <- rbind(checks, check("fit", "warn", paste0(
-        sprintf("%s has no curve: “%s” could not be fitted to its values%s, as when they hardly change along X.", nm, models[[model]]$words,
-                if (is.null(none[[nm]]$rep)) "" else paste(" in", none[[nm]]$rep)),
+        if (length(against[[nm]])) sprintf("%s has no curve: “%s” could not be fitted to its values. %s.", nm, models[[model]]$words, sub("^in", "In", other_way_words(against[[nm]], model))) else
+          sprintf("%s has no curve: “%s” could not be fitted to its values%s, as when they hardly change along X.", nm, models[[model]]$words,
+                  if (is.null(none[[nm]]$rep)) "" else paste(" in", none[[nm]]$rep)),
         sprintf(" So it has no %s%s.", main, if (!compared) "" else if (nm == series[1L] && length(per) > 0L)
           ", and nothing is compared: the others are compared with it" else ", and is not compared"),
-        " Look for a value typed in the wrong row, or pick another curve in Change….")))
+        " ", if (length(against[[nm]])) look_at(against[[nm]]) else "Look for a value typed in the wrong row", ", or pick another curve in Change….")))
     }
     dose <- model %in% c("dose4", "dose3", "dose5")
     saturates <- model == "saturating"
@@ -4352,6 +4380,14 @@ sandhill_xy <- local({
                   if (dose) "higher doses help where the effect comes later" else sprintf("later times help where it %s slowly", if (model == "rise") "rises" else "falls"))),
         "wrong way" = paste0(goes, if (saturates) ": it goes down, and this curve goes up." else if (model == "rise") ": it goes down, and a rise goes up." else ": it goes up, and a decay goes down.", so,
           sprintf(" Look whether the right columns are %s and the values, or pick another curve in Change….", if (saturates) "X" else "the times")),
+        "one wrong way" = {
+          way <- if (model == "rise") "down" else "up"
+          one <- length(q$against) == 1L
+          spans <- sprintf("from %s at the start to %s at the end", vapply(q$ends[1L, ], num, ""), vapply(q$ends[2L, ], num, ""))
+          paste0(sprintf("In %s the curve%s%s go%s %s, %s", join_and(q$against), if (one) "" else "s", if (length(series) > 1L) paste(" of", nm) else "", if (one) "es" else "", way, join_and(spans)),
+            if (model == "rise") ", and a rise goes up." else ", and a decay goes down.", so, sprintf(" In the mean of the experiments, how fast %s would count as a half-life. ", if (one) paste("it goes", way) else paste("they go", way)),
+            look_at(q$against), ". No experiment is left out by itself. Where the values only scatter, later times or the mean of more wells at each time show the ", if (model == "rise") "rise." else "decay.")
+        },
         if (saturates) paste0(if (q$curves > 1L) sprintf("In %s the curve%s", join_and(q$lost), if (length(series) > 1L) paste(" of", nm) else "") else sub("^the", "The", its),
           " doesn't rise to a plateau.", so, " Look for a value typed in the wrong row, or measure at higher X.") else paste0(if (q$curves > 1L) sprintf("In %s the curve%s", join_and(q$lost), if (length(series) > 1L) paste(" of", nm) else "") else sub("^the", "The", its),
           " gets steeper all the way, and a ", if (model == "rise") "rise to a plateau" else "decay", " slows down.", so,
@@ -4522,10 +4558,11 @@ sandhill_xy <- local({
     # by theirs.
     without <- if (length(none)) sprintf(" No curve could be fitted to %s.", join_and(names(none))) else ""
     if (length(none) + length(silent) && length(per) == 1L) sentence <- paste0(names(per), ": ", lower_first(sentence))
-    by_why <- split(names(silent), factor(vapply(silent, `[[`, "", "why"), unique(vapply(silent, `[[`, "", "why"))))
+    whys <- vapply(silent, no_response_words, "", model = model)
+    by_why <- split(names(silent), factor(whys, unique(whys)))
     untold <- if (length(silent)) paste0(
       paste(sprintf(" %s values can't tell %s: %s.", if (length(series) == 1L) "These" else vapply(by_why, function(nms) join_and(paste0(nms, "'s")), ""),
-                    a_main, vapply(names(by_why), no_response_words, "", model = model)), collapse = ""),
+                    a_main, names(by_why)), collapse = ""),
       sprintf(" No %s is given%s%s.", main, if (length(per) || length(none)) paste(" for", join_and(names(silent))) else "",
               if (!compared) "" else if (!length(per)) ", and nothing is compared" else if (series[1L] %in% names(silent)) ", so nothing is compared with it" else
                 if (length(silent) == 1L) ", so it is not compared" else ", so they are not compared")) else ""
@@ -4569,13 +4606,14 @@ sandhill_xy <- local({
         q <- silent[by_why[[why]]]
         one <- length(q) == 1L
         its <- if (one) "its" else "their"
-        paste0(sprintf(" No %s is given%s: ", main, if (length(series) > 1L) paste(" for", join_and(names(q))) else ""), switch(why,
+        paste0(sprintf(" No %s is given%s: ", main, if (length(series) > 1L) paste(" for", join_and(names(q))) else ""), switch(q[[1L]]$why,
           "little change" = sprintf("over the %s %s changed by %s, less than %d times the scatter of %s (%s, from the residual standard deviation), the line for an effect in Inglese et al. (2006).",
             if (dose) "doses" else if (saturates) "X above 0" else "times", if (q[[1L]]$curves > 1L) paste("the mean of", its, "curves") else paste(its, if (one) "curve" else "curves"),
             join_and(vapply(q, function(v) num(v$change), "")), LEAST_CHANGE,
             if (isTRUE(q[[1L]]$mean < q[[1L]]$value)) paste("the mean at", at_one) else paste("the values about", if (one) "it" else "them"),
             join_and(vapply(q, function(v) num(v$mean, 2L), ""))),
           "wrong way" = paste(its, if (model %in% c("rise", "saturating")) "values fall." else "values rise."),
+          "one wrong way" = paste0(its, if (model == "rise") " values fall in " else " values rise in ", join_and(q[[1L]]$against), "."),
           paste("not every one of", its, "curves", if (saturates) "rises to a plateau." else "slows down.")))
       }, ""), collapse = ""),
       if (!is.null(xy$fix_bottom)) sprintf(" The bottom was fixed at %s.", num(xy$fix_bottom)) else "",
@@ -4598,6 +4636,7 @@ sandhill_xy <- local({
         note = vapply(silent, function(q) switch(q$why,
           "little change" = if (saturates) "not given: the curve changes by little more than the values lie from it" else "not given: the values change by little more than they differ by chance",
           "wrong way" = if (model %in% c("rise", "saturating")) "not given: the values go down" else "not given: the values go up",
+          "one wrong way" = paste("not given: the values go", if (model == "rise") "down in" else "up in", join_and(q$against)),
           if (saturates) "not given: not every curve rises to a plateau" else "not given: not every curve slows down"), "")))
       utils::write.table(file, file.path(s$output, "parameters.tsv"), sep = "\t", row.names = FALSE, quote = FALSE, na = "")
       if (nrow(cmp)) utils::write.table(cmp, file.path(s$output, "comparisons.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
@@ -4781,10 +4820,11 @@ sandhill_xy <- local({
     # Why a series has no curve; the series that nls found none for say nothing.
     main <- number_word(intersect(c("ic50", "half_life", "half", "slope"), shown(model))[1L], model)
     shorter <- function(words) sub("^they", "the values", if (model == "saturating") sub("them", "the values", sub("^from .* the highest, ", "", words)) else
-      sub("^from the (lowest dose|first time) to the (highest|last) they", "the values", words))
-    left <- vapply(split(names(silent), factor(vapply(silent, `[[`, "", "why"), unique(vapply(silent, `[[`, "", "why")))), join_and, "")
+      sub("^(in .*) they go", "\\1 the values go", sub("^from the (lowest dose|first time) to the (highest|last) they", "the values", words)))
+    whys <- vapply(silent, no_response_words, "", model = model)
+    left <- vapply(split(names(silent), factor(whys, unique(whys))), join_and, "")
     untold <- if (length(silent)) paste(sprintf(" No curve and no %s%s: %s.", main, if (length(all) > 1L) paste(" for", left) else "",
-      vapply(names(left), function(why) shorter(no_response_words(why, model)), "")), collapse = "")
+      vapply(names(left), shorter, "")), collapse = "")
     cap <- if (!length(nms)) sprintf("Dots: %s at each %s.", if (identical(s$xy$repeat_is, "wells")) "every well" else plural(experiments, "experiment", "experiments"), if (log_x) "dose" else "value") else
       sprintf("Dots: %s at each %s. %s: %s.%s", if (identical(s$xy$repeat_is, "wells")) "every well" else plural(experiments, "experiment", "experiments"),
                    if (log_x) "dose" else "value", if (length(nms) > 1L) "Lines" else "Line",
@@ -4833,7 +4873,7 @@ sandhill_xy <- local({
       if (unchecked && nrow(read)) " With so few standards, how well the amounts are known can't be checked."))
   })
 
-  list(run = run, fit_one = fit_one, fit_weighted = fit_weighted, fit_series = fit_series, fit_line = fit_line, no_signal = no_signal, value_se = value_se, read_back = read_back, read_error = read_error, read_cv = read_cv, surest = surest, unfitted = unfitted, no_response = no_response, typed_twice = typed_twice, copied = copied,
+  list(run = run, fit_one = fit_one, fit_weighted = fit_weighted, fit_series = fit_series, fit_line = fit_line, no_signal = no_signal, value_se = value_se, read_back = read_back, read_error = read_error, read_cv = read_cv, surest = surest, unfitted = unfitted, no_response = no_response, goes_against = goes_against, typed_twice = typed_twice, copied = copied,
        suggest_standard = suggest_standard, models = models, compare_series = compare_series, reached = reached, named_rows = named_rows,
        place_labels = place_labels)
 })

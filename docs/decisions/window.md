@@ -2687,6 +2687,42 @@ test chosen from the design, a figure with its marks).
     three experiments a 25% rise in 4, and a 50% rise in none.
   - With the blank left on, the half-maximal X was more than 10 times off in all
     400 of those with binding; 382 have none now.
+- One experiment of a decay that goes up leaves no half-life, and is named
+  (Juanjose, 2026-12-30: "不给数，写明是哪一次往上走"). A half-life is the mean of
+  the experiments' own, on the log scale. One that goes up has none, only how
+  fast it rises, and that was a part of the mean without a word: in a made-up
+  table with one of three going from 100 to 114, 1.5 h with a 95% interval of 0.35
+  to 6.1, where the other two alone have 2.0 h (`no_response` in `stats.R`):
+  - An experiment goes up where its own curve ends higher than it starts,
+    by however little. The rule above is asked first, so where the mean of the
+    experiments hardly changes or goes up itself, that is said. The same upside
+    down for a rise.
+  - It is asked only where each of several experiments has a curve of its own:
+    not of a single experiment, of wells of one experiment, or of one curve
+    through every value.
+  - The page, the figure, the methods and `parameters.tsv` name the experiment,
+    and the series isn't compared, as above. The warning asks to look at
+    that experiment. None is left out by itself: that is the person's to decide.
+  - Where nls finds no curve for one of the experiments there is no
+    half-life either, as before. It was said that the values hardly
+    change. Now one that clearly goes up is named: along a straight line it
+    changes by 3 times what its values lie from the line, or more.
+  - Every other number is the same to the last digit. An older result that gave a
+    half-life is worked out anew when it is opened, with the box above.
+  - How often, with the start fixed at 100 as Sandhill asks where each experiment
+    is a per cent of its own time 0: of 814 human mRNAs with a half-life 13 (12 of 69
+    in 293T with two repeats, 0 of 298 and 1 of 447 in K562 with two and three).
+    With one experiment made to stay or to rise by 15 to 60%, about half of the
+    simulated tables had a half-life. Of two experiments 28 in 100 were more than
+    2 times off, of three 18, of four 7 and of six 3; the 95% interval held the
+    true one in 95 to 97, and was mostly too wide to use with two or three.
+  - What it costs: of 1,255 simulated decays that had a half-life, slow, weak and
+    scattered ones too, it stops none; of 5,279 with the start fitted, 6.
+    Later times and the mean of more wells at each time make a decay clearer.
+    More experiments alone don't: each of them has to go down.
+  - Turned down: giving the number with a note, and leaving it as it was. An
+    experiment that hardly changes isn't judged by itself: that would stop more
+    than half of the real half-lives.
 - Experiments of a dose curve, a decay, a rise or a saturating curve that read
   exactly the same get a warning (Juanjose, 2026-12-30). One experiment typed
   as three counted as three: its IC50's 95% interval was as narrow as the

@@ -4122,8 +4122,41 @@ fn values_without_a_response_show_no_ic50_and_say_why() {
             "An older Sandhill gave a plateau and a half-maximal X for G521R. Now there is none, for the reason below: look at any that you copied again. The others are the ones from before, but their p after Holm’s adjustment can be smaller: fewer are compared.",
             true,
         ),
+        // One experiment of three that goes the other way is named.
+        (
+            m::ONE_GOES_UP,
+            "one",
+            mrna,
+            &[
+                "These values can’t tell a half-life: in Exp 3 they go up, and a decay goes down. No half-life is given.",
+                "A decay to a plateau was fitted, and it tells no half-life: the figure has the values alone.",
+                "In Exp 3 the curve goes up, from 100 at the start to 114 at the end, and a decay goes down. So there is no half-life. In the mean of the experiments, how fast it goes up would count as a half-life. Look at Exp 3: whether its values are in the right column, and what was different in it. No experiment is left out by itself. Where the values only scatter, later times or the mean of more wells at each time show the decay.",
+                "not given",
+                "No half-life is given. 1 warning: values that can’t tell a half-life.",
+                "the experiment that goes the other way, beside the others: a half-life can be told only where each of them goes the same way.",
+            ],
+            "An older Sandhill gave a half-life. Now there is none, for the reason below: look at any that you copied again.",
+            false,
+        ),
+        (
+            m::ONE_GOES_UP_AMONG,
+            "among",
+            mrna,
+            &[
+                "FOS’s half-life is 0.38 times JUN’s (95% interval 0.28 to 0.53, 3 experiments, p = 0.006): 1.3 h against 3.4 h. MYC’s values can’t tell a half-life: in Exp 3 they go up, and a decay goes down. No half-life is given for MYC, so it is not compared.",
+                "not given",
+                "FOS against JUN",
+                "3 genes, 3 curves each; 1 without a half-life. 1 warning: values that can’t tell a half-life.",
+            ],
+            "An older Sandhill gave a half-life for MYC. Now there is none, for the reason below: look at any that you copied again. The others are the ones from before, but their p after Holm’s adjustment can be smaller: fewer are compared.",
+            false,
+        ),
     ] {
-        let mut s = xy_answered(table, m::no_response_reply(which), values);
+        let reply = match which {
+            "one" | "among" => m::one_goes_up_reply(which),
+            _ => m::no_response_reply(which),
+        };
+        let mut s = xy_answered(table, reply, values);
         // Sandhill suggests another curve for these: this one is the person's pick.
         let picked = match which {
             "up" => Some(sandhill_proto::CurveModel::Decay),
@@ -4152,6 +4185,7 @@ fn values_without_a_response_show_no_ic50_and_say_why() {
             "PC-3 TxR against PC-3",
             " to 2.5",
             "G521R against WT",
+            "MYC against JUN",
         ] {
             assert!(!shown.iter().any(|t| t.contains(gone)), "{which}: {gone}");
         }

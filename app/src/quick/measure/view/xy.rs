@@ -1324,6 +1324,7 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         Some(XyKind::Standard) if flat(&outcome) => "the standards, not the samples: an amount can be read off only where their values change steadily from the lowest standard to the highest, by much more than one well differs from the next.".to_string(),
         Some(XyKind::Standard) => "the samples near the dashed lines. Near the ends the curve flattens, so a small change in the reading is a large change in what is read off: values there are the least sure.".to_string(),
         Some(XyKind::Curve) if none_told(&outcome) && saturates => "the dots, from the lowest X to the highest: a half-maximal X can be told only where the curve through them, which starts at 0, rises by much more than a dot lies from it.".to_string(),
+        _ if none_told(&outcome) && r.is_some_and(|r| r.no_response.iter().any(|n| n.why == "one wrong way")) => "the experiment that goes the other way, beside the others: a half-life can be told only where each of them goes the same way.".to_string(),
         _ if none_told(&outcome) => match x_is(&x) {
             XIs::Time => "the dots, from the first time to the last: a half-life can be told only where they go one way, and by much more than one dot differs from the next.".to_string(),
             _ => format!("the dots, from the lowest {0} to the highest: an IC50 can be told only where they change by much more than one dot differs from the next.", x_words(&x).0),

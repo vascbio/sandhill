@@ -1871,6 +1871,8 @@ cat(names(seen), "\n", seen, "\n")
 /// is compared. A decay that goes up has no half-life. The others keep theirs.
 /// The same for a saturating curve's half-maximal X. Values that go down had
 /// none, and no result at all: the figure stopped at it (Juanjose, 2026-12-30).
+/// One experiment of several that goes the other way is named, and there is no
+/// half-life: how fast it rose was a third of their mean (Juanjose, 2026-12-30).
 #[test]
 fn values_without_a_response_get_no_ic50_and_no_half_life() {
     let Some(rscript) = rscript() else { return };
@@ -1915,10 +1917,39 @@ stopifnot(d$r$sentence == "These values can't tell a half-life: they go up, and 
 says(d$all, "The curve goes from 97.9 at the start to 126 at the end", "No half-life is given: its values rise.")
 d <- ask(h, list(mRNA = 230 - up), "rise", name = "Time", unit = "h"); alone(d, "half_life", "wrong way", "not given: the values go down")
 says(d$all, "they go down, and a rise goes up", "its values fall")
-# With the floor fixed, an experiment that goes up has a curve without a half-life.
-d <- ask(c(0, 2, 4, 6), list(mRNA = cbind(c(100, 41.7, 53.5, 30.1), c(100, 59.7, 64.4, 31.3), c(100, 82.8, 65, 112.7))), "decay", fix_bottom = 0, name = "Time", unit = "h")
+# With an end fixed, an experiment that goes ever steeper down has a curve without a half-life.
+steep <- function(k) 110 - 10 * exp(k * h) + c(0, .4, -.3, .2, -.2, .1); d <- ask(h, list(mRNA = cbind(steep(.2), steep(.25))), "decay", fix_bottom = 110, name = "Time", unit = "h")
 alone(d, "half_life", "no slowing", "not given: not every curve slows down")
-says(d$all, "not every curve through them slows down, as a decay does. No half-life is given.", "In Exp 3 the curve gets steeper all the way, and a decay slows down. So there is no half-life.")
+says(d$all, "not every curve through them slows down, as a decay does. No half-life is given.", "In Exp 1 and Exp 2 the curve gets steeper all the way, and a decay slows down. So there is no half-life.")
+# One experiment of three goes up: it is named, whatever ends are fixed, and nothing is made of how fast it goes.
+A3 <- cbind(c(100, 70.4, 51.2, 24.1, 14.3, 5.2), c(100, 74.8, 47.9, 28.6, 11.7, 8.1), c(100, 110.4, 109.8, 113.9, 115.6, 113.7)); its <- "in Exp 3 they go up, and a decay goes down"
+time <- function(series, model = "decay", ...) ask(h, series, model, ..., name = "Time", unit = "h")
+for (d in list(time(list(mRNA = A3), fix_top = 100), time(list(mRNA = A3)), time(list(mRNA = cbind(A3[, 1:2], c(100, 102, 105, 112, 118, 126))), fix_bottom = 0))) {
+  alone(d, "half_life", "one wrong way", "not given: the values go up in Exp 3"); stopifnot(d$dots == 18L)
+  says(d$all, paste0("These values can't tell a half-life: ", its, ". No half-life is given."), "In Exp 3 the curve goes up, from ", "Look at Exp 3: whether its values", "No experiment is left out by itself.", "No half-life is given: its values rise in Exp 3.")
+  says(d$under, "No curve and no half-life: in Exp 3 the values go up, and a decay goes down.")
+}
+d <- time(list(mRNA = cbind(A3[, 1], A3[, 3], A3[, 2], A3[, 3] + c(0, -1, 2, 1, -2, 3))), fix_top = 100); alone(d, "half_life", "one wrong way", "not given: the values go up in Exp 2 and Exp 4")
+says(d$all, "In Exp 2 and Exp 4 the curves go up, from 100 at the start to 114 at the end and from 100 at the start to 115 at the end", "Look at Exp 2 and Exp 4: whether their values are in the right columns")
+d <- time(list(mRNA = 200 - A3), "rise"); alone(d, "half_life", "one wrong way", "not given: the values go down in Exp 3"); says(d$all, "in Exp 3 they go down, and a rise goes up", "its values fall in Exp 3", "show the rise.")
+# Where their mean goes up itself, it is all of them that do, though one goes down.
+d <- time(list(mRNA = cbind(up, round(1.1 * up - 10, 1), c(100, 98.2, 97.1, 95.2, 94.4, 93.8)))); alone(d, "half_life", "wrong way", "not given: the values go up"); if (grepl("Exp [123]", d$r$sentence)) stop("one is named")
+# By itself, averaged as a well and in one curve through all of them it is judged as before.
+stopifnot(is.null(time(list(mRNA = A3[, 1:2]))$r$xy$no_response), identical(time(list(mRNA = A3[, 3]))$r$xy$no_response$why, "wrong way"))
+for (d in list(time(list(mRNA = A3), repeat_is = "wells"), time(list(mRNA = A3), combine = "one"))) if (identical(d$r$xy$no_response$why, "one wrong way")) stop("an experiment is judged that has no curve of its own")
+# Beside others: they keep every number, and two that turn in different experiments are said apart.
+B3 <- cbind(c(100, 82.4, 64.8, 45.1, 30.2, 19.8), c(100, 80.7, 68.3, 41.2, 27.5, 22.4), c(100, 85.1, 66.6, 43.9, 31.8, 17.9)); C3 <- cbind(c(100, 58.2, 36.1, 11.9, 6.3, 2.8), c(100, 61.4, 33.7, 15.2, 4.1, 3.9), c(100, 55.9, 38.8, 13.4, 7.7, 1.6))
+both <- time(list(JUN = B3, FOS = C3)); d <- time(list(JUN = B3, MYC = A3, FOS = C3)); none(d, "half_life", "one wrong way", "not given: the values go up in Exp 3", TRUE)
+stopifnot(identical(d$r$xy$comparisons, both$r$xy$comparisons), identical(d$r$xy$params, both$r$xy$params), nrow(d$compared) == 1L)
+says(d$all, "No half-life is given for MYC, so it is not compared.", "In Exp 3 the curve of MYC goes up", "So MYC has no half-life, and it is not compared.", "No curve and no half-life for MYC: in Exp 3 the values go up")
+d <- time(list(JUN = B3[, c(1, 2)], MYC = A3, FOS = A3[, c(1, 3, 2)])); none(d, "half_life", c("one wrong way", "one wrong way"), "not given: the values go up in Exp ", TRUE)
+says(d$all, "MYC's values can't tell a half-life: in Exp 3 they go up", "FOS's values can't tell a half-life: in Exp 2 they go up", "No half-life is given for MYC: its values rise in Exp 3. No half-life is given for FOS: its values rise in Exp 2.", "for FOS: in Exp 2 the values go up")
+# Where nls has no curve for it, values that clearly go up are said to, never to hardly change.
+A3[, 3] <- c(100, 103.1, 109.4, 118.2, 127.7, 134.9); d <- time(list(mRNA = A3))
+stopifnot(is.null(d$r$xy), d$r$sentence == "The curve could not be fitted to these values. “Decay to a plateau” does not describe them: in Exp 3 they go up, and a decay goes down. No half-life was calculated, and no other curve was tried. Look at Exp 3: whether its values are in the right column, and what was different in it, or pick another curve in Change….")
+d <- time(list(JUN = B3, MYC = A3)); says(d$all, "MYC has no curve: “Decay to a plateau” could not be fitted to its values. In Exp 3 they go up, and a decay goes down. So it has no half-life, and is not compared. Look at Exp 3: ")
+d <- time(list(JUN = A3, MYC = A3)); says(d$r$sentence, "does not describe them: JUN's values in Exp 3 go up, and a decay goes down; MYC's values in Exp 3 go up")
+A3[, 3] <- c(100, 98.1, 103.2, 97.3, 99.4, 101.9); d <- time(list(mRNA = A3)); if (is.null(d$r$xy)) says(d$r$sentence, "as when they hardly change along X") else stop("scatter has a curve here now: take other values")
 # Beside others: they are compared without it, by the tests that are left.
 both <- ask(x, list(LNCaP = A, DU145 = B), "dose3"); d <- ask(x, list(LNCaP = A, "PC-3" = three, DU145 = B), "dose3")
 none(d, "ic50", "little change", "not given", TRUE)
@@ -1988,7 +2019,7 @@ fn any_curve_gives_its_number_only_where_the_values_tell_it() {
 # The curves that the engine itself fitted.
 its <- environment(sandhill_xy$run); fit <- its$fit_series; fits <- NULL
 its$fit_series <- function(...) { one <- fit(...); fits <<- one$fits; one }
-seen <- c(given = 0, "little change" = 0, "wrong way" = 0, "no slowing" = 0, none = 0)
+seen <- c(given = 0, "little change" = 0, "wrong way" = 0, "one wrong way" = 0, "no slowing" = 0, none = 0, named = 0)
 for (i in first - 1L + seq_len(cases)) {
   set.seed(i)
   model <- sample(c("dose4", "dose3", "dose5", "decay", "rise", "saturating"), 1L, prob = c(2, 4, 1, 4, 1, 4)); dose <- startsWith(model, "dose"); fills <- model == "saturating"; k <- sample(1:3, 1L); combine <- sample(c("each", "each", "one"), 1L)
@@ -1997,14 +2028,29 @@ for (i in first - 1L + seq_len(cases)) {
   part <- if (dose) 1 / (1 + x / 10^runif(1, 1, 2.3)) else exp(-x * runif(1, 0.1, 0.8))
   y <- vapply(seq_len(k), function(e) round(100 - size + size * part + rnorm(length(x), 0, sd), 2), x)
   if (model == "rise") y <- 200 - y
+  # In some, one more experiment goes the other way, half of them with the start fixed.
+  more <- model %in% c("decay", "rise") && i %% 3 < 2; start <- if (more && model == "decay" && i %% 4 < 2) 100
+  if (more) { y <- cbind(y, round(100 + (100 - y[, k]) * c(0.3, 1)[i %% 2 + 1], 2)); k <- k + 1L; combine <- "each" }
   # From 0 to its plateau in half of them; else flat, with a background left on, or going down.
   if (fills) { x <- c(if (i %% 3 == 0) 0, 200 / 2.5^(sample(2:7, 1L):0)); half <- exp(runif(1, log(1), log(300))); way <- sample(4L, 1L, prob = c(3, 1, 1, 1)); level <- sample(c(0, 50), 1L)
     size <- sample(c(15, 40, 90), 1L); mean_y <- switch(way, 0, level, 50, 100) + switch(way, size, 0, size, -size) * x / (half + x); y <- vapply(seq_len(k), function(e) round(mean_y + rnorm(length(x), 0, sd), 2), x) }
   about <- sprintf("case %d, %s, %d experiments, %s", i, model, k, combine)
   why <- function(...) stop(about, ": ", paste0(...))
   draw <- i %% 4 == 0
-  d <- ask(x, list(Signal = y), model, combine = combine, name = if (dose) "Drug" else "Time", draw = draw)
-  if (is.null(d$r$xy)) { seen[["none"]] <- seen[["none"]] + 1; next }
+  d <- ask(x, list(Signal = y), model, combine = combine, fix_top = start, name = if (dose) "Drug" else "Time", draw = draw)
+  if (is.null(d$r$xy)) {
+    seen[["none"]] <- seen[["none"]] + 1
+    # Which experiments' straight lines go the other way by 3 times what the values lie from them.
+    by <- if (model %in% c("decay", "rise") && combine == "each" && k > 1L) vapply(seq_len(k), function(e) {
+      b <- sum((x - mean(x)) * y[, e]) / sum((x - mean(x))^2); left <- sqrt(sum((y[, e] - mean(y[, e]) - b * (x - mean(x)))^2) / (length(x) - 2))
+      b * diff(range(x)) * (if (model == "decay") 1 else -1) / left
+    }, 0)
+    if (any(abs(by - 3) < 1e-6)) next
+    of <- paste("Exp", seq_len(k))[by >= 3 & by > 0]; if (length(of)) seen[["named"]] <- seen[["named"]] + 1
+    if (grepl("as when they hardly change", d$r$sentence) == (length(of) > 0L) || length(of) && !grepl(sprintf("does not describe them: in %s they go %s, ", sub("^(.*), ", "\\1 and ", paste(of, collapse = ", ")), if (model == "decay") "up" else "down"), d$r$sentence, fixed = TRUE))
+      why("of ", paste(signif(by, 4), collapse = ", "), " times the scatter it says: ", d$r$sentence)
+    next
+  }
   # Along the curves, their mean; each has the same X, so its ends and its turns are where the engine sees them.
   # A saturating curve can jump in between, so by its two ends above 0 alone.
   at <- if (fills) range(x[x > 0]) else if (dose) exp(seq(log(min(x)), log(max(x)), length.out = 60)) else seq(min(x), max(x), length.out = 60)
@@ -2012,12 +2058,14 @@ for (i in first - 1L + seq_len(cases)) {
   off <- sum(vapply(fits, function(f) sum((f$y - sandhill_xy$models[[model]]$f(f$x, f$p))^2), 0)); free <- sum(vapply(fits, function(f) length(f$y) - length(f$free), 0))
   ratio <- diff(range(mean_curve)) / sqrt(off / free / k)
   goes <- sign(mean_curve[length(at)] - mean_curve[1]) * if (model == "decay") -1 else 1
+  other <- if (model %in% c("decay", "rise") && length(fits) > 1L) names(fits)[vapply(fits, function(f) { v <- sandhill_xy$models[[model]]$f(range(x), f$p); (v[2] - v[1]) * (if (model == "decay") 1 else -1) > 1e-10 * abs(v[1]) }, NA)]
   lost <- !dose && any(vapply(fits, function(f) (if (fills) f$p$half else f$p$rate) <= 0, NA))
-  want <- if (free > 0 && ratio < 3) "little change" else if (!dose && goes < 0 && (lost || !fills)) "wrong way" else if (lost) "no slowing" else "given"
+  want <- if (free > 0 && ratio < 3) "little change" else if (!dose && goes < 0 && (lost || !fills)) "wrong way" else if (length(other)) "one wrong way" else if (lost) "no slowing" else "given"
   got <- d$r$xy$no_response$why %||% "given"
   if (free > 0 && abs(ratio - 3) < 1e-6) next
   if (got != want) why(got, ", not ", want, ": it changes by ", signif(ratio, 4), " times the scatter")
   seen[[got]] <- seen[[got]] + 1
+  if (got == "one wrong way" && !endsWith(d$file$note[1L], paste(" in", sub("^(.*), ", "\\1 and ", paste(other, collapse = ", "))))) why(paste(other, collapse = ", "), " not named: ", d$file$note[1L])
   main <- if (fills) "half" else if (dose) "ic50" else "half_life"; word <- if (fills) "half-maximal X" else if (dose) "IC50" else "half-life"
   if (grepl("NA |NaN", d$all)) why("a number that isn't one is said")
   row <- d$file[d$file$parameter == main, ]
@@ -2029,11 +2077,11 @@ for (i in first - 1L + seq_len(cases)) {
   # In another unit, over a background.
   if (i %% 2) next
   by <- 10^runif(1, -3, 3); over <- if (fills) 0 else sample(c(0, 50, 1000), 1L)
-  again <- ask(x, list(Signal = signif(by * (y + over), 12)), model, combine = combine, name = if (dose) "Drug" else "Time", draw = FALSE)
+  again <- ask(x, list(Signal = signif(by * (y + over), 12)), model, combine = combine, fix_top = if (length(start)) by * (start + over), name = if (dose) "Drug" else "Time", draw = FALSE)
   # Of a decay that goes up, R can find another curve in another unit: there is no half-life by either.
   if (abs(ratio - 3) > 1e-3 && !is.null(again$r$xy) && is.null(again$r$xy$no_response$why) != (got == "given")) why("the verdict changes with the unit (", again$r$xy$no_response$why, ")")
 }
-if (cases >= 64 && any(seen[c("given", "little change", "wrong way")] == 0)) stop("too few of a kind: ", paste(names(seen), seen, collapse = ", "))
+if (cases >= 64 && any(seen[c("given", "little change", "wrong way")] == 0) || cases >= 250 && any(seen[c("one wrong way", "named")] == 0)) stop("too few of a kind: ", paste(names(seen), seen, collapse = ", "))
 cat(paste(names(seen), seen, collapse = ", "), "\n")
 "#;
     r_code(&rscript, dir.path(), &code);
