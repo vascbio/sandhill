@@ -2938,7 +2938,8 @@ test chosen from the design, a figure with its marks).
   font: on a Mac Arial Unicode MS, which a PDF carries in itself, so it reads
   the same on another computer. A figure with none of them stays as it was, to
   the byte. No font file and no R package is added. Their words are measured in
-  that font; a line may end after any of their letters, but none begins with a
+  that font, also where R borrows the letters by itself (R with Pango: Linux's
+  and conda's); a line may end after any of their letters, but none begins with a
   closing mark or ends with an opening one. Where the computer has no such
   font (a device with Linux), the boxes are not drawn in silence: under the
   figure stands "Each empty box is a letter that R finds no font for on this

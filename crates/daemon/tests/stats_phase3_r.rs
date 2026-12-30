@@ -842,6 +842,12 @@ ink <- function(l) get("drawn_letters", environment(shows))(l, found$family)
 if (!length(found$lacks)) stopifnot(!vapply(ink(c("\u65e5", "\u53e3", "\u56de", "\u56fd", "\u7530", "M", "B")), sandhill_font$boxed, NA))
 box <- matrix(FALSE, 48L, 48L); box[10:36, c(8L, 40L)] <- TRUE; box[c(10L, 36L), 8:40] <- TRUE; box[14:20, 12:18] <- TRUE
 stopifnot(sandhill_font$boxed(box))
+# Pango borrows such letters for the device's own font: they are then measured
+# as Cairo draws them, for R's PDF device has no widths of theirs.
+at <- environment(shows); real <- at$shows; assign("shows", function(letters, family) rep(TRUE, length(letters)), envir = at)
+measured <- vapply(c("\u5bf9\u7167 R1881", "\uc548\ub4dc", "IL-1\u03b2"), function(w) { assign("now", sandhill_font$font_for(w), envir = at); sandhill_font$measured_in() }, "")
+assign("shows", real, envir = at); assign("now", at$plain, envir = at)
+stopifnot(measured[1:2] == sandhill_font$USUAL, measured[[3L]] == sandhill_font$measured_in())
 # With no font at all: said under the figure, for its reader, and in
 # Options…, also with the line under the figure off.
 plain <- !shows("\u5bf9", "")

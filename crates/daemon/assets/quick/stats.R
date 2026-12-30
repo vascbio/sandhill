@@ -932,6 +932,9 @@ sandhill_font <- local({
       if (is.null(best) || length(lacks) < length(best$lacks)) best <- list(family = family, lacks = lacks)
       if (!length(lacks)) break
     }
+    # Pango borrows Chinese, Japanese and Korean letters from another font: their
+    # widths are none that R's PDF device knows.
+    if (!nzchar(best$family) && any(nchar(letters, "width") > 1L)) best$borrows <- TRUE
     best
   }
 
@@ -1027,7 +1030,7 @@ sandhill_font <- local({
   wider <- NULL
   measured_in <- function() {
     if (nzchar(now$family)) return(now$family)
-    if (length(now$lacks)) return(USUAL)
+    if (length(now$lacks) || isTRUE(now$borrows)) return(USUAL)
     if (is.null(wider)) {
       was <- grDevices::dev.cur()
       page <- tempfile(fileext = ".pdf")
