@@ -3298,11 +3298,10 @@ sandhill_xy <- local({
     if (fit$df < 1L && any(way > 0) && any(way < 0)) "no order"
   }
 
-  # The standard curve's four numbers by nls with the exact slope of each. nls
-  # takes them from small differences otherwise, which are nothing but rounding
-  # for a bottom near 0 under readings much higher: it then finds no curve for
-  # good standards. The curve starts the way the standards go. NULL when there is
-  # none.
+  # A curve's numbers by nls with the exact slope of each. nls takes them from
+  # small differences otherwise, which are nothing but rounding for an end near 0
+  # under readings much higher: it then finds no curve for good values. The four
+  # numbers start the way the readings go. NULL when there is none.
   s_curve <- function(x, bottom, top, lic, slope) {
     from <- log10(x) - lic
     odds <- 10^(from * slope)
@@ -3310,24 +3309,61 @@ sandhill_xy <- local({
     along <- (top - bottom) * log(10) * ifelse(is.finite(odds), odds * part^2, 0)
     structure(bottom + (top - bottom) * part, gradient = cbind(bottom = 1 - part, top = part, lic = along * slope, slope = -along * from))
   }
+  # The same for a decay and a rise.
+  e_curve <- function(x, bottom, top, rate, falls) {
+    left <- exp(-rate * x)
+    gone <- (top - bottom) * x * left
+    if (falls) structure(bottom + (top - bottom) * left, gradient = cbind(bottom = 1 - left, top = left, rate = -gone)) else
+      structure(top - (top - bottom) * left, gradient = cbind(bottom = left, top = 1 - left, rate = gone))
+  }
   turned <- function(x, y) {
     st <- starts("standard4", x, y)[c("bottom", "top", "lic", "slope")]
     if (st[["slope"]] < 0) st[c("bottom", "top")] <- st[c("top", "bottom")]
     st
   }
-  fit_exactly <- function(x, y, w = rep(1, length(y)), st = turned(x, y)) {
-    fit <- tryCatch(suppressWarnings(stats::nls(y ~ s_curve(x, bottom, top, lic, slope), data.frame(x = x, y = y, w = w), start = as.list(st),
+  fit_exactly <- function(x, y, w = rep(1, length(y)), st = turned(x, y), curve = s_curve) {
+    form <- stats::as.formula(sprintf("y ~ curve(x, %s)", paste(names(st), "=", names(st), collapse = ", ")))
+    environment(form) <- environment()
+    fit <- tryCatch(suppressWarnings(stats::nls(form, data.frame(x = x, y = y, w = w), start = as.list(st),
                                                 algorithm = "port", weights = w, control = to_the_last)), error = function(e) NULL)
     if (!is.null(fit) && settled(fit$m$gradient())) fit
   }
-  # Whether the standards settle all four numbers. Of standards that hardly
+  # The same for a dose curve, a decay or a rise that nls found no way to, with
+  # any of its numbers `fixed`. Values without a response must get no curve
+  # by it: it is taken only where its middle (the IC50, the half-life) lies
+  # inside the X measured, those above 0, and it describes their means clearly
+  # better than one value for all of them would (F test, P < 0.01).
+  fit_late <- function(model, x, y, fixed) {
+    dose <- model %in% c("dose4", "dose3")
+    if (!dose && !model %in% c("decay", "rise")) return(NULL)
+    st <- if (model == "dose4" || isTRUE(fixed$slope < 0)) turned(x, y) else starts(model, x, y)
+    st <- st[setdiff(models[[model]]$params, names(fixed))]
+    curve <- function(x, ...) {
+      p <- c(list(...), fixed)
+      y <- if (dose) s_curve(x, p$bottom, p$top, p$lic, p$slope) else e_curve(x, p$bottom, p$top, p$rate, model == "decay")
+      attr(y, "gradient") <- attr(y, "gradient")[, names(st), drop = FALSE]
+      y
+    }
+    fit <- fit_exactly(x, y, st = st, curve = curve)
+    if (is.null(fit)) return(NULL)
+    p <- c(as.list(stats::coef(fit)), fixed)
+    middle <- if (dose) 10^p$lic else log(2) / p$rate
+    at <- sort(unique(x))
+    if (!(middle >= min(at[at > 0]) && middle <= max(at))) return(NULL)
+    means <- vapply(at, function(v) mean(y[x == v]), numeric(1))
+    left <- sum((means - models[[model]]$f(at, p))^2)
+    df <- length(at) - length(st)
+    better <- (sum((means - mean(means))^2) - left) / max(length(st) - 1L, 1L) / (left / df)
+    if (df > 0L && stats::pf(better, max(length(st) - 1L, 1L), df, lower.tail = FALSE) < 0.01) fit
+  }
+  # Whether the values settle all the numbers of a curve. Of standards that hardly
   # change, port makes a step between two of them, which many slopes and ends
   # draw as well: the 20% rule would then take the step for a place well known.
   settled <- function(slopes) {
     size <- sqrt(colSums(slopes^2))
     if (!all(is.finite(size) & size > 0)) return(FALSE)
     apart <- svd(sweep(slopes, 2L, size, "/"), 0L, 0L)$d
-    apart[4L] > 1e-6 * apart[1L]
+    apart[length(apart)] > 1e-6 * apart[1L]
   }
   to_the_last <- stats::nls.control(maxiter = 1000L, tol = 1e-10, minFactor = 1e-12, warnOnly = FALSE, scaleOffset = 1)
 
@@ -3376,18 +3412,30 @@ sandhill_xy <- local({
       said <<- conditionMessage(e)
       NULL
     })
-    fit <- attempt(st, "port")
-    if (is.null(fit)) {
+    late <- function() fit_late(model, x, y, fixed)
+    left <- function(fit) sum(stats::resid(fit)^2)
+    # Three numbers that rise to or from one fixed end: `fit_series` asks for them
+    # where nls has no curve.
+    if (model == "dose3" && isTRUE(fixed$slope < 0) && length(free) > 1L) {
+      fit <- late()
+      if (is.null(fit)) stop("no curve")
+    } else if (is.null(fit <- attempt(st, "port"))) {
       sse <- function(p) { names(p) <- free; sum((y - m$f(x, c(as.list(p), fixed)))^2) }
       o <- stats::optim(st, sse, control = list(maxit = 5000L, reltol = 1e-14))
       o <- stats::optim(o$par, sse, method = "BFGS", control = list(maxit = 1000L, reltol = 1e-14))
-      fit <- attempt(o$par, "default") %||% attempt(o$par, "port") %||% if (model == "standard4" && !length(fixed)) fit_exactly(x, y)
+      fit <- attempt(o$par, "default") %||% attempt(o$par, "port") %||% if (model == "standard4" && !length(fixed)) fit_exactly(x, y) else late()
       if (is.null(fit)) stop(said)
     } else {
       # Polish with Gauss-Newton, which keeps the last digits of a
       # certified answer; keep port's when it will not.
       polished <- attempt(stats::coef(fit), "default")
-      if (!is.null(polished) && sum(stats::resid(polished)^2) <= sum(stats::resid(fit)^2)) fit <- polished
+      if (!is.null(polished) && left(polished) <= left(fit)) fit <- polished
+    }
+    # nls starts four numbers that rise upside down. With one end fixed it may
+    # stop far from the values, where another curve is clearly closer.
+    if (model == "dose4" && length(fixed) == 1L) {
+      other <- late()
+      if (!is.null(other) && left(other) < 0.99 * left(fit)) fit <- other
     }
     est <- stats::coef(fit)
     V <- tryCatch(stats::vcov(fit), error = function(e) matrix(NA_real_, length(free), length(free), dimnames = list(free, free)))
@@ -3536,8 +3584,13 @@ sandhill_xy <- local({
     rises <- function() { m <- vapply(range(u$x), function(v) mean(u$value[u$x == v]), numeric(1)); m[1L] < m[2L] }
     free_ends <- is.null(xy$fix_bottom) && is.null(xy$fix_top)
     if (model == "dose3" && !is.null(xy$fix_bottom) && !is.null(xy$fix_top) && rises()) fixed$slope <- -1
-    if (is.null(fits)) fits <- lapply(names(groups), function(k) tryCatch(fit_one(model, groups[[k]]$x, groups[[k]]$value, fixed), error = function(e)
+    fit_each <- function(fixed) lapply(names(groups), function(k) tryCatch(fit_one(model, groups[[k]]$x, groups[[k]]$value, fixed), error = function(e)
       stop(structure(class = c("no_fit", "error", "condition"), list(message = conditionMessage(e), call = NULL, rep = if (each && length(groups) > 1L) k)))))
+    if (is.null(fits)) fits <- tryCatch(fit_each(fixed), no_fit = function(e) {
+      # With one end fixed, three numbers are first taken to fall.
+      up <- if (model == "dose3" && !free_ends && is.null(fixed$slope) && rises()) tryCatch(fit_each(c(fixed, slope = -1)), no_fit = function(e) NULL)
+      up %||% stop(e)
+    })
     names(fits) <- names(groups)
     # Its top is the highest end, also of a curve that rises.
     if (model %in% c("dose4", "dose3") && free_ends && mean(vapply(fits, function(f) f$p$top - f$p$bottom, numeric(1))) < 0) fits <- lapply(fits, other_way)

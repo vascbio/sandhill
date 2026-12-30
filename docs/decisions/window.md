@@ -2592,6 +2592,20 @@ test chosen from the design, a figure with its marks).
   both ends fixed, where it was wrong. No number of a curve that falls
   changes. A result of values that rise from before says that it is out of
   date (`kept::upside_down`). Five numbers are as they were.
+- A good dose curve, decay or rise isn't refused for how R searches (Juanjose,
+  2026-12-29). R's nls takes its slopes from small differences,
+  which are only rounding where an end comes out near 0, and it starts a curve
+  that rises to or from one fixed end upside down. Where it finds none, a second
+  try takes the exact slopes, from an upright start (`fit_late` in `stats.R`):
+  four and three numbers, a decay and a rise, with ends fixed or free. A
+  curve that nls finds is kept to the last digit, but where four numbers
+  with one end fixed have one that is clearly closer to the values.
+  - Values without a response must not get an IC50 or a half-life by it. The
+    curve is taken only where the values settle all its numbers, its middle
+    lies inside the doses or times measured above 0, and it describes their
+    means clearly better than one value for all (F test, P < 0.01).
+  - A step between two doses is still refused: no slope can be told
+    from it. Five numbers aren't tried again.
 - A standard curve gives an amount only where it knows it (Juanjose,
   2026-12-29: "读数有多准，20%", "不给浓度，写明为什么", "写出可能的范围").
   How well is worked out from the curve's own numbers and the wells'

@@ -338,7 +338,7 @@ for (q in list(list("dose4", fall, "the IC50"), list("dose3", fall, "the IC50"),
 /// A dose curve that rises is the one that falls, upside down: values and
 /// 100 − values have the same IC50 and slope, with its interval, their tops and
 /// bottoms change places, and the sentence, the warnings and the advice say so.
-/// Three experiments, four numbers and three, with both ends fixed too, wherever
+/// Three experiments, four numbers and three, with ends fixed too, wherever
 /// R's optimiser starts (Juanjose, 2026-12-29).
 #[test]
 fn a_dose_curve_that_rises_is_one_that_falls_upside_down() {
@@ -377,12 +377,13 @@ for (i in seq_len(cases)) {
   model <- sample(c("dose4", "dose4", "dose3"), 1L)
   low <- sample(c(0, 0, 5, 20, 40), 1L); e <- 10^runif(1, 0, 2.7); slope <- if (model == "dose3") 1 else runif(1, 0.7, 2)
   falls <- vapply(1:3, function(j) round(f3(doses, low, 100, e * 10^rnorm(1, 0, 0.08), slope) + rnorm(9, 0, 2), 1), numeric(9))
-  fix <- sample(c("none", "none", "both"), 1L)
+  fix <- sample(c("none", "none", "low", "high", "both"), 1L)
   low_fixed <- if (fix %in% c("low", "both")) low; high_fixed <- if (fix %in% c("high", "both")) 100
   a <- ask(falls, model, low_fixed, high_fixed)
   b <- ask(100 - falls, model, if (!is.null(high_fixed)) 0, if (!is.null(low_fixed)) 100 - low)
   why <- function(...) stop(sprintf("case %d, %s, %s fixed: %s", i, model, fix, paste0(...)))
-  if (!NROW(a$xy$params) || !NROW(b$xy$params)) next
+  # Half-way beyond the doses, or nearly, the values may leave a curve open.
+  if (!NROW(a$xy$params) || !NROW(b$xy$params)) { if (e < 100) why("no curve"); next }
   # nls may stop short of a slope's last digits.
   near <- function(p, q) all(is.na(p) == is.na(q)) && all(abs(p - q) <= 1e-2 * pmax(1, abs(p)), na.rm = TRUE)
   of <- function(r, what) unlist(number(r, what)[c("estimate", "low", "high")])
@@ -1500,6 +1501,78 @@ for (i in seq_len(cases)) {
   y <- 10 * sample(9:12, 12, TRUE)
   fit <- xy$fit_weighted(x, y, sample(2L, 1L))
   if (!is.null(fit) && !(rcond(stats::cov2cor(fit$V)) > 1e-14)) stop(sprintf("case %d: the standards don't settle the curve of %s", i, paste(y, collapse = ", ")))
+}
+"#;
+    r_code(&rscript, dir.path(), &code);
+}
+
+/// Doses, a decay and a rise with their ends in sight always have their curve,
+/// from 0 or from a background, in any unit, with ends fixed or free, and it
+/// lies at least as close to the values as the one that made them. nls alone
+/// refused some whose low end is near 0 (Juanjose, 2026-12-29). Values without a
+/// response get no curve from the second try that nls didn't give, but where they
+/// are clearly not one value.
+#[test]
+fn good_curves_are_found_and_values_without_a_response_get_no_more() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let cases = std::env::var("PROPTEST_CASES").unwrap_or_else(|_| "256".into());
+    let code = format!("cases <- {cases}L %/% 4L\n")
+        + r#"
+ask <- function(model, x, y, bottom = NULL, top = NULL) {
+  writeLines(c("X\tY", paste(sprintf("%.10g", x), sprintf("%.10g", y), sep = "\t")), "good.tsv")
+  xy <- list(kind = "curve", header_lines = 1L, x_column = 0L, model = model, repeat_is = "wells", x_name = "X", x_unit = "", series = list(list(name = "Y", columns = list(1L), reps = list("Y"))))
+  xy$fix_bottom <- bottom; xy$fix_top <- top
+  r <- suppressWarnings(sandhill_compare$run(list(table = "good.tsv", values_name = "Y", unit = "", xy = xy)))
+  p <- r$xy$params
+  list(p = as.list(r$xy$curves[[1L]]), middle = p$estimate[p$parameter %in% c("ic50", "half_life")])
+}
+curve <- function(model, x, p) sandhill_xy$models[[model]]$f(x, c(p, list(asym = 1)))
+# By hand: percentages that nls gave no curve, each with a low end near 0.
+tens <- 1000 / 10^((0:9) / 2); hours <- c(0, 0.5, 1, 2, 4, 6, 8, 12, 24)
+for (e in list(list("dose4", tens, c(0.6, 2.3, 10.5, 36.9, 74.4, 94.5, 98.9, 101.9, 106.4, 95.9), 21.0),
+               list("dose4", tens[1:9] / 100, c(93.1, 97.6, 101, 85.9, 57.5, 16.7, 2.9, 0.6, 0), 0.0811),
+               list("dose3", 100 / 2.5^(0:8), c(7, 16, 31.3, 52.7, 75.4, 93.3, 97, 97.5, 101.1), 7.18),
+               list("rise", hours, c(0.4, 11.6, 21.9, 39.5, 64.8, 75.7, 88, 99.8, 99.4), 2.82),
+               list("decay", hours[1:7], c(100.3, 63.1, 41.3, 16.1, 2.8, 0.4, 0.1), 0.767))) {
+  got <- ask(e[[1L]], e[[2L]], e[[3L]])$middle
+  if (length(got) != 1L || abs(got / e[[4L]] - 1) > 0.02) stop(sprintf("%s: %s, not %g", e[[1L]], paste(signif(got, 4), collapse = " "), e[[4L]]))
+}
+for (i in seq_len(cases)) {
+  set.seed(i)
+  model <- sample(c("dose4", "dose3", "decay", "rise"), 1L); dose <- startsWith(model, "dose")
+  high <- 10^runif(1, 0, 6); low <- high * sample(c(0, 0, 1e-4, 1e-3, 0.05, 0.3), 1L)
+  if (dose) {
+    x <- 1000 / sample(c(2.5, 3, sqrt(10)), 1L)^(0:(sample(8:10, 1L) - 1L)); at <- log10(range(x))
+    made <- list(bottom = low, top = high, lic = at[1L] + runif(1, 0.35, 0.65) * diff(at), slope = if (model == "dose3") 1 else runif(1, 0.8, 1.4))
+    if (runif(1) < 0.5) made[c("bottom", "top")] <- made[c("top", "bottom")]
+  } else {
+    x <- hours[seq_len(sample(6:9, 1L))]
+    made <- list(bottom = low, top = high, rate = log(2) / (max(x) * runif(1, 0.1, 0.3)))
+  }
+  y <- signif(curve(model, x, made) * rnorm(length(x), 1, 0.02) + rnorm(length(x), 0, 0.002 * high), 4)
+  fix <- sample(c("none", "none", "low", "high", "both"), 1L)
+  got <- ask(model, x, y, if (fix %in% c("low", "both")) low, if (fix %in% c("high", "both")) high)
+  why <- function(...) stop(sprintf("case %d, %s, %s fixed: %s", i, model, fix, paste0(...)))
+  if (!length(got$middle)) why("no curve for ", paste(y, collapse = " "))
+  sse <- function(p) sum((y - curve(model, x, p))^2)
+  if (sse(got$p) > sse(made) * (1 + 1e-6)) why("the curve that made them is closer")
+}
+# No response: only scatter, a slow drift, or one value off.
+late <- environment(sandhill_xy$fit_one)$fit_late
+for (i in seq_len(4L * cases)) {
+  set.seed(i)
+  model <- sample(c("dose4", "dose3", "decay", "rise"), 1L); dose <- startsWith(model, "dose")
+  x <- if (dose) tens[seq_len(sample(6:10, 1L))] else hours[seq_len(sample(6:9, 1L))]; n <- length(x)
+  y <- round(100 + switch(sample(3L, 1L), rnorm(n, 0, 6), 10 * seq_len(n) / n + rnorm(n, 0, 4), ifelse(seq_len(n) == sample(n, 1L), -50, 0) + rnorm(n, 0, 3)), 1)
+  fixed <- c(if (model == "dose3") list(slope = 1), switch(sample(3L, 1L), NULL, list(top = 100), list(bottom = 0)))
+  fit <- late(model, x, y, fixed)
+  if (is.null(fit)) next
+  p <- c(as.list(stats::coef(fit)), fixed); k <- length(stats::coef(fit))
+  middle <- if (dose) 10^p$lic else log(2) / p$rate
+  left <- sum((y - curve(model, x, p))^2)
+  chance <- stats::pf((sum((y - mean(y))^2) - left) / max(k - 1L, 1L) / (left / (n - k)), max(k - 1L, 1L), n - k, lower.tail = FALSE)
+  if (middle < min(x[x > 0]) || middle > max(x) || chance >= 0.01) stop(sprintf("case %d: %s gets a curve (p = %.2g) for %s", i, model, chance, paste(y, collapse = " ")))
 }
 "#;
     r_code(&rscript, dir.path(), &code);
