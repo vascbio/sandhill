@@ -418,8 +418,13 @@ for (v in c(0, 0.1, 2)) for (xs in list(c(0, 1, 10, 100, 1000, ""), c(1, 2, 4, 8
 }
 xy$model <- "standard4"
 standard <- sandhill_compare$run(list(table = tab(c("Conc\tA", paste(c(1, 3, 10, 30, 100, 300, ""), c(0.1, 0.12, 0.09, 0.11, 0.1, 0.12, 0.3), sep = "\t"))), values_name = "A450", xy = xy))
-if (!is.null(standard$why) && (!startsWith(standard$why, "The standard curve could not be fitted to these standards. Four numbers do not describe them") || !nzchar(standard$r_words)))
-  wrong <- c(wrong, paste("standards that hardly change:", standard$why))
+# R's nls finds these a curve or none by how a computer rounds the last digit.
+# Either way nothing is read off them, and the reason is said.
+if (nzchar(standard$why)) {
+  if (!startsWith(standard$why, "The standard curve could not be fitted to these standards. Four numbers do not describe them") || !nzchar(standard$r_words))
+    wrong <- c(wrong, paste("standards that hardly change:", standard$why))
+} else if (!startsWith(standard$sentence, "These standards can't tell a low amount from a high one") || any(standard$xy$unknowns$status != "not read off"))
+  wrong <- c(wrong, paste("standards that hardly change, with a curve:", standard$sentence))
 
 # Times: a ratio without a limit is said, and everyone at one time.
 times <- function(time, event, ...) sandhill_compare$run(list(table = tab(c("Months\tDied\tArm", paste(time, event, rep(c("A", "B"), each = 4), sep = "\t"))),

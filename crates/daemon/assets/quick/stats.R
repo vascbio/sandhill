@@ -3605,7 +3605,8 @@ sandhill_xy <- local({
         est <- mean(vals); lo <- est - h; hi <- est + h
       } else {
         vs <- value_se(fits[[1L]], w)
-        h <- stats::qt(0.975, fits[[1L]]$df) * vs[["se"]]
+        # As many numbers as wells leave nothing to work a range out from.
+        h <- if (fits[[1L]]$df > 0L) stats::qt(0.975, fits[[1L]]$df) * vs[["se"]] else NaN
         est <- vs[["est"]]; lo <- est - h; hi <- est + h
       }
       back <- function(v) if (g$log) 10^v else v
@@ -3755,7 +3756,9 @@ sandhill_xy <- local({
     p <- fit$p
     if (fit$model == "standard_line") return((y - p[["intercept"]]) / p[["slope"]])
     ratio <- (p[["top"]] - p[["bottom"]]) / (y - p[["bottom"]]) - 1
-    ifelse(ratio > 0, 10^(p[["lic"]] + log10(ratio) / p[["slope"]]), NA_real_)
+    # No amount past either end.
+    ratio[!is.na(ratio) & ratio <= 0] <- NA_real_
+    10^(p[["lic"]] + log10(ratio) / p[["slope"]])
   }
   # How well an amount read off the curve is known, alike for the four numbers
   # and the straight line: the standard error of its log10 (delta

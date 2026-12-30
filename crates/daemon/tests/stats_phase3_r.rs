@@ -1167,10 +1167,15 @@ stopifnot(d$u$status == "inside", abs(d$u$sample / (269 * c(0.4, 0.0605) / (3.5 
 # No curve: the end of the S is out of sight, or they hardly change.
 late <- two(.401, .416, .302, .306, .253, .242, .188, .196, .146, .141, .101, .112, .099, .097)
 says(read(1000 / 2^(0:6), late, cbind(.2, .21))$all, "They are still rising at 1,000 pg/mL, the highest", "Add a higher standard")
-# Going up and down, by more than the wells differ, is not rising on.
+# Going up and down, by more than the wells differ, is not rising on. Where the
+# highest standards read low again, no computer's rounding finds a curve;
+# of those that hardly change R finds one on some computers, and it
+# reads nothing off.
+hook <- read(c(300, 100, 30, 10, 3, 1), two(.1, .101, .5, .501, .9, .91, .52, .5, .3, .31, .1, .1), samples)$all
+says(hook, "Four numbers do not describe them", "No sample was read off")
 up <- read(c(300, 100, 30, 10, 3, 1), two(.12, .121, .1, .101, .11, .111, .09, .091, .12, .121, .1, .101), samples)$all
-says(up, "Four numbers do not describe them")
-stopifnot(!grepl("still rising", up))
+says(up, "No sample was read off")
+stopifnot(!grepl("still rising", c(hook, up)))
 says(read(x, two(.1, .104, .097, .1, .103, .1, .099, .102, .101, .097, .1, .1, .104, .1, .098, .102), samples)$all, "No sample was read off")
 "#;
     r_code(&rscript, dir.path(), code);
