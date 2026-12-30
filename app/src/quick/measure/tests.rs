@@ -4230,6 +4230,19 @@ fn a_line_a_standard_curve_and_a_decay_show_their_own_tables() {
     ] {
         has(&few, want);
     }
+    // The same with each reading typed twice: the reminder, and the amounts.
+    let copies = texts(xy_answered(
+        m::TYPED_TWICE,
+        m::standard_curves_reply("copies"),
+        ("Absorbance", ""),
+    ));
+    for want in [
+        "2 of the 2 samples are inside the standards and read off the curve.",
+        "Every standard’s wells read exactly the same, as when one reading is typed more than once. Each counts as a well of its own, so the plate looks more exact than it is. If they are copies, type each reading once.",
+        "2 samples, 2 read off. 1 warning: standards whose wells all read the same.",
+    ] {
+        has(&copies, want);
+    }
     // A blank that two standards read no higher than: beside the amounts that
     // it takes in, each one's range kept.
     let blank = texts(xy_answered(

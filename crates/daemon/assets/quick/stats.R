@@ -3864,6 +3864,41 @@ sandhill_xy <- local({
     scatter <- max(least_scatter(fit$y), sqrt(fit$sse / fit$df))
     min(read_cv(scatter * sqrt(spread) / (abs(fit$p$slope) * x * log(10)))) > KNOWN
   }
+  # Whether the wells of every standard read exactly the same, as when one
+  # reading is typed more than once: copies that count as wells and make a plate
+  # look more exact than it is. Real wells can agree too where they are read in
+  # coarse steps, so the chance that all of them do must be under one in a
+  # thousand, with wells that scatter as real ones do (`WELL`). A highest or a
+  # lowest reading that standards share tells nothing: it is the reader's limit.
+  # `std`: the standards' wells.
+  typed_twice <- function(std) {
+    wells <- split(std$value[std$x > 0], std$x[std$x > 0])
+    repeated <- wells[lengths(wells) > 1L]
+    if (2L * length(repeated) <= length(wells) || !all(vapply(repeated, function(v) all(v == v[1L]), NA))) return(FALSE)
+    reads <- vapply(repeated, function(v) v[1L], numeric(1))
+    own <- !(reads %in% range(reads) & reads %in% reads[duplicated(reads)])
+    step <- reading_step(std$value)
+    prod(vapply(which(own), function(i) alike_by_chance(reads[[i]], length(repeated[[i]]), step), numeric(1))) < 0.001
+  }
+  # How likely so many wells of one standard are to read the same: that they lie
+  # less than a step apart, wherever its steps fall.
+  alike_by_chance <- function(reading, wells, step) {
+    scatter <- WELL[["part"]] * abs(reading)
+    if (scatter <= 0) return(1)
+    stats::integrate(function(part) stats::ptukey(part * step / scatter, wells, Inf), 0, 1)$value
+  }
+  # The largest step that all the readings are written in, by how far they lie
+  # apart: 0.01 of 0.12, 0.35 and 1.4, also with a blank of 0.055 taken off.
+  reading_step <- function(readings) {
+    readings <- unique(readings)
+    for (places in 0:15) {
+      whole <- readings * 10^places
+      if (all(abs(whole - round(whole)) <= 1e-9 * abs(whole)) || max(abs(whole)) > 1e12) break
+    }
+    shared <- function(a, b) { while (b > 0.5) { left <- a %% b; a <- b; b <- left }; a }
+    Reduce(shared, abs(diff(round(whole))), 0) / 10^places
+  }
+
   # Why four numbers find no curve for the standards `d`: they go on as
   # steeply at the highest, so the end of the S is out of sight, or not. That
   # they change one way is held against their order and their wells' scatter;
@@ -4143,6 +4178,9 @@ sandhill_xy <- local({
       if (flat) weights$said$text <- sub(", so the low amounts are less sure", "", weights$said$text, fixed = TRUE)
       if (unchecked) checks <- rbind(checks, check("unchecked", "warn", sprintf(
         "The curve has as many numbers as there are standards' wells (%d), so it meets each of them whatever they are, and how well an amount is known can't be checked. Add standards, or a second well of each.", fit$n)))
+      if (typed_twice(std)) checks <- rbind(checks, check("copies", "warn", paste(
+        "Every standard's wells read exactly the same, as when one reading is typed more than once.",
+        "Each counts as a well of its own, so the plate looks more exact than it is. If they are copies, type each reading once.")))
       for (r in hi_rows) checks <- rbind(checks, check("above", "warn", sprintf(
         "%s is above the highest standard (%s against %s at %s%s): its value is not read off. Dilute it more and run it again.",
         r, fixed(unk$mean[unk$row == r], 3L), sprintf("%.3f", y_high), num(highest, 6L), xu)))
@@ -4736,7 +4774,7 @@ sandhill_xy <- local({
       if (unchecked && nrow(read)) " With so few standards, how well the amounts are known can't be checked."))
   })
 
-  list(run = run, fit_one = fit_one, fit_weighted = fit_weighted, fit_series = fit_series, fit_line = fit_line, no_signal = no_signal, value_se = value_se, read_back = read_back, read_error = read_error, read_cv = read_cv, surest = surest, unfitted = unfitted, no_response = no_response,
+  list(run = run, fit_one = fit_one, fit_weighted = fit_weighted, fit_series = fit_series, fit_line = fit_line, no_signal = no_signal, value_se = value_se, read_back = read_back, read_error = read_error, read_cv = read_cv, surest = surest, unfitted = unfitted, no_response = no_response, typed_twice = typed_twice,
        suggest_standard = suggest_standard, models = models, compare_series = compare_series, reached = reached, named_rows = named_rows,
        place_labels = place_labels)
 })

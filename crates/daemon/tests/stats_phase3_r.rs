@@ -1210,6 +1210,98 @@ says(read(x, two(.1, .104, .097, .1, .103, .1, .099, .102, .101, .097, .1, .1, .
     r_code(&rscript, dir.path(), code);
 }
 
+/// Standards of which one reading was typed more than once (Juanjose, 2026-12-30):
+/// one warning, in the same words for four numbers and a straight line, and
+/// no number changes. Real wells that happen to agree, as readings in coarse
+/// steps, at 0 or at the reader's limit do, have none. Then any standards,
+/// with the chance worked out another way.
+#[test]
+fn standards_typed_more_than_once_are_told() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let cases = std::env::var("PROPTEST_CASES").unwrap_or_else(|_| "256".into());
+    let code = format!("cases <- {cases}L\n")
+        + r#"
+read <- function(x, y, u = "0.5\t0.52", model = NULL) {
+  y <- cbind(y)
+  wells <- paste("Well", seq_len(ncol(y)))
+  writeLines(c(paste(c("Sample", "BSA", wells), collapse = "\t"), paste(paste("Standard", seq_along(x)), x, apply(y, 1L, paste, collapse = "\t"), sep = "\t"),
+               paste("Lysate", "", if (ncol(y) == 2L) u else paste(rep(0.5, ncol(y)), collapse = "\t"), sep = "\t")), "t.tsv")
+  sandhill_compare$run(list(table = "t.tsv", values_name = "A", xy = list(kind = "standard", x_column = 1L, names_column = 0L, x_name = "BSA", model = model,
+    series = list(list(name = "A", columns = 1L + seq_along(wells), reps = wells)))))
+}
+said <- "Every standard's wells read exactly the same, as when one reading is typed more than once. Each counts as a well of its own, so the plate looks more exact than it is. If they are copies, type each reading once."
+told <- function(name, r, yes) {
+  of <- r$checks[r$checks$kind == "copies", ]
+  if (is.null(r$xy) || nrow(of) != yes || any(of$level != "warn" | of$text != said)) stop(name, ": ", paste(c(r$sentence, of$text), collapse = " | "))
+  invisible(r)
+}
+x <- 400 / 2^(0:7)
+s <- c(2.113, 1.467, .933, .545, .29, .151, .082, .042)
+line <- c(2.195, 1.67, 1.145, .62, .36, .23)
+to_2000 <- c(2000, 1500, 1000, 500, 250, 125)
+for (wells in 2:4) {
+  told("an S", read(x, replicate(wells, s)), TRUE)
+  told("a line", read(to_2000, replicate(wells, line)), TRUE)
+}
+stopifnot(read(x, cbind(s, s))$xy$model == "standard4", read(to_2000, cbind(line, line))$xy$model == "standard_line")
+scatter <- c(.1, .098, .097, .094, .097, .093)
+told("a plate without a signal", read(to_2000, cbind(scatter, scatter), "0.096\t0.097"), TRUE)
+told("each standard in two rows", read(rep(x, 2), c(s, s)), TRUE)
+told("the blank's own two wells", read(c(x, 0), cbind(c(s, .011), c(s, .013))), TRUE)
+told("a well missing", read(x, cbind(s, replace(s, 3, ""))), TRUE)
+told("one well of each", read(x, s), FALSE)
+told("one standard of two wells", read(x, cbind(s, replace(rep("", 8), 1, s[1]))), FALSE)
+told("only the blank alike", read(c(x, 0), cbind(c(s, .011), c(s + .001, .011))), FALSE)
+for (i in 1:8) told("all but one", read(x, cbind(s, replace(s, i, s[i] + .001))), FALSE)
+told("two of three wells", read(x, cbind(s, s, s + .001)), FALSE)
+# As they are written: to 0.01 it takes more of them, to 0.1 nothing tells.
+told("to 0.01", read(x, round(cbind(s, s), 2)), TRUE)
+for (off in c(0, .055)) told("to 0.1", read(x, round(cbind(s, s) + .05, 1) - off), FALSE)
+told("whole numbers", read(x, round(10 * cbind(s, s))), FALSE)
+told("many of them", read(x, round(1e4 * cbind(s, s))), TRUE)
+# At 0 and at the limit. Two standards between them don't tell.
+limits <- c(4, 4, 4, 1.21, .34, 0, 0, 0)
+told("at the limits", read(x, cbind(limits, limits), model = "standard4"), FALSE)
+
+# Any of them, from the whole steps that they read. The chance here is that of
+# every step the wells could share, over the places where the first can lie.
+alike <- function(reading, wells) {
+  s <- 0.03 * abs(reading)
+  if (s == 0) return(1)
+  if (s > 30) return(1 / (sqrt(wells) * (sqrt(2 * pi) * s)^(wells - 1)))
+  steps <- -ceiling(9 * s + 1):ceiling(9 * s + 1)
+  mean(vapply((1:100 - 0.5) / 100, function(at) sum((pnorm((steps + 1 - at) / s) - pnorm((steps - at) / s))^wells), numeric(1)))
+}
+seen <- c(told = 0, chance = 0, differ = 0)
+for (i in seq_len(cases)) {
+  set.seed(i)
+  n <- sample(4:9, 1L)
+  wells <- sample(2:4, 1L)
+  at <- 1000 / 2^(seq_len(n) - 1L)
+  most <- 10^runif(1, 0.3, 4.5)
+  true <- most * at / (at + 10^runif(1, 1, 3.5))
+  y <- replicate(wells, round(true * rnorm(n, 1, if (runif(1) < 0.8) 0 else 0.02)))
+  off <- if (runif(1) < 0.3) y[n, 1L] else 0
+  whole <- c(y) - off
+  steps <- max(which(vapply(1:2000, function(by) all((whole - whole[1L]) %% by == 0), NA)))
+  unit <- 10^-sample(0:4, 1L)
+  got <- sandhill_xy$typed_twice(data.frame(x = rep(at, wells), value = whole * unit))
+  same <- all(y == y[, 1L])
+  first <- (y[, 1L] - off) / steps
+  if (length(unique(first)) == 1L) next
+  chance <- prod(vapply(first[!(first %in% range(first) & first %in% first[duplicated(first)])], alike, numeric(1), wells = wells))
+  if (same && abs(chance / 0.001 - 1) < 0.02) next
+  if (got != (same && chance < 0.001)) stop(sprintf("case %d: %s, though %s and the chance is %.3g: %s", i, if (got) "told" else "not told", if (same) "alike" else "not alike", chance, toString(first)))
+  kind <- if (!same) "differ" else if (got) "told" else "chance"
+  seen[kind] <- seen[kind] + 1
+}
+if (cases >= 250L && any(seen < 5)) stop("too few of a kind: ", paste(names(seen), seen, collapse = ", "))
+cat(names(seen), "\n", seen, "\n")
+"#;
+    r_code(&rscript, dir.path(), &code);
+}
+
 /// How much each well weighs (Juanjose, 2026-12-29: "自动选"): the same up to a
 /// reading of 10, by 1/Y² above, or as picked; the page, the figure, the
 /// methods and the file say which, and what it was judged by. A script or a

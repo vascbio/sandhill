@@ -1426,6 +1426,7 @@ pub(super) fn result_footer(outcome: &Outcome, series_name: &str) -> String {
             "standards" => "a standard read back off its value".into(),
             "flat" => "the standards can’t tell a low amount from a high one".into(),
             "unchecked" => "too few standards to check the amounts by".into(),
+            "copies" => "standards whose wells all read the same".into(),
             "cv" => "wells that differ".into(),
             "blank" => "a blank that reads like a standard".into(),
             "weights" => "the curve could not be weighted".into(),

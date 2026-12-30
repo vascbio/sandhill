@@ -2726,6 +2726,33 @@ test chosen from the design, a figure with its marks).
     curve, are said to do that, not to hardly change. A straight line that is
     suggested because the standards span under 30-fold isn't said to
     describe them.
+- Standards of which one reading was typed more than once get a warning
+  (Juanjose, 2026-12-30). Each copy counts as a well, so the plate looks more
+  exact than it is: ranges come out too narrow, and four single standards
+  typed twice lose the warning that nothing checks their amounts. It asks to
+  type each reading once, in the same words for four numbers and a straight
+  line (`typed_twice` in `stats.R`).
+  - It only warns. No amount, range or p changes and none is withheld: 7,372
+    tables worked out before and after differ by nothing but this warning.
+    An older result has it once it is worked out again: opening it does that,
+    but for one that says it is out of date, which waits for the person.
+  - Only where the wells of every standard are exactly the same, however many
+    wells there are. One standard whose wells differ, by the last digit even,
+    and there is none. The blank isn't asked, nor a standard with a single
+    well left, but more than half of the standards must have repeats.
+  - Real wells can agree by chance where they are read in coarse steps. So
+    the chance that all of them do must be under one in a thousand, with
+    wells that scatter by the 3% above and the step that the readings are
+    written in. A highest or lowest reading that several standards share is
+    the reader's limit, and tells nothing.
+  - Of 155 real curves with two wells or more (65 BCA and Bradford, 60 ELISA,
+    30 fluorescence), none has all its wells alike as written. Rounded to 0.1,
+    11 of 120 do. With the rule none of 1,474 tables made from them (as written
+    and rounded, whole and cut to 4 to 6 standards) was warned of, though in 69
+    all the wells agreed; of 1,048 simulated ones 2 were, 64 agreeing.
+  - Typed twice, every one of them is found as written, and 84% written to
+    0.01. Written to 0.1 none is: nothing tells it from real wells. Of
+    simulated plates without a signal, about three in four are.
 - How much each well weighs in a four-number standard curve goes by the
   highest standard's reading, the mean of its wells (Juanjose, 2026-12-29:
   "自动选"). A straight line and RT-qPCR's standard curves have no weights.
