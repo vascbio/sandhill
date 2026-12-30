@@ -1217,7 +1217,8 @@ impl Workbench {
                                                             && m.judged
                                                             && m.top_is_highest
                                                             && m.lines_judged
-                                                            && m.responses_judged)
+                                                            && m.responses_judged
+                                                            && m.saturating_judged)
                                                             && m.xy.is_some()
                                                 })
                                         })

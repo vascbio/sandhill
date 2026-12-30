@@ -546,8 +546,8 @@ fn a_result_that_withholds_what_an_older_one_gave_says_so() {
     }
 }
 
-/// The same for a curve: an IC50 or a half-life that an older Sandhill gave and this
-/// one doesn't. Standards that gave amounts don't make a curve's box, nor
+/// The same for a curve: an IC50, a half-life or, judged since later that day, a
+/// half-maximal X that an older Sandhill gave and this one doesn't. Standards that gave amounts don't make a curve's box, nor
 /// does a table that had another kind of result before.
 #[test]
 fn a_curve_without_the_ic50_that_an_older_one_gave_says_so() {
@@ -596,6 +596,27 @@ fn a_curve_without_the_ic50_that_an_older_one_gave_says_so() {
         assert!(facts.responses_judged, "{name}");
         kept::made(&mut facts, standards.clone(), &result(&[], "little change"));
         assert!(!facts.gave_amounts, "{name}, then standards");
+    }
+    let mut filled = curve.clone();
+    filled.xy.as_mut().unwrap().model = Some(sandhill_proto::CurveModel::Saturating);
+    let none = result(&["PC-3"], "");
+    // What stood before, whether each was judged by then, the curve now.
+    for (name, before, curves, saturating, now, said) in [
+        ("a plateau given", &filled, true, false, &filled, true),
+        ("long before", &filled, false, false, &filled, true),
+        ("judged since", &filled, true, true, &filled, false),
+        ("an IC50, judged", &curve, true, false, &curve, false),
+        ("another curve now", &curve, true, false, &filled, false),
+        ("a dose curve now", &filled, true, false, &curve, false),
+    ] {
+        let mut facts = facts.clone();
+        facts.drawn = Some(Box::new(before.clone()));
+        (facts.responses_judged, facts.saturating_judged) = (curves, saturating);
+        kept::made(&mut facts, now.clone(), &none);
+        assert_eq!(facts.gave_amounts, said, "{name}");
+        assert!(facts.saturating_judged, "{name}");
+        kept::made(&mut facts, now.clone(), &none);
+        assert_eq!(facts.gave_amounts, said, "{name}, once more");
     }
 }
 

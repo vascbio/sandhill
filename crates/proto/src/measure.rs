@@ -421,9 +421,15 @@ pub struct MeasureFacts {
     /// that goes up, gives no IC50 and no half-life. One made before gave them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub responses_judged: bool,
+    /// The same for a saturating curve, since later on 30 December 2026: one
+    /// that hardly changes gives no half-maximal X and no plateau. One made
+    /// before gave them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub saturating_judged: bool,
     /// An older Sandhill gave amounts from these standards, which this one
-    /// reads nothing off (29 December 2026), or an IC50 or a half-life where
-    /// this one gives none (30 December 2026): the page says to look at them again.
+    /// reads nothing off (29 December 2026), or an IC50, a half-life or a
+    /// half-maximal X where this one gives none (30 December 2026): the page
+    /// says to look at them again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub gave_amounts: bool,
     #[serde(default)]
@@ -496,6 +502,7 @@ impl MeasureFacts {
             top_is_highest: false,
             lines_judged: false,
             responses_judged: false,
+            saturating_judged: false,
             gave_amounts: false,
             options: GroupFigureOptions::default(),
             typed,
@@ -1058,14 +1065,14 @@ pub struct XyStandard {
     pub percent: Option<f64>,
 }
 
-/// A series whose values tell no IC50 or half-life: it has its dots, and no
-/// curve (`xy.no_response`).
+/// A series whose values tell no IC50, half-life or half-maximal X: it has its
+/// dots, and no curve (`xy.no_response`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct XyNoResponse {
     pub series: String,
     /// `little change` (little more than its values differ by chance), `wrong
-    /// way` (a decay that goes up, a rise that goes down) or `no
-    /// slowing` (a curve that gets steeper all the way).
+    /// way` (a decay that goes up, a rise or a saturating curve that goes down)
+    /// or `no slowing` (a curve that gets steeper all the way).
     pub why: String,
 }
 
@@ -1090,7 +1097,8 @@ pub struct XyResult {
     pub standards: Vec<XyStandard>,
     /// The series whose end the doses do not reach (Q1174).
     pub guesses: Vec<String>,
-    /// The series that have no IC50 or half-life for want of a response, and why.
+    /// The series that have no IC50, half-life or half-maximal X for want of a
+    /// response, and why.
     pub no_response: Vec<XyNoResponse>,
     /// The series whose dose curve has its top at the highest doses.
     pub rising: Vec<String>,

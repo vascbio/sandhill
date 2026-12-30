@@ -264,5 +264,161 @@
    },
    "methods": "MYC mRNA was measured at 6 times (hours after actinomycin D, 0 to 8) in 3 independent experiments. A one-phase decay to a plateau (start, floor and half-life) was fitted by least squares (R's nls) to each experiment, and each number put together across the experiments as a mean with its 95% interval (the half-life on the log scale). No half-life is given: its values rise. The start was fixed at 100. R 4.6.2; ggplot2 4.0.5."
   }
+ },
+ "level": {
+  "sentence": "These values can't tell a half-maximal X: from the lowest X above 0 to the highest, the curve through them changes by little more than they lie from it. No half-maximal X is given.",
+  "facts": {
+   "can_test": true,
+   "why": "",
+   "comparisons": [],
+   "groups": [],
+   "spread": null,
+   "left_out_blocks": [],
+   "left_out": [],
+   "versions": {
+    "R": "4.6.2",
+    "ggplot2": "4.0.5"
+   },
+   "test": "Rises to a plateau (Michaelis–Menten, binding)",
+   "checks": [
+    {
+     "kind": "no_response",
+     "level": "warn",
+     "text": "The mean of its 3 curves goes from 5.96 at 0.1 nM, the lowest X above 0, to 6.25 at 10 nM, the highest, and changes by 0.288 in all. A value lies about 1.9 from its curve, so the mean at an X about 1.1, and a change of less than 3 times that can't be told from chance. So there is no half-maximal X. This curve is 0 where X is 0: if your values have a background, like a blank's reading, take it off them first. If not, repeat the experiment: a small change could be hidden, and more experiments can tell it."
+    }
+   ],
+   "xy": {
+    "kind": "curve",
+    "model": "saturating",
+    "params": [],
+    "comparisons": [],
+    "curves": {},
+    "guesses": [],
+    "rising": [],
+    "n": 3,
+    "no_response": [
+     {
+      "series": "Specific binding",
+      "why": "little change"
+     }
+    ]
+   },
+   "methods": "Specific binding was measured at 8 values of estradiol, 0.1 to 10 nM, in 3 independent experiments. A saturating curve (plateau and half-maximal X) was fitted by least squares (R's nls) to each experiment, and each number put together across the experiments as a mean with its 95% interval (the half-maximal X on the log scale). No half-maximal X is given: over the X above 0 the mean of its curves changed by 0.288, less than 3 times the scatter of the mean at an X (1.1, from the residual standard deviation), the line for an effect in Inglese et al. (2006). R 4.6.2; ggplot2 4.0.5."
+  }
+ },
+ "mutant": {
+  "sentence": "D351Y's half-maximal X is 3.5 times WT's (95% interval 2.2 to 5.5, 3 experiments, p = 0.007): 1.0 nM against 0.30 nM. G521R's values can't tell a half-maximal X: from the lowest X above 0 to the highest, the curve through them changes by little more than they lie from it. No half-maximal X is given for G521R, so it is not compared.",
+  "facts": {
+   "can_test": true,
+   "why": "",
+   "comparisons": [],
+   "groups": [],
+   "spread": null,
+   "left_out_blocks": [],
+   "left_out": [],
+   "versions": {
+    "R": "4.6.2",
+    "ggplot2": "4.0.5"
+   },
+   "test": "Rises to a plateau (Michaelis–Menten, binding)",
+   "checks": [
+    {
+     "kind": "no_response",
+     "level": "warn",
+     "text": "The mean of G521R's 3 curves goes from 5.96 at 0.1 nM, the lowest X above 0, to 6.25 at 10 nM, the highest, and changes by 0.288 in all. A value lies about 1.9 from its curve, so the mean at an X about 1.1, and a change of less than 3 times that can't be told from chance. So G521R has no half-maximal X, and it is not compared. This curve is 0 where X is 0: if your values have a background, like a blank's reading, take it off them first. If not, repeat the experiment: a small change could be hidden, and more experiments can tell it."
+    },
+    {
+     "kind": "unit",
+     "level": "ok",
+     "text": "3 experiments, each fitted on its own: each number comes from its 3 curves (on the log scale), so n is 3."
+    },
+    {
+     "kind": "compare",
+     "level": "ok",
+     "text": "3 experiments, each with every series: the half-maximal X values compared inside each experiment (a paired test on their logarithms), so a more sensitive day counts once."
+    }
+   ],
+   "xy": {
+    "kind": "curve",
+    "model": "saturating",
+    "params": [
+     {
+      "series": "WT",
+      "parameter": "top",
+      "estimate": 119.620480894414,
+      "low": 113.45181467816,
+      "high": 125.789147110668,
+      "fixed": false,
+      "each": "119, 122, 118",
+      "guess": ""
+     },
+     {
+      "series": "WT",
+      "parameter": "half",
+      "estimate": 0.297288403949603,
+      "low": 0.19265435400956,
+      "high": 0.458751091182277,
+      "fixed": false,
+      "each": "0.253, 0.358, 0.29",
+      "guess": ""
+     },
+     {
+      "series": "D351Y",
+      "parameter": "top",
+      "estimate": 94.8315530288359,
+      "low": 81.3254086212429,
+      "high": 108.337697436429,
+      "fixed": false,
+      "each": "90.8, 92.7, 101",
+      "guess": ""
+     },
+     {
+      "series": "D351Y",
+      "parameter": "half",
+      "estimate": 1.03758794304527,
+      "low": 0.704143493268993,
+      "high": 1.52893373274649,
+      "fixed": false,
+      "each": "0.886, 1.04, 1.21",
+      "guess": ""
+     }
+    ],
+    "comparisons": [
+     {
+      "parameter": "half",
+      "series": "D351Y",
+      "against": "WT",
+      "ratio": 3.49017294068814,
+      "difference": null,
+      "low": 2.22836868525336,
+      "high": 5.4664684692994,
+      "p": 0.00688830098355305,
+      "paired": true,
+      "n": 3,
+      "p_adjusted": 0.00688830098355305
+     }
+    ],
+    "curves": {
+     "WT": {
+      "top": 119.620480894414,
+      "half": 0.300356929244501
+     },
+     "D351Y": {
+      "top": 94.8315530288359,
+      "half": 1.04600790229663
+     }
+    },
+    "guesses": [],
+    "rising": [],
+    "n": 3,
+    "no_response": [
+     {
+      "series": "G521R",
+      "why": "little change"
+     }
+    ]
+   },
+   "methods": "Specific binding was measured at 8 values of estradiol, 0.1 to 10 nM, in 3 independent experiments, for each of WT, G521R and D351Y. A saturating curve (plateau and half-maximal X) was fitted by least squares (R's nls) to each experiment, and each number put together across the experiments as a mean with its 95% interval (the half-maximal X on the log scale). No half-maximal X is given for G521R: over the X above 0 the mean of its curves changed by 0.288, less than 3 times the scatter of the mean at an X (1.1, from the residual standard deviation), the line for an effect in Inglese et al. (2006). Half-maximal X values were compared inside each experiment (paired t-test on log10 half-maximal X), as ratios with 95% intervals. R 4.6.2; ggplot2 4.0.5."
+  }
  }
 }

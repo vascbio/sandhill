@@ -638,7 +638,7 @@ fn params_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
                 out.push(p.series.clone());
             }
         }
-        // Those whose values tell no IC50 or half-life stand in their place.
+        // Those whose values tell no such number stand in their place.
         if !r.no_response.is_empty() {
             let all = outcome.spec.xy.iter().flat_map(|s| &s.series);
             let shown = |s: &&String| silent(s) || out.contains(*s);
@@ -1057,23 +1057,24 @@ pub(super) fn flat(outcome: &Outcome) -> bool {
     outcome.result.checks.iter().any(|c| c.kind == "flat")
 }
 
-/// A curve's number that is given only where the values tell it: the IC50, or
-/// a decay's and a rise's half-life.
+/// A curve's number that is given only where the values tell it: the IC50, a
+/// decay's and a rise's half-life, or a saturating curve's half-maximal X.
 fn told(model: Option<CurveModel>) -> (&'static str, &'static str) {
     match model {
         Some(CurveModel::Decay | CurveModel::Rise) => ("half_life", "half-life"),
+        Some(CurveModel::Saturating) => ("half", "half-maximal X"),
         _ => ("ic50", "IC50"),
     }
 }
 
-/// Whether no series has its IC50 or half-life: the figure has only the dots.
+/// Whether no series has that number: the figure has only the dots.
 fn none_told(outcome: &Outcome) -> bool {
     let r = outcome.result.xy.as_ref();
     r.is_some_and(|r| !r.no_response.is_empty() && r.params.is_empty())
 }
 
 /// What an older Sandhill gave and this one doesn't, for the box over the page: the
-/// samples' amounts, or some series' IC50 or half-life.
+/// samples' amounts, or some series' IC50, half-life or half-maximal X.
 pub(super) fn gave_before(outcome: &Outcome) -> Option<(String, String)> {
     if flat(outcome) {
         let title = "The result made before gave amounts";
@@ -1082,7 +1083,10 @@ pub(super) fn gave_before(outcome: &Outcome) -> Option<(String, String)> {
     let r = outcome.result.xy.as_ref()?;
     let none: Vec<String> = r.no_response.iter().map(|n| n.series.clone()).collect();
     let compared = r.comparisons.iter().any(|c| c.p.is_some());
-    let name = told(r.model).1;
+    let name = match r.model {
+        Some(CurveModel::Saturating) => "plateau and a half-maximal X",
+        model => told(model).1,
+    };
     (!none.is_empty()).then(|| words::gave_number(name, &none, !r.params.is_empty(), compared))
 }
 
@@ -1313,10 +1317,13 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         .collect();
     oks.extend(left::left_line(&outcome, "value", "values").map(|l| check(l, false)));
     let r = outcome.result.xy.as_ref();
-    let look_at = match outcome.spec.xy.as_ref().map(|s| s.kind) {
+    let spec = outcome.spec.xy.as_ref();
+    let saturates = spec.is_some_and(|s| s.model == Some(CurveModel::Saturating));
+    let look_at = match spec.map(|s| s.kind) {
         Some(XyKind::Line) => "the slope, not only r. r says how close the dots lie to a line, not how much Y changes; and one far point can make a strong r out of a cloud (Anscombe’s fourth set), which is why each row is left out in turn.".to_string(),
         Some(XyKind::Standard) if flat(&outcome) => "the standards, not the samples: an amount can be read off only where their values change steadily from the lowest standard to the highest, by much more than one well differs from the next.".to_string(),
         Some(XyKind::Standard) => "the samples near the dashed lines. Near the ends the curve flattens, so a small change in the reading is a large change in what is read off: values there are the least sure.".to_string(),
+        Some(XyKind::Curve) if none_told(&outcome) && saturates => "the dots, from the lowest X to the highest: a half-maximal X can be told only where the curve through them, which starts at 0, rises by much more than a dot lies from it.".to_string(),
         _ if none_told(&outcome) => match x_is(&x) {
             XIs::Time => "the dots, from the first time to the last: a half-life can be told only where they go one way, and by much more than one dot differs from the next.".to_string(),
             _ => format!("the dots, from the lowest {0} to the highest: an IC50 can be told only where they change by much more than one dot differs from the next.", x_words(&x).0),

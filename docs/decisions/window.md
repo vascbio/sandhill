@@ -2622,8 +2622,9 @@ test chosen from the design, a figure with its marks).
     said. A rise's half-life is the same formula upside down, so the same goes
     for it: it must go up. With an end fixed, a curve can get steeper all the
     way: that has no half-life either.
-  - It goes for four, three and five numbers, a decay and a rise. The
-    saturating curve's half-maximal X and a straight line aren't judged.
+  - It goes for four, three and five numbers, a decay and a rise, and since
+    later that day for a saturating curve (next point). A straight line isn't
+    judged.
   - The page, the figure, the methods and `parameters.tsv` say why, and
     none of them has the number, its interval or the curve; the figure has the
     dots. It is said that the values can't tell it, never that the drug does
@@ -2654,6 +2655,38 @@ test chosen from the design, a figure with its marks).
     finds a curve for, 2 to 18 of 100 still get a number.
   - Turned down: giving the number with a note beside it, stopping only decays
     that go up, and leaving it as it was.
+- The same rule for a saturating curve (Michaelis–Menten, binding): values that
+  don't show a rise get no half-maximal X (a Km or a Kd) and no plateau
+  (Juanjose, 2026-12-30, with the rule above):
+  - This curve is 0 at X = 0 whatever the values are, so its change is counted
+    from the lowest X above 0 to the highest: from 0 any level would look like
+    a rise. It is said that the curve changes by little more than the values
+    lie from it, never that the values do, because values with a background
+    left on do change. The warning says to take a background off first.
+  - Values that go down have a half-maximal X below 0. That stopped the
+    figure, and with it every result of the table, those of the other series
+    too, with a line of R's own. Now it is said that they go down and this
+    curve goes up, and the others have their numbers.
+  - Values that go from 0 down to a plateau, as a quenched probe's can, do have
+    a half-maximal X, and it is given as before.
+  - A result made before is worked out anew when it is opened, and the box over
+    it says so where one was given and now isn't. Dose curves, decays and rises
+    don't ask again. The numbers that are still given are the same to the
+    last digit, but for p after Holm's adjustment.
+  - What it stops, on public human data (SH2 domains and phosphopeptides by
+    fluorescence polarization, less the plate's blank; Ronan et al. 2020, who
+    say which bind): of 400 runs without binding 141 had a number and 207 none
+    but an error; 12 still have one. Of 400 with binding 370 had a number, and
+    10 lose it: each was more than 50 times away from the authors' own Kd. No
+    public human enzyme kinetics with true repeats were found, so those are
+    simulated only.
+  - What it costs, simulated in the same tables as dose curves: in single
+    experiments a 25% rise loses its number in 32 of 100, where three numbers
+    of a dose curve lose it in 23 and four in 8. Fewer had none before, so in
+    all 38 have no number, against 37 and 63. A 50% rise loses it in 6; in
+    three experiments a 25% rise in 4, and a 50% rise in none.
+  - With the blank left on, the half-maximal X was more than 10 times off in all
+    400 of those with binding; 382 have none now.
 - A standard curve gives an amount only where it knows it (Juanjose,
   2026-12-29: "读数有多准，20%", "不给浓度，写明为什么", "写出可能的范围").
   How well is worked out from the curve's own numbers and the wells'

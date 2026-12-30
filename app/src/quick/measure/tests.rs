@@ -4038,7 +4038,7 @@ fn two_curves_that_rise_say_so_and_guess_their_top() {
     }
 }
 
-/// Values that tell no IC50 or half-life: none is on the page, which says why
+/// Values that tell no IC50, half-life or half-maximal X: none is on the page, which says why
 /// in its place, and the figure's words speak of the values alone. Beside others,
 /// it stands where it stands in the table, without a number. Where an older
 /// Sandhill gave one, a box says to look at it again.
@@ -4047,7 +4047,12 @@ fn values_without_a_response_show_no_ic50_and_say_why() {
     use super::made_up as m;
     let y = ("Viability", "% of untreated");
     let mrna = ("MYC mRNA", "% of time 0");
-    let chance = "they change by little more than they differ by chance";
+    let bound = ("Specific binding", "fmol/mg");
+    let whys = [
+        "they change by little more than they differ by chance",
+        "they go up",
+        "the curve through them changes by little more than they lie from it",
+    ];
     let paper = "Inglese J et al. (2006), Quantitative high-throughput screening";
     for (table, which, values, wants, before, cited) in [
         (
@@ -4090,18 +4095,50 @@ fn values_without_a_response_show_no_ic50_and_say_why() {
             "An older Sandhill gave an IC50 for PC-3 TxR. Now there is none, for the reason below: look at any that you copied again. The others are the ones from before, but their p after Holm’s adjustment can be smaller: fewer are compared.",
             true,
         ),
+        (
+            m::NO_BINDING,
+            "level",
+            bound,
+            &[
+                "A curve was fitted, and it tells no half-maximal X: the figure has the values alone.",
+                "not given",
+                "No half-maximal X is given. 1 warning: values that can’t tell a half-maximal X.",
+                "the dots, from the lowest X to the highest: a half-maximal X can be told only where the curve through them, which starts at 0, rises by much more than a dot lies from it.",
+            ],
+            "An older Sandhill gave a plateau and a half-maximal X. Now there is none, for the reason below: look at any that you copied again.",
+            true,
+        ),
+        (
+            m::ONE_WITHOUT_BINDING,
+            "mutant",
+            bound,
+            &[
+                "not given",
+                "0.30 nM",
+                "1.0 nM",
+                "D351Y against WT",
+                "3 receptors, 3 curves each; 1 without a half-maximal X. 1 warning: values that can’t tell a half-maximal X.",
+            ],
+            "An older Sandhill gave a plateau and a half-maximal X for G521R. Now there is none, for the reason below: look at any that you copied again. The others are the ones from before, but their p after Holm’s adjustment can be smaller: fewer are compared.",
+            true,
+        ),
     ] {
         let mut s = xy_answered(table, m::no_response_reply(which), values);
-        if which == "up" {
-            // Sandhill suggests a rise for these: a decay is the person's pick.
+        // Sandhill suggests another curve for these: this one is the person's pick.
+        let picked = match which {
+            "up" => Some(sandhill_proto::CurveModel::Decay),
+            "level" | "mutant" => Some(sandhill_proto::CurveModel::Saturating),
+            _ => None,
+        };
+        if picked.is_some() {
             let spec = &mut s.outcome.as_mut().unwrap().spec;
-            spec.xy.as_mut().unwrap().model = Some(sandhill_proto::CurveModel::Decay);
+            spec.xy.as_mut().unwrap().model = picked;
         }
         let shown = texts(s.clone());
         for want in wants {
             has(&shown, want);
         }
-        let said = |t: &&String| t.contains(chance) || t.contains("they go up");
+        let said = |t: &&String| whys.iter().any(|why| t.contains(why));
         assert!(shown.iter().any(|t| said(&t)), "{which}: {shown:#?}");
         assert_eq!(
             shown.iter().filter(|t| *t == "not given").count(),
@@ -4109,7 +4146,13 @@ fn values_without_a_response_show_no_ic50_and_say_why() {
             "{which}"
         );
         // The IC50 that these cells had: 0.22 nM, and its ratio to PC-3's.
-        for gone in ["0.22 nM", "0.075", "PC-3 TxR against PC-3", "2.5"] {
+        for gone in [
+            "0.22 nM",
+            "0.075",
+            "PC-3 TxR against PC-3",
+            " to 2.5",
+            "G521R against WT",
+        ] {
             assert!(!shown.iter().any(|t| t.contains(gone)), "{which}: {gone}");
         }
         if which == "beside" {

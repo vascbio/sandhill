@@ -627,18 +627,26 @@ pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
 
 /// Keeps what a new result was asked for, and that this Sandhill made it. A
 /// table that is opened again is worked out again by itself: where the
-/// result before gave amounts, an IC50 or a half-life, and this one withholds
-/// them, the page says so (`facts.gave_amounts`), as long as they are withheld.
+/// result before gave amounts, an IC50, a half-life or a half-maximal X, and this
+/// one withholds them, the page says so (`facts.gave_amounts`), as long as
+/// they are withheld.
 pub fn made(facts: &mut MeasureFacts, drawn: CompareSpec, result: &GroupResult) {
     let withheld = result.xy.as_ref().map_or("", |xy| &xy.withheld);
     let no_response = (result.xy.as_ref()).is_some_and(|xy| !xy.no_response.is_empty());
-    let kind = |spec: &CompareSpec| spec.xy.as_ref().map(|xy| xy.kind);
+    // A saturating curve was judged later than the others.
+    let saturates = |xy: &sandhill_proto::XySpec| xy.model == Some(CurveModel::Saturating);
+    let kind = |spec: &CompareSpec| spec.xy.as_ref().map(|xy| (xy.kind, saturates(xy)));
     let before = facts.drawn.as_deref().and_then(kind);
+    let curve_judged = if drawn.xy.as_ref().is_some_and(saturates) {
+        facts.saturating_judged
+    } else {
+        facts.responses_judged
+    };
     // Whether the Sandhill that made the one before gave amounts from them.
     let gave = match withheld {
         "many curves" | "no order" => Some(facts.judged && !facts.top_is_highest),
         "little change" => Some(facts.judged && !facts.lines_judged),
-        _ if no_response => Some(before == Some(XyKind::Curve) && !facts.responses_judged),
+        _ if no_response => Some(before == kind(&drawn) && !curve_judged),
         _ => None,
     };
     let still = facts.gave_amounts && before == kind(&drawn);
@@ -649,7 +657,7 @@ pub fn made(facts: &mut MeasureFacts, drawn: CompareSpec, result: &GroupResult) 
     let xy = facts.xy.is_some();
     (facts.adjusted, facts.judged) = (xy, xy);
     (facts.top_is_highest, facts.lines_judged) = (xy, xy);
-    facts.responses_judged = xy;
+    (facts.responses_judged, facts.saturating_judged) = (xy, xy);
 }
 
 /// Whether a result made before 29 December 2026 is a dose curve's that

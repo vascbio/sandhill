@@ -1750,6 +1750,8 @@ says <- function(x, ...) for (w in c(...)) if (!grepl(w, x, fixed = TRUE)) stop(
 /// the same, and got an IC50 or a half-life (Juanjose, 2026-12-30: none then, and
 /// why). None is on the page, in the figure, the methods or the files, and none
 /// is compared. A decay that goes up has no half-life. The others keep theirs.
+/// The same for a saturating curve's half-maximal X. Values that go down had
+/// none, and no result at all: the figure stopped at it (Juanjose, 2026-12-30).
 #[test]
 fn values_without_a_response_get_no_ic50_and_no_half_life() {
     let Some(rscript) = rscript() else { return };
@@ -1770,7 +1772,7 @@ none <- function(d, what, why, note, lines = FALSE) {
   stopifnot(d$r$xy$no_response$why == why, !silent %in% d$r$xy$params$series, !silent %in% names(d$r$xy$curves), !silent %in% unlist(d$r$xy$comparisons),
             row$parameter == what, is.na(row$estimate), is.na(row$low), is.na(row$high), startsWith(row$note, note), d$lines == lines, d$dashed == lines,
             sum(d$r$checks$kind == "no_response") == length(silent), !grepl("NA |NaN|Inf\\b", d$all))
-  word <- if (what == "ic50") "IC50" else "half-life"
+  word <- switch(what, ic50 = "IC50", half_life = "half-life", half = "half-maximal X")
   says(d$r$methods, paste("No", word, "is given")); says(d$under, paste("No curve and no", word))
 }
 alone <- function(d, ...) {
@@ -1816,14 +1818,43 @@ d <- ask(x, list(LNCaP = three, "PC-3" = three + 1), "dose3", compare = "none");
 # As many numbers as values: the scatter can't be told, and the number stays, but not of a decay that goes up.
 few <- function(y) sandhill_xy$no_response(sandhill_xy$fit_series(data.frame(x = h[c(1, 3)], value = y, rep = "Exp 1"), "decay", list(fix_bottom = 0)), "decay")$why
 stopifnot(is.null(few(c(100, 95))), identical(few(c(100, 140)), "wrong way"))
+# A saturating curve is 0 at X = 0, so it is what hardly changes, not always the values.
+u <- c(200, 100, 50, 20, 10, 5, 2, 1); its <- "from the lowest X above 0 to the highest, the curve through them changes by little more than they lie from it"
+take <- function(top, half, k) round(top * u / (half + u) + 2 * sin(k * 1.7 + seq_along(u) * 2.3), 1); level <- c(52, 47, 50, 53, 48, 51, 44, 49)
+fill <- function(series, ..., x = u) ask(x, series, "saturating", ..., name = "Ligand", unit = "nM")
+d <- fill(list(Bound = level)); alone(d, "half", "little change", "not given: the curve changes by little more than the values lie from it")
+stopifnot(d$r$sentence == paste0("These values can't tell a half-maximal X: ", its, ". No half-maximal X is given."), d$dots == 8L)
+says(d$all, "The curve goes from 47 at 1 nM, the lowest X above 0, to 49.9 at 200 nM, the highest, and changes by 2.96 in all.", "if your values have a background, like a blank's reading, take it off them first",
+     "over the X above 0 its curve changed by 2.96, less than 3 times the scatter of the values about it", "Inglese et al. (2006)")
+says(d$under, "No curve and no half-maximal X: the curve through the values changes by little more than they lie from it.")
+# At X = 0 the curve has nothing to say of the values: neither a level nor a background makes it change.
+d <- fill(list(Bound = c(level, 50)), x = c(u, 0)); alone(d, "half", "little change", "not given")
+d <- fill(list(Bound = c(50 + take(50, 25, 1), 50)), x = c(u, 0)); alone(d, "half", "little change", "not given"); says(d$all, "take it off them first")
+d <- fill(list(Bound = cbind(level, rev(level), level[c(3, 1, 5, 2, 8, 4, 7, 6)]) - 49)); alone(d, "half", "little change", "not given"); says(d$all, "so the mean at an X about ")
+# Of values that go down R's half-maximal X is below 0, and so is one of these three: it stopped the figure, and every series' result with it.
+down <- function(k) round(40 + 60 / (1 + u / 25) + 2 * sin(k * 1.7 + seq_along(u) * 2.3), 1)
+d <- fill(list(Bound = cbind(down(1), down(2), down(3)))); alone(d, "half", "wrong way", "not given: the values go down")
+stopifnot(d$r$sentence == "These values can't tell a half-maximal X: they go down, and this curve goes up. No half-maximal X is given.")
+says(d$all, "Look whether the right columns are X and the values", "No half-maximal X is given: its values fall."); says(d$under, "No curve and no half-maximal X: the values go down, and this curve goes up.")
+bent <- cbind(c(59.9, 50.3, 29.8, 18.5, 9.6, 1.8, -0.5, 7.5), c(59, 41.4, 26.9, 11.1, 4.1, 3.8, 2.7, 7), c(51.5, 46.6, 27.4, 15.3, 8.6, 9.6, 0.1, 4.4)); d <- fill(list(Bound = bent)); alone(d, "half", "no slowing", "not given: not every curve rises to a plateau")
+says(d$all, "not every curve through them rises to a plateau. No half-maximal X is given.", "In Exp 3 the curve doesn't rise to a plateau. So there is no half-maximal X.", "not every one of its curves rises to a plateau.")
+# Beside others, and where the others are compared with it.
+W <- cbind(take(100, 25, 1), take(97, 21, 2), take(104, 30, 3)); M <- cbind(take(60, 60, 4), take(66, 71, 5), take(57, 52, 6)); dead <- cbind(level, rev(level), level[c(3, 1, 5, 2, 8, 4, 7, 6)]) - 47
+both <- fill(list(WT = W, R248Q = M)); d <- fill(list(WT = W, Dead = dead, R248Q = M)); none(d, "half", "little change", "not given", TRUE)
+stopifnot(is.null(both$file$note), identical(d$r$xy$comparisons, both$r$xy$comparisons), identical(d$r$xy$params, both$r$xy$params), nrow(d$compared) == 1L, d$dots == 72L)
+says(d$r$sentence, both$r$sentence, "Dead's values can't tell a half-maximal X: ", "No half-maximal X is given for Dead, so it is not compared."); says(d$under, "No curve and no half-maximal X for Dead: the curve through the values")
+d <- fill(list(Dead = dead, WT = W, R248Q = M)); none(d, "half", "little change", "not given", TRUE); stopifnot(!NROW(d$r$xy$comparisons), is.null(d$compared)); says(d$all, "so nothing is compared with it.")
+# A plateau below 0, as a probe that is quenched has, is a response all the same.
+stopifnot(is.null(sandhill_xy$no_response(list(fits = list(list(x = u, p = list(top = -80, half = 25), sse = 8, df = 6L, n = 8L))), "saturating")))
 "#;
     r_code(&rscript, dir.path(), &code);
 }
 
-/// Whatever the values, an IC50 or a half-life is given where their curve changes
-/// by 3 times what their mean at an X scatters by, and a decay goes down, and
-/// nowhere else: worked out here anew from each experiment's own curve. The
-/// verdict stays in any unit and from any background, and where the number is
+/// Whatever the values, an IC50, a half-life or a half-maximal X is given where
+/// their curve changes by 3 times what their mean at an X scatters by, and a decay
+/// goes down and a saturating curve up, and nowhere else: worked out here anew from each experiment's own curve. The
+/// verdict stays in any unit and from any background, but for a saturating
+/// curve, which starts at 0, and where the number is
 /// withheld nothing on the page, in the figure or in the file has it. A case is
 /// one or two fits: a quarter of `PROPTEST_CASES`, as the weekly checks set it.
 #[test]
@@ -1841,40 +1872,47 @@ its$fit_series <- function(...) { one <- fit(...); fits <<- one$fits; one }
 seen <- c(given = 0, "little change" = 0, "wrong way" = 0, "no slowing" = 0, none = 0)
 for (i in first - 1L + seq_len(cases)) {
   set.seed(i)
-  model <- sample(c("dose4", "dose3", "dose5", "decay", "rise"), 1L, prob = c(2, 4, 1, 4, 1)); dose <- startsWith(model, "dose"); k <- sample(1:3, 1L); combine <- sample(c("each", "each", "one"), 1L)
+  model <- sample(c("dose4", "dose3", "dose5", "decay", "rise", "saturating"), 1L, prob = c(2, 4, 1, 4, 1, 4)); dose <- startsWith(model, "dose"); fills <- model == "saturating"; k <- sample(1:3, 1L); combine <- sample(c("each", "each", "one"), 1L)
   x <- if (dose) 1000 / 3^(0:sample((4L + (model == "dose5")):8, 1L)) else c(0, 0.5, 1, 2, 4, 6, 8, 12)[seq_len(sample(5:8, 1L))]
   size <- sample(c(0, 15, 15, 40, 90), 1L) * if (dose) 1 else sample(c(1, -1), 1L); sd <- sample(c(1, 4, 8), 1L)
   part <- if (dose) 1 / (1 + x / 10^runif(1, 1, 2.3)) else exp(-x * runif(1, 0.1, 0.8))
   y <- vapply(seq_len(k), function(e) round(100 - size + size * part + rnorm(length(x), 0, sd), 2), x)
   if (model == "rise") y <- 200 - y
+  # From 0 to its plateau in half of them; else flat, with a background left on, or going down.
+  if (fills) { x <- c(if (i %% 3 == 0) 0, 200 / 2.5^(sample(2:7, 1L):0)); half <- exp(runif(1, log(1), log(300))); way <- sample(4L, 1L, prob = c(3, 1, 1, 1)); level <- sample(c(0, 50), 1L)
+    size <- sample(c(15, 40, 90), 1L); mean_y <- switch(way, 0, level, 50, 100) + switch(way, size, 0, size, -size) * x / (half + x); y <- vapply(seq_len(k), function(e) round(mean_y + rnorm(length(x), 0, sd), 2), x) }
   about <- sprintf("case %d, %s, %d experiments, %s", i, model, k, combine)
   why <- function(...) stop(about, ": ", paste0(...))
   draw <- i %% 4 == 0
   d <- ask(x, list(Signal = y), model, combine = combine, name = if (dose) "Drug" else "Time", draw = draw)
   if (is.null(d$r$xy)) { seen[["none"]] <- seen[["none"]] + 1; next }
   # Along the curves, their mean; each has the same X, so its ends and its turns are where the engine sees them.
-  at <- if (dose) exp(seq(log(min(x)), log(max(x)), length.out = 60)) else seq(min(x), max(x), length.out = 60)
+  # A saturating curve can jump in between, so by its two ends above 0 alone.
+  at <- if (fills) range(x[x > 0]) else if (dose) exp(seq(log(min(x)), log(max(x)), length.out = 60)) else seq(min(x), max(x), length.out = 60)
   mean_curve <- rowMeans(vapply(fits, function(f) sandhill_xy$models[[model]]$f(at, f$p), at))
   off <- sum(vapply(fits, function(f) sum((f$y - sandhill_xy$models[[model]]$f(f$x, f$p))^2), 0)); free <- sum(vapply(fits, function(f) length(f$y) - length(f$free), 0))
   ratio <- diff(range(mean_curve)) / sqrt(off / free / k)
-  goes <- sign(mean_curve[60] - mean_curve[1]) * if (model == "rise") 1 else -1
-  want <- if (free > 0 && ratio < 3) "little change" else if (!dose && goes < 0) "wrong way" else if (!dose && any(vapply(fits, function(f) f$p$rate <= 0, NA))) "no slowing" else "given"
+  goes <- sign(mean_curve[length(at)] - mean_curve[1]) * if (model == "decay") -1 else 1
+  lost <- !dose && any(vapply(fits, function(f) (if (fills) f$p$half else f$p$rate) <= 0, NA))
+  want <- if (free > 0 && ratio < 3) "little change" else if (!dose && goes < 0 && (lost || !fills)) "wrong way" else if (lost) "no slowing" else "given"
   got <- d$r$xy$no_response$why %||% "given"
   if (free > 0 && abs(ratio - 3) < 1e-6) next
   if (got != want) why(got, ", not ", want, ": it changes by ", signif(ratio, 4), " times the scatter")
   seen[[got]] <- seen[[got]] + 1
-  main <- if (dose) "ic50" else "half_life"; word <- if (dose) "IC50" else "half-life"
+  main <- if (fills) "half" else if (dose) "ic50" else "half_life"; word <- if (fills) "half-maximal X" else if (dose) "IC50" else "half-life"
+  if (grepl("NA |NaN", d$all)) why("a number that isn't one is said")
   row <- d$file[d$file$parameter == main, ]
   number <- 10^mean(vapply(fits, function(f) sandhill_xy$value_se(f, main)[["est"]], 0))
   if (got == "given") {
     if (!is.null(d$file$note) || abs(row$estimate / number - 1) > 1e-9 || draw && !d$lines) why("its number isn't the curve's own")
   } else if (nrow(d$file) != 1L || !is.na(row$estimate) || !startsWith(row$note, "not given") || NROW(d$r$xy$params) || length(d$r$xy$curves) || d$lines || d$dashed ||
-             !endsWith(d$r$sentence, paste("No", word, "is given.")) || grepl("95% interval [0-9]|halves every|is reached at|measured, not guessed", d$all)) why("something is left of what isn't given")
+             !endsWith(d$r$sentence, paste("No", word, "is given.")) || grepl("95% interval [0-9]|halves every|is reached at|half its plateau|measured, not guessed", d$all)) why("something is left of what isn't given")
   # In another unit, over a background.
   if (i %% 2) next
-  by <- 10^runif(1, -3, 3); over <- sample(c(0, 50, 1000), 1L)
+  by <- 10^runif(1, -3, 3); over <- if (fills) 0 else sample(c(0, 50, 1000), 1L)
   again <- ask(x, list(Signal = signif(by * (y + over), 12)), model, combine = combine, name = if (dose) "Drug" else "Time", draw = FALSE)
-  if (abs(ratio - 3) > 1e-3 && !is.null(again$r$xy) && !identical(again$r$xy$no_response$why, d$r$xy$no_response$why)) why("the verdict changes with the unit (", again$r$xy$no_response$why, ")")
+  # Of a decay that goes up, R can find another curve in another unit: there is no half-life by either.
+  if (abs(ratio - 3) > 1e-3 && !is.null(again$r$xy) && is.null(again$r$xy$no_response$why) != (got == "given")) why("the verdict changes with the unit (", again$r$xy$no_response$why, ")")
 }
 if (cases >= 64 && any(seen[c("given", "little change", "wrong way")] == 0)) stop("too few of a kind: ", paste(names(seen), seen, collapse = ", "))
 cat(paste(names(seen), seen, collapse = ", "), "\n")

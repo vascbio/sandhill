@@ -292,9 +292,14 @@ pub const MYC_ACTD: &str = "Minutes after actinomycin D\tExp 1\tExp 2\tExp 3\n0\
 pub const NO_EFFECT: &str = "Docetaxel (nM)\tExp 1\tExp 2\tExp 3\n0.1\t96.6\t102.1\t101.8\n0.3\t99.1\t100.0\t99.7\n1\t100.7\t99.1\t99.1\n3\t104.0\t98.5\t97.1\n10\t99.7\t93.7\t96.2\n30\t103.1\t100.6\t101.3\n100\t99.0\t99.0\t101.7\n300\t101.1\t101.3\t94.4\n";
 pub const ONE_WITHOUT_EFFECT: &str = "Cell line\tPC-3\tPC-3\tPC-3\tPC-3 TxR\tPC-3 TxR\tPC-3 TxR\tDU145\tDU145\tDU145\nDocetaxel (nM)\tExp 1\tExp 2\tExp 3\tExp 1\tExp 2\tExp 3\tExp 1\tExp 2\tExp 3\n0.1\t97.5\t102.0\t93.6\t96.6\t102.1\t101.8\t100.4\t98.6\t97.2\n0.3\t95.6\t96.6\t90.1\t99.1\t100.0\t99.7\t99.9\t98.7\t99.7\n1\t78.8\t86.0\t80.8\t100.7\t99.1\t99.1\t94.3\t99.1\t98.3\n3\t53.5\t62.9\t58.7\t104.0\t98.5\t97.1\t95.9\t93.6\t87.9\n10\t28.2\t30.9\t35.3\t99.7\t93.7\t96.2\t78.9\t80.5\t80.7\n30\t21.3\t26.2\t23.0\t103.1\t100.6\t101.3\t60.7\t60.6\t65.6\n100\t22.3\t20.9\t20.8\t99.0\t99.0\t101.7\t32.5\t38.3\t32.2\n300\t19.5\t19.9\t16.4\t101.1\t101.3\t94.4\t18.7\t27.7\t22.1\n";
 pub const MRNA_UP: &str = "Hours after actinomycin D\tExp 1\tExp 2\tExp 3\n0\t100.0\t100.0\t100.0\n1\t109.2\t106.1\t112.4\n2\t117.8\t111.9\t119.5\n4\t126.0\t119.4\t131.2\n6\t131.7\t125.2\t135.8\n8\t133.9\t126.8\t140.1\n";
+/// Estradiol on a receptor that doesn't bind it (made up), alone and between two
+/// that do.
+pub const NO_BINDING: &str = "Estradiol (nM)\tExp 1\tExp 2\tExp 3\n0.1\t3.9\t7.7\t4.9\n0.2\t7.5\t6.4\t6.5\n0.3\t7.1\t7.7\t5.1\n0.5\t3.4\t7.7\t5.6\n1\t5.5\t9.9\t5.8\n2\t6.6\t1.7\t4.7\n5\t6.8\t7.9\t3.5\n10\t8.0\t8.3\t5.2\n";
+pub const ONE_WITHOUT_BINDING: &str = "Receptor\tWT\tWT\tWT\tG521R\tG521R\tG521R\tD351Y\tD351Y\tD351Y\nEstradiol (nM)\tExp 1\tExp 2\tExp 3\tExp 1\tExp 2\tExp 3\tExp 1\tExp 2\tExp 3\n0.1\t39.6\t26.4\t27.6\t3.9\t7.7\t4.9\t8.9\t6.9\t5.2\n0.2\t51.1\t42.4\t46.7\t7.5\t6.4\t6.5\t16.7\t17.7\t15.6\n0.3\t63.4\t55.9\t63.9\t7.1\t7.7\t5.1\t23.6\t18.3\t23.1\n0.5\t74.6\t73.4\t76.0\t3.4\t7.7\t5.6\t37.5\t31.2\t28.9\n1\t95.6\t90.6\t89.9\t5.5\t9.9\t5.8\t45.4\t43.1\t45.9\n2\t106.0\t101.4\t100.3\t6.6\t1.7\t4.7\t59.7\t64.3\t61.7\n5\t112.5\t116.4\t111.9\t6.8\t7.9\t3.5\t77.8\t73.9\t79.7\n10\t116.8\t117.3\t115.7\t8.0\t8.3\t5.2\t84.8\t85.1\t91.9\n";
 
-/// The reply on [`NO_EFFECT`] (`alone`), [`ONE_WITHOUT_EFFECT`] (`beside`) or
-/// [`MRNA_UP`] (`up`).
+/// The reply on [`NO_EFFECT`] (`alone`), [`ONE_WITHOUT_EFFECT`] (`beside`),
+/// [`MRNA_UP`] (`up`), [`NO_BINDING`] (`level`) or [`ONE_WITHOUT_BINDING`]
+/// (`mutant`).
 pub fn no_response_reply(which: &str) -> QuickResult {
     let replies = include_str!("made_up_replies/p3-no-response.json");
     let replies: serde_json::Value = serde_json::from_str(replies).expect("made-up replies");
