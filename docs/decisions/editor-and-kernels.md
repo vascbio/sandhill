@@ -40,7 +40,10 @@ by sentence); where an older plan differs, this wins.
   lines, remembered per file type on this Mac; Markdown and plain text wrap
   by default, code does not (Juanjose, 2026-11-13). [2026-12-04: Quarto
   pages (`.qmd`, `.Rmd`) wrap by default too, as Markdown does;
-  `docs/design/done/quarto-page-plan.md`.]
+  `docs/design/done/quarto-page-plan.md`.] With Wrap off, a line longer
+  than 100,000 characters shows its first 100,000 and then "⋯"; the rest
+  stays in the file, and is still found, copied and edited (nsh 0.11.1,
+  2026-12-30; `docs/design/nsh-0.11.1-upgrade.md`).
 - Brackets
   and quotes close themselves, brackets are coloured by depth.
 - In R, ⌥- types `<-` and ⇧⌘M types a pipe, with a space before it after
