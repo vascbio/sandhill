@@ -631,14 +631,19 @@ pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
 /// (`facts.gave_amounts`), as long as they are withheld.
 pub fn made(facts: &mut MeasureFacts, drawn: CompareSpec, result: &GroupResult) {
     let withheld = result.xy.as_ref().map_or("", |xy| &xy.withheld);
-    let since = ["many curves", "no order"].contains(&withheld);
-    let gave = facts.judged && !facts.top_is_highest;
-    facts.gave_amounts = since && (gave || facts.gave_amounts);
+    // Whether the Sandhill that made the one before gave amounts from them.
+    let gave = match withheld {
+        "many curves" | "no order" => Some(facts.judged && !facts.top_is_highest),
+        "little change" => Some(facts.judged && !facts.lines_judged),
+        _ => None,
+    };
+    facts.gave_amounts = gave.is_some_and(|gave| gave || facts.gave_amounts);
     facts.drawn = Some(Box::new(drawn));
     facts.outdated = None;
     facts.averaged = facts.two_way.is_some() || facts.several.is_some();
     let xy = facts.xy.is_some();
-    (facts.adjusted, facts.judged, facts.top_is_highest) = (xy, xy, xy);
+    (facts.adjusted, facts.judged) = (xy, xy);
+    (facts.top_is_highest, facts.lines_judged) = (xy, xy);
 }
 
 /// Whether a result made before 29 December 2026 is a dose curve's that

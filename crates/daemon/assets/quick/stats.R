@@ -3796,11 +3796,35 @@ sandhill_xy <- local({
   # Standards with no place under it, from the lowest to the highest, can't
   # tell a low amount from a high one.
   KNOWN <- 20L
+  places <- function(lowest, highest) 10^seq(log10(lowest), log10(highest), length.out = 25L)
   cv_words <- function(cv) if (cv < 1) "under 1%" else if (cv > 1000) "over 1,000%" else sprintf("%s%%", num(cv, 2L))
   surest <- function(fit, lowest, highest, wells) {
-    places <- 10^seq(log10(lowest), log10(highest), length.out = 25L)
-    error <- read_error(fit, models[[fit$model]]$f(places, fit$p), wells)
+    error <- read_error(fit, models[[fit$model]]$f(places(lowest, highest), fit$p), wells)
     if (is.null(error)) NA_real_ else min(read_cv(error))
+  }
+  # The least that a well of a straight line's standards is taken to scatter
+  # by. In 63 public BCA and Bradford curves the wells of one standard scatter
+  # by 3% (the middle one) to 5% (all together) of what they read; a few
+  # standards that happen to lie closer to a line don't show that theirs
+  # scatter less. So at least 3% of what the standards read; and where one reads
+  # 0 or below, the blank was taken off, and absorbance keeps the scatter that
+  # it had: 0.005.
+  WELL <- c(part = 0.03, blank_off = 0.005)
+  least_scatter <- function(y) max(WELL[["part"]] * mean(abs(y)), if (any(y <= 0) && max(y) <= ABSORBANCE) WELL[["blank_off"]])
+  least_words <- function(y) if (least_scatter(y) > WELL[["part"]] * mean(abs(y)))
+    sprintf("%s, as absorbance does also where the blank was taken off", num(WELL[["blank_off"]])) else
+    sprintf("%d%% of what the standards read (%s here)", round(100 * WELL[["part"]]), num(least_scatter(y), 2L))
+  # Whether the line's standards change so little that no amount is known to
+  # within the limit once a well scatters by that much: a plate without a
+  # signal, whose few readings go one way by chance. The ranges and the amounts
+  # go by the scatter seen.
+  hardly_changes <- function(fit, lowest, highest, wells) {
+    if (fit$model != "standard_line") return(FALSE)
+    x <- places(lowest, highest)
+    apart <- fit$x - mean(fit$x)
+    spread <- 1 / fit$n + (x - mean(fit$x))^2 / sum(apart^2) + 1 / wells
+    scatter <- max(least_scatter(fit$y), sqrt(fit$sse / fit$df))
+    min(read_cv(scatter * sqrt(spread) / (abs(fit$p$slope) * x * log(10)))) > KNOWN
   }
   # Why four numbers find no curve for the standards `d`: they go on as
   # steeply at the highest, so the end of the S is out of sight, or not. That
@@ -4030,6 +4054,7 @@ sandhill_xy <- local({
       best <- surest(fit, lowest, highest, max(1, unk$n))
       unchecked <- is.na(best)
       none <- if (!unchecked && best > KNOWN) "too loose" else no_signal(fit)
+      if (is.null(none) && hardly_changes(fit, lowest, highest, max(1, unk$n))) none <- "little change"
       flat <- !is.null(none)
       if (flat) unk$status <- rep("not read off", nrow(unk))
       unk$plate[unk$status != "inside"] <- NA_real_
@@ -4056,6 +4081,7 @@ sandhill_xy <- local({
       sentence <- if (flat) paste0("These standards can't tell a low amount from a high one: ", switch(none,
         "many curves" = "many different curves fit them as well as this one",
         "no order" = "there is one well of each standard, and their readings don't go one way",
+        "little change" = "from the lowest to the highest they change by little more than wells differ by chance",
         sprintf("nowhere between %s is an amount known to within %d%%", ends, KNOWN)), ". No sample was read off.") else
         paste0(sprintf("%d of the %d samples %s inside the standards and read off the curve.", inside, nrow(unk), if (inside == 1L) "is" else "are"),
         if (length(lo_rows)) sprintf(" %s %s below the lowest standard (under %s%s in the sample).", paste(lo_rows, collapse = ", "),
@@ -4068,12 +4094,14 @@ sandhill_xy <- local({
       # How far a well lies from the curve: the same all along, or by its weights.
       off_by <- vapply(sqrt(fit$sse / fit$df * grown(fit, c(y_low, y_high))), num, "", 2L)
       if (flat) checks <- rbind(checks, check("flat", "warn", paste0(if (none == "no order") sprintf(
-        "From the lowest standard to the highest they read %s.", join_and(vapply(fit$y[order(fit$x)], num, ""))) else sprintf(
+        "From the lowest standard to the highest they read %s.", join_and(vapply(fit$y[order(fit$x)], num, ""))) else if (none == "little change") sprintf(
+        "The line goes from %s at the lowest standard to %s at the highest. A well is taken to scatter by at least %s, and then no amount is known to within %d%%.",
+        num(y_low), num(y_high), least_words(fit$y), KNOWN) else sprintf(
         "The curve goes from %s at the lowest standard to %s at the highest, and %s.", num(y_low), num(y_high), if (none == "many curves")
           "others with different ends and slopes go through the wells as closely" else if (is.null(fit$power)) sprintf("a well lies about %s from it", off_by[1L]) else
             sprintf("a well there lies about %s and %s from it", off_by[1L], off_by[2L])),
         " Look whether the right rows are the standards, with their concentrations as made, and whether the plate developed.",
-        if (none == "many curves") " If it did, add standards where the readings change.")))
+        if (none == "many curves") " If it did, add standards where the readings change." else if (none == "little change") " If it did, add higher standards, so that the readings change more.")))
       if (flat) weights$said$text <- sub(", so the low amounts are less sure", "", weights$said$text, fixed = TRUE)
       if (unchecked) checks <- rbind(checks, check("unchecked", "warn", sprintf(
         "The curve has as many numbers as there are standards' wells (%d), so it meets each of them whatever they are, and how well an amount is known can't be checked. Add standards, or a second well of each.", fit$n)))
@@ -4119,6 +4147,8 @@ sandhill_xy <- local({
             if (flat) ", and the standards' readings do not go one way, so no sample was read off", ". ") else paste0(
           "How well an amount is known was worked out from the covariance of the curve's numbers and the scatter of the wells (delta method, on log10 of the ",
           "concentration), as a coefficient of variation. At the best of 25 places from the lowest to the highest standard it was ", cv_words(best),
+          if (identical(none, "little change")) sprintf(paste(" by the scatter seen, and over the limit of %d%% (as in drLumi: Sanz et al. 2017) with a well scattering by at least %s,",
+            "so no sample was read off. "), KNOWN, least_words(fit$y)) else
           if (flat) sprintf(", over the limit of %d%% (as in drLumi: Sanz et al. 2017), so no sample was read off. ", KNOWN) else
             sprintf(", within the limit of %d%% (as in drLumi: Sanz et al. 2017). ", KNOWN),
           if (any(wide)) sprintf("%s over %d%% %s given with %s 95%% range. ", plural(sum(wide), "sample", "samples"), KNOWN,
@@ -4134,6 +4164,7 @@ sandhill_xy <- local({
         file$high <- ifelse(wide & unk$high > highest * dil, sprintf(">%.15g", highest * dil), sprintf("%.15g", unk$high))
         file$low[!wide] <- file$high[!wide] <- NA
         file$note <- if (flat) switch(none, "many curves" = "many curves fit the standards as well", "no order" = "the standards don't go one way",
+                                      "little change" = "the standards change too little to tell an amount",
                                       sprintf("the standards tell no amount to within %d%%", KNOWN)) else if (unchecked)
           ifelse(unk$status == "inside", "too few standards to check how well it is known", NA) else
           ifelse(wide, sprintf("may be more than %d%% off: 95%% range", KNOWN), NA)

@@ -411,6 +411,11 @@ pub struct MeasureFacts {
     /// before could have a rising curve's numbers the wrong way round.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub top_is_highest: bool,
+    /// The result of an X and Y table was made since the end of 29 December
+    /// 2026: a straight line whose standards change by little more than wells
+    /// differ by chance gives no amounts. One made before gave them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lines_judged: bool,
     /// An older Sandhill gave amounts from these standards, which this one
     /// reads nothing off (29 December 2026): the page says to look at them again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -483,6 +488,7 @@ impl MeasureFacts {
             adjusted: false,
             judged: false,
             top_is_highest: false,
+            lines_judged: false,
             gave_amounts: false,
             options: GroupFigureOptions::default(),
             typed,
@@ -1073,8 +1079,9 @@ pub struct XyResult {
     pub lowest: Option<f64>,
     pub highest: Option<f64>,
     /// Why no sample was read off a standard curve, else empty: `too loose`,
-    /// `many curves` (its standards don't settle it) or `no order` (four
-    /// wells that go up and down).
+    /// `many curves` (its standards don't settle it), `no order` (four wells
+    /// that go up and down) or `little change` (a straight line's standards
+    /// change by little more than wells differ by chance).
     pub withheld: String,
 }
 

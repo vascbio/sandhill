@@ -2634,7 +2634,41 @@ test chosen from the design, a figure with its marks).
     of it. Four single standards of which two or three are at the top make
     such a step too. Together these two rules stop most plates of scatter that
     were given amounts, not all: a few whose readings happen to go one
-    way are still read off. A straight line hasn't been changed.
+    way are still read off.
+  - Nor is anything read off a straight line whose standards change by little
+    more than wells differ by chance (Juanjose, 2026-12-29: stop most
+    plates without a signal, as long as good ones hardly suffer). A few
+    standards of a plate without a signal can happen to lie close to a line,
+    which then looks well known. So the 20% above is asked once more with a
+    well scattering by at least 3% of what the standards read, and by at
+    least 0.005 where absorbance had its blank taken off (a reading of 0 or
+    below) (`hardly_changes` in `stats.R`). It decides only whether anything
+    is read off; amounts, ranges and the four-number curve go by the
+    scatter seen, as before.
+    - No paper gives these two numbers. They are Sandhill's own, from 63
+      public BCA and Bradford curves with repeated wells: the wells of one
+      standard scatter by 3% (the middle one) to 5% (all together).
+    - Of simulated absorbance plates without a signal that were given
+      amounts, it stops 95% in single wells, 81% typed twice and 90% in two
+      real wells; with the blank taken off 76%, 65% and 52%; fluorescence 60%,
+      47% and 40%. Fluorescence with its blank taken off isn't helped:
+      nothing in the table says how high the blank was.
+    - Of weak plates that do have a signal it refuses 0.05% (absorbance,
+      single wells), 0.1% (fluorescence) and 1.1% (blank taken off), and
+      of ordinary ones none. No real plate with a full signal was refused,
+      in any choice of 4 to 6 of its standards. Of real ones whose signal
+      an additive had weakened it refuses 58 of 430 choices in single wells,
+      35 of 575 typed twice and 6 of 256 in two real wells: in single wells
+      their standards rise by 5 to 23%, and a third of the amounts were
+      within 20%.
+    - Real plates without a signal are 8 Bradford curves whose signal an
+      additive had killed. As read, it stops every choice of their standards
+      that was given amounts (7 in single wells, 28 typed twice). With the
+      blank taken off it stops few: 2 of 7 and 2 of 28.
+    - Turned down: a slope with P < 0.01 (stops half) or P < 0.001
+      (refuses a quarter of the weak plates), the highest reading at least
+      1.2 times the lowest (stops one in seven with the blank taken off),
+      and readings that must all go one way (refuses half of the weak ones).
   - The amounts themselves are worked out as before, but for the weights
     below. A result made before says that it is out of date and which
     amounts to look at again. One that gave amounts where nothing is read off

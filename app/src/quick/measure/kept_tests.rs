@@ -510,19 +510,35 @@ fn a_result_that_withholds_what_an_older_one_gave_says_so() {
             ..Default::default()
         }
     };
-    for (name, judged, since, withheld, said) in [
-        ("a step", true, false, "many curves", true),
-        ("up and down", true, false, "no order", true),
-        ("not to 20%, as before", true, false, "too loose", false),
-        ("read off", true, false, "", false),
-        ("made since", true, true, "many curves", false),
-        ("the first", false, false, "many curves", false),
+    for (name, [judged, since, lines], withheld, said) in [
+        ("a step", [true, false, false], "many curves", true),
+        ("up and down", [true, false, false], "no order", true),
+        ("a flat line", [true, true, false], "little change", true),
+        (
+            "an older flat line",
+            [true, false, false],
+            "little change",
+            true,
+        ),
+        (
+            "not to 20%, as before",
+            [true, false, false],
+            "too loose",
+            false,
+        ),
+        ("read off", [true, false, false], "", false),
+        ("a step, since", [true, true, false], "many curves", false),
+        ("a flat line, since", [true; 3], "little change", false),
+        ("the first", [false; 3], "many curves", false),
+        ("the first flat line", [false; 3], "little change", false),
     ] {
         let mut facts = facts.clone();
         (facts.judged, facts.top_is_highest) = (judged, since);
+        facts.lines_judged = lines;
         kept::made(&mut facts, drawn.clone(), &result(withheld));
         assert_eq!(facts.gave_amounts, said, "{name}");
-        assert!(facts.judged && facts.top_is_highest, "{name}");
+        let now = facts.judged && facts.top_is_highest && facts.lines_judged;
+        assert!(now, "{name}");
         kept::made(&mut facts, drawn.clone(), &result(withheld));
         assert_eq!(facts.gave_amounts, said, "{name}, once more");
         kept::made(&mut facts, drawn.clone(), &result(""));

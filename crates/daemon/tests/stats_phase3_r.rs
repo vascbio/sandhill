@@ -1167,6 +1167,21 @@ says(bent$all, "Add standards, or a second well of each.")
 beads <- read(1000 / 5^(0:3), one(10.6, 11.4, 12.7, 8.8), one(11.95, 9.5), weights = "auto")
 step(beads, "8.8", "11.6")
 says(beads$all, "The curve could not be weighted by 1/Y²: no curve was found that way. Every well weighs the same instead.")
+# On a straight line: five standards that happen to go one way, in one well
+# each, typed twice, and as fluorescence; and with the blank taken off.
+line <- function(d, from, to, least) none(d, "from the lowest to the highest they change by little more than wells differ by chance",
+  sprintf("The line goes from %s at the lowest standard to %s at the highest. A well is taken to scatter by at least %s, and then no amount is known to within 20%%.", from, to, least),
+  sprintf("by the scatter seen, and over the limit of 20%% (as in drLumi: Sanz et al. 2017) with a well scattering by at least %s", least), "the standards change too little to tell an amount", "little change")
+to_2000 <- c(2000, 1500, 1000, 500, 250)
+chance <- one(.1, .098, .097, .095, .094)
+line(read(to_2000, chance, one(.096, .099)), "0.0941", "0.1", "3% of what the standards read (0.0029 here)")
+line(read(to_2000, cbind(chance, chance), two(.096, .096)), "0.0941", "0.1", "3% of what the standards read (0.0029 here)")
+line(read(to_2000, 1e4 * chance, one(960, 990)), "941", "1,000", "3% of what the standards read (29 here)")
+line(read(c(to_2000, 0), one(.004, .003, .002, .001, .001, 0), one(.0025, .0015)), "0.000649", "0.00396", "0.005, as absorbance does also where the blank was taken off")
+# Weak ones that do tell an amount keep the ones they had.
+for (d in list(list(read(to_2000, one(.155, .139, .127, .111, .104), one(.12, .147)), c(800.68, 1735.64)),
+               list(read(c(to_2000, 0), one(.052, .041, .026, .014, .006, 0), one(.03, .019)), c(1133.84, 717.17))))
+  stopifnot(d[[1L]]$r$xy$model == "standard_line", d[[1L]]$r$xy$withheld == "", d[[1L]]$u$status == "inside", abs(d[[1L]]$u$sample - d[[2L]]) < 0.01)
 # Two that read alike are not going back.
 d <- read(c(400, 100, 25, 6.25), one(2.1, 1.05, .13, .13), one(.5, 1.2))
 stopifnot(d$u$status == "inside")
@@ -1346,7 +1361,8 @@ given("a line, one standard", c(.235, .265), "warn", 1, y = bca, s = two(.27, .2
 /// Any standards, an S or a line, in one well or three, with scatter, a bad
 /// one or no signal: the rule holds against the curve's numbers moved one by
 /// one, no sample is given where they tell nothing, a range is around its
-/// amount, and neither the unit of X nor the scale of Y changes any of it.
+/// amount, and neither the unit of X nor the scale of Y changes any of it. A
+/// line's wells are held to a least scatter too, which goes by what they read.
 /// A case is three fits: a quarter of `PROPTEST_CASES`, as the weekly checks
 /// set it. A curve of four numbers has any of the weights.
 #[test]
@@ -1389,14 +1405,21 @@ settle <- function(fit) {
   d <- svd(sweep(g, 2L, size, "/"))$d
   d[length(d)] / d[1L]
 }
-seen <- c(flat = 0, step = 0, turned = 0, known = 0, unchecked = 0, none = 0, wide = 0, weighted = 0, blank = 0)
+# The curve whose wells scatter by at least this.
+held_to <- function(fit, least) {
+  by <- max(1, least^2 / (fit$sse / fit$df))
+  fit$V <- fit$V * by
+  fit$sse <- fit$sse * by
+  fit
+}
+seen <- c(flat = 0, little = 0, off = 0, step = 0, turned = 0, known = 0, unchecked = 0, none = 0, wide = 0, weighted = 0, blank = 0)
 for (i in seq_len(cases)) {
   set.seed(i)
   model <- sample(c("standard4", "standard_line"), 1L)
   m <- sample(3L, 1L)
   x <- 1000 / sample(c(2, 3, 4), 1L)^(0:(sample(4:8, 1L) - 1L))
   x <- as.numeric(sprintf("%.10g", if (runif(1) < 0.4) c(x, 0) else x))
-  signal <- if (runif(1) < 0.1) 0 else 10^runif(1, -2, 0.5) * sample(c(1, 1, 1, -1), 1L)
+  signal <- if (runif(1) < 0.25) 0 else 10^(if (model == "standard_line" && runif(1) < 0.3) runif(1, -2.5, -1.5) else runif(1, -2, 0.5)) * sample(c(1, 1, 1, -1), 1L)
   low <- 0.1 + max(0, -signal)
   half <- 10^runif(1, 1.5, 3.3)
   steep <- runif(1, 0.7, 1.8)
@@ -1404,6 +1427,9 @@ for (i in seq_len(cases)) {
   wells <- function(v) matrix(round(rep(v, m) * rnorm(length(v) * m, 1, runif(1, 0.005, 0.08)) + rnorm(length(v) * m, 0, 0.004), 4), ncol = m)
   y <- wells(f(x) * ifelse(runif(length(x)) < 0.05, 2, 1))
   u <- wells(f(10^runif(5, log10(min(x[x > 0]) / 3), 3.3)))
+  # Some with the blank taken off.
+  if (model == "standard_line" && any(x == 0) && runif(1) < 0.4) { u <- u - mean(y[x == 0, ]); y <- y - mean(y[x == 0, ]) }
+  off <- any(y <= 0)
   why <- function(text) stop(sprintf("case %d: %s", i, text))
   weights <- sample(c("equal", "1/Y", "1/Y2"), 1L)
   r <- read(x, y, u, m, line = model, weights = weights)
@@ -1452,7 +1478,14 @@ for (i in seq_len(cases)) {
   places <- 10^seq(log10(min(x[x > 0])), 3, length.out = 25L)
   hand <- by_hand(fit, xy$models[[model]]$f(places, fit$p), m)
   best <- suppressWarnings(min(xy$read_cv(hand), na.rm = TRUE))
-  if (is.finite(best) && abs(best / 20 - 1) > 0.02 && flat != (step || best > 20)) why(sprintf("flat %s, by hand %.3g%%, a step %s", flat, best, step))
+  # A line's once more, with the least that its wells are taken to scatter by.
+  held <- if (model != "standard_line") 0 else
+    suppressWarnings(min(xy$read_cv(by_hand(held_to(fit, max(0.03 * mean(abs(y)), if (off) 0.005)), xy$models[[model]]$f(places, fit$p), m)), na.rm = TRUE))
+  told <- is.finite(best) && abs(best / 20 - 1) > 0.02 && is.finite(held) && abs(held / 20 - 1) > 0.02
+  if (told && flat != (step || best > 20 || held > 20)) why(sprintf("flat %s, by hand %.3g%% and %.3g%%, a step %s", flat, best, held, step))
+  little <- r$xy$withheld == "little change"
+  if (told && little != (best < 20 && held > 20)) why("withheld for another reason")
+  seen[c("little", "off")] <- seen[c("little", "off")] + c(little, off)
   if (any(given)) {
     hand <- by_hand(fit, rowMeans(u), m)[given]
     cv <- xy$read_cv(hand)
@@ -1461,12 +1494,13 @@ for (i in seq_len(cases)) {
     half_wide <- log10(k$high[given] / k$sample[given]) / qt(0.975, fit$df)
     if (any(abs(half_wide / hand - 1)[sure & is.finite(half_wide) & hand < 5] > 0.02)) why("another range")
   }
-  # In another unit of X and on another scale of Y, which weights take from 0.
-  up <- if (weights == "equal") 3 else 0
+  # In another unit of X and on another scale of Y, which weights take from 0,
+  # as a line's least scatter does; that of absorbance is in its own unit.
+  up <- if (weights == "equal" && model == "standard4") 3 else 0
   s <- read(x, 7 * y + up, 7 * u + up, m, by = 1e-3, line = model, weights = weights)
   if (is.null(s$xy) || !identical(s$xy$weights, r$xy$weights)) next
   o <- s$xy$unknowns
-  if (is.finite(best) && abs(best / 20 - 1) > 0.02 && best < 1000) {
+  if (told && !off && best < 1000) {
     if (("flat" %in% s$checks$kind) != flat) why("judged otherwise in another unit")
     # An amount that nothing holds in place may land elsewhere.
     same <- given & o$status == "inside" & xy$read_cv(xy$read_error(fit, rowMeans(u), m)) < 100

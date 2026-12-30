@@ -1215,7 +1215,8 @@ impl Workbench {
                                                                 || m.several.is_some())
                                                         || !(m.adjusted
                                                             && m.judged
-                                                            && m.top_is_highest)
+                                                            && m.top_is_highest
+                                                            && m.lines_judged)
                                                             && m.xy.is_some()
                                                 })
                                         })
