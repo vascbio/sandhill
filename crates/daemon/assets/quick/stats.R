@@ -4103,7 +4103,7 @@ sandhill_xy <- local({
       out$xy <- list(kind = "standard", model = model, weights = weights$weights, suggested = sug$model, why = sug$why, params = params,
                      unknowns = unk[, c("row", "mean", "cv", "status", "plate", "sample", "low", "high", "like_blank")],
                      standards = backs[, c("row", "x", "mean", "read", "percent")], dilution = dil,
-                     lowest = lowest, highest = highest)
+                     lowest = lowest, highest = highest, withheld = none %||% "")
       out$methods <- paste0(plural(length(unique(std$x[std$x > 0])), "standard", "standards"), " were fitted with ",
         if (model == "standard4") paste0("a four-parameter logistic curve on log10 of the concentration (R's nls)", weights$methods) else "a straight line (R's lm)",
         "; each sample's wells were averaged", if (!flat) paste0(", read off the curve and multiplied by its dilution (", num(dil),

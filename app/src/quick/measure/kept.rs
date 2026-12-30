@@ -13,8 +13,8 @@
 //! person answers.
 
 use sandhill_proto::{
-    CompareSpec, CurveModel, CurveWeights, Gone, Known, LeftOut, MeasureFacts, OneRowIs, QuickFrom,
-    SeveralMeasures, SurvivalFacts, XyKind,
+    CompareSpec, CurveModel, CurveWeights, Gone, GroupResult, Known, LeftOut, MeasureFacts,
+    OneRowIs, QuickFrom, SeveralMeasures, SurvivalFacts, XyKind,
 };
 
 use super::grid::{Grid, Pos};
@@ -623,6 +623,22 @@ pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
     if !facts.top_is_highest && facts.outdated.is_none() && upside_down(facts, grid) {
         facts.outdated = Some(super::words::UPSIDE_DOWN.into());
     }
+}
+
+/// Keeps what a new result was asked for, and that this Sandhill made it. A
+/// table that is opened again is worked out again by itself: where the
+/// result before gave amounts, and this one withholds them, the page says so
+/// (`facts.gave_amounts`), as long as they are withheld.
+pub fn made(facts: &mut MeasureFacts, drawn: CompareSpec, result: &GroupResult) {
+    let withheld = result.xy.as_ref().map_or("", |xy| &xy.withheld);
+    let since = ["many curves", "no order"].contains(&withheld);
+    let gave = facts.judged && !facts.top_is_highest;
+    facts.gave_amounts = since && (gave || facts.gave_amounts);
+    facts.drawn = Some(Box::new(drawn));
+    facts.outdated = None;
+    facts.averaged = facts.two_way.is_some() || facts.several.is_some();
+    let xy = facts.xy.is_some();
+    (facts.adjusted, facts.judged, facts.top_is_highest) = (xy, xy, xy);
 }
 
 /// Whether a result made before 29 December 2026 is a dose curve's that

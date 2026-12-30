@@ -187,6 +187,7 @@ fn back(kept: MeasureFacts, now: &MeasureFacts) -> MeasureFacts {
         adjusted: now.adjusted,
         judged: now.judged,
         top_is_highest: now.top_is_highest,
+        gave_amounts: now.gave_amounts,
         typed: now.typed,
         drawn: now.drawn,
         layouts: now.layouts,

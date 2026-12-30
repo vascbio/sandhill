@@ -1229,12 +1229,7 @@ impl Workbench {
                                             .find(|t| t.name == table)
                                             .and_then(|t| t.measure.as_mut())
                                         {
-                                            m.drawn = Some(Box::new(drawn));
-                                            m.outdated = None;
-                                            m.averaged = m.two_way.is_some() || m.several.is_some();
-                                            m.adjusted = m.xy.is_some();
-                                            m.judged = m.xy.is_some();
-                                            m.top_is_highest = m.xy.is_some();
+                                            super::kept::made(m, drawn, &outcome.result);
                                         }
                                     });
                                 }

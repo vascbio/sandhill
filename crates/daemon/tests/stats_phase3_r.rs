@@ -1125,14 +1125,15 @@ stopifnot(d$file$sample_low[1L] == "<3.125")
 
 # As many numbers as wells: nothing is left over to check them by.
 d <- read(c(400, 100, 25, 6.25), cbind(c(2.1, 1.05, .36, .13)), cbind(c(.5, 1.2)))
-stopifnot(d$triangles, d$u$status == "inside", is.finite(d$u$sample), is.na(d$u$low), grepl("too few standards to check", d$file$note))
+stopifnot(d$triangles, d$r$xy$withheld == "", d$u$status == "inside", is.finite(d$u$sample), is.na(d$u$low), grepl("too few standards to check", d$file$note))
 for (said in c(d$r$sentence, d$under)) says(said, "how well the amounts are known can't be checked")
 says(d$all, "as many numbers as there are standards' wells (4)", "could not be worked out")
 
 # Standards of nothing but scatter whose curve looks well known all the same: a
 # step between two of them, and four single wells that go up and down. The
 # page, the figure, the methods and the file say why nothing is read off.
-none <- function(d, sentence, check, methods, note) {
+none <- function(d, sentence, check, methods, note, withheld = "many curves") {
+  stopifnot(d$r$xy$withheld == withheld)
   says(d$r$sentence, paste0(cant, ": ", sentence, ". No sample was read off."))
   says(d$r$checks$text[d$r$checks$kind == "flat"], check, "Look whether the right rows are the standards")
   says(d$r$methods, methods, "so no sample was read off.")
@@ -1147,7 +1148,7 @@ step(read(1000 / 3^(0:4), one(.04, .04, .039, .036, .036), one(.0375, .0395, .03
 step(read(1000 / 4^(0:3), one(.03, .041, .039, .035), one(.032, .0325)), "0.0383", "0.03")
 bent <- read(1000 / 4^(0:3), one(.097, .095, .113, .112), one(.102, .099))
 none(bent, "there is one well of each standard, and their readings don't go one way", "From the lowest standard to the highest they read 0.112, 0.113, 0.095 and 0.097.",
-     "could not be worked out, and the standards' readings do not go one way", "the standards don't go one way")
+     "could not be worked out, and the standards' readings do not go one way", "the standards don't go one way", "no order")
 says(bent$all, "Add standards, or a second well of each.")
 beads <- read(1000 / 5^(0:3), one(10.6, 11.4, 12.7, 8.8), one(11.95, 9.5), weights = "auto")
 step(beads, "8.8", "11.6")

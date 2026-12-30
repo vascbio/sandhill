@@ -4592,6 +4592,19 @@ fn a_standard_curve_says_and_offers_its_weights() {
     let page = texts(none);
     has(&page, super::words::WEIGHS_AS_BEFORE_NONE);
     lacks(&page, super::words::WEIGHS_AS_BEFORE);
+    // Amounts that an older Sandhill gave and this one withholds.
+    for (reply, withheld) in [("flat", true), ("beads", false)] {
+        let answer = m::standard_curves_reply(reply);
+        let mut gave = xy_answered(m::IL6_BEADS, answer, ("Fluorescence", ""));
+        lacks(&texts(gave.clone()), super::words::GAVE_AMOUNTS);
+        gave.d.facts.gave_amounts = true;
+        let page = texts(gave);
+        assert_eq!(
+            page.iter().any(|t| t == super::words::GAVE_AMOUNTS),
+            withheld,
+            "{reply}"
+        );
+    }
     let pressed = look_at(older, |app| {
         app.press("id:measure-weigh").unwrap();
         app.press("id:measure-weigh-as-before").unwrap();

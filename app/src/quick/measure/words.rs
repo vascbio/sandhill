@@ -306,6 +306,10 @@ pub const NOT_ADJUSTED: &str = "The result made before gave the p of several com
 /// (`kept::not_judged`).
 pub const NOT_JUDGED: &str = "The result made before gave the samples’ amounts without checking how well the standard curve knows them. Look at any that you copied again: now an amount that may be more than 20% off has its range beside it, and standards that can’t tell a low amount from a high one give none.";
 
+/// Over a standard curve that an older Sandhill read samples off and this
+/// one doesn't (`kept::made`).
+pub const GAVE_AMOUNTS: &str = "An older Sandhill read the samples off these standards. Now none is, for the reason below: look at any amount that you copied again.";
+
 /// Why a result made before 29 December 2026 is out of date: a dose curve that
 /// rises could be written upside down (`kept::upside_down`).
 pub const UPSIDE_DOWN: &str = "These values rise with the dose, and the result made before could have such a curve upside down: “falls” for “rises”, its top and bottom swapped or mixed, or an end called a guess that isn’t. Look at any of these that you copied again. The IC50 stays as it was, unless an end was fixed: then it can differ.";

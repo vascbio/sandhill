@@ -411,6 +411,10 @@ pub struct MeasureFacts {
     /// before could have a rising curve's numbers the wrong way round.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub top_is_highest: bool,
+    /// An older Sandhill gave amounts from these standards, which this one
+    /// reads nothing off (29 December 2026): the page says to look at them again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gave_amounts: bool,
     #[serde(default)]
     pub options: GroupFigureOptions,
     /// Typed in Sandhill (`tables/<name>.tsv` in the session): it can be
@@ -479,6 +483,7 @@ impl MeasureFacts {
             adjusted: false,
             judged: false,
             top_is_highest: false,
+            gave_amounts: false,
             options: GroupFigureOptions::default(),
             typed,
             groups_picked: false,
@@ -1067,6 +1072,10 @@ pub struct XyResult {
     pub dilution: Option<f64>,
     pub lowest: Option<f64>,
     pub highest: Option<f64>,
+    /// Why no sample was read off a standard curve, else empty: `too loose`,
+    /// `many curves` (its standards don't settle it) or `no order` (four
+    /// wells that go up and down).
+    pub withheld: String,
 }
 
 /// How a time-to-an-event table is laid out (Q1195).

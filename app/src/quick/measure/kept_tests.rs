@@ -6,8 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sandhill_proto::{
-    CompareSpec, CurveModel, GroupTest, Known, LeftOut, MeasureFacts, OKABE_ITO_GROUPS, OneRowIs,
-    RepeatIs, XyFacts, XyRepeat,
+    CompareSpec, CurveModel, GroupResult, GroupTest, Known, LeftOut, MeasureFacts,
+    OKABE_ITO_GROUPS, OneRowIs, RepeatIs, XyFacts, XyRepeat,
 };
 
 use super::grid::{Grid, Pos};
@@ -489,6 +489,44 @@ fn an_older_standard_curve_is_out_of_date() {
         assert_eq!(opened(false, true), said, "{name}");
         assert_eq!(opened(true, true), None, "{name}, made since");
         assert_eq!(opened(false, false), None, "{name}, not made");
+    }
+}
+
+/// Standards that an older Sandhill read samples off, and this one doesn't: the
+/// new result says so, until one of them is read off again. One that withheld
+/// them already, and one made since, have nothing to say.
+#[test]
+fn a_result_that_withholds_what_an_older_one_gave_says_so() {
+    let (grid, facts) = made_up::answered(made_up::FLAT_ELISA, "table-1");
+    let drawn = request("a step", &facts, &grid);
+    let result = |withheld: &str| {
+        let withheld = withheld.to_string();
+        let xy = sandhill_proto::XyResult {
+            withheld,
+            ..Default::default()
+        };
+        GroupResult {
+            xy: Some(xy),
+            ..Default::default()
+        }
+    };
+    for (name, judged, since, withheld, said) in [
+        ("a step", true, false, "many curves", true),
+        ("up and down", true, false, "no order", true),
+        ("not to 20%, as before", true, false, "too loose", false),
+        ("read off", true, false, "", false),
+        ("made since", true, true, "many curves", false),
+        ("the first", false, false, "many curves", false),
+    ] {
+        let mut facts = facts.clone();
+        (facts.judged, facts.top_is_highest) = (judged, since);
+        kept::made(&mut facts, drawn.clone(), &result(withheld));
+        assert_eq!(facts.gave_amounts, said, "{name}");
+        assert!(facts.judged && facts.top_is_highest, "{name}");
+        kept::made(&mut facts, drawn.clone(), &result(withheld));
+        assert_eq!(facts.gave_amounts, said, "{name}, once more");
+        kept::made(&mut facts, drawn.clone(), &result(""));
+        assert!(!facts.gave_amounts, "{name}, read off again");
     }
 }
 

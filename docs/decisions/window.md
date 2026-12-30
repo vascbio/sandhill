@@ -2637,7 +2637,9 @@ test chosen from the design, a figure with its marks).
     way are still read off. A straight line hasn't been changed.
   - The amounts themselves are worked out as before, but for the weights
     below. A result made before says that it is out of date and which
-    amounts to look at again.
+    amounts to look at again. One that gave amounts where nothing is read off
+    now says so for as long as that is so: opened again, it is worked out anew
+    by itself, and would otherwise lose them without a word.
   - Standards that go on rising at the highest, so that four numbers find no
     curve, are said to do that, not to hardly change. A straight line that is
     suggested because the standards span under 30-fold isn't said to
