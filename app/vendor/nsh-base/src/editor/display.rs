@@ -116,7 +116,11 @@ const EAGER_ROWS: usize = 20_000;
 /// copied, searched and edited as any other, and everything placed past the
 /// cut is placed at it. Text engines lay a row out whole, so without a cut a
 /// line of a million characters takes seconds.
-pub(crate) const DRAWN_CHARS: usize = 10_000;
+///
+/// Sandhill: ten times the release's 10,000 (2026-12-30), so that a
+/// transcript's sequence on one line or a count table's header of some
+/// thousand cells still shows to its end, as before 0.11.1.
+pub(crate) const DRAWN_CHARS: usize = 100_000;
 
 /// A place further into its row than this (in bytes) is looked up among the
 /// row's x's, kept from the last one asked for, rather than measured from the

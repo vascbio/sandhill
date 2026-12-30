@@ -230,6 +230,23 @@ fn find_the_outline_and_completion_in_scripts_and_cells() {
     wheel(&mut app, 80.0);
     assert_eq!(offsets(&app), (output_top - px(80.0), end));
 
+    // A sequence on one line of 30,000 letters is drawn to its end, wrap
+    // off (`DRAWN_CHARS` in app/vendor/nsh-base; the release stops at
+    // 10,000).
+    let sequence = format!("{}GATTACA", "ACGT".repeat(7_500));
+    std::fs::write(
+        project.join("transcript.fasta"),
+        format!(">made up\n{sequence}\n"),
+    )
+    .unwrap();
+    app.wait_for_within("text:transcript.fasta", long).unwrap();
+    app.press("text:transcript.fasta").unwrap();
+    app.wait_for_within("text:>made up", long).unwrap();
+    assert!(
+        app.screen().texts().iter().any(|t| t.ends_with("GATTACA")),
+        "the long line is cut before its end"
+    );
+
     drop(app);
     let _ = serve.kill();
     let _ = serve.wait();

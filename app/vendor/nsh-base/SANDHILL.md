@@ -209,6 +209,10 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   `EditorApi::blocks_in_view_tracked`, the blocks with a part on screen, read
   reactively (2026-12-24). The editor makes blocks a good way past the
   screen's edges; a web page starts only once it can be seen.
+- `src/editor/display.rs`: a row draws its first 100,000 characters
+  (`DRAWN_CHARS`), where the release stops at 10,000 since 0.11.1
+  (2026-12-30): with Wrap off, a transcript's sequence on one line or a
+  count table's header of some thousand cells was cut short by "⋯".
 
 ## What went with 0.11.0
 

@@ -145,6 +145,27 @@ fn edit_menu_in_the_chat_box() {
         "the chat box after the script",
         NONE_SELECTED,
     );
+
+    // Keys the box has no use for, which nsh hands on to the app's own
+    // since 0.11.1: Find's do nothing in the script behind it. Escape
+    // brings the other panes back around the AI pane filling the window,
+    // though the box took the keyboard after that
+    // (docs/decisions/window.md).
+    for key in ["mod+f", "alt+mod+f", "mod+g", "shift+mod+g"] {
+        app.press_key(key).unwrap();
+        app.wait(Duration::from_millis(100)).unwrap();
+        assert!(
+            !app.screen().matches("id:find-query").unwrap(),
+            "{key} in the chat box opened Find in the script"
+        );
+    }
+    app.press("id:tab-ai").unwrap();
+    support::second_click(&mut app, "id:tab-ai");
+    app.wait_for_gone("id:left-tabs", wait).unwrap();
+    app.press("id:agent-box-text").unwrap();
+    wait_items(&mut app, &bar, "the filled chat box", NONE_SELECTED);
+    app.press_key("escape").unwrap();
+    app.wait_for_within("id:left-tabs", wait).unwrap();
     choose(&mut app, &bar, "Select All");
     wait_items(&mut app, &bar, "the message selected again", SELECTED);
     choose_and_copy(&mut app, &bar, "Copy", MESSAGE);

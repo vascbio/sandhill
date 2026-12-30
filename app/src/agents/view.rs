@@ -3385,6 +3385,12 @@ fn handle_keys(
         }
         return true;
     }
+    // Find's keys (⌘F, ⌥⌘F, ⌘G, ⇧⌘G) do nothing here: nsh hands a key the
+    // box has no use for on to the app's own since 0.11.1, and these would
+    // open Find in the document behind the box, or move it.
+    if event.meta && !event.ctrl && matches!(key, "f" | "F" | "g" | "G") {
+        return true;
+    }
     if event.shift || event.alt || event.ctrl || event.meta {
         // Shift+Return and Option+Return start a new line
         // (`composer_session`), except while the model popup is open: it
