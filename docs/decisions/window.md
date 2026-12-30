@@ -2606,6 +2606,54 @@ test chosen from the design, a figure with its marks).
     means clearly better than one value for all (F test, P < 0.01).
   - A step between two doses is still refused: no slope can be told
     from it. Five numbers aren't tried again.
+- Values that don't show a response get no IC50 and no half-life (Juanjose,
+  2026-12-30: "不给数，写明为什么"). R finds a curve through scatter as well, and
+  it had an IC50 all the same: in a made-up table of cells that a drug doesn't
+  change, 0.22 nM with a 95% interval of 0.14 to 0.34 (`no_response` in
+  `stats.R`):
+  - From the lowest dose to the highest, or the first time to the last, the
+    curve must change by at least 3 times what the mean at one X scatters by
+    chance. That scatter comes from the table itself: how far a value lies from
+    its own curve (the residual standard deviation), over the root of how many
+    values there are at an X. 3 SD is the line from which a compound counts as
+    having an effect in Inglese et al. 2006. Several experiments are
+    judged together, by the mean of their curves.
+  - A decay must go down as well. One that goes up has no half-life, and that is
+    said. A rise's half-life is the same formula upside down, so the same goes
+    for it: it must go up. With an end fixed, a curve can get steeper all the
+    way: that has no half-life either.
+  - It goes for four, three and five numbers, a decay and a rise. The
+    saturating curve's half-maximal X and a straight line aren't judged.
+  - The page, the figure, the methods and `parameters.tsv` say why, and
+    none of them has the number, its interval or the curve; the figure has the
+    dots. It is said that the values can't tell it, never that the drug does
+    nothing.
+  - Beside other series, one without its number isn't compared, and the others
+    are compared as before; with fewer comparisons their p after Holm's
+    adjustment can be smaller. Where it is the first, which the others are
+    compared with, nothing is compared: never with the next one instead.
+  - Where there are as many numbers in the curve as values, nothing tells the
+    scatter, and the number is given as before, but not for a decay that goes up.
+  - An IC50, a half-life, an interval and a p that are still given are the
+    same to the last digit, but for that p after Holm's. A result made before is
+    worked out anew when it is opened, and a box over it says that an older
+    Sandhill gave a number and to look at any copied again. One that is out of
+    date for another reason says so first, and the box comes once it is worked
+    out again.
+  - What it stops, on public human data: of dose curves that PubChem calls
+    inactive 1,709 of 2,631 (four numbers) and 5,683 of 7,299 (three), of the
+    clearly active ones 0 of 1,471 and 2 of 1,929. Of genes whose mRNA is still
+    there at 90% or more, 385 of 386; at half or less, 1 of 55.
+  - What it costs: a real response that is weak and measured once can be
+    stopped. Of real curves that end less than 30% down it stops 45 of 257
+    and 83 of 477 (CCLE, four and three numbers). In simulated single
+    experiments a 25% effect is stopped in 11 to 21 of 100, a 50% effect in 1 to
+    4; in three experiments a 25% effect in under 5 of 100. So repeats help most;
+    higher doses or later times help where the effect comes late.
+  - It doesn't stop all scatter: of simulated tables without any effect that R
+    finds a curve for, 2 to 18 of 100 still get a number.
+  - Turned down: giving the number with a note beside it, stopping only decays
+    that go up, and leaving it as it was.
 - A standard curve gives an amount only where it knows it (Juanjose,
   2026-12-29: "读数有多准，20%", "不给浓度，写明为什么", "写出可能的范围").
   How well is worked out from the curve's own numbers and the wells'

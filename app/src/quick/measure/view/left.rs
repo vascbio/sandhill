@@ -79,11 +79,9 @@ pub(super) fn first(d: &PageData, a: &Actions, ui: MeasureUi) -> Option<View> {
             let none = (ui.outcome).with(|o| o.as_ref().is_some_and(super::xy::flat));
             said.push(weighs_as_before(a, none));
         }
-        if facts.gave_amounts && (ui.outcome).with(|o| o.as_ref().is_some_and(super::xy::flat)) {
-            said.push(stop(
-                "The result made before gave amounts".into(),
-                words::GAVE_AMOUNTS.into(),
-            ));
+        let gave = (ui.outcome).with(|o| o.as_ref().and_then(super::xy::gave_before));
+        if let Some((title, why)) = gave.filter(|_| facts.gave_amounts) {
+            said.push(stop(title, why));
         }
         if let Some(or_else) = kept::which_x(facts, grid) {
             said.push(which_x(&or_else, grid.used_rows().len(), a));

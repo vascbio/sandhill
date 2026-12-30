@@ -284,6 +284,21 @@ pub const IL6_BEADS: &str = "Sample\tIL-6 (pg/mL)\tWell 1\tWell 2\nStandard 1\t2
 /// experiments.
 pub const MYC_ACTD: &str = "Minutes after actinomycin D\tExp 1\tExp 2\tExp 3\n0\t100.0\t100.0\t100.0\n15\t61.6\t64.4\t67.1\n30\t41.9\t45.5\t41.3\n45\t28.8\t32.1\t30.0\n60\t20.8\t21.7\t21.3\n90\t10.1\t13.6\t11.8\n120\t7.5\t8.5\t8.1\n";
 
+/// Docetaxel on cells that it doesn't change (made up), [`DOCETAXEL`] with
+/// them between its two cell lines, and an mRNA that goes up after actinomycin D:
+/// what the engine gave on them is [`no_response_reply`]'s.
+pub const NO_EFFECT: &str = "Docetaxel (nM)\tExp 1\tExp 2\tExp 3\n0.1\t96.6\t102.1\t101.8\n0.3\t99.1\t100.0\t99.7\n1\t100.7\t99.1\t99.1\n3\t104.0\t98.5\t97.1\n10\t99.7\t93.7\t96.2\n30\t103.1\t100.6\t101.3\n100\t99.0\t99.0\t101.7\n300\t101.1\t101.3\t94.4\n";
+pub const ONE_WITHOUT_EFFECT: &str = "Cell line\tPC-3\tPC-3\tPC-3\tPC-3 TxR\tPC-3 TxR\tPC-3 TxR\tDU145\tDU145\tDU145\nDocetaxel (nM)\tExp 1\tExp 2\tExp 3\tExp 1\tExp 2\tExp 3\tExp 1\tExp 2\tExp 3\n0.1\t97.5\t102.0\t93.6\t96.6\t102.1\t101.8\t100.4\t98.6\t97.2\n0.3\t95.6\t96.6\t90.1\t99.1\t100.0\t99.7\t99.9\t98.7\t99.7\n1\t78.8\t86.0\t80.8\t100.7\t99.1\t99.1\t94.3\t99.1\t98.3\n3\t53.5\t62.9\t58.7\t104.0\t98.5\t97.1\t95.9\t93.6\t87.9\n10\t28.2\t30.9\t35.3\t99.7\t93.7\t96.2\t78.9\t80.5\t80.7\n30\t21.3\t26.2\t23.0\t103.1\t100.6\t101.3\t60.7\t60.6\t65.6\n100\t22.3\t20.9\t20.8\t99.0\t99.0\t101.7\t32.5\t38.3\t32.2\n300\t19.5\t19.9\t16.4\t101.1\t101.3\t94.4\t18.7\t27.7\t22.1\n";
+pub const MRNA_UP: &str = "Hours after actinomycin D\tExp 1\tExp 2\tExp 3\n0\t100.0\t100.0\t100.0\n1\t109.2\t106.1\t112.4\n2\t117.8\t111.9\t119.5\n4\t126.0\t119.4\t131.2\n6\t131.7\t125.2\t135.8\n8\t133.9\t126.8\t140.1\n";
+
+/// The reply on [`NO_EFFECT`] (`alone`), [`ONE_WITHOUT_EFFECT`] (`beside`) or
+/// [`MRNA_UP`] (`up`).
+pub fn no_response_reply(which: &str) -> QuickResult {
+    let replies = include_str!("made_up_replies/p3-no-response.json");
+    let replies: serde_json::Value = serde_json::from_str(replies).expect("made-up replies");
+    reply_of(&replies[which])
+}
+
 /// [`DOCETAXEL`] upside down: the cells that it killed, so that both curves rise.
 pub const DOCETAXEL_KILLED: &str = "Cell line\tPC-3\tPC-3\tPC-3\tDU145\tDU145\tDU145\nDocetaxel (nM)\tExp 1\tExp 2\tExp 3\tExp 1\tExp 2\tExp 3\n0.1\t2.5\t-2.0\t6.4\t-0.4\t1.4\t2.8\n0.3\t4.4\t3.4\t9.9\t0.1\t1.3\t0.3\n1\t21.2\t14.0\t19.2\t5.7\t0.9\t1.7\n3\t46.5\t37.1\t41.3\t4.1\t6.4\t12.1\n10\t71.8\t69.1\t64.7\t21.1\t19.5\t19.3\n30\t78.7\t73.8\t77.0\t39.3\t39.4\t34.4\n100\t77.7\t79.1\t79.2\t67.5\t61.7\t67.8\n300\t80.5\t80.1\t83.6\t81.3\t72.3\t77.9\n";
 

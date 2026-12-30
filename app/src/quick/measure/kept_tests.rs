@@ -546,6 +546,59 @@ fn a_result_that_withholds_what_an_older_one_gave_says_so() {
     }
 }
 
+/// The same for a curve: an IC50 or a half-life that an older Sandhill gave and this
+/// one doesn't. Standards that gave amounts don't make a curve's box, nor
+/// does a table that had another kind of result before.
+#[test]
+fn a_curve_without_the_ic50_that_an_older_one_gave_says_so() {
+    let of = |table: &str| {
+        let (grid, facts) = made_up::answered(table, "table-1");
+        (request("the one before", &facts, &grid), facts)
+    };
+    let (curve, facts) = of(made_up::DOCETAXEL);
+    let (standards, _) = of(made_up::FLAT_ELISA);
+    let result = |silent: &[&str], withheld: &str| {
+        let none = |series: &&str| sandhill_proto::XyNoResponse {
+            series: series.to_string(),
+            why: "little change".into(),
+        };
+        let xy = sandhill_proto::XyResult {
+            no_response: silent.iter().map(none).collect(),
+            withheld: withheld.into(),
+            ..Default::default()
+        };
+        GroupResult {
+            xy: Some(xy),
+            ..Default::default()
+        }
+    };
+    for (name, before, judged, gave, silent, said) in [
+        ("older", Some(&curve), false, false, &["PC-3"][..], true),
+        ("older, all given", Some(&curve), false, false, &[], false),
+        ("made since", Some(&curve), true, false, &["PC-3"], false),
+        ("still none", Some(&curve), true, true, &["PC-3"], true),
+        ("given again", Some(&curve), true, true, &[], false),
+        ("the first", None, false, false, &["PC-3"], false),
+        (
+            "standards before",
+            Some(&standards),
+            false,
+            true,
+            &["PC-3"],
+            false,
+        ),
+    ] {
+        let mut facts = facts.clone();
+        facts.drawn = before.map(|d| Box::new(d.clone()));
+        (facts.responses_judged, facts.gave_amounts) = (judged, gave);
+        kept::made(&mut facts, curve.clone(), &result(silent, ""));
+        assert_eq!(facts.gave_amounts, said, "{name}");
+        assert!(facts.responses_judged, "{name}");
+        kept::made(&mut facts, standards.clone(), &result(&[], "little change"));
+        assert!(!facts.gave_amounts, "{name}, then standards");
+    }
+}
+
 /// An older Sandhill could have a dose curve that rises upside down: opened
 /// again, its result says so, of four numbers and three. One that falls, five
 /// numbers and one made since stay.

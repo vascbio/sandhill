@@ -1632,6 +1632,164 @@ for (i in seq_len(4L * cases)) {
     r_code(&rscript, dir.path(), &code);
 }
 
+/// What the tests of values without a response share: a table asked for as the
+/// app asks, with all that is said and written of it.
+const ASK_A_CURVE: &str = r#"
+`%||%` <- function(a, b) if (is.null(a)) b else a
+ask <- function(x, series, model, ..., name = "Drug", unit = "nM", draw = TRUE) {
+  cols <- do.call(cbind, series); reps <- lapply(series, function(m) paste("Exp", seq_len(NCOL(m)))); last <- cumsum(lengths(reps))
+  writeLines(c(paste(c("X", unlist(reps)), collapse = "\t"), paste(sprintf("%.15g", x), apply(cols, 1L, function(v) paste(sprintf("%.15g", v), collapse = "\t")), sep = "\t")), "t.tsv")
+  unlink("out", recursive = TRUE)
+  r <- suppressWarnings(sandhill_compare$run(list(table = "t.tsv", values_name = "Signal", unit = "%", output = "out", figure = if (draw) list(file = "f.png", format = "object", width = 5, height = 4),
+    xy = c(list(...), list(kind = "curve", model = model, x_column = 0L, x_name = name, x_unit = unit, repeat_is = "experiment")[setdiff(c("kind", "model", "x_column", "x_name", "x_unit", "repeat_is"), names(list(...)))],
+           list(series = lapply(seq_along(series), function(i) list(name = names(series)[i], columns = as.list(last[i] - rev(seq_along(reps[[i]])) + 1L), reps = as.list(reps[[i]]))))))))
+  if (is.null(r$xy)) return(list(r = r))
+  p <- if (draw) sandhill_compare$kept$plot
+  drawn <- vapply(p$layers, function(l) class(l$geom)[1L], "")
+  file <- function(f) if (file.exists(file.path("out", f))) utils::read.delim(file.path("out", f), check.names = FALSE)
+  list(r = r, file = file("parameters.tsv"), compared = file("comparisons.tsv"), lines = "GeomLine" %in% drawn, dashed = "GeomSegment" %in% drawn, dots = if (draw) nrow(p$layers[[which(drawn == "GeomPoint")]]$data),
+       keys = if (draw) sum(unlist(lapply(ggplot2::ggplotGrob(p)$grobs, function(g) if (startsWith(g$name, "guide-box") && !is.null(g$layout)) startsWith(g$layout$name, "guides")))),
+       under = gsub("\n", " ", p$labels$caption), all = paste(c(r$sentence, r$checks$text, r$methods, gsub("\n", " ", p$labels$caption)), collapse = "\n"))
+}
+says <- function(x, ...) for (w in c(...)) if (!grepl(w, x, fixed = TRUE)) stop(sprintf("no “%s” in: %s", w, x))
+"#;
+
+/// Values that change by little more than they differ by chance have a curve all
+/// the same, and got an IC50 or a half-life (Juanjose, 2026-12-30: none then, and
+/// why). None is on the page, in the figure, the methods or the files, and none
+/// is compared. A decay that goes up has no half-life. The others keep theirs.
+#[test]
+fn values_without_a_response_get_no_ic50_and_no_half_life() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let code = ASK_A_CURVE.to_owned()
+        + r#"
+x <- c(10000, 3000, 1000, 300, 100, 30, 10, 3); h <- c(0, 1, 2, 4, 6, 8)
+flat <- c(102, 98, 100, 104, 97, 99, 95, 96)
+three <- cbind(flat, rev(flat), flat[c(3, 1, 5, 2, 8, 4, 7, 6)])
+hill <- function(ic, k) round(5 + 95 / (1 + x / ic) + 2 * sin(k * 1.7 + seq_along(x) * 2.3), 1)
+A <- cbind(hill(80, 1), hill(95, 2), hill(70, 3)); B <- cbind(hill(400, 4), hill(520, 5), hill(330, 6))
+chance <- "they change by little more than they differ by chance"
+# Nothing of a curve is left in what is said, drawn and written.
+none <- function(d, what, why, note, lines = FALSE) {
+  silent <- d$r$xy$no_response$series
+  if (d$keys != (length(unique(d$file$series)) > 1L)) stop("lines and dots have a key each")
+  row <- d$file[d$file$series %in% silent, ]
+  stopifnot(d$r$xy$no_response$why == why, !silent %in% d$r$xy$params$series, !silent %in% names(d$r$xy$curves), !silent %in% unlist(d$r$xy$comparisons),
+            row$parameter == what, is.na(row$estimate), is.na(row$low), is.na(row$high), startsWith(row$note, note), d$lines == lines, d$dashed == lines,
+            sum(d$r$checks$kind == "no_response") == length(silent), !grepl("NA |NaN|Inf\\b", d$all))
+  word <- if (what == "ic50") "IC50" else "half-life"
+  says(d$r$methods, paste("No", word, "is given")); says(d$under, paste("No curve and no", word))
+}
+alone <- function(d, ...) {
+  none(d, ...)
+  stopifnot(!NROW(d$r$xy$params), !NROW(d$r$xy$comparisons), !d$r$checks$kind %in% c("ends", "halfway", "unit", "compare"))
+}
+for (model in c("dose4", "dose3")) {
+  d <- ask(x, list(Signal = flat), model); alone(d, "ic50", "little change", "not given: the values change by little more")
+  stopifnot(d$r$sentence == paste0("These values can't tell an IC50: from the lowest dose to the highest ", chance, ". No IC50 is given."), d$dots == 8L)
+  says(d$r$methods, "less than 3 times the scatter of the values about it", "Inglese et al. (2006)")
+  says(d$all, "That doesn't show that there is no effect", "Repeat the experiment")
+}
+# Five numbers, and one curve through all the experiments.
+d <- ask(c(x, 1), list(Signal = c(95, 94, 88, 94, 94, 99, 101, 107, 97)), "dose5"); alone(d, "ic50", "little change", "not given")
+d <- ask(x, list(Signal = three), "dose3", combine = "one"); alone(d, "ic50", "little change", "not given"); says(d$all, "so the mean at a dose about 1.7")
+# A stable mRNA, one that goes up, and the other way round.
+up <- c(100, 99, 108, 122, 115, 128)
+d <- ask(h, list(mRNA = c(100, 97, 94, 93, 99, 92)), "decay", name = "Time", unit = "h"); alone(d, "half_life", "little change", "not given"); says(d$r$sentence, "These values can't tell a half-life: from the first time to the last", chance)
+d <- ask(h, list(mRNA = up), "decay", name = "Time", unit = "h"); alone(d, "half_life", "wrong way", "not given: the values go up")
+stopifnot(d$r$sentence == "These values can't tell a half-life: they go up, and a decay goes down. No half-life is given.")
+says(d$all, "The curve goes from 97.9 at the start to 126 at the end", "No half-life is given: its values rise.")
+d <- ask(h, list(mRNA = 230 - up), "rise", name = "Time", unit = "h"); alone(d, "half_life", "wrong way", "not given: the values go down")
+says(d$all, "they go down, and a rise goes up", "its values fall")
+# With the floor fixed, an experiment that goes up has a curve without a half-life.
+d <- ask(c(0, 2, 4, 6), list(mRNA = cbind(c(100, 41.7, 53.5, 30.1), c(100, 59.7, 64.4, 31.3), c(100, 82.8, 65, 112.7))), "decay", fix_bottom = 0, name = "Time", unit = "h")
+alone(d, "half_life", "no slowing", "not given: not every curve slows down")
+says(d$all, "not every curve through them slows down, as a decay does. No half-life is given.", "In Exp 3 the curve gets steeper all the way, and a decay slows down. So there is no half-life.")
+# Beside others: they are compared without it, by the tests that are left.
+both <- ask(x, list(LNCaP = A, DU145 = B), "dose3"); d <- ask(x, list(LNCaP = A, "PC-3" = three, DU145 = B), "dose3")
+none(d, "ic50", "little change", "not given", TRUE)
+stopifnot(identical(d$r$xy$comparisons, both$r$xy$comparisons), identical(d$r$xy$params, both$r$xy$params), nrow(d$compared) == 1L, d$dots == 72L, !grepl("Holm", d$all), !nzchar(d$file$note[d$file$series != "PC-3"]) | is.na(d$file$note[d$file$series != "PC-3"]))
+says(d$r$sentence, both$r$sentence, "PC-3's values can't tell an IC50: ", "No IC50 is given for PC-3, so it is not compared.")
+says(d$all, "So PC-3 has no IC50, and it is not compared."); says(d$under, "No curve and no IC50 for PC-3: the values change by little")
+# The one that the others are compared with: nothing is compared, and never with the next.
+d <- ask(x, list("PC-3" = three, LNCaP = A, DU145 = B), "dose3"); none(d, "ic50", "little change", "not given", TRUE)
+stopifnot(!NROW(d$r$xy$comparisons), is.null(d$compared), !grepl("times LNCaP|t-test|p = ", d$all))
+says(d$all, "No IC50 is given for PC-3, so nothing is compared with it.", "and nothing is compared: the others are compared with it")
+# One is left, and it is said by its name; none is left.
+d <- ask(x, list(LNCaP = A, "PC-3" = three), "dose3"); none(d, "ic50", "little change", "not given", TRUE)
+stopifnot(startsWith(d$r$sentence, "LNCaP: half of drug's effect is reached at 81 nM "), !NROW(d$r$xy$comparisons)); says(d$all, "LNCaP's curve is flat at both ends")
+d <- ask(x, list(LNCaP = three, "PC-3" = three + 1), "dose3"); alone(d, "ic50", "little change", "not given"); says(d$r$sentence, "LNCaP's and PC-3's values can't tell an IC50", "No IC50 is given, and nothing is compared.")
+d <- ask(x, list(LNCaP = three, "PC-3" = three + 1), "dose3", compare = "none"); alone(d, "ic50", "little change", "not given"); stopifnot(!grepl("compare", d$all))
+# As many numbers as values: the scatter can't be told, and the number stays, but not of a decay that goes up.
+few <- function(y) sandhill_xy$no_response(sandhill_xy$fit_series(data.frame(x = h[c(1, 3)], value = y, rep = "Exp 1"), "decay", list(fix_bottom = 0)), "decay")$why
+stopifnot(is.null(few(c(100, 95))), identical(few(c(100, 140)), "wrong way"))
+"#;
+    r_code(&rscript, dir.path(), &code);
+}
+
+/// Whatever the values, an IC50 or a half-life is given where their curve changes
+/// by 3 times what their mean at an X scatters by, and a decay goes down, and
+/// nowhere else: worked out here anew from each experiment's own curve. The
+/// verdict stays in any unit and from any background, and where the number is
+/// withheld nothing on the page, in the figure or in the file has it. A case is
+/// one or two fits: a quarter of `PROPTEST_CASES`, as the weekly checks set it.
+#[test]
+fn any_curve_gives_its_number_only_where_the_values_tell_it() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let cases = std::env::var("PROPTEST_CASES").unwrap_or_else(|_| "256".into());
+    let first = std::env::var("PROPTEST_FIRST").unwrap_or_else(|_| "1".into());
+    let code = format!("cases <- {cases}L %/% 4L\nfirst <- {first}L\n")
+        + ASK_A_CURVE
+        + r#"
+# The curves that the engine itself fitted.
+its <- environment(sandhill_xy$run); fit <- its$fit_series; fits <- NULL
+its$fit_series <- function(...) { one <- fit(...); fits <<- one$fits; one }
+seen <- c(given = 0, "little change" = 0, "wrong way" = 0, "no slowing" = 0, none = 0)
+for (i in first - 1L + seq_len(cases)) {
+  set.seed(i)
+  model <- sample(c("dose4", "dose3", "dose5", "decay", "rise"), 1L, prob = c(2, 4, 1, 4, 1)); dose <- startsWith(model, "dose"); k <- sample(1:3, 1L); combine <- sample(c("each", "each", "one"), 1L)
+  x <- if (dose) 1000 / 3^(0:sample((4L + (model == "dose5")):8, 1L)) else c(0, 0.5, 1, 2, 4, 6, 8, 12)[seq_len(sample(5:8, 1L))]
+  size <- sample(c(0, 15, 15, 40, 90), 1L) * if (dose) 1 else sample(c(1, -1), 1L); sd <- sample(c(1, 4, 8), 1L)
+  part <- if (dose) 1 / (1 + x / 10^runif(1, 1, 2.3)) else exp(-x * runif(1, 0.1, 0.8))
+  y <- vapply(seq_len(k), function(e) round(100 - size + size * part + rnorm(length(x), 0, sd), 2), x)
+  if (model == "rise") y <- 200 - y
+  about <- sprintf("case %d, %s, %d experiments, %s", i, model, k, combine)
+  why <- function(...) stop(about, ": ", paste0(...))
+  draw <- i %% 4 == 0
+  d <- ask(x, list(Signal = y), model, combine = combine, name = if (dose) "Drug" else "Time", draw = draw)
+  if (is.null(d$r$xy)) { seen[["none"]] <- seen[["none"]] + 1; next }
+  # Along the curves, their mean; each has the same X, so its ends and its turns are where the engine sees them.
+  at <- if (dose) exp(seq(log(min(x)), log(max(x)), length.out = 60)) else seq(min(x), max(x), length.out = 60)
+  mean_curve <- rowMeans(vapply(fits, function(f) sandhill_xy$models[[model]]$f(at, f$p), at))
+  off <- sum(vapply(fits, function(f) sum((f$y - sandhill_xy$models[[model]]$f(f$x, f$p))^2), 0)); free <- sum(vapply(fits, function(f) length(f$y) - length(f$free), 0))
+  ratio <- diff(range(mean_curve)) / sqrt(off / free / k)
+  goes <- sign(mean_curve[60] - mean_curve[1]) * if (model == "rise") 1 else -1
+  want <- if (free > 0 && ratio < 3) "little change" else if (!dose && goes < 0) "wrong way" else if (!dose && any(vapply(fits, function(f) f$p$rate <= 0, NA))) "no slowing" else "given"
+  got <- d$r$xy$no_response$why %||% "given"
+  if (free > 0 && abs(ratio - 3) < 1e-6) next
+  if (got != want) why(got, ", not ", want, ": it changes by ", signif(ratio, 4), " times the scatter")
+  seen[[got]] <- seen[[got]] + 1
+  main <- if (dose) "ic50" else "half_life"; word <- if (dose) "IC50" else "half-life"
+  row <- d$file[d$file$parameter == main, ]
+  number <- 10^mean(vapply(fits, function(f) sandhill_xy$value_se(f, main)[["est"]], 0))
+  if (got == "given") {
+    if (!is.null(d$file$note) || abs(row$estimate / number - 1) > 1e-9 || draw && !d$lines) why("its number isn't the curve's own")
+  } else if (nrow(d$file) != 1L || !is.na(row$estimate) || !startsWith(row$note, "not given") || NROW(d$r$xy$params) || length(d$r$xy$curves) || d$lines || d$dashed ||
+             !endsWith(d$r$sentence, paste("No", word, "is given.")) || grepl("95% interval [0-9]|halves every|is reached at|measured, not guessed", d$all)) why("something is left of what isn't given")
+  # In another unit, over a background.
+  if (i %% 2) next
+  by <- 10^runif(1, -3, 3); over <- sample(c(0, 50, 1000), 1L)
+  again <- ask(x, list(Signal = signif(by * (y + over), 12)), model, combine = combine, name = if (dose) "Drug" else "Time", draw = FALSE)
+  if (abs(ratio - 3) > 1e-3 && !is.null(again$r$xy) && !identical(again$r$xy$no_response$why, d$r$xy$no_response$why)) why("the verdict changes with the unit (", again$r$xy$no_response$why, ")")
+}
+if (cases >= 64 && any(seen[c("given", "little change", "wrong way")] == 0)) stop("too few of a kind: ", paste(names(seen), seen, collapse = ", "))
+cat(paste(names(seen), seen, collapse = ", "), "\n")
+"#;
+    r_code(&rscript, dir.path(), &code);
+}
+
 /// Two curves and a weighted standard curve through the request the app
 /// sends, then the same through the script Script and Methods… writes, run
 /// outside Sandhill: the same parameters and comparisons, the same amounts.

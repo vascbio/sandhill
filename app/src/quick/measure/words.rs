@@ -310,9 +310,39 @@ pub const NOT_JUDGED: &str = "The result made before gave the samples’ amounts
 /// one doesn't (`kept::made`).
 pub const GAVE_AMOUNTS: &str = "An older Sandhill read the samples off these standards. Now none is, for the reason below: look at any amount that you copied again.";
 
+/// "an IC50", "a half-life".
+pub fn an(name: &str) -> &'static str {
+    if name == "IC50" { "an" } else { "a" }
+}
+
+/// Over curves that an older Sandhill gave an IC50 or a half-life, and this one
+/// doesn't (`kept::made`): `name`, "IC50" or "half-life"; `none`, the series
+/// without one; `others`, whether some have theirs; `compared`, whether
+/// those are compared.
+pub fn gave_number(name: &str, none: &[String], others: bool, compared: bool) -> (String, String) {
+    let an = an(name);
+    let whose = if others {
+        format!(" for {}", list(none))
+    } else {
+        String::new()
+    };
+    let mut why = format!(
+        "An older Sandhill gave {an} {name}{whose}. Now there is none, for the reason below: look at any that you copied again."
+    );
+    if others {
+        why.push_str(" The others are the ones from before");
+        why.push_str(if compared {
+            ", but their p after Holm’s adjustment can be smaller: fewer are compared."
+        } else {
+            "."
+        });
+    }
+    (format!("The result made before gave {an} {name}"), why)
+}
+
 /// Why a result made before 29 December 2026 is out of date: a dose curve that
 /// rises could be written upside down (`kept::upside_down`).
-pub const UPSIDE_DOWN: &str = "These values rise with the dose, and the result made before could have such a curve upside down: “falls” for “rises”, its top and bottom swapped or mixed, or an end called a guess that isn’t. Look at any of these that you copied again. The IC50 stays as it was, unless an end was fixed: then it can differ.";
+pub const UPSIDE_DOWN: &str = "These values rise with the dose, and the result made before could have such a curve upside down: “falls” for “rises”, its top and bottom swapped or mixed, or an end called a guess that isn’t. Look at any of these that you copied again. The IC50 stays as it was, unless an end was fixed: then it can differ. Values that change by little more than they differ by chance have none now.";
 
 /// Over a standard curve that reads above absorbance and was made before 29
 /// December 2026, when its wells could not be weighted

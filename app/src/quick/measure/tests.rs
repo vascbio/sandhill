@@ -4038,6 +4038,101 @@ fn two_curves_that_rise_say_so_and_guess_their_top() {
     }
 }
 
+/// Values that tell no IC50 or half-life: none is on the page, which says why
+/// in its place, and the figure's words speak of the values alone. Beside others,
+/// it stands where it stands in the table, without a number. Where an older
+/// Sandhill gave one, a box says to look at it again.
+#[test]
+fn values_without_a_response_show_no_ic50_and_say_why() {
+    use super::made_up as m;
+    let y = ("Viability", "% of untreated");
+    let mrna = ("MYC mRNA", "% of time 0");
+    let chance = "they change by little more than they differ by chance";
+    let paper = "Inglese J et al. (2006), Quantitative high-throughput screening";
+    for (table, which, values, wants, before, cited) in [
+        (
+            m::NO_EFFECT,
+            "alone",
+            y,
+            &[
+                "A curve was fitted, and it tells no IC50: the figure has the values alone.",
+                "not given",
+                "No IC50 is given. 1 warning: values that can’t tell an IC50.",
+                "the dots, from the lowest dose to the highest: an IC50 can be told only where they change by much more than one dot differs from the next.",
+            ][..],
+            "An older Sandhill gave an IC50. Now there is none, for the reason below: look at any that you copied again.",
+            true,
+        ),
+        (
+            m::MRNA_UP,
+            "up",
+            mrna,
+            &[
+                "These values can’t tell a half-life: they go up, and a decay goes down. No half-life is given.",
+                "A decay to a plateau was fitted, and it tells no half-life: the figure has the values alone.",
+                "not given",
+                "No half-life is given. 1 warning: values that can’t tell a half-life.",
+            ],
+            "An older Sandhill gave a half-life. Now there is none, for the reason below: look at any that you copied again.",
+            false,
+        ),
+        (
+            m::ONE_WITHOUT_EFFECT,
+            "beside",
+            y,
+            &[
+                "not given",
+                "2.9 nM",
+                "36 nM",
+                "DU145 against PC-3",
+                "3 cell lines, 3 curves each; 1 without an IC50. 2 warnings: values that can’t tell an IC50; DU145’s bottom is not reached.",
+            ],
+            "An older Sandhill gave an IC50 for PC-3 TxR. Now there is none, for the reason below: look at any that you copied again. The others are the ones from before, but their p after Holm’s adjustment can be smaller: fewer are compared.",
+            true,
+        ),
+    ] {
+        let mut s = xy_answered(table, m::no_response_reply(which), values);
+        if which == "up" {
+            // Sandhill suggests a rise for these: a decay is the person's pick.
+            let spec = &mut s.outcome.as_mut().unwrap().spec;
+            spec.xy.as_mut().unwrap().model = Some(sandhill_proto::CurveModel::Decay);
+        }
+        let shown = texts(s.clone());
+        for want in wants {
+            has(&shown, want);
+        }
+        let said = |t: &&String| t.contains(chance) || t.contains("they go up");
+        assert!(shown.iter().any(|t| said(&t)), "{which}: {shown:#?}");
+        assert_eq!(
+            shown.iter().filter(|t| *t == "not given").count(),
+            1,
+            "{which}"
+        );
+        // The IC50 that these cells had: 0.22 nM, and its ratio to PC-3's.
+        for gone in ["0.22 nM", "0.075", "PC-3 TxR against PC-3", "2.5"] {
+            assert!(!shown.iter().any(|t| t.contains(gone)), "{which}: {gone}");
+        }
+        if which == "beside" {
+            let place = |name: &str| shown.iter().position(|t| t == name).unwrap();
+            assert!(place("PC-3") < place("PC-3 TxR") && place("PC-3 TxR") < place("DU145"));
+        }
+        lacks(&shown, before);
+        s.d.facts.gave_amounts = true;
+        let boxed = texts(s.clone());
+        has(&boxed, before);
+        s.panel = Panel::Methods;
+        let shown = texts(s);
+        assert_eq!(shown.iter().any(|t| t.contains(paper)), cited, "{which}");
+    }
+    // One that R fitted no curve to has no place, and moves no other.
+    let mut reply = m::no_response_reply("beside");
+    let params = reply.facts["xy"]["params"].as_array_mut().unwrap();
+    params.retain(|p| p["series"] != "PC-3");
+    let shown = texts(xy_answered(m::ONE_WITHOUT_EFFECT, reply, y));
+    let place = |name: &str| shown.iter().rposition(|t| t == name).unwrap();
+    assert!(place("PC-3 TxR") < place("DU145"), "{shown:#?}");
+}
+
 #[test]
 fn a_line_a_standard_curve_and_a_decay_show_their_own_tables() {
     use super::made_up as m;

@@ -615,6 +615,9 @@ fn interval_of(p: &XyParam, model: Option<CurveModel>) -> String {
     }
 }
 
+/// In place of an IC50 or a half-life that the values don't tell.
+const NOT_GIVEN: &str = "not given";
+
 /// A curve's numbers: one column of values for one series (with what each
 /// is), or a value and an interval for each series.
 fn params_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
@@ -627,12 +630,19 @@ fn params_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
         .filter(|s| s.kind == XyKind::Curve)?
         .model;
     let r = outcome.result.xy.as_ref()?;
+    let silent = |s: &str| r.no_response.iter().any(|n| n.series == s);
     let series: Vec<String> = {
         let mut out: Vec<String> = Vec::new();
         for p in &r.params {
             if !out.contains(&p.series) {
                 out.push(p.series.clone());
             }
+        }
+        // Those whose values tell no IC50 or half-life stand in their place.
+        if !r.no_response.is_empty() {
+            let all = outcome.spec.xy.iter().flat_map(|s| &s.series);
+            let shown = |s: &&String| silent(s) || out.contains(*s);
+            out = all.map(|s| &s.name).filter(shown).cloned().collect();
         }
         out
     };
@@ -649,6 +659,9 @@ fn params_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
                 out.push(p.parameter.clone());
             }
         }
+        if out.is_empty() && !r.no_response.is_empty() {
+            out.push(told(model).0.to_string());
+        }
         out
     };
     let unit_for = |p: &str| {
@@ -659,6 +672,18 @@ fn params_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
         }
     };
     if series.len() <= 1 {
+        let not_given = none_told(outcome).then(|| {
+            let p = XyParam {
+                parameter: told(model).0.into(),
+                ..Default::default()
+            };
+            vec![
+                param_name(&p.parameter, model).to_string(),
+                NOT_GIVEN.into(),
+                String::new(),
+                what_it_is(&p, x, &y_unit, false),
+            ]
+        });
         let rows = r
             .params
             .iter()
@@ -670,6 +695,7 @@ fn params_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
                     what_it_is(p, x, &y_unit, r.rising.contains(&p.series)),
                 ]
             })
+            .chain(not_given)
             .collect();
         return Some(table(
             vec![
@@ -709,7 +735,8 @@ fn params_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
                         row.push(interval_of(p, model));
                     }
                     None => {
-                        row.push(String::new());
+                        let main = silent(s) && n == told(model).0;
+                        row.push(if main { NOT_GIVEN } else { "" }.into());
                         row.push(String::new());
                     }
                 }
@@ -1030,6 +1057,35 @@ pub(super) fn flat(outcome: &Outcome) -> bool {
     outcome.result.checks.iter().any(|c| c.kind == "flat")
 }
 
+/// A curve's number that is given only where the values tell it: the IC50, or
+/// a decay's and a rise's half-life.
+fn told(model: Option<CurveModel>) -> (&'static str, &'static str) {
+    match model {
+        Some(CurveModel::Decay | CurveModel::Rise) => ("half_life", "half-life"),
+        _ => ("ic50", "IC50"),
+    }
+}
+
+/// Whether no series has its IC50 or half-life: the figure has only the dots.
+fn none_told(outcome: &Outcome) -> bool {
+    let r = outcome.result.xy.as_ref();
+    r.is_some_and(|r| !r.no_response.is_empty() && r.params.is_empty())
+}
+
+/// What an older Sandhill gave and this one doesn't, for the box over the page: the
+/// samples' amounts, or some series' IC50 or half-life.
+pub(super) fn gave_before(outcome: &Outcome) -> Option<(String, String)> {
+    if flat(outcome) {
+        let title = "The result made before gave amounts";
+        return Some((title.into(), words::GAVE_AMOUNTS.into()));
+    }
+    let r = outcome.result.xy.as_ref()?;
+    let none: Vec<String> = r.no_response.iter().map(|n| n.series.clone()).collect();
+    let compared = r.comparisons.iter().any(|c| c.p.is_some());
+    let name = told(r.model).1;
+    (!none.is_empty()).then(|| words::gave_number(name, &none, !r.params.is_empty(), compared))
+}
+
 /// The result's first line, as drawn.
 fn result_prose(outcome: &Outcome, x: &XyFacts) -> String {
     let Some(spec) = outcome.spec.xy.as_ref() else {
@@ -1083,6 +1139,12 @@ fn result_prose(outcome: &Outcome, x: &XyFacts) -> String {
             } else {
                 "A curve"
             };
+            if none_told(outcome) {
+                let told = told(spec.model).1;
+                return format!(
+                    "{what} was fitted, and it tells no {told}: the figure has the values alone."
+                );
+            }
             let (one, all) = if x.series_name.is_empty() {
                 ("series".to_string(), "series".to_string())
             } else {
@@ -1255,6 +1317,10 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         Some(XyKind::Line) => "the slope, not only r. r says how close the dots lie to a line, not how much Y changes; and one far point can make a strong r out of a cloud (Anscombe’s fourth set), which is why each row is left out in turn.".to_string(),
         Some(XyKind::Standard) if flat(&outcome) => "the standards, not the samples: an amount can be read off only where their values change steadily from the lowest standard to the highest, by much more than one well differs from the next.".to_string(),
         Some(XyKind::Standard) => "the samples near the dashed lines. Near the ends the curve flattens, so a small change in the reading is a large change in what is read off: values there are the least sure.".to_string(),
+        _ if none_told(&outcome) => match x_is(&x) {
+            XIs::Time => "the dots, from the first time to the last: a half-life can be told only where they go one way, and by much more than one dot differs from the next.".to_string(),
+            _ => format!("the dots, from the lowest {0} to the highest: an IC50 can be told only where they change by much more than one dot differs from the next.", x_words(&x).0),
+        },
         _ => match r.and_then(|r| guessed(r).first().copied()) {
             Some((g, end, highest)) => format!(
                 "the {} end of {g}’s curve. With its {end} unmeasured, one more {} could move its IC50 a lot{}.",
@@ -1301,19 +1367,23 @@ pub(super) fn result_footer(outcome: &Outcome, series_name: &str) -> String {
         }
         XyKind::Curve => {
             let n = r.and_then(|r| r.n).unwrap_or(0) as usize;
-            let what = if matches!(spec.model, Some(CurveModel::Decay | CurveModel::Rise)) {
-                "half-life"
-            } else {
-                "IC50"
-            };
-            if spec.series.len() > 1 {
+            let what = told(spec.model).1;
+            let without = r.map_or(0, |r| r.no_response.len());
+            if none_told(outcome) {
+                format!("No {what} is given.")
+            } else if spec.series.len() > 1 {
                 let (one, many) = if series_name.is_empty() {
                     ("series".to_string(), "series".to_string())
                 } else {
                     (series_name.to_lowercase(), words::lower_plural(series_name))
                 };
+                let left = if without > 0 {
+                    format!("; {without} without {an} {what}", an = words::an(what))
+                } else {
+                    String::new()
+                };
                 format!(
-                    "{}, {} each.",
+                    "{}, {} each{left}.",
                     words::plural(spec.series.len(), &one, &many),
                     words::plural(n, "curve", "curves")
                 )
@@ -1364,6 +1434,10 @@ pub(super) fn result_footer(outcome: &Outcome, series_name: &str) -> String {
             "one" => "one row moves the line".into(),
             "unit" => "wells of one experiment".into(),
             "fit" => "a curve that could not be fitted".into(),
+            "no_response" => {
+                let what = told(spec.model).1;
+                format!("values that can’t tell {} {what}", words::an(what))
+            }
             "no_x" => "a row without X".into(),
             "compare" => "no test between the curves".into(),
             _ => continue,

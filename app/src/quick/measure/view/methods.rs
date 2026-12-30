@@ -242,7 +242,8 @@ fn about(facts: &MeasureFacts, outcome: &Outcome) -> (String, String) {
 /// log-rank test's (whose sums Mantel–Haenszel's hazard ratio is made of),
 /// Gehan's and Breslow's for the one of their name, Cox's model, where the
 /// result holds a hazard ratio of it, or drLumi's, whose limit a standard
-/// curve is held to, or the weights of one (Azadeh's).
+/// curve is held to, the weights of one (Azadeh's), or the line for an effect,
+/// where a curve doesn't reach it (Inglese's).
 fn papers_of(outcome: &Outcome) -> String {
     let r = &outcome.result;
     let made = &r.comparisons;
@@ -259,6 +260,7 @@ fn papers_of(outcome: &Outcome) -> String {
     let arms = r.survival.as_ref().filter(|s| s.p.is_some());
     let known = r.methods.contains("Sanz et al. 2017");
     let weighted = r.methods.contains("Azadeh et al. 2018");
+    let effect = r.methods.contains("Inglese et al. (2006)");
     let gehan = arms.is_some_and(|s| s.test == SurvivalTest::Gehan);
     let haenszel = arms.is_some_and(|s| {
         s.hazard == HazardMethod::MantelHaenszel && s.pairs.iter().any(|p| p.hazard_ratio.is_some())
@@ -294,6 +296,10 @@ fn papers_of(outcome: &Outcome) -> String {
         (
             weighted,
             " Azadeh M et al. (2018), Calibration curves in quantitative ligand binding assays: recommendations and best practices for preparation, design, and editing of calibration curves, The AAPS Journal 20:22.",
+        ),
+        (
+            effect,
+            " Inglese J et al. (2006), Quantitative high-throughput screening: a titration-based approach that efficiently identifies biological activities in large chemical libraries, Proceedings of the National Academy of Sciences USA 103:11473–11478.",
         ),
         (
             known,
