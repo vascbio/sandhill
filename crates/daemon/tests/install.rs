@@ -2,7 +2,6 @@
 
 use crate::common;
 
-use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -17,8 +16,8 @@ use sha2::{Digest, Sha256};
 use tokio::process::{Child, Command};
 
 const DAEMON: &str = env!("CARGO_BIN_EXE_sandhilld");
-/// A tiny CRAN package written in R alone, with no dependencies.
-const PACKAGE: &str = "praise";
+/// The one package of the test's own CRAN (`own_cran`).
+const PACKAGE: &str = "sandhillfromcran";
 const REASON: &str = "The install test needs it";
 
 fn real_r() -> Option<PathBuf> {
@@ -27,12 +26,93 @@ fn real_r() -> Option<PathBuf> {
         .find(|r| r.is_file() && r.with_file_name("Rscript").is_file())
 }
 
-fn cran_reachable() -> bool {
-    ("cloud.r-project.org", 443)
-        .to_socket_addrs()
-        .ok()
-        .and_then(|mut addresses| addresses.next())
-        .is_some_and(|address| TcpStream::connect_timeout(&address, Duration::from_secs(5)).is_ok())
+/// Whether this R installs from source files, as Homebrew's and Linux's do.
+/// CRAN's own R for the Mac asks for packages that are built already.
+fn builds_packages(r: &Path) -> bool {
+    std::process::Command::new(r.with_file_name("Rscript"))
+        .args(["--vanilla", "-e", "cat(.Platform$pkgType)"])
+        .output()
+        .is_ok_and(|out| out.stdout == b"source")
+}
+
+/// `command` run to its end by an R that has nothing but `library`.
+async fn run_r(mut command: Command, home: &Path, path: &std::ffi::OsStr, library: &Path) {
+    let output = command
+        .env("HOME", home)
+        .env("PATH", path)
+        .env("R_LIBS_USER", library)
+        .env_remove("R_LIBS")
+        .env_remove("R_PROFILE_USER")
+        .env_remove("R_ENVIRON_USER")
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// The source file of a tiny package `name`, written in R alone and built in
+/// `root` with `R CMD build`.
+async fn built_package(r: &Path, root: &Path, home: &Path, library: &Path, name: &str) -> PathBuf {
+    let pkg = root.join(name);
+    std::fs::create_dir_all(pkg.join("R")).unwrap();
+    std::fs::write(pkg.join("DESCRIPTION"), format!(
+        "Package: {name}\nVersion: 0.1.0\nTitle: Sandhill Local Package Test\nDescription: A tiny package for an installation test.\nAuthors@R: person('Sandhill', 'Test', email='test@example.com', role=c('aut','cre'))\nLicense: MIT\n"
+    )).unwrap();
+    std::fs::write(pkg.join("NAMESPACE"), "export(example_value)\n").unwrap();
+    std::fs::write(pkg.join("R/example.R"), "example_value <- function() 1L\n").unwrap();
+    let mut build = Command::new(r);
+    build
+        .args(["CMD", "build", "--no-build-vignettes", "--no-manual", name])
+        .current_dir(root);
+    run_r(build, home, &r_path(r), library).await;
+    root.join(format!("{name}_0.1.0.tar.gz"))
+}
+
+/// A CRAN of the test's own in a folder, with `PACKAGE` alone: what the real
+/// one holds and how it answers today says nothing of Sandhill. The daemon
+/// finds the package in its saved indexes, and `~/.Rprofile` puts the folder
+/// in place of the site that Sandhill names to this R.
+async fn own_cran(r: &Path, root: &Path, home: &Path, library: &Path) {
+    let source = built_package(r, root, home, library, PACKAGE).await;
+    let cran = root.join("cran");
+    let contrib = cran.join("src/contrib");
+    std::fs::create_dir_all(&contrib).unwrap();
+    std::fs::rename(&source, contrib.join(source.file_name().unwrap())).unwrap();
+    let mut index = Command::new(r.with_file_name("Rscript"));
+    index
+        .args(["-e", "tools::write_PACKAGES('.', type = 'source')"])
+        .current_dir(&contrib);
+    run_r(index, home, &r_path(r), library).await;
+    let profile = format!(
+        "options <- function(...) {{ base::options(...); base::options(repos = c(CRAN = 'file://{}')) }}\n",
+        cran.display()
+    );
+    std::fs::write(home.join(".Rprofile"), profile).unwrap();
+    let hit = format!(r#"{{"name":"{PACKAGE}","title":"Of This Test","version":"0.1.0"}}"#);
+    save_indexes(&home.join("state"), |key| {
+        let hits = if key == "cran" { hit.as_str() } else { "" };
+        format!("[{hits}]")
+    });
+}
+
+/// Gives a test daemon the indexes that it would get from its sources, so
+/// that the result does not depend on the network.
+fn save_indexes(state: &Path, hits: impl Fn(&str) -> String) {
+    let indexes = state.join("package-index");
+    std::fs::create_dir_all(&indexes).unwrap();
+    for key in [
+        "cran",
+        "bioc:bioc",
+        "bioc:data/annotation",
+        "bioc:data/experiment",
+    ] {
+        let file = sandhill_proto::hex(&Sha256::digest(key.as_bytes()));
+        std::fs::write(indexes.join(file), hits(key)).unwrap();
+    }
 }
 
 async fn finished(client: &Client, started: &QuickInstalling) -> TerminalInfo {
@@ -219,22 +299,9 @@ async fn r_check_ignores_uninstalled_folders_and_old_reports() {
     .unwrap();
     assert!(r_card(&client, &r).await.check.is_none());
 
-    // Give the test daemon the same cached indexes it would get from its
-    // sources, so the result does not depend on the network.
-    let indexes = state.join("package-index");
-    std::fs::create_dir_all(&indexes).unwrap();
-    for key in [
-        "cran",
-        "bioc:bioc",
-        "bioc:data/annotation",
-        "bioc:data/experiment",
-    ] {
-        std::fs::write(
-            indexes.join(sandhill_proto::hex(&Sha256::digest(key.as_bytes()))),
-            r#"[{"name":"praise","title":"Praise Users","version":"1.0.0"}]"#,
-        )
-        .unwrap();
-    }
+    save_indexes(&state, |_| {
+        r#"[{"name":"praise","title":"Praise Users","version":"1.0.0"}]"#.into()
+    });
     let action = EnvAction::Check {
         env: card.id.clone(),
     };
@@ -273,8 +340,8 @@ async fn r_package_change_can_be_undone_and_local_package_checked() {
         skips::test(skips::r());
         return;
     };
-    if !cran_reachable() {
-        skips::test("CRAN can't be reached");
+    if !builds_packages(&r) {
+        skips::test("this R installs built packages, and the test's own CRAN has none");
         return;
     }
     let tmp = common::tempdir().unwrap();
@@ -284,7 +351,7 @@ async fn r_package_change_can_be_undone_and_local_package_checked() {
     std::fs::create_dir_all(&library).unwrap();
     let library = library.canonicalize().unwrap();
     let state = home.join("state");
-    let path = r_path(&r);
+    own_cran(&r, tmp.path(), &home, &library).await;
     let (client, _serve) = start_r_daemon(&r, tmp.path(), &home, &library).await;
 
     let target = InstallTarget::R {
@@ -345,7 +412,9 @@ async fn r_package_change_can_be_undone_and_local_package_checked() {
         .unwrap();
     assert!(plan.refused.is_none(), "{plan:?}");
     assert!(
-        plan.notes.iter().any(|note| note.contains("Remove praise")),
+        plan.notes
+            .iter()
+            .any(|note| note.contains(&format!("Remove {PACKAGE}"))),
         "{plan:?}"
     );
     let started: QuickInstalling = client
@@ -365,33 +434,8 @@ async fn r_package_change_can_be_undone_and_local_package_checked() {
     assert!(!record.contains(&format!("\t{PACKAGE}\t")), "{record}");
 
     const LOCAL: &str = "sandhilllocalcheck";
-    let pkg = tmp.path().join(LOCAL);
-    std::fs::create_dir_all(pkg.join("R")).unwrap();
-    std::fs::write(pkg.join("DESCRIPTION"), format!(
-        "Package: {LOCAL}\nVersion: 0.1.0\nTitle: Sandhill Local Package Test\nDescription: A tiny package for an installation test.\nAuthors@R: person('Sandhill', 'Test', email='test@example.com', role=c('aut','cre'))\nLicense: MIT\n"
-    )).unwrap();
-    std::fs::write(pkg.join("NAMESPACE"), "export(example_value)\n").unwrap();
-    std::fs::write(pkg.join("R/example.R"), "example_value <- function() 1L\n").unwrap();
-    let output = Command::new(&r)
-        .args(["CMD", "build", "--no-build-vignettes", "--no-manual", LOCAL])
-        .current_dir(tmp.path())
-        .env("HOME", &home)
-        .env("PATH", &path)
-        .env("R_LIBS_USER", &library)
-        .env_remove("R_LIBS")
-        .env_remove("R_PROFILE_USER")
-        .env_remove("R_ENVIRON_USER")
-        .output()
+    let file = built_package(&r, tmp.path(), &home, &library, LOCAL)
         .await
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let file = tmp
-        .path()
-        .join(format!("{LOCAL}_0.1.0.tar.gz"))
         .to_string_lossy()
         .into_owned();
     let hits: Vec<PackageHit> = client
