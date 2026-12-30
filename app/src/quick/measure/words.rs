@@ -311,6 +311,9 @@ pub const NOT_JUDGED: &str = "The result made before gave the samples’ amounts
 /// (`xy::weighs_as_before`).
 pub const WEIGHS_AS_BEFORE: &str = "Every well weighs the same, so the amounts are the ones you had. These standards read above 10, as fluorescence or luminescence does: the high readings then decide the curve, and a low amount can be far off. Look at any low one that you copied. Weighted by 1/Y², low amounts are read better, and some will change.";
 
+/// The same where these standards give no amount any more.
+pub const WEIGHS_AS_BEFORE_NONE: &str = "Every well weighs the same, as in the result that you had. That one gave amounts, but these standards can’t tell a low amount from a high one: don’t trust any that you copied. They read above 10, as fluorescence or luminescence does, which is better weighted by 1/Y².";
+
 /// Why a result made before is out of date: it was against `was`.
 pub fn other_control(was: &str, now: &str) -> String {
     format!("The result made before compared with {was}, not {now}.")

@@ -76,7 +76,8 @@ pub(super) fn first(d: &PageData, a: &Actions, ui: MeasureUi) -> Option<View> {
             .as_ref()
             .is_some_and(crate::quick::measure::xy::weighs_as_before)
         {
-            said.push(weighs_as_before(a));
+            let none = (ui.outcome).with(|o| o.as_ref().is_some_and(super::xy::flat));
+            said.push(weighs_as_before(a, none));
         }
         if let Some(or_else) = kept::which_x(facts, grid) {
             said.push(which_x(&or_else, grid.used_rows().len(), a));
@@ -179,11 +180,15 @@ pub(super) fn first(d: &PageData, a: &Actions, ui: MeasureUi) -> Option<View> {
 
 /// A standard curve of fluorescence or luminescence, from before its wells
 /// could be weighted: its amounts stay until the person says.
-fn weighs_as_before(a: &Actions) -> View {
+fn weighs_as_before(a: &Actions, none: bool) -> View {
     let (new, before) = (a.xy_weights.clone(), a.xy_weights.clone());
     stop(
         "Worked out the way it was before".into(),
-        words::WEIGHS_AS_BEFORE.into(),
+        if none {
+            words::WEIGHS_AS_BEFORE_NONE.into()
+        } else {
+            words::WEIGHS_AS_BEFORE.into()
+        },
     )
     .test_id("measure-weighs-as-before")
     .child(

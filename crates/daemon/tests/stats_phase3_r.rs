@@ -1065,6 +1065,33 @@ stopifnot(d$triangles, d$u$status == "inside", is.finite(d$u$sample), is.na(d$u$
 for (said in c(d$r$sentence, d$under)) says(said, "how well the amounts are known can't be checked")
 says(d$all, "as many numbers as there are standards' wells (4)", "could not be worked out")
 
+# Standards of nothing but scatter whose curve looks well known all the same: a
+# step between two of them, and four single wells that go up and down. The
+# page, the figure, the methods and the file say why nothing is read off.
+none <- function(d, sentence, check, methods, note) {
+  says(d$r$sentence, paste0(cant, ": ", sentence, ". No sample was read off."))
+  says(d$r$checks$text[d$r$checks$kind == "flat"], check, "Look whether the right rows are the standards")
+  says(d$r$methods, methods, "so no sample was read off.")
+  says(d$under, cant, "no sample was read off")
+  stopifnot(!d$triangles, d$u$status == "not read off", is.na(unlist(d$u[c("plate", "sample", "low", "high")])), is.na(unlist(d$file[c("plate", "sample")])), d$file$note == note,
+            !grepl("within the limit|inside the standards|read off the curve|less sure", d$all))
+}
+one <- function(...) cbind(c(...))
+step <- function(d, from, to) none(d, "many different curves fit them as well as this one", sprintf("The curve goes from %s at the lowest standard to %s at the highest, and others with different ends and slopes go through the wells as closely.", from, to),
+                                   "The standards do not settle the curve's four numbers", "many curves fit the standards as well")
+step(read(1000 / 3^(0:4), one(.04, .04, .039, .036, .036), one(.0375, .0395, .0385)), "0.036", "0.04")
+step(read(1000 / 4^(0:3), one(.03, .041, .039, .035), one(.032, .0325)), "0.0383", "0.03")
+bent <- read(1000 / 4^(0:3), one(.097, .095, .113, .112), one(.102, .099))
+none(bent, "there is one well of each standard, and their readings don't go one way", "From the lowest standard to the highest they read 0.112, 0.113, 0.095 and 0.097.",
+     "could not be worked out, and the standards' readings do not go one way", "the standards don't go one way")
+says(bent$all, "Add standards, or a second well of each.")
+beads <- read(1000 / 5^(0:3), one(10.6, 11.4, 12.7, 8.8), one(11.95, 9.5), weights = "auto")
+step(beads, "8.8", "11.6")
+says(beads$all, "The curve could not be weighted by 1/Y²: no curve was found that way. Every well weighs the same instead.")
+# Two that read alike are not going back.
+d <- read(c(400, 100, 25, 6.25), one(2.1, 1.05, .13, .13), one(.5, 1.2))
+stopifnot(d$u$status == "inside")
+
 # Good standards from 0 up (3.5 / (1 + 269 / x), and scatter): the differences
 # that nls takes by itself found them no curve.
 good <- two(2.113, 2.038, 1.467, 1.49, .933, .925, .545, .557, .29, .295, .151, .157, .082, .081, .04, .041)
@@ -1266,7 +1293,19 @@ by_hand <- function(fit, y, m) {
   g <- matrix(g, nrow = length(y))
   sqrt(rowSums((g %*% fit$V) * g) + (g_y * s)^2 / m)
 }
-seen <- c(flat = 0, known = 0, unchecked = 0, none = 0, wide = 0, weighted = 0, blank = 0)
+# How far the wells settle the four numbers, from the curve moved by each: 0
+# where another set of them fits as well.
+settle <- function(fit) {
+  q <- unlist(fit$p[fit$free])
+  h <- 1e-4 * pmax(abs(q), if (fit$model == "standard4") c(1, 1, 0, 0) * diff(range(fit$y)))
+  g <- vapply(seq_along(q), function(i) { a <- b <- q; a[i] <- a[i] + h[i]; b[i] <- b[i] - h[i]; (xy$models[[fit$model]]$f(fit$x, as.list(a)) - xy$models[[fit$model]]$f(fit$x, as.list(b))) / (2 * h[i]) }, numeric(length(fit$x)))
+  g <- g / xy$models[[fit$model]]$f(fit$x, fit$p)^((if (is.null(fit$power)) 0 else fit$power) / 2)
+  size <- sqrt(colSums(g^2))
+  if (!all(is.finite(size) & size > 0)) return(0)
+  d <- svd(sweep(g, 2L, size, "/"))$d
+  d[length(d)] / d[1L]
+}
+seen <- c(flat = 0, step = 0, turned = 0, known = 0, unchecked = 0, none = 0, wide = 0, weighted = 0, blank = 0)
 for (i in seq_len(cases)) {
   set.seed(i)
   model <- sample(c("standard4", "standard_line"), 1L)
@@ -1311,9 +1350,17 @@ for (i in seq_len(cases)) {
   if (any(is.na(k$sample) == given) || any(is.na(k$plate) == given) || any(is.na(k$low) != is.na(k$high)) || any(is.finite(k$low) & !given)) why("an amount without its place, or a range without its amount")
   if (any(!(k$low < k$sample & k$sample < k$high), na.rm = TRUE)) why("an amount outside its range")
   if (("unchecked" %in% r$checks$kind) != (fit$df < 1)) why("not checked, or checked by nothing")
-  if (fit$df < 1) { seen["unchecked"] <- seen["unchecked"] + 1; if (flat || any(is.finite(k$low))) why("judged by nothing"); next }
-  if (any(abs(k$plate - suppressWarnings(xy$read_back(fit, rowMeans(u))))[given] > 1e-6 * k$plate[given])) why("another amount than the curve's")
+  # Nothing is read off a step, nor off four wells that go up and down. A
+  # weighted curve is never a step: it was not taken then.
+  apart <- if (model == "standard4") settle(fit) else 1
+  step <- apart < 1e-6 && weights == "equal"
+  turned <- fit$df < 1 && !step && length(unique(sign(diff(c(y[on, ])[order(x[on])])) |> setdiff(0))) == 2L
+  seen[c("step", "turned")] <- seen[c("step", "turned")] + c(step, turned)
   if (flat != all(k$status == "not read off") || flat != grepl("can't tell a low amount", r$sentence)) why("the page's words differ")
+  # Too near to a step for the moves by hand.
+  if (apart > 1e-8 && apart < 1e-3) next
+  if (fit$df < 1) { seen["unchecked"] <- seen["unchecked"] + 1; if (flat != (step || turned) || any(is.finite(k$low))) why("judged by nothing"); next }
+  if (any(abs(k$plate - suppressWarnings(xy$read_back(fit, rowMeans(u))))[given] > 1e-6 * k$plate[given])) why("another amount than the curve's")
   seen[if (flat) "flat" else "known"] <- seen[if (flat) "flat" else "known"] + 1
   seen["wide"] <- seen["wide"] + any(is.finite(k$low))
   # Against the curve moved by hand, but where that can't be told: beside a
@@ -1321,7 +1368,7 @@ for (i in seq_len(cases)) {
   places <- 10^seq(log10(min(x[x > 0])), 3, length.out = 25L)
   hand <- by_hand(fit, xy$models[[model]]$f(places, fit$p), m)
   best <- suppressWarnings(min(xy$read_cv(hand), na.rm = TRUE))
-  if (is.finite(best) && abs(best / 20 - 1) > 0.02 && flat != (best > 20)) why(sprintf("flat %s, by hand %.3g%%", flat, best))
+  if (is.finite(best) && abs(best / 20 - 1) > 0.02 && flat != (step || best > 20)) why(sprintf("flat %s, by hand %.3g%%, a step %s", flat, best, step))
   if (any(given)) {
     hand <- by_hand(fit, rowMeans(u), m)[given]
     cv <- xy$read_cv(hand)
@@ -1370,6 +1417,7 @@ for (i in seq_len(cases)) {
   y <- signif(curve(x, made) * rnorm(length(x), 1, 0.02), 4)
   fit <- tryCatch(suppressWarnings(xy$fit_one("standard4", x, y)), error = function(e) stop(sprintf("case %d has no curve: %s", i, conditionMessage(e))))
   if (fit$sse > sum((y - curve(x, made))^2) * (1 + 1e-9)) stop(sprintf("case %d: the curve that made them is closer", i))
+  if (!is.null(xy$no_signal(fit))) stop(sprintf("case %d: good standards are taken for none", i))
   # Weighted: no curve near it is closer by the weights that it gives.
   power <- sample(2L, 1L)
   fit <- xy$fit_weighted(x, y, power)

@@ -4561,6 +4561,13 @@ fn a_standard_curve_says_and_offers_its_weights() {
     let page = texts(older.clone());
     has(&page, "Worked out the way it was before");
     has(&page, super::words::WEIGHS_AS_BEFORE);
+    // Of standards that give no amount any more, it doesn't say that they are
+    // the ones from before.
+    let mut none = older.clone();
+    none.outcome = xy_answered(m::FLAT_ELISA, m::standard_curves_reply("flat"), ("", "")).outcome;
+    let page = texts(none);
+    has(&page, super::words::WEIGHS_AS_BEFORE_NONE);
+    lacks(&page, super::words::WEIGHS_AS_BEFORE);
     let pressed = look_at(older, |app| {
         app.press("id:measure-weigh").unwrap();
         app.press("id:measure-weigh-as-before").unwrap();

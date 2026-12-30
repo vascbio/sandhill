@@ -2596,8 +2596,20 @@ test chosen from the design, a figure with its marks).
     amount and has its 95% range beside it, "10.6 (5.9 to 19)", a line on the
     figure and columns of their own in `unknowns.tsv`; an end outside the
     standards is "<3.125". It is never called unreliable.
-  - With as many numbers in the curve as standards' wells nothing can be
-    checked: the amounts are given as before, and that is said.
+  - With as many numbers in the curve as standards' wells (four single
+    wells) nothing can be checked: the amounts are given as before, and that
+    is said, unless the four readings go up and down. Then nothing is read
+    off, and the page, the figure, the methods and the file say why
+    (Juanjose, 2026-12-29).
+  - Nor is anything read off a curve whose four numbers the standards don't
+    settle (Juanjose, 2026-12-29). A plate without a signal often makes a step
+    between two standards: its place looks known to within 20%, and many
+    other curves fit as well. The limit is one part in a million
+    (`settled` in `stats.R`); no real plate tried came within a thousand times
+    of it. Four single standards of which two or three are at the top make
+    such a step too. Together these two rules stop most plates of scatter that
+    were given amounts, not all: a few whose readings happen to go one
+    way are still read off. A straight line hasn't been changed.
   - The amounts themselves are worked out as before, but for the weights
     below. A result made before says that it is out of date and which
     amounts to look at again.
@@ -2658,9 +2670,8 @@ test chosen from the design, a figure with its marks).
   once more with the slopes worked out exactly (`fit_exactly` in `stats.R`).
   Every curve that was found before is found as it was, to the last digit.
   - A curve found so, or by weights, counts only where the standards settle
-    all four of its numbers. Of standards that are nothing but scatter R also
-    makes a step between two of them, and the 20% rule would take the step
-    for a place well known.
+    all four of its numbers; one found as before is drawn, and nothing is
+    read off it (above).
 - An empty X is a missing value (Juanjose, 2026-12-27, "Do it"): it is
   counted as one, the page and the result say which rows aren't used for
   want of it, and the layout that was read or picked stays. Rows without

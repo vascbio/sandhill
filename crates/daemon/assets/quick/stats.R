@@ -3272,6 +3272,20 @@ sandhill_xy <- local({
       rise = c(bottom = lo, top = max(my), rate = log(2) / max(cross(ux) - ux[1L], diff(range(ux)) / 20)))
   }
 
+  # Why standards can't tell a low amount from a high one, when their curve
+  # doesn't show it. A step between two of them (or any curve that they don't
+  # settle) has a place that looks well known, and many others fit as well.
+  # Four wells for the curve's four numbers leave nothing to check it by, so it is
+  # taken only where they never go back. NULL when neither is so.
+  no_signal <- function(fit) {
+    if (fit$model != "standard4") return(NULL)
+    p <- fit$p
+    # A weighted one was held to that when it was found (`fit_exactly`).
+    if (is.null(fit$power) && !settled(attr(s_curve(fit$x, p$bottom, p$top, p$lic, p$slope), "gradient"))) return("many curves")
+    way <- sign(diff(fit$y[order(fit$x)]))
+    if (fit$df < 1L && any(way > 0) && any(way < 0)) "no order"
+  }
+
   # The standard curve's four numbers by nls with the exact slope of each. nls
   # takes them from small differences otherwise, which are nothing but rounding
   # for a bottom near 0 under readings much higher: it then finds no curve for
@@ -3925,7 +3939,8 @@ sandhill_xy <- local({
       # As sure as the sample with the most wells can be.
       best <- surest(fit, lowest, highest, max(1, unk$n))
       unchecked <- is.na(best)
-      flat <- !unchecked && best > KNOWN
+      none <- if (!unchecked && best > KNOWN) "too loose" else no_signal(fit)
+      flat <- !is.null(none)
       if (flat) unk$status <- rep("not read off", nrow(unk))
       unk$plate[unk$status != "inside"] <- NA_real_
       unk$sample <- unk$plate * dil
@@ -3948,8 +3963,10 @@ sandhill_xy <- local({
       lo_rows <- unk$row[unk$status == "below"]
       hi_rows <- unk$row[unk$status == "above"]
       ends <- sprintf("%s and %s%s", num(lowest, 6L), num(highest, 6L), xu)
-      sentence <- if (flat) sprintf(
-        "These standards can't tell a low amount from a high one: nowhere between %s is an amount known to within %d%%. No sample was read off.", ends, KNOWN) else
+      sentence <- if (flat) paste0("These standards can't tell a low amount from a high one: ", switch(none,
+        "many curves" = "many different curves fit them as well as this one",
+        "no order" = "there is one well of each standard, and their readings don't go one way",
+        sprintf("nowhere between %s is an amount known to within %d%%", ends, KNOWN)), ". No sample was read off.") else
         paste0(sprintf("%d of the %d samples %s inside the standards and read off the curve.", inside, nrow(unk), if (inside == 1L) "is" else "are"),
         if (length(lo_rows)) sprintf(" %s %s below the lowest standard (under %s%s in the sample).", paste(lo_rows, collapse = ", "),
                                      if (length(lo_rows) == 1L) "is" else "are", num(lowest * dil, 6L), xu) else "",
@@ -3960,9 +3977,14 @@ sandhill_xy <- local({
       checks <- rbind(checks, not_x_check(not_x, standards = TRUE))
       # How far a well lies from the curve: the same all along, or by its weights.
       off_by <- vapply(sqrt(fit$sse / fit$df * grown(fit, c(y_low, y_high))), num, "", 2L)
-      if (flat) checks <- rbind(checks, check("flat", "warn", sprintf(
-        "The curve goes from %s at the lowest standard to %s at the highest, and a well %s from it. Look whether the right rows are the standards, with their concentrations as made, and whether the plate developed.",
-        num(y_low), num(y_high), if (is.null(fit$power)) paste("lies about", off_by[1L]) else sprintf("there lies about %s and %s", off_by[1L], off_by[2L]))))
+      if (flat) checks <- rbind(checks, check("flat", "warn", paste0(if (none == "no order") sprintf(
+        "From the lowest standard to the highest they read %s.", join_and(vapply(fit$y[order(fit$x)], num, ""))) else sprintf(
+        "The curve goes from %s at the lowest standard to %s at the highest, and %s.", num(y_low), num(y_high), if (none == "many curves")
+          "others with different ends and slopes go through the wells as closely" else if (is.null(fit$power)) sprintf("a well lies about %s from it", off_by[1L]) else
+            sprintf("a well there lies about %s and %s from it", off_by[1L], off_by[2L])),
+        " Look whether the right rows are the standards, with their concentrations as made, and whether the plate developed.",
+        if (none == "many curves") " If it did, add standards where the readings change.")))
+      if (flat) weights$said$text <- sub(", so the low amounts are less sure", "", weights$said$text, fixed = TRUE)
       if (unchecked) checks <- rbind(checks, check("unchecked", "warn", sprintf(
         "The curve has as many numbers as there are standards' wells (%d), so it meets each of them whatever they are, and how well an amount is known can't be checked. Add standards, or a second well of each.", fit$n)))
       for (r in hi_rows) checks <- rbind(checks, check("above", "warn", sprintf(
@@ -4002,7 +4024,9 @@ sandhill_xy <- local({
         if (model == "standard4") paste0("a four-parameter logistic curve on log10 of the concentration (R's nls)", weights$methods) else "a straight line (R's lm)",
         "; each sample's wells were averaged", if (!flat) paste0(", read off the curve and multiplied by its dilution (", num(dil),
         " times). Samples outside the standards were not read off"), ". Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). ",
-        if (unchecked) "The curve has as many numbers as there are standards' wells, so how well an amount is known could not be worked out. " else paste0(
+        if (identical(none, "many curves")) "The standards do not settle the curve's four numbers (its derivatives by them, scaled, depend on one another to within one part in a million), so no sample was read off. " else
+          if (unchecked) paste0("The curve has as many numbers as there are standards' wells, so how well an amount is known could not be worked out",
+            if (flat) ", and the standards' readings do not go one way, so no sample was read off", ". ") else paste0(
           "How well an amount is known was worked out from the covariance of the curve's numbers and the scatter of the wells (delta method, on log10 of the ",
           "concentration), as a coefficient of variation. At the best of 25 places from the lowest to the highest standard it was ", cv_words(best),
           if (flat) sprintf(", over the limit of %d%% (as in drLumi: Sanz et al. 2017), so no sample was read off. ", KNOWN) else
@@ -4019,7 +4043,8 @@ sandhill_xy <- local({
         file$low <- ifelse(wide & unk$low < lowest * dil, sprintf("<%.15g", lowest * dil), sprintf("%.15g", unk$low))
         file$high <- ifelse(wide & unk$high > highest * dil, sprintf(">%.15g", highest * dil), sprintf("%.15g", unk$high))
         file$low[!wide] <- file$high[!wide] <- NA
-        file$note <- if (flat) sprintf("the standards tell no amount to within %d%%", KNOWN) else if (unchecked)
+        file$note <- if (flat) switch(none, "many curves" = "many curves fit the standards as well", "no order" = "the standards don't go one way",
+                                      sprintf("the standards tell no amount to within %d%%", KNOWN)) else if (unchecked)
           ifelse(unk$status == "inside", "too few standards to check how well it is known", NA) else
           ifelse(wide, sprintf("may be more than %d%% off: 95%% range", KNOWN), NA)
         file$note <- ifelse(unk$like_blank, paste0(ifelse(is.na(file$note), "", paste0(file$note, "; ")), "can't be told from the blank"), file$note)
@@ -4473,7 +4498,7 @@ sandhill_xy <- local({
       if (unchecked && nrow(read)) " With so few standards, how well the amounts are known can't be checked."))
   })
 
-  list(run = run, fit_one = fit_one, fit_weighted = fit_weighted, fit_series = fit_series, fit_line = fit_line, value_se = value_se, read_back = read_back, read_error = read_error, read_cv = read_cv, surest = surest, unfitted = unfitted,
+  list(run = run, fit_one = fit_one, fit_weighted = fit_weighted, fit_series = fit_series, fit_line = fit_line, no_signal = no_signal, value_se = value_se, read_back = read_back, read_error = read_error, read_cv = read_cv, surest = surest, unfitted = unfitted,
        suggest_standard = suggest_standard, models = models, compare_series = compare_series, reached = reached, named_rows = named_rows,
        place_labels = place_labels)
 })

@@ -1001,7 +1001,7 @@ fn spec_value(outcome: &Outcome) -> String {
 
 /// Whether the standards can't tell a low amount from a high one, so that no
 /// sample was read off.
-fn flat(outcome: &Outcome) -> bool {
+pub(super) fn flat(outcome: &Outcome) -> bool {
     outcome.result.checks.iter().any(|c| c.kind == "flat")
 }
 
@@ -1228,7 +1228,7 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
     let r = outcome.result.xy.as_ref();
     let look_at = match outcome.spec.xy.as_ref().map(|s| s.kind) {
         Some(XyKind::Line) => "the slope, not only r. r says how close the dots lie to a line, not how much Y changes; and one far point can make a strong r out of a cloud (Anscombe’s fourth set), which is why each row is left out in turn.".to_string(),
-        Some(XyKind::Standard) if flat(&outcome) => "the standards, not the samples: an amount can be read off only where their values change, from the lowest standard to the highest, by much more than one well differs from the next.".to_string(),
+        Some(XyKind::Standard) if flat(&outcome) => "the standards, not the samples: an amount can be read off only where their values change steadily from the lowest standard to the highest, by much more than one well differs from the next.".to_string(),
         Some(XyKind::Standard) => "the samples near the dashed lines. Near the ends the curve flattens, so a small change in the reading is a large change in what is read off: values there are the least sure.".to_string(),
         _ => match r.and_then(|r| r.guesses.first()) {
             Some(g) => format!(
