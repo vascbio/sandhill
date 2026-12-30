@@ -479,6 +479,8 @@ gsea <- suppressMessages(suppressWarnings(PubOmixR::runEnrichment(de, method = "
   minGSSize = 10, maxGSSize = 500, enrichment_p_cutoff = 0.05)))
 assign("pw_ora", ora, envir = globalenv())
 assign("pw_gsea", gsea, envir = globalenv())
+# R has its own only from 4.4 on.
+`%||%` <- function(a, b) if (is.null(a)) b else a
 q <- environment(sandhill_quick)
 capture <- function(plot, name, s) { kept <- NULL; out <- q$enrichment_plots(plot, name, s, function(p, ...) kept <<- p); list(plot = kept, facts = out$facts) }
 new_pubomixr <- "base_size" %in% names(formals(PubOmixR::vizEnrichment))

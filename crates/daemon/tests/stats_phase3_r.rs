@@ -469,6 +469,8 @@ for (ic in list(c(10, 14), c(10, 10), c(6, 9, 12, 17, 25), c(400, 700))) for (si
 /// For a test's R: where a figure's names and p-values stand (`placed`), and
 /// which are cut, run out of it or lie over another (`faults`).
 const PLACED: &str = r#"
+# R has its own only from 4.4 on.
+`%||%` <- function(a, b) if (is.null(a)) b else a
 # Every name and p as it stands on the page, a quad in inches, by the words' own
 # size; and whether its panel, or a measure's strip over it, cuts it.
 kept <- environment(sandhill_compare$draw)$kept
@@ -554,7 +556,8 @@ faults <- function(spec, wanted, width, height, png = FALSE, one_size = NULL, gr
 /// measures in one figure, at a journal's widths too, their names, the axis's
 /// and the title as well, or the figure says what it is too narrow for
 /// (Juanjose, 2026-12-28). A third of them have Chinese, Japanese and Korean
-/// names. So do the title and the axes' names of one measure stand, for every
+/// names, where a font has them: the boxes of a letter without one are no
+/// letters to place. So do the title and the axes' names of one measure stand, for every
 /// kind of figure and on a real figure page: on more lines only where they
 /// don't fit, and where nothing helps the figure says so (Juanjose,
 /// 2026-12-29). A longer run: `SANDHILL_FIGURES` (100 at
@@ -621,6 +624,8 @@ worded <- function(d, long) {
 own <- list(groups = c(5, 4), measures = c(5.8, 4), two_way = c(6.4, 3.6), curves = c(6, 4.5), survival = c(5, 4.4), counts = c(4, 3.8), line = c(5, 4), standard = c(5, 4))
 set.seed(as.integer(Sys.getenv("SANDHILL_SEED", "5")))
 wrong <- character()
+others <- if (length(sandhill_font$font_for(unlist(names_in$others))$lacks)) "english" else "others"
+if (others == "english") cat("LACKS\n")
 # Columns much taller than what lies between them: their axis starts at 0.
 nm <- c("Vehicle", "R1881", "Enza", "Apa")
 m <- 100 + outer(c(-2, 1, 2, -1), c(1, 1.2, 0.8, 1)) + rep(c(0, 4, 12, 18), each = 4L)
@@ -630,7 +635,7 @@ for (as in c("differences", "ratios"))
 for (i in seq_len(as.integer(Sys.getenv("SANDHILL_FIGURES", "40")))) for (what in names(draws)[(i - 1L) %% length(draws) + 1L]) {
   round <- (i - 1L) %/% length(draws)
   page <- i %% 5L == 0L; ours <- !page && round %% 2L == 0L
-  now <- names_in[[if (round %% 3L == 2L) "others" else "english"]]; pool <- now[[1L]]; assays <- now[[2L]]
+  now <- names_in[[if (round %% 3L == 2L) others else "english"]]; pool <- now[[1L]]; assays <- now[[2L]]
   n <- sample(2:6, 1L); size <- sample(if (ours) c(13, 20) else c(7, 13, 16, 20, 24), 1L)
   d <- draws[[what]](n, list(text_size = if (page) 7 else size, kind = sample(c("dots", "bars", "violin"), 1L)))
   if (!page && what != "measures") d <- worded(d, now[[3L]])
@@ -697,7 +702,10 @@ if (!grepl("The figure is too small for its axis's name, which is cut.", r$drawn
   wrong <- c(wrong, "an axis's name that is cut isn't told")
 if (length(wrong)) stop(length(wrong), " figures: ", paste(wrong, collapse = "\n"))
 "#;
-    r_code(&rscript, dir.path(), &format!("{PLACED}{code}"));
+    let said = r_code(&rscript, dir.path(), &format!("{PLACED}{code}"));
+    if said.contains("LACKS") {
+        sandhill_proto::skips::part("Chinese, Japanese and Korean names", "no font has them");
+    }
 }
 
 /// Several measures stand in two rows of panels where one would cut a p-value
