@@ -274,6 +274,135 @@ if (length(wrong)) stop(paste(wrong, collapse = "\n"))
     );
 }
 
+/// A sample typed twice counted as two, and the p-value came out smaller without a
+/// word (Juanjose, 2026-12-30). Now the page says which samples, experiments,
+/// people or rows read the same, in every kind of table that counts each, and no
+/// number changes. Those that agree by chance have no such warning, nor
+/// repeats that are averaged first. Then any groups.
+#[test]
+fn samples_typed_more_than_once_are_told() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let cases = std::env::var("PROPTEST_CASES").unwrap_or_else(|_| "256".into());
+    let code = format!("cases <- {cases}L\n")
+        + r#"
+run <- function(...) suppressWarnings(sandhill_compare$run(list(...)))
+tab <- function(d) { write.table(d, "t.tsv", sep = "\t", row.names = FALSE, quote = FALSE, na = ""); "t.tsv" }
+# `who`: what is said of them, up to "typed more than once"; none for no warning.
+told <- function(name, r, who = NULL, one = "sample", so = "the p-value can come out too small") {
+  want <- if (!is.null(who)) paste0(who, ", as when one ", one, " is typed more than once. Each counts as a separate ", one, ", so ", so,
+                                    ". If they are copies, type each ", one, " once", if (one == "sample") ": a sample measured again is still one sample", ".")
+  of <- r$checks[r$checks$kind == "copies", ]
+  if (!isTRUE(r$can_test) || !identical(as.character(of$text), as.character(want)) || any(of$level != "warn")) stop(name, ": ", paste(c(r$why, of$text), collapse = " | "))
+  invisible(r)
+}
+many <- "the p-values can come out too small"
+same <- " read exactly the same"
+
+# Groups side by side. Rows typed again, with their names or without.
+w <- data.frame(WT = c(1.21, 1.34, 1.08), KO = c(2.35, 1.87, 2.12), Res = c(1.45, 1.61, 1.33)); g <- names(w)
+two <- g[1:2]
+wide <- function(d, ..., names = FALSE) run(table = tab(d), row_names = names, groups = setdiff(base::names(d), "Name"), ...)
+named <- function(d, by) cbind(Name = by, d)
+told("three real ones", wide(w))
+twice <- told("all of them", wide(rbind(w, w)), paste0("Rows 1 and 4, 2 and 5, and 3 and 6", same, " in every group"), so = many)
+stopifnot(identical(twice$comparisons$p, sandhill_stats$compare_groups(list(value = unlist(rbind(w, w)), group = rep(g, each = 6)), list(groups = g))$comparisons$p))
+told("all three times", wide(rbind(w, w, w)[two]), paste0("Rows 1, 4 and 7; 2, 5 and 8; and 3, 6 and 9", same, " in both groups"))
+told("many", wide(rbind(w, w + .11, w, w + .11)), paste0("Rows 1 and 7, 2 and 8, 3 and 9, 4 and 10, and 2 more such sets", same, " in every group"), so = many)
+told("one, by its names", wide(named(rbind(w, w[2, ]), c("D1", "D2", "D3", "D9")), names = TRUE), paste0("D2 and D9", same, " in every group"), so = many)
+told("pasted with their names", wide(named(rbind(w, w), rep(paste0("D", 1:3), 2)), names = TRUE), paste0("Rows 1 and 4, 2 and 5, and 3 and 6", same, " in every group"), so = many)
+told("no test", wide(rbind(w, w), compare = "describe"), paste0("Rows 1 and 4, 2 and 5, and 3 and 6", same, " in every group"), so = "there seem to be more of them than there are")
+told("one group", wide(data.frame(WT = c(1.213, 1.342, 1.081, 1.213, 1.342, 1.081), KO = c(2.351, 1.872, 2.124, 2.011, 1.954, 2.233))), paste0("In WT, rows 1 and 4, 2 and 5, and 3 and 6", same))
+light <- data.frame(WT = c(121345, 134211, 118233, 121345), KO = c(235411, 187345, 212988, 200114))
+told("one long whole number", wide(light), paste0("In WT, rows 1 and 4", same))
+told("the same, one off", wide(replace(light, 1, c(121345, 134211, 118233, 121346))))
+# By chance: one value, coarse steps, and those that a change of unit or a control hides.
+told("one value", wide(data.frame(WT = c(1.21, 1.34, 1.08, 1.21), KO = c(2.35, 1.87, 2.12, 1.99))))
+told("to 0.5", wide(round(2 * rbind(w, w)[two]) / 2))
+told("creatinine in umol/L", wide(data.frame(A = c(71.60, 72.49, 81.33, 71.60, 72.49), B = c(56.58, 51.27, 56.58, 60.11, 51.27))))
+told("colonies by their control", wide(data.frame(A = signif(c(12, 14, 12, 11, 14, 11) / 13, 4), B = signif(c(21, 25, 21, 25, 19, 19) / 13, 4))))
+told("colonies by 7", wide(data.frame(A = c(2.571, 2, 2), B = c(1.143, 1.286, 1.286))))
+told("written to their tens", wide(data.frame(A = c(71, 72, 62, 60, 59, 65), B = c(110, 110, 99, 110, 110, 160))))
+lod <- data.frame(Arm = rep(two, each = 4), IL6 = c(.5, .5, .5, .71, 3.12, 4.55, 2.98, 3.76), TNF = c(1.2, 1.2, 1.2, 1.2, 8.13, 7.42, 9.91, 6.87), IL10 = c(.3, .3, .3, .3, .3, .45, .51, .39))
+told("below the detection limit", run(table = tab(lod), group_column = "Arm", measures = c("IL6", "TNF", "IL10"), groups = two))
+arm <- function(IL6, TNF) run(table = tab(data.frame(Arm = rep(two, each = length(IL6) / 2), IL6, TNF)), group_column = "Arm", measures = c("IL6", "TNF"), groups = two)
+told("two values to three digits", arm(c(8.401, 6.18, 7.526, 8.401, 9.112, 10.34, 11.27, 9.871), c(8.547, 7.223, 8.644, 8.547, 7.918, 9.013, 10.22, 6.904)))
+told("values that other samples have too", arm(c(20.13, 12.4, 12.4, 20.13, 16.55, 12.4, 18.38, 12.4), c(10.78, 12.4, 12.4, 10.78, 7.12, 21.32, 12.22, 7.12)))
+told("measures that go together", arm(c(10, 10, 10, 21, 12, 14, 13, 19, 14, 8), c(10, 10, 10, 22, 12, 14, 13, 19, 15, 9)))
+# Repeats that are averaged first can't count twice; an experiment under a name of its own can.
+told("one experiment again", wide(named(rbind(w, w[1, ]), paste("Exp", 1:4)), names = TRUE, one_row_is = "experiment"), paste0("Exp 1 and Exp 4", same, " in every group"), "experiment", many)
+told("each divided by its control", wide(named(data.frame(WT = 1, KO = c(1.94, 1.4, 1.96, 1.94), Res = c(1.2, 1.2, 1.23, 1.2)), paste("Exp", 1:4)), names = TRUE, one_row_is = "experiment"))
+wells <- data.frame(WT = c(1.21, 1.25, 1.34, 1.31, 1.08, 1.11, 1.25, 1.21), KO = c(2.35, 2.41, 1.87, 1.92, 2.12, 2.05, 2.41, 2.35))
+told("wells in another order", wide(named(wells, rep(paste("Exp", 1:4), each = 2)), names = TRUE, one_row_is = "well"), paste0("Exp 1 and Exp 4", same, " in both groups"), "experiment")
+told("wells of one experiment", wide(named(wells[c(1, 1, 3, 3, 5, 5), ], rep(paste("Exp", 1:3), each = 2)), names = TRUE, one_row_is = "well"))
+quiet <- function(r) stopifnot(is.data.frame(r$checks), !any(r$checks$kind == "copies"))
+quiet(wide(rbind(w, w), one_row_is = "repeat"))
+quiet(wide(data.frame(WT = c(4.69, 4.69, 4.8), KO = "", Res = c(5.1, 5.3, 5.2))))
+# Several measures, each row a sample.
+long <- data.frame(ID = paste0("P", 1:10), Arm = rep(two, each = 5), IL6 = c(12.1, 14.5, 11.2, 12.1, 13.3, 22.4, 25.1, 19.8, 24.2, 22.4), TNF = c(101.2, 98.4, 120.1, 101.2, 111, 155, 160.4, 149.2, 151.1, 155))
+several <- function(d, ...) run(table = tab(d), group_column = "Arm", measures = c("IL6", "TNF"), groups = two, ...)
+told("two measures", several(long), paste0("In WT, rows 1 and 4; in KO, rows 6 and 10", same, " in every measure"), so = many)
+told("two measures, by name", several(long, block_column = "ID"), paste0("In WT, P1 and P4; in KO, P6 and P10", same, " in every measure"), so = many)
+told("alike in one of the two", several(replace(long, "TNF", long$TNF + 1:10 / 10)))
+told("one is empty", run(table = tab(data.frame(Arm = rep(g, each = 2), IL6 = c(4.69, 4.69, "", "", 5.1, 5.3))), group_column = "Arm", measures = "IL6", groups = c("WT", "Res")))
+# Two things varied: a sample is a column.
+m <- rbind(c(10.12, 9.87, 11.4), c(12.9, 13.31, 11.95), c(15.02, 14.4, 16.13))
+grid <- function(b, reps = seq_len(ncol(b)), repeat_is = "sample") {
+  force(reps); b <- cbind(b, b + 4.1)
+  writeLines(c(paste(c("", rep(two, each = ncol(b) / 2)), collapse = "\t"), paste(c("", rep(reps, 2)), collapse = "\t"), paste(c("0 h", "6 h", "24 h"), apply(b, 1L, paste, collapse = "\t"), sep = "\t")), "t.tsv")
+  run(table = "t.tsv", repeat_is = repeat_is, row_name = "Time", column_name = "Cells") }
+told("three samples a place", grid(m))
+again <- paste0("In WT and KO, samples 1 and 4", same, " in every row")
+told("a sample again", grid(cbind(m, m[, 1])), again, so = many)
+told("with its name", grid(cbind(m, m[, 1]), c(1:3, 1)), again, so = many)
+told("without names", grid(cbind(m, m[, 1]), rep("", 4)), again, so = many)
+told("a subject again", grid(cbind(m, m[, 1]), paste0("S", 1:4), "subject"), paste0("In WT and KO, S1 and S4", same, " in every row"), "subject", many)
+told("an experiment again", grid(cbind(m, m[, 1]), paste0("E", 1:4), "experiment"), paste0("E1 and E4", same, " in every place"), "experiment", many)
+told("an experiment under its own name", grid(cbind(m, m[, 1]), paste0("E", c(1:3, 1)), "experiment"))
+quiet(grid(cbind(m, m[, 1]), 1:4, "repeat"))
+# A line, and people followed until an event.
+xy <- data.frame(ID = paste0("P", 1:6), AR = c(12.1, 15.3, 18.8, 22.4, 25.9, 31.2), PSA = c(3.41, 4.02, 4.95, 5.17, 6.6, 7.2))
+line <- function(d) run(table = tab(d), values_name = "PSA", xy = list(kind = "line", x_column = 1L, names_column = 0L, x_name = "AR", row_word = "patient", rows_word = "patients", series = list(list(name = "PSA", columns = 2L, reps = "PSA"))))
+told("a line", line(xy))
+told("three patients again", line(rbind(xy, transform(xy[1:3, ], ID = paste0("P", 7:9)))), paste0("P1 and P7, P2 and P8, and P3 and P9", same, " in AR and PSA"), "patient", "the p-value can come out too small and the interval too narrow")
+told("doses done twice", line(transform(rbind(xy, xy), ID = paste0("P", 1:12), AR = rep(c(5, 10, 20), 4), PSA = round(c(PSA[1:6], PSA[7:12] + .1), 1))))
+if (requireNamespace("survival", quietly = TRUE)) {
+  days <- data.frame(Days = c(306, 455, 1010, 210, 567, 613, 707, 61, 88, 301, 81, 624), Dead = c(1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1), Arm = rep(c("1", "2"), c(4, 8)))
+  followed <- function(d, by = 2L) run(table = tab(d), survival = list(time_column = 0L, event_column = 1L, group_column = by, event_value = "1", person_word = "patient", people_word = "patients"))
+  told("patients", followed(days))
+  told("four patients again", followed(rbind(days, days[1:4, ])), paste0("In Group 1, rows 1 and 13, 2 and 14, 3 and 15, and 4 and 16", same, " in time and event"), "patient")
+  told("one curve", followed(rbind(days, days), NULL), paste0("Rows 1 and 13, 2 and 14, 3 and 15, 4 and 16, and 8 more such sets", same, " in time and event"), "patient", "there seem to be more of them than there are")
+  told("the same days, not the same end", followed(rbind(days, transform(days[1:4, ], Dead = 1 - Dead))))
+  told("looked at every 50 days", followed(transform(rbind(days, days), Days = 50 * ceiling(Days / 50))[1:14, ]))
+}
+
+# Any groups: what is named reads the same to the last digit; a whole table typed
+# again is told where the steps are fine; and samples of their own hardly ever are,
+# in whatever steps, also behind a control.
+seen <- c(real = 0, falsely = 0, typed = 0, found = 0)
+for (i in seq_len(cases)) {
+  set.seed(i)
+  k <- sample(2:4, 1L); n <- sample(2:8, 1L); fine <- i %% 2 == 0
+  v <- matrix(10^runif(1, -1, 3) * exp(rnorm(n * k, rep(rnorm(k, 0, .4), each = n), runif(1, .05, .3))), n, k)
+  v <- signif(v, if (fine) 5L else sample(2:3, 1L))
+  if (i %% 3 == 0) v <- signif(v / switch(sample(3L, 1L), v[, 1L], mean(v[, 1L]), 0.0884), sample(3:6, 1L))
+  copies <- i %% 4 < 2
+  if (copies) v <- rbind(v, v)
+  rownames(v) <- seq_len(nrow(v)); names <- c("A", "B", "C", "D")[seq_len(k)]
+  whole <- sandhill_compare$typed_again(list(v), below = 0.0005)
+  each <- sandhill_compare$typed_again(lapply(stats::setNames(seq_len(k), names), function(j) v[, j, drop = FALSE]), below = 0.0005)
+  for (set in unlist(whole, recursive = FALSE)) stopifnot(length(set) > 1L, NROW(unique(v[set, ])) == 1L)
+  for (one in names(each)) for (set in each[[one]]) stopifnot(length(set) > 1L, length(unique(v[set, match(one, names)])) == 1L)
+  said <- length(whole) || length(each)
+  if (copies && fine && i %% 3 && n > 2L && !said) stop(sprintf("case %d: a table typed twice isn't told: %s", i, toString(v)))
+  seen <- seen + c(!copies, !copies && said, copies, copies && said)
+}
+if (seen[["falsely"]] > 2 + seen[["real"]] / 500) stop("told falsely: ", paste(names(seen), seen, collapse = ", "))
+cat(paste(names(seen), seen, collapse = ", "), "\n")
+"#;
+    r_code(&rscript, dir.path(), &code);
+}
+
 /// What R can't work out (Juanjose, 2026-12-27) is said in plain words:
 /// what happened, that nothing was calculated or put in its place, and what
 /// one can do, with R's own words beside them, the same as R gives when it

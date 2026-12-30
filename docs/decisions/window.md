@@ -2778,8 +2778,48 @@ test chosen from the design, a figure with its marks).
     sets of 1 to 24 samples from them, in two wells or three, none was warned of,
     though 11,335 agreed. Copied into two wells and as written, 8 samples are
     found in 99.9%, 2 in 48% and one alone never.
-  - Elsewhere copies still count as samples without a word: groups compared and
-    straight lines. Not asked for yet.
+  - Groups compared, straight lines and survival times: see the next entry.
+- Samples typed more than once get a warning in every table where a copy
+  counts as a sample (Juanjose, 2026-12-30). Three samples typed twice counted
+  as six, and p came out too small without a word. The warning names the group
+  and the samples (by row, column or name), says that each counts as a sample,
+  and asks to type it once: "a sample measured again is still one sample"
+  (`typed_again` in `stats.R`).
+  - It only warns. No p, mean, error bar or figure changes and no sample is left
+    out: 4,000 tables worked out before and after, 220 of them with their
+    figure, differ by nothing but the warning. An older result has it once it is
+    opened, but for one that says it is out of date.
+  - Where: groups side by side, as rows or from a column of names; matched
+    experiments; several measures; two things varied; a straight line; survival
+    times. Not where a copy changes nothing: repeats of one sample, the wells of
+    one experiment, and rows of a line with the same name and X are averaged
+    first. Counts are typed as totals: there is no sample to compare.
+  - Whether samples agree by chance is judged as above, under one in a thousand
+    for the whole table, by the digits that each value is written in, and by the
+    steps left by a change of unit. 0, 1 and 100 tell nothing. Nor do a
+    measure's lowest and highest, which may be the reader's limits, unless the
+    whole group is there twice, or two more values agree and no other sample has
+    the same limit. Measures that go together count only for what each adds.
+  - One value of its own that two samples share is common in real samples, so it
+    is hardly ever warned of: only a long whole number, such as a light reading
+    of 121345. Otherwise groups side by side are asked for whole rows typed
+    again, or for a whole group.
+  - Of 49,326 tables of real human data (blood tests and blood pressure of
+    NHANES, cell killing, binding, mRNA of K562), 8,756 had samples that agreed,
+    and 6 were warned of wrongly. Five of those are two or three people measured
+    several times (blood pressure, read in steps of 2): 5 of 2,651 such tables,
+    about 1 in 530, so more than the one in a thousand aimed at.
+  - The same tables with copies put in: a whole table typed twice is found in 80
+    to 100% of them. In groups side by side one group typed twice is found in 3%
+    with 2 samples, 30% with 3 and 38% with more, and one row in about a third.
+    In matched experiments, several measures and two things varied one group is
+    found in 93% or more, and one sample or experiment in 45 to 50%. One subject
+    or one row of a line is found in about 1%, but for 2 subjects a group (35%).
+    Written to two digits a whole table is found in 44 to 97%, to one digit in 2
+    to 31%. So no warning doesn't mean no copies.
+  - Survival times of real people: 3 of 6,000 tables were warned of wrongly. Whole
+    tables typed twice are found in 82 to 100% in days or weeks and in about 10%
+    in months; one person typed twice hardly ever.
 - A standard curve gives an amount only where it knows it (Juanjose,
   2026-12-29: "读数有多准，20%", "不给浓度，写明为什么", "写出可能的范围").
   How well is worked out from the curve's own numbers and the wells'

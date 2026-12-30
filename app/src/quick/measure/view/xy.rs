@@ -1476,6 +1476,7 @@ pub(super) fn result_footer(outcome: &Outcome, series_name: &str) -> String {
             "flat" => "the standards can’t tell a low amount from a high one".into(),
             "unchecked" => "too few standards to check the amounts by".into(),
             "copies" if spec.kind == XyKind::Curve => "experiments that read the same".into(),
+            "copies" if spec.kind == XyKind::Line => "rows that read the same".into(),
             "copies" => "standards whose wells all read the same".into(),
             "sample_copies" => "samples whose wells all read the same".into(),
             "cv" => "wells that differ".into(),

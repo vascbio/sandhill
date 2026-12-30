@@ -822,6 +822,7 @@ pub(super) fn result_footer(outcome: &Outcome) -> String {
             "cross" => "the curves cross",
             "hazard" => "no hazard ratio",
             "uncounted" => "a row that is not counted",
+            "copies" => "rows that read the same",
             _ => continue,
         };
         if !why.contains(&said) {

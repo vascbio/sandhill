@@ -1256,7 +1256,7 @@ sandhill_compare <- local({
     long <- do.call(rbind, lapply(groups, function(g) {
       cells <- trimws(t[[g]])
       j <- match(g, names(t))
-      data.frame(row = names_col, group = rep(g, length(cells)), value = suppressWarnings(as.numeric(cells)),
+      data.frame(row = names_col, line = seq_along(cells), group = rep(g, length(cells)), value = suppressWarnings(as.numeric(cells)),
                  .line = line_at(j), .column = column_at(j), .text = cells, stringsAsFactors = FALSE)
     }))
     s$left_out <- Filter(function(o) (o$group %||% "") %in% groups, s$left_out)
@@ -1272,7 +1272,7 @@ sandhill_compare <- local({
     if (length(missing)) stop(sprintf("The table has no column %s.", paste(missing, collapse = ", ")))
     cells <- trimws(t[[tm$value]])
     long <- data.frame(row = if (isTRUE(s$row_names)) row_names_of(t[[1L]]) else as.character(seq_len(nrow(t))),
-                       group = trimws(t[[tm$group]]), value = suppressWarnings(as.numeric(cells)),
+                       line = seq_len(nrow(t)), group = trimws(t[[tm$group]]), value = suppressWarnings(as.numeric(cells)),
                        event = if (!is.null(tm$event) && tm$event %in% names(t)) trimws(t[[tm$event]]) else rep(NA_character_, nrow(t)),
                        .line = lines_of(t), .column = match(tm$value, names(t)) - 1L, .text = cells, stringsAsFactors = FALSE)
     # A person is left out whole: their row.
@@ -1341,6 +1341,237 @@ sandhill_compare <- local({
   }
   averaged_check <- function(one, place) data.frame(kind = "averaged", level = "ok", text = sprintf(
     "The values of one %s in a %s are averaged first, so each %s counts once, not each value.", one, place, one), stringsAsFactors = FALSE)
+
+  # ---- Samples typed more than once -----------------------------------------
+  # The largest step that all the readings are written in, by how far they lie
+  # apart: 0.01 of 0.12, 0.35 and 1.4, also with a blank of 0.055 taken off.
+  reading_step <- function(readings) {
+    readings <- unique(readings)
+    for (places in 0:15) {
+      whole <- readings * 10^places
+      if (all(abs(whole - round(whole)) <= 1e-9 * abs(whole)) || max(abs(whole)) > 1e12) break
+    }
+    shared <- function(a, b) { while (b > 0.5) { left <- a %% b; a <- b; b <- left }; a }
+    Reduce(shared, abs(diff(round(whole))), 0) / 10^places
+  }
+  # The step that each of a measure's values was read in: its last digit, what
+  # they all lie apart by, or a step that they are all whole numbers of. The
+  # last is there once a unit was changed or all were divided by one control,
+  # and the digits hide it: creatinine of 0.81, 0.82 and 0.92 mg/dL is 71.6,
+  # 72.49 and 81.33 µmol/L.
+  steps_of <- function(values) {
+    v <- unique(abs(values[values != 0]))
+    if (!length(v)) return(rep(1, length(values)))
+    size <- function(x) floor(log10(x) + 1e-12)
+    places <- rep(15, length(v))
+    # 110 beside 98 is written to its tens.
+    for (p in 14:-12) places[abs(v * 10^p - round(v * 10^p)) <= 1e-9 * v * 10^p] <- p
+    digits <- min(max(size(v) + places + 1), 13)
+    last <- function(x) pmax(10^-max(places), 10^(size(x) - digits + 1))
+    v <- utils::head(v[order(last(v) / v)], 50L)
+    off <- last(v)
+    parts <- 2000L
+    step <- v[1L] / seq_len(parts)
+    whole <- rep(TRUE, parts)
+    by_chance <- rep(parts, parts)
+    for (i in seq_along(v)[-1L]) {
+      room <- (off[i] + off[1L] * v[i] / v[1L]) / 2
+      whole <- whole & abs(v[i] / step - round(v[i] / step)) * step <= 1.01 * room
+      by_chance <- by_chance * pmin(1, 2 * room / step)
+    }
+    hidden <- step[whole & by_chance < 0.01]
+    step <- rep(max(reading_step(values), hidden[1L], na.rm = TRUE), length(values))
+    step[values != 0] <- pmax(step[values != 0], last(abs(values[values != 0])))
+    step
+  }
+  # The samples that read exactly the same, where so many can't be by chance:
+  # copies, each counted as a sample. For each group in `blocks`, a matrix with a
+  # row for each sample (its name) and a column for each of its values; `measure`
+  # tells which columns are of one measure. Gives the names of each such set,
+  # by group, or NULL.
+  #
+  # Real samples agree too, the more the coarser their steps are beside how far
+  # the group lies apart. A step may be hidden from `steps_of` (each
+  # experiment divided by its own control), so values with decimals are taken to
+  # agree one time in 100 at least, and as often as those of other samples in the
+  # table do. A value that goes with the one before it tells only what it adds.
+  # 0, 1 and 100 are controls and tell nothing. Nor do the measure's lowest and
+  # highest, which may be the reader's limits, unless the whole group is there
+  # twice, or two more values agree and no other sample has the same limit.
+  AGREE <- 0.01
+  # The ways to put `n` samples in so many heaps (Stirling's, of the second
+  # kind), on the log scale; for many samples a number above it.
+  heaps <- function(n, k) {
+    if (n > 100L) return(lchoose(n, k) + (n - k) * log(k) - log(2))
+    ways <- 1
+    for (i in seq_len(n)[-1L]) ways <- c(ways, 0) * seq_len(i) + c(0, ways)
+    log(ways[k])
+  }
+  typed_again <- function(blocks, measure = rep(1L, ncol(blocks[[1L]])), below = 0.001) {
+    blocks <- lapply(blocks, function(b) b[rowSums(is.finite(b)) > 0L, , drop = FALSE] + 0)
+    blocks <- blocks[vapply(blocks, nrow, 1L) > 0L]
+    same <- lapply(blocks, function(b) match(data.frame(t(b)), data.frame(t(b))))
+    if (!any(vapply(same, anyDuplicated, 1L) > 0L)) return(NULL)
+    table <- do.call(rbind, blocks)
+    block <- rep(seq_along(blocks), vapply(blocks, nrow, 1L))
+    first <- !unlist(lapply(same, duplicated))
+    step <- table
+    least <- limit <- array(FALSE, dim(table))
+    for (m in unique(measure)) {
+      v <- table[, measure == m]
+      known <- is.finite(v)
+      step[, measure == m][known] <- steps_of(v[known])
+      least[, measure == m] <- if (all(v[known] == round(v[known]))) 0 else AGREE
+      limit[, measure == m] <- v %in% range(v[known])
+    }
+    apart <- function(v) {
+      v <- v[is.finite(v)]
+      if (length(unique(v)) < 2L) return(NA_real_)
+      if (all(v > 0)) min(stats::sd(v), stats::sd(log(v)) * stats::median(v)) else stats::sd(v)
+    }
+    level <- function(v) abs(stats::median(v, na.rm = TRUE))
+    relative <- unlist(lapply(blocks, function(b) apply(b[!duplicated(b), , drop = FALSE], 2L, function(v) apart(v) / level(v))))
+    relative <- stats::median(c(relative[is.finite(relative) & relative > 0], if (!any(is.finite(relative) & relative > 0)) 0.03))
+    # How often values agree that are no copies: those of other samples.
+    others <- function(b, j) {
+      sets <- if (ncol(table) == 1L) split(table[block != b, 1L], block[block != b]) else split(table[first, j], block[first])
+      n <- vapply(sets, function(v) { v <- v[is.finite(v) & !(v %in% c(0, 1, 100))]; c(sum(choose(table(v), 2L)), choose(length(v), 2L)) }, c(0, 0))
+      if (length(n) && sum(n[2L, ])) sum(n[1L, ]) / sum(n[2L, ]) else 0
+    }
+    chance <- vapply(seq_along(blocks), function(b) {
+      set <- same[[b]]
+      if (!anyDuplicated(set)) return(1)
+      own <- block == b
+      n <- sum(own)
+      values <- table[own, , drop = FALSE]
+      one <- values[!duplicated(set), , drop = FALSE]
+      times <- tabulate(match(set, unique(set)))
+      twice <- length(times) > 1L && min(times) > 1L && max(times) == min(times)
+      agree <- vapply(seq_len(ncol(values)), function(j) {
+        scatter <- apart(one[, j])
+        if (!is.finite(scatter) || scatter == 0) scatter <- relative * level(values[, j])
+        with <- vapply(seq_len(j - 1L), function(i) {
+          both <- is.finite(one[, i]) & is.finite(one[, j])
+          if (sum(both) > 2L) 1 - (1 - suppressWarnings(stats::cor(one[both, i], one[both, j]))^2) * (sum(both) - 1) / (sum(both) - 2) else 0
+        }, 0)
+        scatter <- scatter * sqrt(1 - max(0, with, na.rm = TRUE))
+        pmin(1, pmax(least[own, j], others(b, j), step[own, j] / (2 * sqrt(pi) * scatter), na.rm = TRUE))
+      }, numeric(n))
+      ends <- limit[own, , drop = FALSE] & !twice
+      tells <- is.finite(values) & values != 0 & values != 1 & values != 100
+      others_too <- vapply(seq_len(ncol(values)), function(j) vapply(seq_len(n), function(i) any(values[set != set[i], ] == values[i, j], na.rm = TRUE), NA), logical(n))
+      tells <- tells & (!ends | (!others_too & rowSums(tells & !ends) > 1L))
+      alike <- apply(matrix(ifelse(tells, agree, 1), n), 1L, prod)
+      copies <- duplicated(set) & alike < 1
+      t <- sum(copies)
+      if (t) min(1, exp(heaps(n, n - t) + sum(log(alike[copies])))) else 1
+    }, 1)
+    told <- chance < 0.01
+    if (!any(told) || choose(length(blocks), sum(told)) * prod(chance[told]) >= below) return(NULL)
+    lapply(stats::setNames(which(told), names(blocks)[told]), function(b) {
+      sets <- split(rownames(blocks[[b]]), same[[b]])
+      unname(sets[lengths(sets) > 1L])
+    })
+  }
+  # The values of each `unit` side by side, a column for each of the `places`.
+  side_by_side <- function(unit, place, value, places = unique(place)) {
+    rows <- unique(unit)
+    m <- matrix(NA_real_, length(rows), length(places), dimnames = list(rows, places))
+    m[cbind(match(unit, rows), match(place, places))] <- value
+    m
+  }
+  # Which of the values in one place each is: by size, so that wells typed in
+  # another order are the same, or as they stand.
+  nth <- function(..., by = NULL) stats::ave(by %||% seq_along(..1), ..., FUN = function(v) rank(v, ties.method = "first"))
+  # Rows 1 and 4, 2 and 5, and 3 and 6: names that are no numbers stand alone.
+  sets_words <- function(sets, noun = "rows") {
+    said <- vapply(sets, join_and, "")
+    more <- length(said) - 4L
+    if (more > 1L) said <- c(said[1:4], sprintf("%d more such sets", more))
+    mark <- if (any(lengths(sets) > 2L)) ";" else ","
+    said <- if (length(said) == 1L) said else paste0(paste(said[-length(said)], collapse = paste0(mark, " ")), mark, " and ", said[length(said)])
+    if (all(grepl("^[0-9]+$", unlist(sets)))) paste(noun, said) else said
+  }
+  # In WT, rows 1 and 4; in KO, rows 2 and 5: groups with the same ones together.
+  by_group <- function(sets, noun = "rows") {
+    said <- vapply(sets, sets_words, "", noun)
+    paste(vapply(unique(said), function(w) sprintf("in %s, %s", join_and(names(sets)[said == w]), w), ""), collapse = "; ")
+  }
+  # The warning: `who` read the same `where`, and `so` says what each does as a
+  # separate `one`.
+  copies_check <- function(who, where, one, so) data.frame(kind = "copies", level = "warn", text = sprintf(
+    "%s%s read exactly the same%s, as when one %s is typed more than once. Each counts as a separate %s, so %s. If they are copies, type each %s once%s.",
+    toupper(substr(who, 1L, 1L)), substr(who, 2L, nchar(who)), where, one, one, so, one,
+    if (one == "sample") ": a sample measured again is still one sample" else ""), stringsAsFactors = FALSE)
+  copies_do <- function(cmp, single = "the p-value can come out too small") {
+    n <- if (is.null(cmp$p)) 0L else sum(is.finite(cmp$p))
+    if (!n) "there seem to be more of them than there are" else if (n > 1L) "the p-values can come out too small" else single
+  }
+  # A row's own name, or its number in the table where names are there twice, as
+  # when rows are pasted with them.
+  row_said <- function(used) if (anyDuplicated(unique(used[c("line", "row")])$row)) as.character(used$line) else
+    sub("^Row ([0-9]+)$", "\\1", used$row)
+  # The samples of a table of groups that look typed more than once, or the
+  # experiments of a matched one. Nothing where repeats are averaged first.
+  copies_of_groups <- function(used, s, cmp) {
+    groups <- unlist(s$groups) %||% unique(used$group)
+    used <- used[used$group %in% groups, , drop = FALSE]
+    one <- s$one_row_is %||% "sample"
+    if (one == "repeat" || nrow(used) < 2L) return(NULL)
+    measure <- used$measure %||% rep("", nrow(used))
+    several <- !is.null(used$measure)
+    everywhere <- function(n, what) if (n > 2L) paste(" in every", what) else if (n == 2L) sprintf(" in both %ss", what) else ""
+    if (one != "sample") {
+      place <- paste(measure, used$group, nth(measure, used$group, used$row, by = used$value), sep = "\r")
+      m <- side_by_side(used$row, place, used$value)
+      sets <- typed_again(list(m), match(sub("\r.*", "", colnames(m)), unique(measure)))
+      if (length(sets)) return(copies_check(sets_words(sets[[1L]], "experiments"), everywhere(length(groups), "group"), "experiment", copies_do(cmp)))
+      return(NULL)
+    }
+    if (several) {
+      name <- row_said(used)
+      each <- Filter(length, split(seq_len(nrow(used)), factor(used$group, groups)))
+      sets <- typed_again(lapply(each, function(at) side_by_side(name[at], measure[at], used$value[at], unique(measure))),
+                          seq_along(unique(measure)))
+      if (!length(sets)) return(NULL)
+      return(copies_check(by_group(sets), if (length(unique(measure)) > 1L) " in every measure" else "", "sample", copies_do(cmp)))
+    }
+    m <- side_by_side(row_said(used), used$group, used$value)
+    # Looked at twice, by the row and by the group, so each half as easily.
+    sets <- if (length(groups) > 1L) typed_again(list(m), below = 0.0005)
+    if (length(sets)) return(copies_check(sets_words(sets[[1L]]), everywhere(length(groups), "group"), "sample", copies_do(cmp)))
+    sets <- typed_again(lapply(stats::setNames(groups, groups), function(g) m[, colnames(m) == g, drop = FALSE]),
+                        below = if (length(groups) > 1L) 0.0005 else 0.001)
+    if (length(sets)) copies_check(by_group(sets), "", "sample", copies_do(cmp))
+  }
+  # The same for two things varied: a sample is a column of its group, an
+  # experiment the columns of its name in every group.
+  copies_of_places <- function(used, s, cmp) {
+    one <- s$repeat_is %||% "sample"
+    if (one == "repeat" || nrow(used) < 2L) return(NULL)
+    # A sample whose name is there twice, or that has none, goes by its place.
+    name <- if (one != "sample" || all(nzchar(used$rep)) && !anyDuplicated(used[c("row", "group", "rep")])) used$rep else as.character(nth(used$row, used$group))
+    place <- paste(used$row, nth(used$row, used$group, name, by = used$value), sep = "\r")
+    if (one == "experiment") {
+      sets <- typed_again(list(side_by_side(name, paste(place, used$group), used$value)))
+      if (length(sets)) return(copies_check(sets_words(sets[[1L]], "experiments"), " in every place", one, copies_do(cmp)))
+      return(NULL)
+    }
+    at <- split(seq_len(nrow(used)), factor(used$group, unique(used$group)))
+    sets <- typed_again(lapply(at, function(i) side_by_side(name[i], place[i], used$value[i], unique(place))))
+    if (length(sets)) copies_check(by_group(sets, paste0(one, "s")), " in every row", one, copies_do(cmp))
+  }
+  # The same for people followed until an event: those with one time who all had
+  # it, or none did. `label` says a group's name.
+  copies_of_people <- function(used, groups, one, label) {
+    used <- used[used$group %in% groups, , drop = FALSE]
+    each <- split(seq_len(nrow(used)), factor(used$group, groups))
+    sets <- typed_again(lapply(Filter(length, each), function(at) matrix(c(used$time[at], used$event[at]), ncol = 2L, dimnames = list(row_said(used)[at], NULL))), 1:2)
+    if (!length(sets)) return(NULL)
+    names(sets) <- vapply(names(sets), label, "")
+    copies_check(if (length(groups) > 1L) by_group(sets) else sets_words(sets[[1L]]), " in time and event", one,
+                 copies_do(data.frame(p = rep(0, choose(length(groups), 2L)))))
+  }
 
   # Across several measures: Holm's, or Benjamini and Hochberg's from ten
   # measures.
@@ -2782,6 +3013,7 @@ sandhill_compare <- local({
       ck
     })) %||% data.frame()
     if (!is.null(one)) checks <- rbind(checks, averaged_check("experiment", "group"))
+    checks <- rbind(copies_of_groups(counts, s, cmp), checks)
     tests <- vapply(per, function(r) the_test(s, k, r$mixed %||% ""), "")
     alike <- length(unique(tests)) == 1L
     methods_text <- paste0(methods(s, per, long, k, ratios, versions, p),
@@ -3049,6 +3281,7 @@ sandhill_compare <- local({
     tested <- one %||% used
     res <- sandhill_stats$two_way(list(value = tested$value, row = tested$row, group = tested$group, rep = tested$rep), design)
     if (!is.null(one) && res$can_test) res$checks <- rbind(res$checks, averaged_check(s$repeat_is, "place"))
+    res$checks <- rbind(copies_of_places(used, s, res$comparisons), res$checks)
     ratios <- isTRUE(res$ratios)
     cmp <- res$comparisons
     words <- two_way_words(s)
@@ -3145,6 +3378,7 @@ sandhill_compare <- local({
         followed, nrow(used), if (followed == 1L) "was" else "were", tm$event, tm$event_value %||% "1", what,
         if (followed == 1L) "that group's" else "those groups'"), stringsAsFactors = FALSE), res$checks)
     }
+    res$checks <- rbind(copies_of_groups(used, s, res$comparisons), res$checks)
     ratios <- isTRUE(res$ratios)
     cmp <- res$comparisons
     versions <- c(R = as.character(getRversion()))
@@ -3183,6 +3417,7 @@ sandhill_compare <- local({
        pval = pval, sentences = sentences, pword = pword, read_cells = read_cells, lines_of = lines_of, row_names_of = row_names_of, leave_out = leave_out, read_cells_done = read_cells_done,
        left_out_words = left_out_words, colours_of = colours_of, along_x = along_x, too_narrow = too_narrow, in_short = in_short, names_under = names_under, names_over = names_over,
        measured = measured, widths_of = widths_of, folded = folded, small_text = small_text, leave_room = leave_room,
+       reading_step = reading_step, typed_again = typed_again, copies_check = copies_check, copies_of_people = copies_of_people, sets_words = sets_words, side_by_side = side_by_side,
        names_around = names_around, whole_words = whole_words, sized_names = sized_names, said_small = said_small, over_panel = over_panel,
        inside_panel = inside_panel, for_page = for_page, marked_for_page = marked_for_page, drawn_with = drawn_with, cut_off = cut_off, cut_words = cut_words, as_drawn = as_drawn, lines_under = lines_under, caption_lines = caption_lines)
 })
@@ -3206,6 +3441,7 @@ sandhill_xy <- local({
   NPG <- c("#E64B35", "#4DBBD5", "#00A087", "#3C5488", "#F39B7F", "#8491B4", "#91D1C2", "#DC0000", "#7E6148", "#B09C85")
   num <- sandhill_compare$num
   sig2 <- sandhill_compare$sig2
+  reading_step <- sandhill_compare$reading_step
   fixed <- sandhill_compare$fixed
   pword <- sandhill_compare$pword
   check <- function(kind, level, text) data.frame(kind = kind, level = level, text = text, stringsAsFactors = FALSE)
@@ -3940,17 +4176,6 @@ sandhill_xy <- local({
     if (scatter <= 0) return(1)
     stats::integrate(function(part) stats::ptukey(part * step / scatter, wells, Inf), 0, 1)$value
   }
-  # The largest step that all the readings are written in, by how far they lie
-  # apart: 0.01 of 0.12, 0.35 and 1.4, also with a blank of 0.055 taken off.
-  reading_step <- function(readings) {
-    readings <- unique(readings)
-    for (places in 0:15) {
-      whole <- readings * 10^places
-      if (all(abs(whole - round(whole)) <= 1e-9 * abs(whole)) || max(abs(whole)) > 1e12) break
-    }
-    shared <- function(a, b) { while (b > 0.5) { left <- a %% b; a <- b; b <- left }; a }
-    Reduce(shared, abs(diff(round(whole))), 0) / 10^places
-  }
 
   # Why four numbers find no curve for the standards `d`: they go on as
   # steeply at the highest, so the end of the S is out of sight, or not. That
@@ -4105,6 +4330,9 @@ sandhill_xy <- local({
         if (abs(rho) >= 0.7) "closely" else if (abs(rho) >= 0.4) "loosely" else "hardly",
         said_r, plural(l$n, xy$row_word %||% "row", xy$rows_word %||% "rows"))
       checks <- rbind(checks, not_x_check(not_x), no_x_check(no_x))
+      sets <- sandhill_compare$typed_again(list(matrix(c(d$x, d$value), ncol = 2L, dimnames = list(d$row, NULL))), 1:2)
+      if (length(sets)) checks <- rbind(checks, sandhill_compare$copies_check(sandhill_compare$sets_words(sets[[1L]]), paste(" in", x_name, "and", y_name),
+        xy$row_word %||% "row", "the p-value can come out too small and the interval too narrow"))
       checks <- rbind(checks, check("rows", "ok", sprintf("%s, one row each: each counts once.", plural(l$n, xy$row_word %||% "row", xy$rows_word %||% "rows"))))
       checks <- rbind(checks, if (is.finite(l$bend_p) && l$bend_p < 0.05) check("bend", "warn", sprintf(
         "The dots bend away from the line (a curve fits better, p = %s): a straight line may not describe them; look at the dots before the slope.",
@@ -4962,10 +5190,10 @@ sandhill_survival <- local({
         cells <- trimws(t[[j]])
         keep <- nzchar(cells)
         data.frame(row = names_all[keep], time_text = trimws(t[[tcol]])[keep], event_text = cells[keep],
-                   group = rep(names(t)[j], sum(keep)), stratum = rep("", sum(keep)), .line = lines[keep], stringsAsFactors = FALSE)
+                   group = rep(names(t)[j], sum(keep)), stratum = rep("", sum(keep)), line = which(keep), .line = lines[keep], stringsAsFactors = FALSE)
       }))
       long <- rbind(long, data.frame(row = names_all[none], time_text = trimws(t[[tcol]])[none], event_text = rep("", sum(none)),
-                                     group = rep("", sum(none)), stratum = rep("", sum(none)), .line = lines[none], stringsAsFactors = FALSE))
+                                     group = rep("", sum(none)), stratum = rep("", sum(none)), line = which(none), .line = lines[none], stringsAsFactors = FALSE))
     } else {
       ecol <- col(sv$event_column %||% 1L)
       gcol <- col(sv$group_column)
@@ -4973,7 +5201,7 @@ sandhill_survival <- local({
       keep <- keep_row <- nzchar(trimws(t[[tcol]])) | nzchar(trimws(t[[ecol]]))
       long <- data.frame(row = names_all[keep], time_text = trimws(t[[tcol]])[keep], event_text = trimws(t[[ecol]])[keep],
                          group = if (is.null(gcol)) rep("All", sum(keep)) else trimws(t[[gcol]])[keep],
-                         stratum = if (is.null(scol)) rep("", sum(keep)) else trimws(t[[scol]])[keep], .line = lines[keep], stringsAsFactors = FALSE)
+                         stratum = if (is.null(scol)) rep("", sum(keep)) else trimws(t[[scol]])[keep], line = which(keep), .line = lines[keep], stringsAsFactors = FALSE)
     }
     long$time <- suppressWarnings(as.numeric(long$time_text))
     # A person is left out whole: their row, by its line and their time.
@@ -5157,7 +5385,7 @@ sandhill_survival <- local({
     breaks <- pretty(c(0, max(used$time)), n = 5L)
     breaks <- breaks[breaks <= max(used$time)]
     risk <- do.call(rbind, lapply(groups, function(g) data.frame(group = g, at = breaks, n = at_risk(used$time[used$group == g], breaks))))
-    checks <- check("", "", "")[0L, ]
+    checks <- rbind(check("", "", "")[0L, ], sandhill_compare$copies_of_people(used, groups, person, named))
     # As the app's page says them (words::uncounted, words::at_zero).
     if (length(uncounted)) checks <- rbind(checks, check("uncounted", "warn", sprintf("%s %s no time and %s: not counted.", named_rows(uncounted),
       if (length(uncounted) == 1L) "has" else "have", if (identical(sv$layout, "prism")) "no 1 or 0" else paste("nothing under", sv$event_name %||% "the event"))))

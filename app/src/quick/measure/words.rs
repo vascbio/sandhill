@@ -1163,6 +1163,10 @@ pub fn warning_short(kind: &str, outcome: &Outcome) -> String {
         "two" => "a group has only two values".into(),
         "flat" => "a group has no spread".into(),
         "far" => "a value is far from the rest".into(),
+        "copies" if matches!(outcome.spec.one_row_is, OneRowIs::Sample | OneRowIs::Repeat) => {
+            "samples that read the same".into()
+        }
+        "copies" => "experiments that read the same".into(),
         _ => "see the notes".into(),
     }
 }

@@ -3694,6 +3694,55 @@ fn wells_and_a_gap_show_their_results_as_the_engine_gave_them() {
     );
 }
 
+/// Samples that look typed more than once, in every kind of table that counts each:
+/// the notes say so in R's words, and the footer says it short where it says any.
+#[test]
+fn samples_that_read_the_same_are_said_beside_the_numbers() {
+    use super::made_up as m;
+    let (grid, f, outcome) = answered();
+    let mut experiments = Drawn::new(data(f), grid);
+    experiments.outcome = Some(outcome);
+    let (grid, mut f) = pasted(PSA);
+    f.one_row_is = Some(Known::told(OneRowIs::Sample));
+    let samples = resulting(f, grid, &m::psa_reply());
+    let (grid, f) = cytokines(true);
+    let measures = resulting(f, grid, &m::cytokines_reply());
+    let line = xy_answered(m::HBA1C, m::hba1c_reply(), ("HbA1c", "%"));
+    let followed = p4_drawn(
+        m::REMISSION,
+        "tables/made-up.tsv",
+        true,
+        Some(m::remission_reply()),
+    );
+    for (kind, mut s, footer) in [
+        ("experiments", experiments, "experiments that read the same"),
+        ("samples", samples, "samples that read the same"),
+        ("several measures", measures, ""),
+        ("two things varied", viable(), ""),
+        ("a line", line, "rows that read the same"),
+        ("people followed", followed, "rows that read the same"),
+    ] {
+        let words = format!("Rows 1 and 4 read exactly the same, as in {kind}.");
+        let checks = &mut s.outcome.as_mut().unwrap().result.checks;
+        checks.insert(
+            0,
+            sandhill_proto::GroupCheck {
+                kind: "copies".into(),
+                level: "warn".into(),
+                text: words.clone(),
+            },
+        );
+        let shown = texts(s);
+        has(&shown, &words);
+        assert!(
+            shown
+                .iter()
+                .any(|t| t.contains(" warning") && t.contains(footer)),
+            "{kind}: {shown:?}"
+        );
+    }
+}
+
 // ---- Phase 3: X and Y ---------------------------------------------------------------
 
 /// A phase 3 drawing's table, answered as drawn, and its result as the
