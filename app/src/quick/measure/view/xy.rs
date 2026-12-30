@@ -11,7 +11,7 @@ use std::rc::Rc;
 use nsh_core::prelude::*;
 use sandhill_proto::{
     CurveModel, CurveWeights, OneRowIs, QuickFrom, XIs, XyComparison, XyFacts, XyKind, XyParam,
-    XyRepeat,
+    XyRepeat, XyResult,
 };
 
 use super::table::{Width::*, table};
@@ -488,8 +488,28 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
 
 // ---- The result ---------------------------------------------------------------------
 
-/// What each number of a curve is, for its table.
-fn what_it_is(p: &XyParam, x: &XyFacts, y_unit: &str) -> String {
+/// A dose curve's ends that its doses do not reach: the series, its top or
+/// bottom, and whether that is at the highest doses. A result from before 29
+/// December 2026 says only which series.
+fn guessed(r: &XyResult) -> Vec<(&str, &str, bool)> {
+    let said = r.params.iter().filter(|p| !p.guess.is_empty());
+    let said: Vec<_> = said
+        .map(|p| {
+            let highest = p.guess == "highest";
+            (p.series.as_str(), p.parameter.as_str(), highest)
+        })
+        .collect();
+    if said.is_empty() {
+        let before = r.guesses.iter();
+        before.map(|s| (s.as_str(), "bottom", true)).collect()
+    } else {
+        said
+    }
+}
+
+/// What each number of a curve is, for its table; `rises`: its top is at the
+/// highest doses.
+fn what_it_is(p: &XyParam, x: &XyFacts, y_unit: &str, rises: bool) -> String {
     let each = if p.each.contains(',') {
         format!(
             "; {} in the {}",
@@ -503,7 +523,12 @@ fn what_it_is(p: &XyParam, x: &XyFacts, y_unit: &str) -> String {
     } else {
         String::new()
     };
-    match p.parameter.as_str() {
+    let end = match p.parameter.as_str() {
+        "top" if rises => "bottom",
+        "bottom" if rises => "top",
+        other => other,
+    };
+    match end {
         "top" if x_is(x) == XIs::Time => "time 0, each experiment’s own 100".into(),
         "top" => format!(
             "with no {} at all{}",
@@ -525,7 +550,7 @@ fn what_it_is(p: &XyParam, x: &XyFacts, y_unit: &str) -> String {
             }
         ),
         "ic50" => format!("the {} halfway between top and bottom{each}", x_words(x).0),
-        "slope" => "how steeply it falls; 1 is the usual".into(),
+        "slope" => "how steep it is; 1 is the usual".into(),
         "asym" => "how much steeper one side is; 1 is the same on both".into(),
         "half_life" => format!("the time to fall halfway to the floor{each}"),
         "half" => format!("the X where it reaches half its plateau{each}"),
@@ -642,7 +667,7 @@ fn params_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
                     param_name(&p.parameter, model).to_string(),
                     value_of(p, &unit_for(&p.parameter), &y_unit, model),
                     interval_of(p, model),
-                    what_it_is(p, x, &y_unit),
+                    what_it_is(p, x, &y_unit, r.rising.contains(&p.series)),
                 ]
             })
             .collect();
@@ -674,8 +699,8 @@ fn params_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
                     .find(|p| &p.parameter == n && &p.series == s)
                 {
                     Some(p) => {
-                        // A bottom never reached is a guess (Q1174).
-                        let guess = n == "bottom" && r.guesses.contains(s);
+                        // An end never reached is a guess (Q1174).
+                        let guess = guessed(r).iter().any(|g| (g.0, g.1) == (s, n));
                         row.push(format!(
                             "{}{}",
                             value_of(p, &unit_for(n), &y_unit, model),
@@ -1230,14 +1255,18 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         Some(XyKind::Line) => "the slope, not only r. r says how close the dots lie to a line, not how much Y changes; and one far point can make a strong r out of a cloud (Anscombe’s fourth set), which is why each row is left out in turn.".to_string(),
         Some(XyKind::Standard) if flat(&outcome) => "the standards, not the samples: an amount can be read off only where their values change steadily from the lowest standard to the highest, by much more than one well differs from the next.".to_string(),
         Some(XyKind::Standard) => "the samples near the dashed lines. Near the ends the curve flattens, so a small change in the reading is a large change in what is read off: values there are the least sure.".to_string(),
-        _ => match r.and_then(|r| r.guesses.first()) {
-            Some(g) => format!(
-                "the right end of {g}’s curve. With its bottom unmeasured, one more {} could move its IC50 a lot{}.",
+        _ => match r.and_then(|r| guessed(r).first().copied()) {
+            Some((g, end, highest)) => format!(
+                "the {} end of {g}’s curve. With its {end} unmeasured, one more {} could move its IC50 a lot{}.",
+                if highest { "right" } else { "left" },
                 x_words(&x).0,
                 if outcome.spec.xy.as_ref().is_some_and(|s| s.series.len() > 1) { "; the others are held at both ends" } else { "" }
             ),
             None if x_is(&x) == XIs::Time => "the first values. A treatment takes a few minutes to act, so an early point above the curve is expected; a later one is not.".to_string(),
-            None => "whether the dots flatten at both ends. A curve that is still falling at the highest dose has no measured bottom, and its IC50 is then a guess with a wide interval.".to_string(),
+            None => {
+                let (going, end) = if r.is_some_and(|r| !r.rising.is_empty()) { ("rising", "top") } else { ("falling", "bottom") };
+                format!("whether the dots flatten at both ends. A curve that is still {going} at the highest dose has no measured {end}, and its IC50 is then a guess with a wide interval.")
+            }
         },
     };
     Some(notes(warnings, oks, Some(look_at)))
@@ -1314,10 +1343,14 @@ pub(super) fn result_footer(outcome: &Outcome, series_name: &str) -> String {
     let mut why: Vec<String> = Vec::new();
     for kind in &warns {
         let said = match *kind {
-            "end" => match r.map(|r| r.guesses.as_slice()) {
-                Some([one]) if spec.series.len() > 1 => format!("{one}’s bottom is not reached"),
-                Some([_, _, ..]) => "some bottoms are not reached".to_string(),
-                _ => "the bottom is not reached".to_string(),
+            "end" => match r.map(guessed).unwrap_or_default().as_slice() {
+                [(one, end, _)] if spec.series.len() > 1 => format!("{one}’s {end} is not reached"),
+                [(_, end, _)] => format!("the {end} is not reached"),
+                [(one, ..), (two, ..)] if one == two => "neither end is reached".to_string(),
+                [(_, end, _), more @ ..] if more.iter().all(|g| g.1 == *end) => {
+                    format!("some {end}s are not reached")
+                }
+                _ => "some ends are not reached".to_string(),
             },
             "above" | "below" => "samples outside the standards".into(),
             "standards" => "a standard read back off its value".into(),
@@ -1415,7 +1448,7 @@ fn curves_for(x_is: XIs, kind: XyKind, no_x: bool) -> (Vec<(CurveModel, &'static
             vec![
                 (
                     CurveModel::Dose4,
-                    "Top, bottom, the IC50 between them and how steeply it falls.",
+                    "Top, bottom, the IC50 between them and how steep it is.",
                 ),
                 (
                     CurveModel::Dose3,
@@ -1433,7 +1466,7 @@ fn curves_for(x_is: XIs, kind: XyKind, no_x: bool) -> (Vec<(CurveModel, &'static
             vec![
                 (
                     "Rises to a plateau (Michaelis–Menten, binding)",
-                    "For a response that starts at 0 and rises; here it falls.",
+                    "For a response that starts at 0 and rises, on an even axis; here X is a dose in tenfold steps.",
                 ),
                 (
                     "Decay or rise to a plateau over time",
@@ -1637,9 +1670,9 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
             ],
             (_, XIs::Dose) => vec![
                 if sug == Some(CurveModel::Dose3) {
-                    "X is a dose in tenfold steps, with too few doses to tell how steeply Y falls: a top, a bottom and the IC50 between them, at the usual steepness."
+                    "X is a dose in tenfold steps, with too few doses to tell how steep the curve is: a top, a bottom and the IC50 between them, at the usual steepness."
                 } else {
-                    "X is a dose in tenfold steps, and Y falls from near its top towards a floor: a top, a bottom, the IC50 between them and how steeply it falls."
+                    "X is a dose in tenfold steps, and Y goes from one flat end towards another: a top, a bottom, the IC50 between them and how steep it is."
                 }
                 .into(),
                 match repeat {
@@ -1721,7 +1754,7 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
         ))
         .child(note(
             "The words",
-            "IC50: the dose halfway between top and bottom. Slope: how steeply it falls; 1 is the usual. Fixed: a number you give, not fitted.",
+            "IC50: the dose halfway between top and bottom. Slope: how steep it is; 1 is the usual. Fixed: a number you give, not fitted.",
         ));
     beside_notes(d.beside, head, results, notes)
 }

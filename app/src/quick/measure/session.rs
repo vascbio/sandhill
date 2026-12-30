@@ -1213,7 +1213,9 @@ impl Workbench {
                                                         || !m.averaged
                                                             && (m.two_way.is_some()
                                                                 || m.several.is_some())
-                                                        || !(m.adjusted && m.judged)
+                                                        || !(m.adjusted
+                                                            && m.judged
+                                                            && m.top_is_highest)
                                                             && m.xy.is_some()
                                                 })
                                         })
@@ -1232,6 +1234,7 @@ impl Workbench {
                                             m.averaged = m.two_way.is_some() || m.several.is_some();
                                             m.adjusted = m.xy.is_some();
                                             m.judged = m.xy.is_some();
+                                            m.top_is_highest = m.xy.is_some();
                                         }
                                     });
                                 }

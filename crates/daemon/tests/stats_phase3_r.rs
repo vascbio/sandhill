@@ -335,6 +335,69 @@ for (q in list(list("dose4", fall, "the IC50"), list("dose3", fall, "the IC50"),
     r_code(&rscript, dir.path(), code);
 }
 
+/// A dose curve that rises is the one that falls, upside down: values and
+/// 100 − values have the same IC50 and slope, with its interval, their tops and
+/// bottoms change places, and the sentence, the warnings and the advice say so.
+/// Three experiments, four numbers and three, with both ends fixed too, wherever
+/// R's optimiser starts (Juanjose, 2026-12-29).
+#[test]
+fn a_dose_curve_that_rises_is_one_that_falls_upside_down() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let cases = std::env::var("PROPTEST_CASES").unwrap_or_else(|_| "256".into());
+    let code = format!("cases <- {cases}L %/% 16L\n")
+        + r#"
+f3 <- function(x, b, t, e, s) b + (t - b) / (1 + (x / e)^s)
+doses <- c(0.1, 0.3, 1, 3, 10, 30, 100, 300, 1000)
+ask <- function(m, model, bottom = NULL, top = NULL) {
+  writeLines(c("Drug (nM)\tExp 1\tExp 2\tExp 3", apply(cbind(doses, m), 1L, function(v) paste(sprintf("%.10g", v), collapse = "\t"))), "rise.tsv")
+  xy <- list(kind = "curve", header_lines = 1L, x_column = 0L, model = model, repeat_is = "experiment", x_name = "Drug", x_unit = "nM",
+             series = list(list(name = "HeLa", columns = 1:3, reps = c("Exp 1", "Exp 2", "Exp 3"))))
+  xy$fix_bottom <- bottom; xy$fix_top <- top
+  suppressWarnings(sandhill_compare$run(list(table = "rise.tsv", values_name = "Cells", unit = "%", xy = xy)))
+}
+number <- function(r, what) r$xy$params[r$xy$params$parameter == what, ]
+said <- function(r) r$checks$text[r$checks$kind == "end"]
+# By hand: 0 to 75% killed, half of it at 20 nM, both ends in sight.
+killed <- vapply(1:3, function(j) round(f3(doses, 75, 0, 20 * c(0.9, 1.1, 1.02)[j], 1.1) + 1.5 * sin(seq_along(doses) * 1.7 + j * 2.3), 1), numeric(9))
+for (model in c("dose4", "dose3")) {
+  r <- ask(killed, model)
+  stopifnot(abs(number(r, "ic50")$estimate / 20 - 1) < 0.1, abs(number(r, "top")$estimate - 75) < 3, abs(number(r, "bottom")$estimate) < 3,
+            identical(as.character(r$xy$rising), "HeLa"), !length(said(r)), any(grepl("flat at both ends", r$checks$text, fixed = TRUE)),
+            endsWith(r$sentence, sprintf(" rises from %s%% to %s%%.", sandhill_compare$sig2(number(r, "bottom")$estimate), sandhill_compare$sig2(number(r, "top")$estimate))))
+  if (model == "dose4") stopifnot(abs(number(r, "slope")$estimate - 1.1) < 0.2, number(r, "slope")$low > 0)
+}
+# Still rising at the highest dose: its top is the guess, and what to do is said of its top.
+r <- ask(vapply(1:3, function(j) round(f3(doses, 100, 0, 900 * c(0.9, 1.1, 1.02)[j], 1) + sin(seq_along(doses) * 1.7 + j * 2.3), 1), numeric(9)), "dose4")
+stopifnot(length(said(r)) == 1L, grepl("HeLa is still rising at 1,000 nM, your highest dose: its top is a guess", said(r), fixed = TRUE),
+          endsWith(said(r), "Fix its top at 100 in Change… if enough drug has its full effect, or add higher doses."),
+          number(r, "top")$guess == "highest", number(r, "bottom")$guess == "")
+for (i in seq_len(cases)) {
+  set.seed(i)
+  model <- sample(c("dose4", "dose4", "dose3"), 1L)
+  low <- sample(c(0, 0, 5, 20, 40), 1L); e <- 10^runif(1, 0, 2.7); slope <- if (model == "dose3") 1 else runif(1, 0.7, 2)
+  falls <- vapply(1:3, function(j) round(f3(doses, low, 100, e * 10^rnorm(1, 0, 0.08), slope) + rnorm(9, 0, 2), 1), numeric(9))
+  fix <- sample(c("none", "none", "both"), 1L)
+  low_fixed <- if (fix %in% c("low", "both")) low; high_fixed <- if (fix %in% c("high", "both")) 100
+  a <- ask(falls, model, low_fixed, high_fixed)
+  b <- ask(100 - falls, model, if (!is.null(high_fixed)) 0, if (!is.null(low_fixed)) 100 - low)
+  why <- function(...) stop(sprintf("case %d, %s, %s fixed: %s", i, model, fix, paste0(...)))
+  if (!NROW(a$xy$params) || !NROW(b$xy$params)) next
+  # nls may stop short of a slope's last digits.
+  near <- function(p, q) all(is.na(p) == is.na(q)) && all(abs(p - q) <= 1e-2 * pmax(1, abs(p)), na.rm = TRUE)
+  of <- function(r, what) unlist(number(r, what)[c("estimate", "low", "high")])
+  up <- function(v) 100 - v[c(1L, 3L, 2L)]
+  if (!near(log10(of(a, "ic50")), log10(of(b, "ic50")))) why("IC50s ", paste(signif(c(of(a, "ic50"), of(b, "ic50")), 4), collapse = " "))
+  if (model == "dose4" && !near(of(a, "slope"), of(b, "slope"))) why("slopes ", paste(signif(c(of(a, "slope"), of(b, "slope")), 4), collapse = " "))
+  if (!near(of(a, "top"), up(of(b, "bottom"))) || !near(of(a, "bottom"), up(of(b, "top")))) why("the ends")
+  if (length(a$xy$rising) || !identical(as.character(b$xy$rising), "HeLa")) why("which way it goes")
+  if (!identical(number(a, "top")$guess, number(b, "bottom")$guess) || !identical(number(a, "bottom")$guess, number(b, "top")$guess)) why("which end is a guess")
+  if (!grepl(" falls from ", a$sentence, fixed = TRUE) || !grepl(" rises from ", b$sentence, fixed = TRUE)) why(b$sentence)
+}
+"#;
+    r_code(&rscript, dir.path(), &code);
+}
+
 /// The labels of the dashed lines (each IC50) never lie over one another,
 /// stay inside the panel and stand beside their own lines: for any lines,
 /// widths and sizes, then as drawn by grid for close IC50s, small and large

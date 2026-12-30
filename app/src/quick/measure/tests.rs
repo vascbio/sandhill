@@ -4014,6 +4014,30 @@ fn two_curves_show_their_numbers_their_comparison_and_the_guess() {
     );
 }
 
+/// The same upside down: a curve that rises has its top at the highest doses,
+/// and that end is the guess, in the table, the note, the advice and the
+/// words at the foot.
+#[test]
+fn two_curves_that_rise_say_so_and_guess_their_top() {
+    use super::made_up as m;
+    let texts = texts(xy_answered(
+        m::DOCETAXEL_KILLED,
+        m::docetaxel_killed_reply(),
+        ("Killed cells", "%"),
+    ));
+    for want in [
+        "DU145 needs 13 times PC-3’s docetaxel for half its effect (95% interval 6.4 to 25, 3 experiments, p = 0.004): IC50 36 nM against 2.9 nM. DU145 is still rising at 300 nM, so its top and its IC50 are a guess: see the warning.",
+        "80.7%",
+        "86.8% (a guess)",
+        "1.68%",
+        "DU145 is still rising at 300 nM, your highest dose: its top is a guess (68 to 110%), and so is its IC50. Fix its top at 100 in Change… if enough drug has its full effect, or add higher doses.",
+        "the right end of DU145’s curve. With its top unmeasured, one more dose could move its IC50 a lot; the others are held at both ends.",
+        "2 cell lines, 3 curves each. 1 warning: DU145’s top is not reached.",
+    ] {
+        has(&texts, want);
+    }
+}
+
 #[test]
 fn a_line_a_standard_curve_and_a_decay_show_their_own_tables() {
     use super::made_up as m;
@@ -4398,14 +4422,14 @@ fn change_names_and_gives_back_the_curve_suggested() {
             m::enza_dose_reply(),
             CurveModel::Dose3,
             CurveModel::Dose4,
-            "• X is a dose in tenfold steps, with too few doses to tell how steeply Y falls: a top, a bottom and the IC50 between them, at the usual steepness.",
+            "• X is a dose in tenfold steps, with too few doses to tell how steep the curve is: a top, a bottom and the IC50 between them, at the usual steepness.",
         ),
         (
             m::ENZA_DOSE,
             m::enza_dose_reply(),
             CurveModel::Dose4,
             CurveModel::Dose3,
-            "• X is a dose in tenfold steps, and Y falls from near its top towards a floor: a top, a bottom, the IC50 between them and how steeply it falls.",
+            "• X is a dose in tenfold steps, and Y goes from one flat end towards another: a top, a bottom, the IC50 between them and how steep it is.",
         ),
         (
             rise,

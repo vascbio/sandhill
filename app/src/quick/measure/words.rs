@@ -306,6 +306,10 @@ pub const NOT_ADJUSTED: &str = "The result made before gave the p of several com
 /// (`kept::not_judged`).
 pub const NOT_JUDGED: &str = "The result made before gave the samples’ amounts without checking how well the standard curve knows them. Look at any that you copied again: now an amount that may be more than 20% off has its range beside it, and standards that can’t tell a low amount from a high one give none.";
 
+/// Why a result made before 29 December 2026 is out of date: a dose curve that
+/// rises could be written upside down (`kept::upside_down`).
+pub const UPSIDE_DOWN: &str = "These values rise with the dose, and the result made before could have such a curve upside down: “falls” for “rises”, its top and bottom swapped or mixed, or an end called a guess that isn’t. Look at any of these that you copied again. The IC50 stays as it was, but for three numbers with both ends fixed.";
+
 /// Over a standard curve that reads above absorbance and was made before 29
 /// December 2026, when its wells could not be weighted
 /// (`xy::weighs_as_before`).

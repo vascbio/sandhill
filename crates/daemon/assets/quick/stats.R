@@ -3239,6 +3239,18 @@ sandhill_xy <- local({
   models$standard4 <- utils::modifyList(models$dose4, list(words = "Standard curve, four numbers"))
   models$standard_line <- utils::modifyList(models$line, list(words = "Standard curve, a straight line"))
 
+  # A curve of three or four numbers can be written two ways: its ends change
+  # names and its slope the sign. This is the same curve written the other way.
+  other_way <- function(fit) {
+    p <- fit$p
+    fit$p[c("bottom", "top")] <- p[c("top", "bottom")]
+    fit$p$slope <- -p$slope
+    from <- match(c(bottom = "top", top = "bottom", lic = "lic", slope = "slope")[fit$free], fit$free)
+    sign <- ifelse(fit$free == "slope", -1, 1)
+    fit$V[] <- fit$V[from, from] * outer(sign, sign)
+    fit
+  }
+
   # Starting values from the table: the ends from the lowest and highest X,
   # the middle where the values cross halfway, so a fit never fails for want
   # of a guess (there is nothing to install).
@@ -3349,10 +3361,11 @@ sandhill_xy <- local({
   # where an optimiser left it), with the free numbers' covariance.
   fit_one <- function(model, x, y, fixed = list()) {
     m <- models[[model]]
-    fixed <- c(as.list(m$fixed %||% numeric()), fixed)
-    fixed <- fixed[!vapply(fixed, is.null, logical(1))]
+    fixed <- utils::modifyList(as.list(m$fixed %||% numeric()), fixed[!vapply(fixed, is.null, logical(1))])
     free <- setdiff(m$params, names(fixed))
-    st <- starts(model, x, y)[free]
+    st <- starts(model, x, y)
+    if (isTRUE(fixed$slope < 0)) st[c("bottom", "top")] <- st[c("top", "bottom")]
+    st <- st[free]
     d <- data.frame(x = x, y = y)
     .f <- function(x, ...) m$f(x, c(list(...), fixed))
     form <- stats::as.formula(paste0("y ~ .f(x, ", paste(sprintf("%s = %s", free, free), collapse = ", "), ")"))
@@ -3378,8 +3391,12 @@ sandhill_xy <- local({
     }
     est <- stats::coef(fit)
     V <- tryCatch(stats::vcov(fit), error = function(e) matrix(NA_real_, length(free), length(free), dimnames = list(free, free)))
-    list(model = model, p = c(as.list(est), fixed), free = free, V = V, df = length(y) - length(free),
-         sse = sum(stats::resid(fit)^2), n = length(y), x = x, y = y)
+    fit <- list(model = model, p = c(as.list(est), fixed), free = free, V = V, df = length(y) - length(free),
+                sse = sum(stats::resid(fit)^2), n = length(y), x = x, y = y)
+    # nls lands on either way to write one that rises. Always this one, its top
+    # at the lowest doses, so that experiments can be put together. A fixed end
+    # leaves only one way.
+    if (model == "dose4" && !length(fixed) && fit$p$slope < 0) other_way(fit) else fit
   }
 
   # A number worked out from a fit, with its standard error (delta method),
@@ -3399,7 +3416,9 @@ sandhill_xy <- local({
     saturating = c("top", "half"), decay = c("half_life", "bottom", "top"), rise = c("half_life", "top", "bottom"))
   value_se <- function(fit, what) {
     g <- derived[[what]]
-    f <- function(q) { p <- fit$p; p[fit$free] <- as.list(q); v <- g$f(p); if (g$log) log10(v) else v }
+    # A dose curve's slope says how steep it is, also where its series rises.
+    way <- if (what == "slope" && isTRUE(fit$rises)) -1 else 1
+    f <- function(q) { p <- fit$p; p[fit$free] <- as.list(q); v <- way * g$f(p); if (g$log) log10(v) else v }
     q <- unlist(fit$p[fit$free])
     if (!what %in% c("ic50", "half_life") && !what %in% fit$free) return(c(est = f(q), se = 0))
     grad <- vapply(seq_along(q), function(i) {
@@ -3410,12 +3429,16 @@ sandhill_xy <- local({
     c(est = f(q), se = sqrt(max(0, drop(t(grad) %*% fit$V[fit$free, fit$free, drop = FALSE] %*% grad))))
   }
 
+  # Which end of a dose curve is at the highest doses: its bottom, or its top
+  # where the slope is below 0.
+  last_end <- function(p) if (p[["slope"]] > 0) "bottom" else "top"
   # How far a dose curve has gone towards an end at the doses given: 1 is
   # all the way, 0.9 the least taken as reached.
   reached <- function(p, x) {
     lx <- log10(range(x[x > 0]))
     z <- function(l) 1 / (1 + 10^((l - p[["lic"]]) * p[["slope"]]))^(p[["asym"]] %||% 1)
-    c(low_end = z(lx[1L]), high_end = 1 - z(lx[2L]))
+    left <- if (last_end(p) == "bottom") z(lx) else 1 - z(lx)
+    c(low_end = left[1L], high_end = 1 - left[2L])
   }
 
   # ---- Reading the table --------------------------------------------------
@@ -3508,9 +3531,17 @@ sandhill_xy <- local({
     groups <- if (each) split(u, u$rep) else {
       if (identical(xy$repeat_is, "wells")) list(all = stats::aggregate(value ~ x, data = u, FUN = mean)) else list(all = u)
     }
+    # Three numbers have their slope given: with both ends fixed, it goes the
+    # way that the values go.
+    rises <- function() { m <- vapply(range(u$x), function(v) mean(u$value[u$x == v]), numeric(1)); m[1L] < m[2L] }
+    free_ends <- is.null(xy$fix_bottom) && is.null(xy$fix_top)
+    if (model == "dose3" && !is.null(xy$fix_bottom) && !is.null(xy$fix_top) && rises()) fixed$slope <- -1
     if (is.null(fits)) fits <- lapply(names(groups), function(k) tryCatch(fit_one(model, groups[[k]]$x, groups[[k]]$value, fixed), error = function(e)
       stop(structure(class = c("no_fit", "error", "condition"), list(message = conditionMessage(e), call = NULL, rep = if (each && length(groups) > 1L) k)))))
     names(fits) <- names(groups)
+    # Its top is the highest end, also of a curve that rises.
+    if (model %in% c("dose4", "dose3") && free_ends && mean(vapply(fits, function(f) f$p$top - f$p$bottom, numeric(1))) < 0) fits <- lapply(fits, other_way)
+    if (model == "dose4" && mean(vapply(fits, function(f) f$p$slope, numeric(1))) < 0) for (k in seq_along(fits)) fits[[k]]$rises <- TRUE
     what <- shown(model)
     rows <- do.call(rbind, lapply(what, function(w) {
       g <- derived[[w]]
@@ -4097,21 +4128,32 @@ sandhill_xy <- local({
     cmp <- if (lost_first) data.frame() else compare_series(per, xy, model)
     dose <- model %in% c("dose4", "dose3", "dose5")
     guesses <- character(); guess_said <- character()
+    params$guess <- ""
+    rising <- character()
     if (dose) for (nm in names(per)) {
-      r <- reached(per[[nm]]$curve, u$x[u$series == nm])
-      falling <- per[[nm]]$curve$slope > 0
-      ends <- list(c("bottom", "high_end", "highest", "falling", "Fix its bottom at 0 in Change… if every cell dies at enough drug, or add higher doses."),
-                   c("top", "low_end", "lowest", "rising", "Fix its top at 100 in Change… if the lowest doses do nothing, or add lower doses."))
+      curve <- per[[nm]]$curve
+      r <- reached(curve, u$x[u$series == nm])
+      last <- last_end(curve)
+      verb <- if ((curve$top > curve$bottom) == (last == "bottom")) "falling" else "rising"
+      if (last == "top") rising <- c(rising, nm)
+      # Not where five numbers have their bottom above their top.
+      or_fix <- function(end, when, add) if (curve$top < curve$bottom) sub("a", "A", add) else
+        sprintf("Fix its %s at %s in Change… if %s, or %s", end, if (end == "bottom") "0" else "100", when, add)
+      full <- if (verb == "falling") "every cell dies at enough drug" else "enough drug has its full effect"
+      first <- setdiff(c("top", "bottom"), last)
+      ends <- list(c(last, "high_end", "highest", or_fix(last, full, "add higher doses.")),
+                   c(first, "low_end", "lowest", or_fix(first, "the lowest doses do nothing", "add lower doses.")))
       for (e in ends) {
         if (!is.null(xy[[paste0("fix_", e[1L])]])) next
         if (r[[e[2L]]] < 0.9) {
-          prow <- params[params$series == nm & params$parameter == e[1L], ]
-          verb <- if (e[1L] == "bottom") (if (falling) "falling" else "rising") else (if (falling) "falling" else "rising")
+          this <- params$series == nm & params$parameter == e[1L]
+          prow <- params[this, ]
+          params$guess[this] <- e[3L]
           at <- num(if (e[2L] == "high_end") max(u$x[u$series == nm]) else min(u$x[u$series == nm][u$x[u$series == nm] > 0]))
           checks <- rbind(checks, check("end", "warn", sprintf(
             "%s is still %s at %s%s, your %s dose: its %s is a guess (%s to %s%s), and so is its IC50. %s", nm, verb,
             at, per_unit(x_unit), e[3L], e[1L],
-            sig2(prow$low), sig2(prow$high), unit_after(y_unit), e[5L])))
+            sig2(prow$low), sig2(prow$high), unit_after(y_unit), e[4L])))
           guesses <- c(guesses, nm)
           # The sentence's words, as drawn: "DU145 is still falling at
           # 300 nM, so its bottom and its IC50 are a guess".
@@ -4197,10 +4239,12 @@ sandhill_xy <- local({
              " They are not compared.", guess_note)
     } else if (dose) {
       nm <- names(per)[1L]
-      ic <- pv(nm, "ic50"); tp <- pv(nm, "top"); bt <- pv(nm, "bottom")
+      ic <- pv(nm, "ic50")
+      from_to <- if (nm %in% rising) c("bottom", "top") else c("top", "bottom")
+      from <- pv(nm, from_to[1L])$estimate; to <- pv(nm, from_to[2L])$estimate
       sprintf("Half of %s's effect is reached at %s%s (95%% interval %s to %s, %s): the IC50. %s %s from %s%s to %s%s.",
         lower_first(x_name), sig2(ic$estimate), xu, sig2(ic$low), sig2(ic$high), plural(per[[nm]]$experiments, "experiment", "experiments"),
-        y_name, if (tp$estimate > bt$estimate) "falls" else "rises", sig2(tp$estimate), unit_after(y_unit), sig2(bt$estimate), unit_after(y_unit))
+        y_name, if (from > to) "falls" else "rises", sig2(from), unit_after(y_unit), sig2(to), unit_after(y_unit))
     } else if (model %in% c("decay", "rise")) {
       nm <- names(per)[1L]
       hl <- pv(nm, "half_life"); fl <- pv(nm, if (model == "decay") "bottom" else "top")
@@ -4231,7 +4275,7 @@ sandhill_xy <- local({
     curves <- lapply(names(per), function(nm) per[[nm]]$curve)
     names(curves) <- names(per)
     out$xy <- list(kind = "curve", model = model, params = params, comparisons = cmp, curves = curves,
-                   guesses = I(guesses), n = n_each)
+                   guesses = I(guesses), rising = I(rising), n = n_each)
     # The methods in a paper's words: the curve and its numbers named,
     # X said as doses or times with their range, and only the number
     # put together on the log scale named.
@@ -4274,7 +4318,7 @@ sandhill_xy <- local({
     if (!is.null(s$output)) {
       dir.create(s$output, recursive = TRUE, showWarnings = FALSE)
       utils::write.table(long, file.path(s$output, "values.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
-      utils::write.table(params, file.path(s$output, "parameters.tsv"), sep = "\t", row.names = FALSE, quote = FALSE, na = "")
+      utils::write.table(params[names(params) != "guess"], file.path(s$output, "parameters.tsv"), sep = "\t", row.names = FALSE, quote = FALSE, na = "")
       if (nrow(cmp)) utils::write.table(cmp, file.path(s$output, "comparisons.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
     }
     if (!is.null(s$figure) && requireNamespace("ggplot2", quietly = TRUE)) {

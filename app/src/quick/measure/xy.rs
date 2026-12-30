@@ -12,6 +12,8 @@
 //! every other row's name its X. This module finds the layout, what X is,
 //! the curve to suggest, what waits, and what the request sends.
 
+use std::collections::BTreeSet;
+
 use sandhill_proto::{
     CompareAs, CompareFigure, CompareSpec, CompareWith, CurveModel, CurveWeights, Known,
     MeasureFacts, OneRowIs, QuickFrom, XIs, XyFacts, XyKind, XyRepeat, XySeries, XySpec,
@@ -604,6 +606,22 @@ fn standards(grid: &Grid, shape: &Shape) -> Vec<(f64, f64)> {
             (!v.is_empty()).then(|| (x, v.iter().sum::<f64>() / v.len() as f64))
         })
         .collect()
+}
+
+/// Whether a series' values are higher at the highest dose than at the lowest.
+pub fn rises(grid: &Grid, facts: &MeasureFacts) -> bool {
+    let all = values(grid, facts);
+    let series: BTreeSet<&str> = all.iter().map(|v| v.2.as_str()).collect();
+    series.into_iter().any(|name| {
+        let own = || all.iter().filter(move |v| v.2 == name);
+        let doses = own().filter_map(|v| v.1).filter(|&x| x > 0.0);
+        let mean_at = |x: f64| {
+            let v: Vec<f64> = own().filter(|v| v.1 == Some(x)).map(|v| v.4).collect();
+            v.iter().sum::<f64>() / v.len() as f64
+        };
+        let (low, high) = doses.fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x), b.max(x)));
+        low < high && mean_at(low) < mean_at(high)
+    })
 }
 
 /// A reading above which standards are not absorbance (`stats.R`'s

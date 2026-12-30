@@ -284,6 +284,13 @@ pub const IL6_BEADS: &str = "Sample\tIL-6 (pg/mL)\tWell 1\tWell 2\nStandard 1\t2
 /// experiments.
 pub const MYC_ACTD: &str = "Minutes after actinomycin D\tExp 1\tExp 2\tExp 3\n0\t100.0\t100.0\t100.0\n15\t61.6\t64.4\t67.1\n30\t41.9\t45.5\t41.3\n45\t28.8\t32.1\t30.0\n60\t20.8\t21.7\t21.3\n90\t10.1\t13.6\t11.8\n120\t7.5\t8.5\t8.1\n";
 
+/// [`DOCETAXEL`] upside down: the cells that it killed, so that both curves rise.
+pub const DOCETAXEL_KILLED: &str = "Cell line\tPC-3\tPC-3\tPC-3\tDU145\tDU145\tDU145\nDocetaxel (nM)\tExp 1\tExp 2\tExp 3\tExp 1\tExp 2\tExp 3\n0.1\t2.5\t-2.0\t6.4\t-0.4\t1.4\t2.8\n0.3\t4.4\t3.4\t9.9\t0.1\t1.3\t0.3\n1\t21.2\t14.0\t19.2\t5.7\t0.9\t1.7\n3\t46.5\t37.1\t41.3\t4.1\t6.4\t12.1\n10\t71.8\t69.1\t64.7\t21.1\t19.5\t19.3\n30\t78.7\t73.8\t77.0\t39.3\t39.4\t34.4\n100\t77.7\t79.1\t79.2\t67.5\t61.7\t67.8\n300\t80.5\t80.1\t83.6\t81.3\t72.3\t77.9\n";
+
+pub fn docetaxel_killed_reply() -> QuickResult {
+    engine_reply(include_str!("made_up_replies/p3-rising.json"))
+}
+
 /// Their results, as the engine gave them on these tables.
 pub fn docetaxel_reply() -> QuickResult {
     engine_reply(include_str!("made_up_replies/p3-docetaxel.json"))

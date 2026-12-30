@@ -492,6 +492,35 @@ fn an_older_standard_curve_is_out_of_date() {
     }
 }
 
+/// An older Sandhill could have a dose curve that rises upside down: opened
+/// again, its result says so, of four numbers and three. One that falls, five
+/// numbers and one made since stay.
+#[test]
+fn an_older_dose_curve_that_rises_is_out_of_date() {
+    use CurveModel::{Dose3, Dose4, Dose5};
+    for (name, table, model, upside_down) in [
+        ("four that rise", made_up::DOCETAXEL_KILLED, Dose4, true),
+        ("three that rise", made_up::DOCETAXEL_KILLED, Dose3, true),
+        ("five that rise", made_up::DOCETAXEL_KILLED, Dose5, false),
+        ("four that fall", made_up::DOCETAXEL, Dose4, false),
+    ] {
+        let (grid, mut facts) = made_up::answered(table, "table-1");
+        facts.xy.as_mut().unwrap().curve = Some(Known::told(model));
+        facts.drawn = Some(Box::new(request(name, &facts, &grid)));
+        facts.recorded = true;
+        (facts.adjusted, facts.averaged, facts.judged) = (true, true, true);
+        let opened = |since: bool| {
+            let (mut grid, mut facts) = (grid.clone(), facts.clone());
+            facts.top_is_highest = since;
+            kept::open(&mut facts, &mut grid);
+            facts.outdated
+        };
+        let said = upside_down.then(|| crate::quick::measure::words::UPSIDE_DOWN.to_string());
+        assert_eq!(opened(false), said, "{name}");
+        assert_eq!(opened(true), None, "{name}, made since");
+    }
+}
+
 /// A standard curve of fluorescence from before its wells could be weighted
 /// (Juanjose, 2026-12-29: “打开旧结果仍是旧数”): opened again it is asked for as
 /// it was made, and says so, until the person picks. Absorbance, a line, a

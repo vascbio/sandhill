@@ -2581,6 +2581,17 @@ test chosen from the design, a figure with its marks).
   comparison's own. A result from before gave the p unadjusted: it says
   that it is out of date and stays until the person has it worked out
   again (Juanjose, 2026-12-27, "Do it").
+- A dose curve of four or three numbers that rises is the falling one upside
+  down (Juanjose, 2026-12-29: "修，一起做"): its top is the end at the highest
+  doses and its bottom the end at the lowest, the sentence says that it rises, a
+  guess and its advice name the end that isn't reached, and the slope is
+  above 0 either way, for how steep it is. Before, R's nls wrote such a curve
+  either way for each experiment: the ends could be swapped, or averaged
+  with one another, and an end called a guess that wasn't. The IC50 was right
+  all the same, and it stays to the last digit, but for three numbers with
+  both ends fixed, where it was wrong. No number of a curve that falls
+  changes. A result of values that rise from before says that it is out of
+  date (`kept::upside_down`). Five numbers are as they were.
 - A standard curve gives an amount only where it knows it (Juanjose,
   2026-12-29: "读数有多准，20%", "不给浓度，写明为什么", "写出可能的范围").
   How well is worked out from the curve's own numbers and the wells'

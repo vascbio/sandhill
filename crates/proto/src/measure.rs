@@ -406,6 +406,11 @@ pub struct MeasureFacts {
     /// amounts. One made before gave them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub judged: bool,
+    /// The result of an X and Y table was made since 29 December 2026: the
+    /// top of a dose curve is its highest end, also where it rises. One made
+    /// before could have a rising curve's numbers the wrong way round.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub top_is_highest: bool,
     #[serde(default)]
     pub options: GroupFigureOptions,
     /// Typed in Sandhill (`tables/<name>.tsv` in the session): it can be
@@ -473,6 +478,7 @@ impl MeasureFacts {
             averaged: false,
             adjusted: false,
             judged: false,
+            top_is_highest: false,
             options: GroupFigureOptions::default(),
             typed,
             groups_picked: false,
@@ -941,6 +947,10 @@ pub struct XyParam {
     pub high: Option<f64>,
     #[serde(default)]
     pub fixed: bool,
+    /// A dose curve's end that the doses do not reach, so that it is a guess:
+    /// `highest` or `lowest`, the doses that it is at (Q1174).
+    #[serde(default)]
+    pub guess: String,
     /// Each experiment's own value, as said ("2.3, 2.9, 1.9").
     #[serde(default)]
     pub each: String,
@@ -1051,6 +1061,8 @@ pub struct XyResult {
     pub standards: Vec<XyStandard>,
     /// The series whose end the doses do not reach (Q1174).
     pub guesses: Vec<String>,
+    /// The series whose dose curve has its top at the highest doses.
+    pub rising: Vec<String>,
     pub n: Option<u32>,
     pub dilution: Option<f64>,
     pub lowest: Option<f64>,
