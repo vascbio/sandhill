@@ -306,6 +306,18 @@ pub fn no_response_reply(which: &str) -> QuickResult {
     reply_of(&replies[which])
 }
 
+/// [`DOCETAXEL`] with PC-3's first experiment typed three times, and an ELISA with
+/// each sample's reading typed twice.
+pub const ONE_COPIED: &str = "Cell line\tPC-3\tPC-3\tPC-3\tDU145\tDU145\tDU145\nDocetaxel (nM)\tExp 1\tExp 2\tExp 3\tExp 1\tExp 2\tExp 3\n0.1\t97.5\t97.5\t97.5\t100.4\t98.6\t97.2\n0.3\t95.6\t95.6\t95.6\t99.9\t98.7\t99.7\n1\t78.8\t78.8\t78.8\t94.3\t99.1\t98.3\n3\t53.5\t53.5\t53.5\t95.9\t93.6\t87.9\n10\t28.2\t28.2\t28.2\t78.9\t80.5\t80.7\n30\t21.3\t21.3\t21.3\t60.7\t60.6\t65.6\n100\t22.3\t22.3\t22.3\t32.5\t38.3\t32.2\n300\t19.5\t19.5\t19.5\t18.7\t27.7\t22.1\n";
+pub const SAMPLES_COPIED: &str = "Sample\tIL-6 (pg/mL)\tWell 1\tWell 2\nStandard 1\t400\t2.169\t2.14\nStandard 2\t100\t1.049\t1.051\nStandard 3\t25\t0.363\t0.357\nStandard 4\t6.25\t0.121\t0.128\nPatient 1\t\t0.164\t0.164\nPatient 2\t\t1.303\t1.303\nPatient 3\t\t0.588\t0.588\nPatient 4\t\t0.892\t0.892\n";
+
+/// The reply on [`ONE_COPIED`] (`experiments`) or [`SAMPLES_COPIED`] (`samples`).
+pub fn typed_twice_reply(which: &str) -> QuickResult {
+    let replies = include_str!("made_up_replies/p3-typed-twice.json");
+    let replies: serde_json::Value = serde_json::from_str(replies).expect("made-up replies");
+    reply_of(&replies[which])
+}
+
 /// [`DOCETAXEL`] upside down: the cells that it killed, so that both curves rise.
 pub const DOCETAXEL_KILLED: &str = "Cell line\tPC-3\tPC-3\tPC-3\tDU145\tDU145\tDU145\nDocetaxel (nM)\tExp 1\tExp 2\tExp 3\tExp 1\tExp 2\tExp 3\n0.1\t2.5\t-2.0\t6.4\t-0.4\t1.4\t2.8\n0.3\t4.4\t3.4\t9.9\t0.1\t1.3\t0.3\n1\t21.2\t14.0\t19.2\t5.7\t0.9\t1.7\n3\t46.5\t37.1\t41.3\t4.1\t6.4\t12.1\n10\t71.8\t69.1\t64.7\t21.1\t19.5\t19.3\n30\t78.7\t73.8\t77.0\t39.3\t39.4\t34.4\n100\t77.7\t79.1\t79.2\t67.5\t61.7\t67.8\n300\t80.5\t80.1\t83.6\t81.3\t72.3\t77.9\n";
 

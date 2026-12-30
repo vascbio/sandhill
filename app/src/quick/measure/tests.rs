@@ -4286,6 +4286,34 @@ fn a_line_a_standard_curve_and_a_decay_show_their_own_tables() {
     ] {
         has(&copies, want);
     }
+    // The samples' alone, and one experiment of a curve: beside the numbers.
+    for (table, which, values, wants) in [
+        (
+            m::SAMPLES_COPIED,
+            "samples",
+            ("Absorbance", ""),
+            [
+                "4 of the 4 samples are inside the standards and read off the curve.",
+                "Every sample’s wells read exactly the same, as when one reading is typed more than once. Each counts as a well of its own, so the amounts look more exact than they are. If they are copies, type each reading once.",
+                "4 samples, 4 read off. 1 warning: samples whose wells all read the same.",
+            ],
+        ),
+        (
+            m::ONE_COPIED,
+            "experiments",
+            ("Viability", "% of untreated"),
+            [
+                "2.3 nM",
+                "In PC-3, Exp 1, Exp 2 and Exp 3 read exactly the same at every dose, as when one experiment is typed more than once. Each counts as an experiment of its own, so the 95% interval comes out too narrow. If they are copies, type the experiment once.",
+                "2 cell lines, 3 curves each. 2 warnings: experiments that read the same; DU145’s bottom is not reached.",
+            ],
+        ),
+    ] {
+        let shown = texts(xy_answered(table, m::typed_twice_reply(which), values));
+        for want in wants {
+            has(&shown, want);
+        }
+    }
     // A blank that two standards read no higher than: beside the amounts that
     // it takes in, each one's range kept.
     let blank = texts(xy_answered(

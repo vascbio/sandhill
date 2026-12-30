@@ -3878,21 +3878,39 @@ sandhill_xy <- local({
     scatter <- max(least_scatter(fit$y), sqrt(fit$sse / fit$df))
     min(read_cv(scatter * sqrt(spread) / (abs(fit$p$slope) * x * log(10)))) > KNOWN
   }
-  # Whether the wells of every standard read exactly the same, as when one
-  # reading is typed more than once: copies that count as wells and make a plate
-  # look more exact than it is. Real wells can agree too where they are read in
-  # coarse steps, so the chance that all of them do must be under one in a
-  # thousand, with wells that scatter as real ones do (`WELL`). A highest or a
-  # lowest reading that standards share tells nothing: it is the reader's limit.
-  # `std`: the standards' wells.
-  typed_twice <- function(std) {
-    wells <- split(std$value[std$x > 0], std$x[std$x > 0])
+  # Whether the wells of every standard, or of every sample, read exactly the
+  # same, as when one reading is typed more than once: copies that count as wells
+  # and make a plate look more exact than it is. All together, because the two
+  # wells of one sample agree by chance too often. `wells`: those of each;
+  # `readings`: all that are written in the same steps.
+  typed_twice <- function(wells, readings) {
     repeated <- wells[lengths(wells) > 1L]
-    if (2L * length(repeated) <= length(wells) || !all(vapply(repeated, function(v) all(v == v[1L]), NA))) return(FALSE)
-    reads <- vapply(repeated, function(v) v[1L], numeric(1))
+    2L * length(repeated) > length(wells) && all(vapply(repeated, function(v) all(v == v[1L]), NA)) &&
+      not_by_chance(vapply(repeated, function(v) v[1L], numeric(1)), lengths(repeated), readings)
+  }
+  # The experiments of a series that read exactly the same at every X, as when
+  # one is typed more than once: the names of each such set. A control of 100, or
+  # of 1, and 0 are the same in all of them by how they are worked out.
+  copied <- function(u) {
+    runs <- lapply(split(u, factor(u$rep, unique(u$rep))), function(d) d[order(d$x, d$value), c("x", "value")])
+    read <- vapply(runs, function(d) paste(sprintf("%.17g", c(d$x, d$value)), collapse = " "), "")
+    alike <- split(names(runs), factor(read, unique(read)))
+    unname(Filter(function(k) length(k) > 1L && {
+      reads <- runs[[k[1L]]]$value
+      not_by_chance(reads[!(reads %in% c(0, 1, 100))], rep(length(k), length(reads)), u$value)
+    }, alike))
+  }
+  # Whether readings that are the same so many times each are too unlikely to be
+  # by chance. Real wells and experiments can agree too where they are read in
+  # coarse steps, so the chance that all of them do must be under one in a
+  # thousand, with wells that scatter as real ones do (`WELL`; experiments
+  # scatter more). A highest or a lowest reading that is there more than once tells
+  # nothing: it is the reader's limit.
+  not_by_chance <- function(reads, times, readings) {
+    if (!length(reads)) return(FALSE)
     own <- !(reads %in% range(reads) & reads %in% reads[duplicated(reads)])
-    step <- reading_step(std$value)
-    prod(vapply(which(own), function(i) alike_by_chance(reads[[i]], length(repeated[[i]]), step), numeric(1))) < 0.001
+    step <- reading_step(readings)
+    prod(vapply(which(own), function(i) alike_by_chance(reads[[i]], times[[i]], step), numeric(1))) < 0.001
   }
   # How likely so many wells of one standard are to read the same: that they lie
   # less than a step apart, wherever its steps fall.
@@ -4192,9 +4210,12 @@ sandhill_xy <- local({
       if (flat) weights$said$text <- sub(", so the low amounts are less sure", "", weights$said$text, fixed = TRUE)
       if (unchecked) checks <- rbind(checks, check("unchecked", "warn", sprintf(
         "The curve has as many numbers as there are standards' wells (%d), so it meets each of them whatever they are, and how well an amount is known can't be checked. Add standards, or a second well of each.", fit$n)))
-      if (typed_twice(std)) checks <- rbind(checks, check("copies", "warn", paste(
-        "Every standard's wells read exactly the same, as when one reading is typed more than once.",
-        "Each counts as a well of its own, so the plate looks more exact than it is. If they are copies, type each reading once.")))
+      copies <- c(standard = typed_twice(split(std$value[std$x > 0], std$x[std$x > 0]), std$value),
+                  sample = typed_twice(split(used$value[!is.finite(used$x)], used$row[!is.finite(used$x)]), used$value))
+      if (any(copies)) checks <- rbind(checks, check(if (copies[["standard"]]) "copies" else "sample_copies", "warn", paste(
+        sprintf("Every %s wells read exactly the same, as when one reading is typed more than once.", paste0(names(copies)[copies], "'s", collapse = " and every ")),
+        sprintf("Each counts as a well of its own, so the %s. If they are copies, type each reading once.",
+                if (copies[["standard"]]) "plate looks more exact than it is" else "amounts look more exact than they are"))))
       for (r in hi_rows) checks <- rbind(checks, check("above", "warn", sprintf(
         "%s is above the highest standard (%s against %s at %s%s): its value is not read off. Dilute it more and run it again.",
         r, fixed(unk$mean[unk$row == r], 3L), sprintf("%.3f", y_high), num(highest, 6L), xu)))
@@ -4335,6 +4356,22 @@ sandhill_xy <- local({
           " doesn't rise to a plateau.", so, " Look for a value typed in the wrong row, or measure at higher X.") else paste0(if (q$curves > 1L) sprintf("In %s the curve%s", join_and(q$lost), if (length(series) > 1L) paste(" of", nm) else "") else sub("^the", "The", its),
           " gets steeper all the way, and a ", if (model == "rise") "rise to a plateau" else "decay", " slows down.", so,
           " Look for a value typed in the wrong row, or add later times."))))
+    }
+    # Experiments that look typed more than once, those of several series
+    # together. Wells of one experiment are averaged, and a copy changes nothing.
+    if (!identical(xy$repeat_is, "wells")) {
+      sets <- do.call(rbind, lapply(names(fitted), function(nm) {
+        k <- copied(u[u$series == nm, , drop = FALSE])
+        if (length(k)) data.frame(series = nm, runs = vapply(k, join_and, ""), stringsAsFactors = FALSE)
+      }))
+      for (runs in unique(sets$runs)) {
+        of <- sets$series[sets$runs == runs]
+        checks <- rbind(checks, check("copies", "warn", paste0(
+          if (length(series) > 1L) sprintf("In %s, ", named_rows(of)), runs, " read exactly the same at every ", sub("^an? ", "", at_one),
+          ", as when one experiment is typed more than once. Each counts as an experiment of its own, so the ",
+          if (any(of %in% names(per))) "95% interval comes out too narrow" else "values look more exact than they are",
+          ". If they are copies, type the experiment once.")))
+      }
     }
     params <- do.call(rbind, lapply(names(per), function(nm) cbind(series = nm, per[[nm]]$params, stringsAsFactors = FALSE))) %||%
       data.frame(series = character(), parameter = character(), estimate = numeric(), low = numeric(), high = numeric(), fixed = logical(), each = character())
@@ -4796,7 +4833,7 @@ sandhill_xy <- local({
       if (unchecked && nrow(read)) " With so few standards, how well the amounts are known can't be checked."))
   })
 
-  list(run = run, fit_one = fit_one, fit_weighted = fit_weighted, fit_series = fit_series, fit_line = fit_line, no_signal = no_signal, value_se = value_se, read_back = read_back, read_error = read_error, read_cv = read_cv, surest = surest, unfitted = unfitted, no_response = no_response, typed_twice = typed_twice,
+  list(run = run, fit_one = fit_one, fit_weighted = fit_weighted, fit_series = fit_series, fit_line = fit_line, no_signal = no_signal, value_se = value_se, read_back = read_back, read_error = read_error, read_cv = read_cv, surest = surest, unfitted = unfitted, no_response = no_response, typed_twice = typed_twice, copied = copied,
        suggest_standard = suggest_standard, models = models, compare_series = compare_series, reached = reached, named_rows = named_rows,
        place_labels = place_labels)
 })

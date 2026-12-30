@@ -2687,6 +2687,39 @@ test chosen from the design, a figure with its marks).
     three experiments a 25% rise in 4, and a 50% rise in none.
   - With the blank left on, the half-maximal X was more than 10 times off in all
     400 of those with binding; 382 have none now.
+- Experiments of a dose curve, a decay, a rise or a saturating curve that read
+  exactly the same get a warning (Juanjose, 2026-12-30). One experiment typed
+  as three counted as three: its IC50's 95% interval was as narrow as the
+  number itself, 2.3 to 2.3 nM where one experiment gives 1.9 to 2.7. The
+  warning names them, says that each counts as an experiment of its own, and
+  asks to type the experiment once (`copied` in `stats.R`).
+  - Every set of two or more is named, so also two that agree beside a third.
+    Every value at every X must be the same, to the last digit. Wells of one
+    experiment aren't asked: they are averaged, and a copy changes nothing.
+  - It only warns, as for the standards below: no IC50, half-life, interval or p
+    changes, none is withheld, and no experiment is left out by itself. It is there
+    too where no number is given. An older result has it once it is opened, but for
+    one that says it is out of date.
+  - Whether they agree by chance is judged as for the standards, by the steps that
+    the values are written in: under one in a thousand. A value of 0, 1 or 100
+    counts for nothing, because a control is that in every experiment.
+  - Of 17,936 pairs of real human experiments (cell killing, SH2 binding, mRNA
+    decays), written to 0.01, 0.1, 1, 2, 5 and 10%, 48 agreed in all, in steps of 1%
+    or more, and none was warned of. One typed twice is found nearly always when
+    written to 0.1%. Written to 1% that is 53% with 4 times and about 90% or more
+    with 7 values or more; to 5 or 10% it is seldom or never found. Typed three
+    times it is found more often: 90% or more to 1%, 25 to 55% to 5%, and hardly
+    ever to 10%.
+  - Of 605 simulated tables of real experiments, 145 had two that agreed, and 2
+    were warned of: both of experiments that scatter by only 1%.
+  - The samples of a standard curve are judged all together, and warned of in the
+    same words. Two wells of one sample agree by chance too often: of 2,480
+    picked from 62 real ELISA plates, 4.5% as written and 29% to 0.01. Of 81,486
+    sets of 1 to 24 samples from them, in two wells or three, none was warned of,
+    though 11,335 agreed. Copied into two wells and as written, 8 samples are
+    found in 99.9%, 2 in 48% and one alone never.
+  - Elsewhere copies still count as samples without a word: groups compared and
+    straight lines. Not asked for yet.
 - A standard curve gives an amount only where it knows it (Juanjose,
   2026-12-29: "读数有多准，20%", "不给浓度，写明为什么", "写出可能的范围").
   How well is worked out from the curve's own numbers and the wells'

@@ -1210,30 +1210,49 @@ says(read(x, two(.1, .104, .097, .1, .103, .1, .099, .102, .101, .097, .1, .1, .
     r_code(&rscript, dir.path(), code);
 }
 
+/// How likely it is that so many wells or experiments share a reading of so many
+/// whole steps, scattering by 3%: over every step that they could share, and
+/// the places where the first can lie.
+const AGREE_BY_CHANCE: &str = r#"
+alike <- function(reading, times) {
+  s <- 0.03 * abs(reading)
+  if (s == 0) return(1)
+  if (s > 30) return(1 / (sqrt(times) * (sqrt(2 * pi) * s)^(times - 1)))
+  steps <- -ceiling(9 * s + 1):ceiling(9 * s + 1)
+  mean(vapply((1:100 - 0.5) / 100, function(at) sum((pnorm((steps + 1 - at) / s) - pnorm((steps - at) / s))^times), numeric(1)))
+}
+"#;
+
 /// Standards of which one reading was typed more than once (Juanjose, 2026-12-30):
 /// one warning, in the same words for four numbers and a straight line, and
 /// no number changes. Real wells that happen to agree, as readings in coarse
-/// steps, at 0 or at the reader's limit do, have none. Then any standards,
-/// with the chance worked out another way.
+/// steps, at 0 or at the reader's limit do, have none. The same for the wells of
+/// every sample, judged together: two wells of one alone tell nothing. Then any
+/// standards, with the chance worked out another way.
 #[test]
-fn standards_typed_more_than_once_are_told() {
+fn standards_and_samples_typed_more_than_once_are_told() {
     let Some(rscript) = rscript() else { return };
     let dir = common::tempdir().unwrap();
     let cases = std::env::var("PROPTEST_CASES").unwrap_or_else(|_| "256".into());
     let code = format!("cases <- {cases}L\n")
+        + AGREE_BY_CHANCE
         + r#"
-read <- function(x, y, u = "0.5\t0.52", model = NULL) {
+read <- function(x, y, u = rbind(c(0.5, 0.52, 0.51, 0.53)[seq_len(NCOL(y))]), model = NULL) {
   y <- cbind(y)
   wells <- paste("Well", seq_len(ncol(y)))
   writeLines(c(paste(c("Sample", "BSA", wells), collapse = "\t"), paste(paste("Standard", seq_along(x)), x, apply(y, 1L, paste, collapse = "\t"), sep = "\t"),
-               paste("Lysate", "", if (ncol(y) == 2L) u else paste(rep(0.5, ncol(y)), collapse = "\t"), sep = "\t")), "t.tsv")
+               paste(paste("Lysate", seq_len(nrow(u))), "", apply(u, 1L, paste, collapse = "\t"), sep = "\t")), "t.tsv")
   sandhill_compare$run(list(table = "t.tsv", values_name = "A", xy = list(kind = "standard", x_column = 1L, names_column = 0L, x_name = "BSA", model = model,
     series = list(list(name = "A", columns = 1L + seq_along(wells), reps = wells)))))
 }
-said <- "Every standard's wells read exactly the same, as when one reading is typed more than once. Each counts as a well of its own, so the plate looks more exact than it is. If they are copies, type each reading once."
+said <- c("Every standard's wells read exactly the same, as when one reading is typed more than once. Each counts as a well of its own, so the plate looks more exact than it is. If they are copies, type each reading once.",
+          "Every sample's wells read exactly the same, as when one reading is typed more than once. Each counts as a well of its own, so the amounts look more exact than they are. If they are copies, type each reading once.",
+          "Every standard's and every sample's wells read exactly the same, as when one reading is typed more than once. Each counts as a well of its own, so the plate looks more exact than it is. If they are copies, type each reading once.")
+# `yes`: which of the three, or none.
 told <- function(name, r, yes) {
-  of <- r$checks[r$checks$kind == "copies", ]
-  if (is.null(r$xy) || nrow(of) != yes || any(of$level != "warn" | of$text != said)) stop(name, ": ", paste(c(r$sentence, of$text), collapse = " | "))
+  of <- r$checks[r$checks$kind %in% c("copies", "sample_copies"), ]
+  if (is.null(r$xy) || nrow(of) != (yes > 0) || any(of$level != "warn" | of$text != said[as.integer(yes)] | of$kind != if (yes == 2) "sample_copies" else "copies"))
+    stop(name, ": ", paste(c(r$sentence, of$text), collapse = " | "))
   invisible(r)
 }
 x <- 400 / 2^(0:7)
@@ -1246,7 +1265,7 @@ for (wells in 2:4) {
 }
 stopifnot(read(x, cbind(s, s))$xy$model == "standard4", read(to_2000, cbind(line, line))$xy$model == "standard_line")
 scatter <- c(.1, .098, .097, .094, .097, .093)
-told("a plate without a signal", read(to_2000, cbind(scatter, scatter), "0.096\t0.097"), TRUE)
+told("a plate without a signal", read(to_2000, cbind(scatter, scatter), rbind(c(.096, .097))), TRUE)
 told("each standard in two rows", read(rep(x, 2), c(s, s)), TRUE)
 told("the blank's own two wells", read(c(x, 0), cbind(c(s, .011), c(s, .013))), TRUE)
 told("a well missing", read(x, cbind(s, replace(s, 3, ""))), TRUE)
@@ -1263,16 +1282,22 @@ told("many of them", read(x, round(1e4 * cbind(s, s))), TRUE)
 # At 0 and at the limit. Two standards between them don't tell.
 limits <- c(4, 4, 4, 1.21, .34, 0, 0, 0)
 told("at the limits", read(x, cbind(limits, limits), model = "standard4"), FALSE)
+# The samples', with the standards' or without. Two wells of one sample alone, or
+# of any in coarse steps, agree by chance; and one that differs is enough.
+u <- c(1.108, .737, .412, .263)
+real <- cbind(s, s + .003)
+told("the whole plate", read(x, cbind(s, s), cbind(u, u)), 3)
+for (wells in 2:4) told("the samples", read(x, real, replicate(wells, u)[, 1:2]), 2)
+told("one beside a single well", read(x, real, rbind(cbind(u, u), c(.9, ""))), 2)
+told("one sample", read(x, real, rbind(c(.412, .412))), FALSE)
+told("one sample in three wells", read(x, cbind(real, s), rbind(c(.412, .412, .412))), 2)
+told("one sample beside single wells", read(x, real, rbind(c(1.108, 1.108), cbind(u[-1], ""))), FALSE)
+for (i in 1:4) told("all but one sample", read(x, real, cbind(u, replace(u, i, u[i] + .001))), FALSE)
+told("samples to 0.1", read(x, round(cbind(s, s + .06), 1), round(cbind(u, u), 1)), FALSE)
+once <- read(x, real, cbind(u, ""))$xy$unknowns; twice <- read(x, real, cbind(u, u))$xy$unknowns
+stopifnot(identical(once$sample, twice$sample))
 
-# Any of them, from the whole steps that they read. The chance here is that of
-# every step the wells could share, over the places where the first can lie.
-alike <- function(reading, wells) {
-  s <- 0.03 * abs(reading)
-  if (s == 0) return(1)
-  if (s > 30) return(1 / (sqrt(wells) * (sqrt(2 * pi) * s)^(wells - 1)))
-  steps <- -ceiling(9 * s + 1):ceiling(9 * s + 1)
-  mean(vapply((1:100 - 0.5) / 100, function(at) sum((pnorm((steps + 1 - at) / s) - pnorm((steps - at) / s))^wells), numeric(1)))
-}
+# Any of them, from the whole steps that they read.
 seen <- c(told = 0, chance = 0, differ = 0)
 for (i in seq_len(cases)) {
   set.seed(i)
@@ -1286,11 +1311,11 @@ for (i in seq_len(cases)) {
   whole <- c(y) - off
   steps <- max(which(vapply(1:2000, function(by) all((whole - whole[1L]) %% by == 0), NA)))
   unit <- 10^-sample(0:4, 1L)
-  got <- sandhill_xy$typed_twice(data.frame(x = rep(at, wells), value = whole * unit))
+  got <- sandhill_xy$typed_twice(split(whole * unit, rep(at, wells)), whole * unit)
   same <- all(y == y[, 1L])
   first <- (y[, 1L] - off) / steps
   if (length(unique(first)) == 1L) next
-  chance <- prod(vapply(first[!(first %in% range(first) & first %in% first[duplicated(first)])], alike, numeric(1), wells = wells))
+  chance <- prod(vapply(first[!(first %in% range(first) & first %in% first[duplicated(first)])], alike, numeric(1), times = wells))
   if (same && abs(chance / 0.001 - 1) < 0.02) next
   if (got != (same && chance < 0.001)) stop(sprintf("case %d: %s, though %s and the chance is %.3g: %s", i, if (got) "told" else "not told", if (same) "alike" else "not alike", chance, toString(first)))
   kind <- if (!same) "differ" else if (got) "told" else "chance"
@@ -1730,7 +1755,7 @@ const ASK_A_CURVE: &str = r#"
 `%||%` <- function(a, b) if (is.null(a)) b else a
 ask <- function(x, series, model, ..., name = "Drug", unit = "nM", draw = TRUE) {
   cols <- do.call(cbind, series); reps <- lapply(series, function(m) paste("Exp", seq_len(NCOL(m)))); last <- cumsum(lengths(reps))
-  writeLines(c(paste(c("X", unlist(reps)), collapse = "\t"), paste(sprintf("%.15g", x), apply(cols, 1L, function(v) paste(sprintf("%.15g", v), collapse = "\t")), sep = "\t")), "t.tsv")
+  writeLines(c(paste(c("X", unlist(reps)), collapse = "\t"), paste(sprintf("%.15g", x), apply(cols, 1L, function(v) paste(ifelse(is.na(v), "", sprintf("%.15g", v)), collapse = "\t")), sep = "\t")), "t.tsv")
   unlink("out", recursive = TRUE)
   r <- suppressWarnings(sandhill_compare$run(list(table = "t.tsv", values_name = "Signal", unit = "%", output = "out", figure = if (draw) list(file = "f.png", format = "object", width = 5, height = 4),
     xy = c(list(...), list(kind = "curve", model = model, x_column = 0L, x_name = name, x_unit = unit, repeat_is = "experiment")[setdiff(c("kind", "model", "x_column", "x_name", "x_unit", "repeat_is"), names(list(...)))],
@@ -1745,6 +1770,100 @@ ask <- function(x, series, model, ..., name = "Drug", unit = "nM", draw = TRUE) 
 }
 says <- function(x, ...) for (w in c(...)) if (!grepl(w, x, fixed = TRUE)) stop(sprintf("no “%s” in: %s", w, x))
 "#;
+
+/// One experiment typed as two or three counted as so many, and its IC50's interval
+/// was no wider than the number itself (Juanjose, 2026-12-30): now the page says which
+/// experiments read the same, for every curve, and no number changes. Experiments
+/// that agree by chance have no such warning, nor wells, which are averaged. Then any
+/// experiments, with the chance worked out another way.
+#[test]
+fn experiments_typed_more_than_once_are_told() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let cases = std::env::var("PROPTEST_CASES").unwrap_or_else(|_| "256".into());
+    let code = format!("cases <- {cases}L\n")
+        + ASK_A_CURVE
+        + AGREE_BY_CHANCE
+        + r#"
+told <- function(name, a, ...) {
+  want <- vapply(list(...), function(w) paste0(w[1L], ", as when one experiment is typed more than once. Each counts as an experiment of its own, so the ",
+    if (is.na(w[2L])) "95% interval comes out too narrow" else w[2L], ". If they are copies, type the experiment once."), "")
+  of <- a$r$checks[a$r$checks$kind == "copies", ]
+  if (is.null(a$r$xy) || !identical(of$text, as.character(want)) || any(of$level != "warn")) stop(name, ": ", paste(c(a$r$sentence, of$text), collapse = " | "))
+  invisible(a$r$xy$params)
+}
+x <- c(1000, 300, 100, 30, 10, 3, 1, .3); h <- c(0, 1, 2, 4, 6, 8)
+drug <- c(8.1, 11.4, 24.7, 48.2, 74.6, 91.3, 97.2, 99.4)
+other <- c(6.2, 14.8, 21.5, 52.3, 78.1, 88.9, 101.4, 98.3)
+third <- c(9.9, 10.1, 27.3, 45.8, 71.2, 93.7, 95.6, 102.2)
+gone <- c(100, 81.3, 66.2, 42.7, 29.4, 18.8)
+all3 <- "Exp 1, Exp 2 and Exp 3 read exactly the same at every "
+curves <- list(list(x, drug, "dose4", "dose", "ic50"), list(x, drug, "dose3", "dose", "ic50"), list(h, gone, "decay", "time", "half_life"), list(h, 100 - gone, "rise", "time", "half_life"),
+               list(c(.1, .2, .3, .5, 1, 2, 5, 10), c(10.4, 18.1, 24.9, 36.2, 53.8, 71.3, 88.1, 95.4), "saturating", "X", "half"))
+for (k in curves) {
+  one <- told(k[[3]], ask(k[[1]], list(A = k[[2]]), k[[3]], draw = FALSE))
+  three <- told(k[[3]], ask(k[[1]], list(A = replicate(3, k[[2]])), k[[3]], draw = FALSE), paste0(all3, k[[4]]))
+  this <- one$parameter == k[[5]]
+  stopifnot(all.equal(one$estimate[this], three$estimate[this]), one$high[this] / one$low[this] > 1.01, three$high[this] / three$low[this] < 1.0001)
+}
+# Two of three, two pairs, and several series, those with the same ones together.
+told("two of three", ask(x, list(A = cbind(drug, other, drug)), "dose4", draw = FALSE), "Exp 1 and Exp 3 read exactly the same at every dose")
+told("two pairs", ask(x, list(A = cbind(drug, other, other, drug)), "dose4", draw = FALSE), "Exp 1 and Exp 4 read exactly the same at every dose", "Exp 2 and Exp 3 read exactly the same at every dose")
+told("three series", ask(x, list(A = cbind(drug, drug, other), B = cbind(other, third, drug), C = cbind(third, third, drug)), "dose4"),
+     "In A and C, Exp 1 and Exp 2 read exactly the same at every dose")
+told("one curve through every value", ask(x, list(A = cbind(drug, drug)), "dose4", combine = "one", draw = FALSE), "Exp 1 and Exp 2 read exactly the same at every dose")
+told("the wells of one experiment", ask(x, list(A = cbind(drug, drug)), "dose4", repeat_is = "wells", draw = FALSE))
+# Copies make a change look surer too: of two runs without a response, the first
+# gets an IC50 by them, and neither has one alone.
+chance <- c(99.7, 102.5, 98.6, 98.3, 102.2, 99.7, 99.5, 96.7)
+told("a chance typed three times", ask(x, list(A = cbind(chance, chance, chance)), "dose4", draw = FALSE), paste0(all3, "dose"))
+none <- c(100.1, 99.4, 95.9, 98.2, 100.9, 101.2, 96.4, 98.9)
+told("without a response", ask(x, list(A = cbind(none, none, none)), "dose4", draw = FALSE), c(paste0(all3, "dose"), "values look more exact than they are"))
+for (v in list(chance, none)) stopifnot(NROW(told("typed once", ask(x, list(A = v), "dose4", draw = FALSE))) == 0L)
+# Real ones.
+told("three", ask(x, list(A = cbind(drug, other, third)), "dose4", draw = FALSE))
+for (i in seq_along(x)) told("all but one value", ask(x, list(A = cbind(drug, replace(drug, i, drug[i] + .1))), "dose4", draw = FALSE))
+told("a value missing in one", ask(x, list(A = cbind(drug, replace(drug, 3, NA))), "dose4", draw = FALSE))
+told("to 10", ask(x, list(A = round(cbind(drug, drug), -1)), "dose4", draw = FALSE))
+told("to whole numbers", ask(x, list(A = round(cbind(drug, drug))), "dose4", draw = FALSE), "Exp 1 and Exp 2 read exactly the same at every dose")
+# At the ends, and as a control is written, nothing tells.
+for (v in list(c(0, 0, 0, 38, 100, 100, 100, 100), c(3.2, 3.2, 3.2, 38, 104.6, 104.6, 104.6, 104.6), c(1, 0, 1, 1, 0, 1, 1, 1)))
+  stopifnot(length(sandhill_xy$copied(data.frame(x = rep(x, 2), value = v, rep = rep(1:2, each = 8)))) == 0L)
+
+# Any experiments, from the whole steps that they read: every set of the same ones
+# is named, and no other. A control of 100, and 0, count for nothing.
+seen <- c(told = 0, chance = 0, differ = 0)
+for (i in seq_len(cases)) {
+  set.seed(i)
+  n <- sample(4:9, 1L)
+  runs <- sample(2:5, 1L)
+  by <- sample(c(.01, .1, 1, 5, 10), 1L)
+  true <- 100 / (1 + 3^(seq_len(n) - runif(1, 1, n)))
+  if (runif(1) < .5) true[n] <- 100
+  y <- vapply(sample(seq_len(runs), runs, replace = TRUE), function(k) { set.seed(1000 * i + k); round(true * rnorm(n, 1, c(.03, .1)[k %% 2 + 1]) / by) }, numeric(n))
+  if (runif(1) < .5) y[1L, ] <- 100 / by
+  set.seed(i)
+  d <- data.frame(x = rep(seq_len(n), runs), value = round(c(y) * by, 6), rep = rep(paste("Exp", 10 - seq_len(runs)), each = n))
+  got <- sandhill_xy$copied(d[sample(nrow(d)), ][order(sample(nrow(d))), ])
+  steps <- max(which(vapply(1:20000, function(k) all((c(y) - y[1L]) %% k == 0), NA)))
+  sets <- unique(lapply(seq_len(runs), function(k) which(vapply(seq_len(runs), function(o) all(y[, o] == y[, k]), NA))))
+  want <- list(); near <- FALSE
+  for (k in sets[lengths(sets) > 1L]) {
+    v <- y[, k[1L]]; v <- v[!(v * by) %in% c(0, 1, 100)]
+    p <- if (length(v)) prod(vapply(v[!(v %in% range(v) & v %in% v[duplicated(v)])] / steps, alike, numeric(1), times = length(k))) else 1
+    near <- near || abs(p / 0.001 - 1) < 0.02
+    if (p < 0.001) want <- c(want, list(sort(paste("Exp", 10 - k)))) else seen["chance"] <- seen["chance"] + 1
+  }
+  if (near || steps == 20000L) next
+  key <- function(l) sort(vapply(l, function(k) paste(sort(k), collapse = " "), ""))
+  if (!identical(as.character(key(got)), as.character(key(want)))) stop(sprintf("case %d: told of “%s”, not “%s”", i, toString(key(got)), toString(key(want))))
+  if (length(want)) seen["told"] <- seen["told"] + 1 else if (all(lengths(sets) == 1L)) seen["differ"] <- seen["differ"] + 1
+}
+if (cases >= 250L && any(seen < 5)) stop("too few of a kind: ", paste(names(seen), seen, collapse = ", "))
+cat(names(seen), "\n", seen, "\n")
+"#;
+    r_code(&rscript, dir.path(), &code);
+}
 
 /// Values that change by little more than they differ by chance have a curve all
 /// the same, and got an IC50 or a half-life (Juanjose, 2026-12-30: none then, and

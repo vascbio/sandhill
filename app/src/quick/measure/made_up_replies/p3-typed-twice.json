@@ -1,0 +1,343 @@
+{
+  "experiments": {
+    "sentence": "DU145 needs 16 times PC-3's docetaxel for half its effect (95% interval 9.8 to 25, 3 experiments, p = 0.002): IC50 36 nM against 2.3 nM. DU145 is still falling at 300 nM, so its bottom and its IC50 are a guess: see the warning.",
+    "facts": {
+      "can_test": true,
+      "why": "",
+      "comparisons": [],
+      "groups": [],
+      "spread": null,
+      "left_out_blocks": [],
+      "left_out": [],
+      "versions": {
+        "R": "4.6.2",
+        "ggplot2": "4.0.5"
+      },
+      "test": "Dose and response, four numbers",
+      "checks": [
+        {
+          "kind": "copies",
+          "level": "warn",
+          "text": "In PC-3, Exp 1, Exp 2 and Exp 3 read exactly the same at every dose, as when one experiment is typed more than once. Each counts as an experiment of its own, so the 95% interval comes out too narrow. If they are copies, type the experiment once."
+        },
+        {
+          "kind": "end",
+          "level": "warn",
+          "text": "DU145 is still falling at 300 nM, your highest dose: its bottom is a guess (−5.8 to 32%), and so is its IC50. Fix its bottom at 0 in Change… if every cell dies at enough drug, or add higher doses."
+        },
+        {
+          "kind": "ends",
+          "level": "ok",
+          "text": "PC-3's curve is flat at both ends inside your doses, so its top and bottom are measured, not guessed."
+        },
+        {
+          "kind": "unit",
+          "level": "ok",
+          "text": "3 experiments, each fitted on its own: each IC50 comes from its 3 curves (on the log scale), so n is 3."
+        },
+        {
+          "kind": "compare",
+          "level": "ok",
+          "text": "3 experiments, each with every series: the IC50s compared inside each experiment (a paired test on their logarithms), so a more sensitive day counts once."
+        },
+        {
+          "kind": "halfway",
+          "level": "ok",
+          "text": "Each IC50 is where the curve is halfway between its own top and bottom, not where the response is 50."
+        }
+      ],
+      "xy": {
+        "kind": "curve",
+        "model": "dose4",
+        "params": [
+          {
+            "series": "PC-3",
+            "parameter": "top",
+            "estimate": 98.935875436282,
+            "low": 98.935875436282,
+            "high": 98.935875436282,
+            "fixed": false,
+            "each": "98.9, 98.9, 98.9",
+            "guess": ""
+          },
+          {
+            "series": "PC-3",
+            "parameter": "bottom",
+            "estimate": 20.0194496914584,
+            "low": 20.0194496914584,
+            "high": 20.0194496914584,
+            "fixed": false,
+            "each": "20, 20, 20",
+            "guess": ""
+          },
+          {
+            "series": "PC-3",
+            "parameter": "ic50",
+            "estimate": 2.30242499886974,
+            "low": 2.30242499886974,
+            "high": 2.30242499886974,
+            "fixed": false,
+            "each": "2.3, 2.3, 2.3",
+            "guess": ""
+          },
+          {
+            "series": "PC-3",
+            "parameter": "slope",
+            "estimate": 1.38692915770106,
+            "low": 1.38692915770106,
+            "high": 1.38692915770106,
+            "fixed": false,
+            "each": "1.39, 1.39, 1.39",
+            "guess": ""
+          },
+          {
+            "series": "DU145",
+            "parameter": "top",
+            "estimate": 99.208805880387,
+            "low": 96.838942111416,
+            "high": 101.578669649358,
+            "fixed": false,
+            "each": "99.9, 99.6, 98.1",
+            "guess": ""
+          },
+          {
+            "series": "DU145",
+            "parameter": "bottom",
+            "estimate": 13.1582904509561,
+            "low": -5.8357169203597,
+            "high": 32.1522978222719,
+            "fixed": false,
+            "each": "7.9, 21.9, 9.64",
+            "guess": "highest"
+          },
+          {
+            "series": "DU145",
+            "parameter": "ic50",
+            "estimate": 36.2956368234092,
+            "low": 22.5263017900807,
+            "high": 58.4815592321021,
+            "fixed": false,
+            "each": "38.1, 29.4, 42.7",
+            "guess": ""
+          },
+          {
+            "series": "DU145",
+            "parameter": "slope",
+            "estimate": 1.0283100160688,
+            "low": 0.916586124739547,
+            "high": 1.14003390739806,
+            "fixed": false,
+            "each": "0.996, 1.08, 1.01",
+            "guess": ""
+          }
+        ],
+        "comparisons": [
+          {
+            "parameter": "ic50",
+            "series": "DU145",
+            "against": "PC-3",
+            "ratio": 15.7640908351962,
+            "difference": null,
+            "low": 9.78372880816481,
+            "high": 25.399984477588,
+            "p": 0.00161225351575869,
+            "paired": true,
+            "n": 3,
+            "p_adjusted": 0.00161225351575869
+          }
+        ],
+        "curves": {
+          "PC-3": {
+            "bottom": 20.0194496914584,
+            "top": 98.935875436282,
+            "lic": 0.362185492025228,
+            "slope": 1.38692915770106
+          },
+          "DU145": {
+            "bottom": 13.1582904509561,
+            "top": 99.208805880387,
+            "lic": 1.55985442069981,
+            "slope": 1.0283100160688
+          }
+        },
+        "guesses": ["DU145"],
+        "rising": [],
+        "n": 3
+      },
+      "methods": "Viability was measured at 8 doses of docetaxel, 0.1 to 300 nM, in 3 independent experiments, for each of PC-3 and DU145. A four-parameter logistic curve (top, bottom, IC50 and slope) was fitted by least squares (R's nls) to each experiment, and each number put together across the experiments as a mean with its 95% interval (the IC50 on the log scale). IC50s were compared inside each experiment (paired t-test on log10 IC50), as ratios with 95% intervals. R 4.6.2; ggplot2 4.0.5."
+    },
+    "figures": []
+  },
+  "samples": {
+    "sentence": "4 of the 4 samples are inside the standards and read off the curve.",
+    "facts": {
+      "can_test": true,
+      "why": "",
+      "comparisons": [],
+      "groups": [],
+      "spread": null,
+      "left_out_blocks": [],
+      "left_out": [],
+      "versions": {
+        "R": "4.6.2",
+        "ggplot2": "4.0.5"
+      },
+      "test": "Standard curve, four numbers",
+      "checks": [
+        {
+          "kind": "sample_copies",
+          "level": "warn",
+          "text": "Every sample's wells read exactly the same, as when one reading is typed more than once. Each counts as a well of its own, so the amounts look more exact than they are. If they are copies, type each reading once."
+        },
+        {
+          "kind": "standards",
+          "level": "ok",
+          "text": "Each standard read back from the curve is 100 to 100% of what it is: inside 80 to 120% (75 to 125% at the lowest)."
+        },
+        {
+          "kind": "range",
+          "level": "ok",
+          "text": "Each amount read off is known to within 20%, by the curve and the sample's own wells."
+        },
+        {
+          "kind": "cv",
+          "level": "ok",
+          "text": "Each sample's wells agree: they differ by at most 0% (a warning from 15%)."
+        },
+        {
+          "kind": "weights",
+          "level": "ok",
+          "text": "Every well weighs the same: the standards read up to 2.15, 10 or less, as absorbance does."
+        },
+        {
+          "kind": "why",
+          "level": "ok",
+          "text": "The standards span a 64-fold range and lie on no straight line (R² 0.951), so the four-number curve is suggested."
+        }
+      ],
+      "xy": {
+        "kind": "standard",
+        "model": "standard4",
+        "weights": "equal",
+        "suggested": "standard4",
+        "why": "The standards span a 64-fold range and lie on no straight line (R² 0.951), so the four-number curve is suggested.",
+        "params": [
+          {
+            "parameter": "top",
+            "estimate": 0.0414269016283053,
+            "low": -0.00774755199612151,
+            "high": 0.0906013552527322,
+            "fixed": false,
+            "each": "0.0414"
+          },
+          {
+            "parameter": "bottom",
+            "estimate": 3.28408039551061,
+            "low": 2.81620439827357,
+            "high": 3.75195639274765,
+            "fixed": false,
+            "each": "3.28"
+          },
+          {
+            "parameter": "ic50",
+            "estimate": 217.178028951159,
+            "low": 162.089740389919,
+            "high": 290.988782791854,
+            "fixed": false,
+            "each": "217"
+          },
+          {
+            "parameter": "slope",
+            "estimate": 1.02546058708773,
+            "low": 0.873162508795982,
+            "high": 1.17775866537948,
+            "fixed": false,
+            "each": "1.03"
+          }
+        ],
+        "unknowns": [
+          {
+            "row": "Patient 1",
+            "mean": 0.164,
+            "cv": 0,
+            "status": "inside",
+            "plate": 9.24588226441269,
+            "sample": 9.24588226441269,
+            "low": null,
+            "high": null,
+            "like_blank": false
+          },
+          {
+            "row": "Patient 2",
+            "mean": 1.303,
+            "cv": 0,
+            "status": "inside",
+            "plate": 139.859613801604,
+            "sample": 139.859613801604,
+            "low": null,
+            "high": null,
+            "like_blank": false
+          },
+          {
+            "row": "Patient 3",
+            "mean": 0.588,
+            "cv": 0,
+            "status": "inside",
+            "plate": 45.8078080269574,
+            "sample": 45.8078080269574,
+            "low": null,
+            "high": null,
+            "like_blank": false
+          },
+          {
+            "row": "Patient 4",
+            "mean": 0.892,
+            "cv": 0,
+            "status": "inside",
+            "plate": 79.2321280121978,
+            "sample": 79.2321280121978,
+            "low": null,
+            "high": null,
+            "like_blank": false
+          }
+        ],
+        "standards": [
+          {
+            "row": "Standard 1",
+            "x": 400,
+            "mean": 2.1545,
+            "read": 400.000000010033,
+            "percent": 100.000000002508
+          },
+          {
+            "row": "Standard 2",
+            "x": 100,
+            "mean": 1.05,
+            "read": 99.999999999731,
+            "percent": 99.999999999731
+          },
+          {
+            "row": "Standard 3",
+            "x": 25,
+            "mean": 0.36,
+            "read": 24.9999999997796,
+            "percent": 99.9999999991185
+          },
+          {
+            "row": "Standard 4",
+            "x": 6.25,
+            "mean": 0.1245,
+            "read": 6.24999999995306,
+            "percent": 99.999999999249
+          }
+        ],
+        "dilution": 1,
+        "lowest": 6.25,
+        "highest": 400,
+        "withheld": ""
+      },
+      "methods": "4 standards were fitted with a four-parameter logistic curve on log10 of the concentration (R's nls), every well weighing the same; each sample's wells were averaged, read off the curve and multiplied by its dilution (1 times). Samples outside the standards were not read off. Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). How well an amount is known was worked out from the covariance of the curve's numbers and the scatter of the wells (delta method, on log10 of the concentration), as a coefficient of variation. At the best of 25 places from the lowest to the highest standard it was 1.4%, within the limit of 20% (as in drLumi: Sanz et al. 2017). R 4.6.2; ggplot2 4.0.5."
+    },
+    "figures": []
+  }
+}
