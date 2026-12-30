@@ -670,7 +670,7 @@ pub fn after_first_draw() -> Signal<bool> {
 /// the commit removes fades out over [`CLOSE_MS`], speeding up as it goes,
 /// drawn by the platform but taking no pointer, and gone from the app at
 /// once (so no click lands on a menu on its way out, and the screen tests
-/// see it gone as before). nsh 0.11.0's removal fades or shrinks to
+/// see it gone as before). nsh 0.11.1's removal fades or shrinks to
 /// nothing, one or the other, so it fades without the plan's shrink to
 /// 96%. Nothing when things don't move.
 pub fn closing_layout(moving: bool) -> Option<LayoutAnimation> {

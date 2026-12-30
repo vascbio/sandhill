@@ -818,7 +818,7 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   gone). Closing doesn't fade yet (the plan's 0.12 s fade out
   is not built) [since 2026-12-18 (Juanjose, Q1506 A) menus, popups and
   cards fade and shrink to 96% in 0.1 s as they close; built as the fade
-  alone, since nsh (0.11.0 still) animates a view that goes by a fade or by a
+  alone, since nsh (0.11.1 still) animates a view that goes by a fade or by a
   shrink to nothing, one or the other]. Numbers don't count up
   (still so, Q1507 A), nothing loops [Juanjose,
   2026-12-13, Q1292–Q1295, `docs/design/static-running-mark-plan.md`:

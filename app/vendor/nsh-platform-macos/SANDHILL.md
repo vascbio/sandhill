@@ -1,10 +1,10 @@
-# Sandhill's copy of nsh-platform-macos 0.11.0
+# Sandhill's copy of nsh-platform-macos 0.11.1
 
-Source: crates.io release `nsh-platform-macos` 0.11.0
+Source: crates.io release `nsh-platform-macos` 0.11.1
 (<https://github.com/longbridge/nsh>), Apache-2.0 (`LICENSE-APACHE`).
 Used through `[patch.crates-io]` in `app/Cargo.toml`. Copied again from
-0.11.0 on 2026-12-25 (`docs/design/nsh-0.11.0-upgrade.md`), after 0.10.0
-on 2026-12-16 and 0.9.0 on 2026-12-11 (Q1239).
+0.11.1 on 2026-12-30 (`docs/design/nsh-0.11.1-upgrade.md`), after 0.11.0
+on 2026-12-25, 0.10.0 on 2026-12-16 and 0.9.0 on 2026-12-11 (Q1239).
 
 The release's `tests/` folder and `Cargo.lock` are left out, with the
 `[[test]]` entries of `Cargo.toml` that point into `tests/`
@@ -126,7 +126,7 @@ again when the copy is made from a newer release.
   [issue draft](../../../docs/design/nsh-issue-tooltip-pointer.md) was
   never posted.
 
-## What 0.11.0 already provides
+## What 0.11.1 already provides
 
 - `src/view.rs` routes the Edit menu's Copy and Select All through the
   focused child's root. Copy validation and Services also use that root

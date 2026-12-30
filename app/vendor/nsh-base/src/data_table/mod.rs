@@ -639,8 +639,8 @@ pub enum DataTableEvent {
     #[args(range)]
     VisibleColumnsChange(DataTableRange),
     /// The rows in view came within `loadMoreThreshold` of the last while
-    /// `hasMore` and not `loading`: load more (once for each number of
-    /// rows).
+    /// `hasMore` and not `loading`: load more (once until the
+    /// number of rows changes).
     LoadMore,
     /// The table took the keyboard (`true`: a press, a drag, Tab, `focus`)
     /// or gave it up (`false`: another view took it, Escape with nothing
