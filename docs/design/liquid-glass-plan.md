@@ -273,6 +273,7 @@ works by itself.
 5. **Welcome.** Built 2026-12-31.
 6. **A look at it all together** in real windows, the measurements below,
    the decisions written down, then the full tests and the merge question.
+   Done 2026-12-31, but for what section 7 says was not looked at.
 
 ## 6. How it is checked
 
@@ -297,12 +298,32 @@ works by itself.
 
 ## 7. What it costs
 
-- **Power.** Scrolling kept 60 frames a second in the trial, but the window
-  server's share of a processor core rose from 33–40% to 75–84%. A laptop's
-  battery may feel it. nsh's guide advises against glass as large as a
-  column: it saw about 55 frames a second on a 120 Hz screen. No such screen
-  was tried. The columns' switches are the way out: with the middle off,
-  most of the surface is plain again.
+- **Power.** Measured on 2026-12-31 on a 60 Hz screen, in front of a busy
+  desktop, while the conversation, a notebook, the Console and a table
+  scrolled (the trial had 75–84%):
+
+  | | Frames a second | The window server's share of a core |
+  | --- | --- | --- |
+  | Today's look | 60 | 28–37% |
+  | Liquid Glass | 60 | 52–67% |
+  | ... with the middle and right columns' glass off | 60 (55 once) | 48–56% |
+  | General's Glass off, old look or new | 60 | 37–49% |
+
+  At rest it is 4 to 6 points more than today's. Sandhill's
+  own share is the same. A laptop's battery may feel the scrolling. The
+  switch for the middle and right columns saves little; Glass off gives all
+  of it back. Taking away the old blur under the sheets, or the blur where
+  content slides under a bar, saved nothing that could be measured, so both
+  stay. nsh's guide saw about 55 frames a second on a 120 Hz screen with
+  glass as large as a column. No such screen was tried.
+- **Grey words**, measured in pictures of the real window over a white and a
+  black desktop, Light and Dark: 4.5:1 or more in the middle and right
+  columns, the Console, menus, the AI's cards and message box, notices, code
+  and your message. In the left column 3.8:1 at the least in Light and 4.4:1
+  in Dark (Finder's sidebar: 3:1).
+- **Not looked at:** Reduce Transparency, which only Juanjose turns on; a
+  120 Hz screen; a real Mac with macOS 14 or 15 (there the app was only told
+  that it has no Liquid Glass).
 - **Colours behind the words.** With the middle column on glass the desktop
   shows faintly behind code and tables all day. nsh's guide advises solid
   grounds for reading and editing. Its switch turns it off.
