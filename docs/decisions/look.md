@@ -13,6 +13,48 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
 - Move to nsh (Juanjose, 2026-11-26): the straight port became Sandhill.
   Changes to the look follow as separate steps.
 
+## Liquid Glass
+- Sandhill is on Liquid Glass, Apple's own (Juanjose, 2026-12-31, Q1727: the
+  whole of it, in Sandhill's colours; Q1728–Q1730;
+  `docs/design/liquid-glass-plan.md`): the columns and the title bar, what
+  floats on them, and Welcome. Where it differs from the sections below it
+  wins; without it they hold as they stand: on macOS 14 and 15, which have
+  no Liquid Glass, and with General's Glass off, when everything is solid.
+  Corners, sizes, fonts, icons, the accent, the tabs' shape and the raised
+  plate of a picked one stay the same everywhere.
+- `app/src/look/liquid.rs` holds every tint and is the one place that draws
+  glass. No glass lies on glass, but for Send on the message box: a picked
+  tab, a field, a switch or a code block on glass is a see-through wash.
+- The columns (replacing 2026-11-05, 2026-11-29 and 2026-12-01 below there):
+  one sheet of glass under the left column in the sidebar's colours, and one
+  under the middle and the right columns in the middle's, so the right
+  column looks like the middle's and a thin line stands between the two
+  (Q1729, replacing 2026-12-19 and Q1546). They reach up behind the title
+  bar, which has no ground of its own ("Match what's below" stays).
+- Content slides under the bars (replacing question 380's "never over it"
+  there): the notebook, the side panes' lists, Help, the Console and the
+  conversation pass under what floats over them, blurred and fading out,
+  and what is brought into view stops clear of it. A page, a diff, the
+  Terminal and the jobs' log begin under their bars as before.
+- What floats (replacing 2026-11-26's floating surface, Q960's fill and
+  2026-12-16's "It stays solid" there): menus, popups, dialogs, cards,
+  notices, tooltips, buttons, the title bar's capsules, the tabs' tracks,
+  the bars over pictures, the AI's message box and cards and your message,
+  in the colours they had.
+- The grey words set how deep each tint is: 4.5:1 or more over a white, a
+  black and a busy desktop, and on the left column no worse than on
+  Finder's sidebar (3:1). In Light the grey of secondary words is a step
+  darker on glass, `#666666`, as macOS makes a glass that shows anything of
+  a black desktop a light grey there.
+- A window that isn't in use: macOS takes the tint out of its glass, so the
+  colour is laid on it, and every window asks about itself.
+- Settings → General, in place of See-through: Left column, and Middle and
+  right columns, each a switch and a slider from Solid to Clear; Menus,
+  buttons and cards, a slider; and Restore Defaults. All start on, the
+  sliders at the middle. A See-through moved before is the left column's
+  depth. Welcome's sidebar follows the left column's, its pages the
+  middle's.
+
 ## Glass, colours and tabs
 - Look (Juanjose, 2026-11-05): the window is frosted glass (the system blurs
   what is behind it). Since Juanjose's design for the window (2026-11-28,
@@ -72,7 +114,8 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   a Quarto chunk (2026-12-25). The title bar matches
   the columns below it, colour only (Juanjose, 2026-11-29: "Match what's
   below"; window.md, Title bar), and the columns stay flat (Juanjose,
-  2026-11-29: "Keep them flat"). Welcome keeps its look (the main
+  2026-11-29: "Keep them flat"). Welcome keeps its look (on Liquid Glass it has the
+  columns' sheets, above; the main
   window's Start page, with its stronger #333333 hairline in Dark, went on
   2026-12-06).
   Pane bars are solid (Juanjose, 2026-11-29, question 380, replacing the

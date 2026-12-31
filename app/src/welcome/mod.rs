@@ -1302,8 +1302,18 @@ fn grounds() -> View {
         .flex_row()
         .pointer_events(PointerEvents::None)
         .z_index(-1)
-        .child(ground(Sheet::Left).w(px(SIDEBAR_WIDTH)).h_full())
-        .child(ground(Sheet::Middle).flex_1().h_full())
+        .child(
+            ground(Sheet::Left)
+                .test_id("welcome-glass-left")
+                .w(px(SIDEBAR_WIDTH))
+                .h_full(),
+        )
+        .child(
+            ground(Sheet::Middle)
+                .test_id("welcome-glass-middle")
+                .flex_1()
+                .h_full(),
+        )
 }
 
 // ---- Sidebar -----------------------------------------------------------

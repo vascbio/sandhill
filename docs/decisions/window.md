@@ -15,7 +15,9 @@ differs, this wins.
   of the window's width until then, question 326), meeting edge to edge
   with no line between them (Juanjose, 2026-11-29: "remove the grey
   vertical grey lines between column panes"; split by thin lines until
-  then): their backgrounds set them apart, and their edges still drag,
+  then; on Liquid Glass the middle and the right one look the same, with
+  a thin line between them: Juanjose, 2026-12-31, Q1729, look.md's Liquid
+  Glass): their backgrounds set them apart, and their edges still drag,
   with an ink line on hover and while dragging (Q1501 A, 2026-12-18).
   The highlight spans the whole shared edge, from below the title bar
   to the bottom on both sides and across the middle above the Console,
@@ -450,7 +452,8 @@ differs, this wins.
   to 2026-12-06) starts with
   General, this Mac's choices for every project: the theme (System, Light,
   Dark), Glass and how see-through it is (look.md's Glass, colours and
-  tabs, 2026-12-01), notebooks' runs in the Console (and their plots in
+  tabs, 2026-12-01; each column and what floats by itself on Liquid
+  Glass, 2026-12-31), notebooks' runs in the Console (and their plots in
   Plots until 2026-12-07, question 847), suggesting the
   next cell, following the AI's edits, wrapping long lines per kind of
   file, the pipe ⇧⌘M types in R (2026-12-04), the Files sort order, and whether plot windows' settings column and

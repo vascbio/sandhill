@@ -395,9 +395,9 @@ fn nothing_behind_the_strip(app: &mut Headless, look: &str) {
 }
 
 /// General's rows for Liquid Glass, with the project's window behind
-/// Welcome: a column switched off is solid at once, Restore Defaults puts it
-/// back on glass, and Glass off takes the sheets, the line and the capsules'
-/// glass away.
+/// Welcome: a column switched off is solid at once, and Welcome's part on
+/// the same sheet with it, Restore Defaults puts it back on glass, and Glass
+/// off takes the sheets, the line and the capsules' glass away.
 fn glass_in_general(app: &mut Headless) {
     let long = Duration::from_secs(60);
     app.press("id:page-general").unwrap();
@@ -416,9 +416,14 @@ fn glass_in_general(app: &mut Headless) {
         let laid = ground(app.screen(), id).map(|c| c & 0xFF);
         assert!(laid.is_some_and(|a| a > 0x80 && a < 0xFF), "{id}: {laid:?}");
     }
+    // Welcome's page stands on the middle column's sheet too, and is solid
+    // with it; its sidebar, on the left one's, stays on glass.
     app.press("role:switch[Middle and right columns]").unwrap();
-    app.wait_until("the middle is solid", long, |s| {
-        ground(s, "glass-middle") == Some(0xFFFFFFFF)
+    app.wait_until("the middle is solid, Welcome's page too", long, |s| {
+        ["glass-middle", "welcome-glass-middle"]
+            .iter()
+            .all(|id| ground(s, id) == Some(0xFFFFFFFF))
+            && ground(s, "welcome-glass-left") != Some(0xFFFFFFFF)
     })
     .unwrap();
     app.press("id:general-glass-restore").unwrap();
@@ -435,7 +440,13 @@ fn glass_in_general(app: &mut Headless) {
         ground(s, "device-capsule") == Some(0x0A0A0A0E)
     })
     .unwrap();
-    for id in ["glass-left", "glass-middle", "column-line"] {
+    for id in [
+        "glass-left",
+        "glass-middle",
+        "welcome-glass-left",
+        "welcome-glass-middle",
+        "column-line",
+    ] {
         app.wait_until(&format!("{id} goes with Glass"), long, |s| {
             s.layout(&format!("id:{id}"))
                 .ok()
