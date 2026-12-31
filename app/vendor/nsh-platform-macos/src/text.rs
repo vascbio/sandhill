@@ -2014,19 +2014,11 @@ fn prepare_core(
         // points; quantize the strut the same way so a line of only
         // smaller spans lands exactly on a root-font line's baseline.
         let up = (ascent + (lh - (ascent + descent)) / 2.0).round();
-        // An attachment or a raised run that needs the room the lines would
-        // move into keeps them all where CoreText puts them.
-        let moved = strut_baseline(ascent, descent, lh, engine.scale.get());
         let raised = max_line_height > lh + 1e-4;
-        let fits = !raised
-            && text
-                .attachments
-                .iter()
-                .zip(&attachments)
-                .all(|(a, &(_, top))| {
-                    top <= moved + 0.01 && a.height.0 as CGFloat - top <= lh - moved + 0.01
-                });
-        let shift = if fits { moved - up } else { 0.0 };
+        // Sandhill: the lines stay on that whole point, as up to 0.11.1. The
+        // release moves them on to a browser's device pixel (`strut_baseline`),
+        // half a point to a point up in Sandhill's rows.
+        let shift = 0.0;
         let near = raised
             && !text.text.is_empty()
             && (is_near_natural_line_height(&strut_font, lh)

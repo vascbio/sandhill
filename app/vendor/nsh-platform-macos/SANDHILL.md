@@ -81,9 +81,12 @@ again when the copy is made from a newer release.
   0.11.1 (2026-12-30, two calls). The release takes the lines' exact height
   (#8496). Sandhill's interface lines are 1.35 times their size, so ten labels
   of 12 points under one another would take 162 points in place of 170, and
-  every page would move up a little. The tests' driver measures text roughly
-  and can't show it: check a change here in a window, or with a small program
-  on the Mac's own text.
+  every page would move up a little. The lines stay on a whole point in their
+  row too (`prepare_core`, one line): the release puts them on a pixel of the
+  screen, as a browser does (#7955), half a point to a point higher in
+  Sandhill's rows. The tests' driver measures text roughly and can't show
+  either: check a change here in a window, or with a small program on the Mac's
+  own text.
 - `src/selectable_view.rs`: three clicks on a document of lines
   (`SelectionDocument`, below) select all of it, as they select a whole
   text elsewhere (2026-12-25; since 2026-12-13 as part of the change that

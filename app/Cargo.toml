@@ -125,7 +125,7 @@ opt-level = 3
 #   edges, ligatures turned off in code (General's Ligatures), the app's
 #   accent colour, open dialogs for files and folders, three clicks on a long
 #   output, where a sideways scroll view starts, keys that wait for the press
-#   before them, and texts a whole number of points tall.
+#   before them, and texts a whole number of points tall, on whole points.
 # nsh-engine's copy (a fourth frame buffer per GPU view, for the cell map)
 # was dropped with 0.9.0, which keeps four itself (nsh issue #4415).
 [patch.crates-io]
