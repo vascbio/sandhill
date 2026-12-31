@@ -82,8 +82,11 @@ wins.
   text's width, also among words; pictures with nothing, a space or one line
   break between them stand side by side where they fit (Juanjose, 2026-12-30,
   Q1717: as on GitHub. Before, only pictures that touched had their own size,
-  one under another; the others were as small as the text). A link to a
-  heading of the same text
+  one under another; the others were as small as the text). A picture of the
+  project has its room before it comes, so that nothing below it moves (a PNG,
+  JPEG or GIF; the size of another kind is known only once the file is there);
+  one that isn't there or can't be read is its name (Juanjose, 2026-12-31). A
+  link to a heading of the same text
   (`[…](#qc-results)`) goes there with a plain click, as this text isn't
   edited; in a notebook also to a heading of another text cell (Juanjose,
   2026-12-25). A heading's id is the one it has on a Quarto page: one written

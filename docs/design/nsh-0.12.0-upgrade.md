@@ -241,6 +241,17 @@ None of them comes from the upgrade, and none was touched:
   is first opened, if they are files of the project. Once it is shown again,
   after another tab, they are there. (Pictures from the web and attachments have
   their address from the start; that is read from the code.)
+  [2026-12-31: mended in `app/src/md_images.rs`. A Markdown file opened by itself
+  did the same when it was the first to ask for its pictures; the one looked at
+  before had them from the notebook already. While a picture was being read its
+  address was empty. The Mac refuses such an address and says so a moment later,
+  when the picture had come and was drawn by the same view, so that the picture
+  itself counted as refused until its text was made again. Now a clear point
+  stands for it until it comes, as large as the picture will be.]
+- In an agent's answer a picture that can't be shown leaves a small gap where its
+  name should be: one of the project, which answers don't look up, or one that the
+  web doesn't have (2026-12-31). nsh forgets that a picture was refused when the
+  text around it is made again, as it is with each word that comes.
 - A web result in a notebook that finishes loading while another window covers
   Sandhill stays blank for good when Sandhill comes to the front within about a
   second of that (0.6 to 1.2 s were tried). After 6 seconds behind, it shows.

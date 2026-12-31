@@ -10,8 +10,8 @@ use base64::Engine as _;
 use std::process::Stdio;
 use std::time::Duration;
 
-use nsh_core::PasteEvent;
 use nsh_core::geometry::{point, px, size};
+use nsh_core::{PasteEvent, ViewKind};
 use nsh_testing::Headless;
 use sandhill_proto::skips;
 
@@ -23,6 +23,21 @@ fn at_display_size(selector: &str, screen: &nsh_testing::Screen) -> bool {
         .ok()
         .flatten()
         .is_some_and(|p| p.bounds.size == size(px(100.0), px(50.0)))
+}
+
+/// The pictures that `text` names show as it opens: a file of the project in
+/// its own size, 40 by 30, and one that isn't there as its name.
+fn shows_its_pictures(app: &mut Headless, text: &str, long: Duration) {
+    app.wait_for_within(&format!("{text} >> text:/Gone/"), long)
+        .unwrap();
+    let here = |s: &nsh_testing::Screen| {
+        let mut nodes = s.layout_nodes().into_iter();
+        nodes.any(|n| n.kind == ViewKind::Image && n.bounds.size == size(px(40.0), px(30.0)))
+    };
+    app.wait_until("the picture in its own size", long, here)
+        .unwrap();
+    let name = format!("{text} >> text:/Here/");
+    assert_eq!(app.screen().count(&name), Ok(0));
 }
 
 #[test]
@@ -40,7 +55,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     let state = dir.path().join("state");
     let socket = state.join("sandhilld.sock");
     let project = dir.path().join("project");
-    let notebook_text = "# A check\n\nText with `notebook_inline`.\n\n```\nnotebook_example\n```";
+    let notebook_text = "# A check\n\nText with `notebook_inline`.\n\n![Here](here.png) and ![Gone](gone.png)\n\n```\nnotebook_example\n```";
     std::fs::create_dir_all(project.join(".sandhill")).unwrap();
     std::fs::write(
         project.join(".sandhill/project.toml"),
@@ -109,9 +124,14 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     std::fs::write(project.join("analysis.R"), "x <- 1\n").unwrap();
     std::fs::write(
         project.join("notes.md"),
-        "# Notes\n\nSome *words* and `markdown_inline`.\n\n```\nmarkdown_example\n```\n",
+        "# Notes\n\nSome *words* and `markdown_inline`.\n\n![Gone](gone.png) and ![Here](there.png)\n\n```\nmarkdown_example\n```\n",
     )
     .unwrap();
+    // Each asked for by one document alone: its first opening is the only one.
+    let picture = resvg::tiny_skia::Pixmap::new(40, 30).unwrap();
+    for name in ["here.png", "there.png"] {
+        std::fs::write(project.join(name), picture.encode_png().unwrap()).unwrap();
+    }
     std::fs::write(
         project.join("table.xlsx"),
         b"PK\x03\x04 not really a workbook",
@@ -171,6 +191,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.press("text:first.ipynb").unwrap();
     app.wait_for_within("text:A check", long).unwrap();
     app.wait_for_within("id:run-1", long).unwrap();
+    shows_its_pictures(&mut app, "id:text-cell-0", long);
     // Notebook text reads at n + 1 (16 at this test's 15), its code a
     // point under (the Text design). Its lines fill the column, here
     // narrower than GitHub's width (980 at 15, so 1045⅓ at 16), and keep
@@ -363,6 +384,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.press("text:notes.md").unwrap();
     app.wait_for_within("id:markdown-view", long).unwrap();
     app.press("id:markdown-view").unwrap();
+    shows_its_pictures(&mut app, "id:markdown-page", long);
     app.wait_for_within("id:markdown-rendered", long).unwrap();
     app.wait_for_within("text:Edit source", long).unwrap();
     for word in ["markdown_inline", "markdown_example"] {
