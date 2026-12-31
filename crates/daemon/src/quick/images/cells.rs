@@ -248,6 +248,15 @@ pub(super) fn can_run(analysis: &GuidedAnalysis, work: &Work) -> Result<()> {
             revision(analysis, *expected)?;
             if analysis.kind == GuidedKind::Brightfield {
                 ensure!(
+                    settings
+                        .dab_rule
+                        .as_ref()
+                        .is_some_and(|rule| rule.iter().all(|s| !s.trim().is_empty()
+                            && s.len() <= 2048
+                            && !s.contains(char::is_control))),
+                    "Enter a marker, batch, eligibility rule and control examples before marking."
+                );
+                ensure!(
                     !*trial
                         && !*replace_fixes
                         && finding(analysis)?.full.is_none()
@@ -842,6 +851,12 @@ fn find_run(
             "{count} cells found in {} fields, including any controls.",
             result.fields.len()
         ));
+        if settings.dab_rule.is_some() && analysis.kind == GuidedKind::Brightfield {
+            analysis.steps[FIND].sentence = Some(format!(
+                "{} fields prepared for manual grading.",
+                result.fields.len()
+            ));
+        }
         analysis.steps[FIND].checks = skipped.into_iter().map(warning).collect();
         analysis.steps[FIND].methods = Some(find_methods(&analysis, &result));
         analysis.steps[FIND].outputs = result
@@ -1679,6 +1694,8 @@ pub(crate) fn save_thresholds(
     )?;
     if dab {
         summary["dab_bands"] = json!(dab_bands);
+        summary["dab_rule"] = json!(found.settings.dab_rule);
+        summary["patients_table"] = json!(relative(project, &output.path().join("patients.csv"))?);
     }
     summary["thresholds"] = json!(facts);
     summary["groups_hidden"] = json!(groups_hidden);
@@ -1732,6 +1749,9 @@ pub(crate) fn save_thresholds(
     step.checks = checks;
     step.facts = summary;
     step.outputs = vec![cells, fields];
+    if let Some(path) = step.facts["patients_table"].as_str() {
+        step.outputs.push(path.to_owned());
+    }
     step.figures.clear();
     step.methods = Some(format!(
         "One threshold on background-corrected mean brightness was applied across the experiment for each marker. Group names were {} while thresholds were set. {methods}.",

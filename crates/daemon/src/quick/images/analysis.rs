@@ -1149,6 +1149,18 @@ pub(crate) fn save_images(
     };
     let state = imaging_mut(&mut analysis);
     ensure!(!state.fields.is_empty(), "No image fields could be read.");
+    if state.fields.iter().any(ImageField::dab) {
+        let mut seen = HashSet::new();
+        ensure!(
+            state
+                .fields
+                .iter()
+                .filter(|f| f.exclusion.is_none())
+                .filter_map(|f| f.planes.first())
+                .all(|p| seen.insert(&p.sha256)),
+            "The same photo occurs more than once. Keep only one copy before scoring."
+        );
+    }
     let mut assigned = HashSet::new();
     for assignment in assignments {
         ensure!(
@@ -1335,6 +1347,24 @@ pub(crate) fn save_samples(
         wanted == supplied && supplied.len() == samples.rows.len(),
         "Use one row for each assigned sample."
     );
+    if state.fields.iter().any(ImageField::dab) {
+        ensure!(
+            samples.unit == Some(ImageSampleUnit::Person),
+            "Assign each photo to its patient. Nuclei are not independent samples."
+        );
+        if let Some(key) = &samples.batch_factor {
+            let batches: HashSet<_> = samples
+                .rows
+                .iter()
+                .filter(|r| r.keep)
+                .map(|r| r.factors.get(key))
+                .collect();
+            ensure!(
+                batches.len() <= 1,
+                "Use one staining batch per manual analysis."
+            );
+        }
+    }
     ensure!(samples.unit.is_some(), "Choose what one sample is.");
     samples.table = None;
     let rows = &state.samples.rows;

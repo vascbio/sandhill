@@ -5993,6 +5993,15 @@ async fn brightfield_donor_counts_and_grades() {
                 revision: rev(read(&client, &project).await),
                 settings: FindCellSettings {
                     finder: CellFinder::Classical,
+                    dab_rule: Some(
+                        [
+                            "DAB",
+                            "Test batch",
+                            "Hand-entered arithmetic examples",
+                            "Negative, weak, moderate, strong",
+                        ]
+                        .map(str::to_string),
+                    ),
                     growth_um: 0.,
                     ..Default::default()
                 },
@@ -6083,6 +6092,13 @@ async fn brightfield_donor_counts_and_grades() {
     let result = read(&client, &project).await;
     let facts = &result.steps[6].facts;
     let scores = facts["dab_scores"].as_array().unwrap();
+    let patients =
+        fs::read_to_string(Path::new(&project).join(facts["patients_table"].as_str().unwrap()))
+            .unwrap();
+    assert!(
+        patients.contains("Donor,,12,9,6,3,30,60.0,100.0"),
+        "{patients}"
+    );
     let total = &scores[0];
     let n = total["total"].as_u64().unwrap();
     assert_eq!(n, fields.len() as u64 * 10);
@@ -6116,6 +6132,27 @@ async fn brightfield_donor_counts_and_grades() {
     assert_eq!(planned["measures"][1]["id"], "h_score");
     let report = sandhill_daemon::quick::guided::report_text(&result, "2026-12-22");
     assert!(report.contains("| Donor | All | All |") && report.contains("H-score"));
+    finished(
+        &client,
+        client
+            .call(Call::ReportImageCells {
+                project: project.clone(),
+                revision: rev(result),
+                fields: vec![],
+                allow_scheduler_node: false,
+            })
+            .await
+            .unwrap(),
+    )
+    .await;
+    let result = read(&client, &project).await;
+    let text =
+        fs::read_to_string(Path::new(&project).join(result.report_file.as_ref().unwrap())).unwrap();
+    assert!(
+        text.contains("Test batch")
+            && text.contains("60.00 | 100.00")
+            && !text.contains("suggested nuclei")
+    );
     // Optional real QuPath cell export paired with the first photo, away from the points.
     let Ok(geojson) = std::env::var("SANDHILL_TEST_HUMAN_QUPATH") else {
         skips::part(

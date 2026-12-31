@@ -1672,7 +1672,22 @@ pub(crate) fn report_text_in(
                 }
             }
             if let Some(scores) = step.facts["dab_scores"].as_array() {
-                out.push_str("Review the suggested nuclei before interpreting these scores. Counts are negative, weak, moderate and strong.\n\n");
+                out.push_str("Manual DAB grades for research use. Counts are negative, weak, moderate and strong. Only human grades determine the scores.\n\n");
+                if let Some(rule) = step.facts["dab_rule"].as_array() {
+                    for (label, value) in ["Marker", "Batch", "Eligibility", "Control examples"]
+                        .into_iter()
+                        .zip(rule)
+                    {
+                        out.push_str(&format!(
+                            "- {label} · {}\n",
+                            value
+                                .as_str()
+                                .unwrap_or("")
+                                .replace(['<', '>', '\n', '\r'], " ")
+                        ));
+                    }
+                    out.push('\n');
+                }
                 out.push_str("| Donor | Field | Region | Counts | Positive (%) | H-score |\n|---|---|---|---|---:|---:|\n");
                 for row in scores {
                     let name = |key: &str| {

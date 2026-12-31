@@ -118,6 +118,9 @@ pub enum CellBackground {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FindCellSettings {
+    /// Marker, batch, eligibility rule and control examples, frozen before grading.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dab_rule: Option<[String; 4]>,
     pub finder: CellFinder,
     pub device: CellDevice,
     pub preparation: CellPreparation,
@@ -130,6 +133,7 @@ pub struct FindCellSettings {
 impl Default for FindCellSettings {
     fn default() -> Self {
         Self {
+            dab_rule: None,
             finder: CellFinder::InstanSeg,
             device: CellDevice::Default,
             preparation: CellPreparation::Tissue,

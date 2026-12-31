@@ -97,6 +97,11 @@ pub fn positive_body(page: &Page, a: &Actions) -> View {
         body = body.child(line(error.clone(), p.err).max_w(px(WIDE)));
     }
     if !crate::quick::guided::finished(page.status(GuidedStepId::CheckCells)) {
+        if c.dab_bands.is_some() {
+            return body.child(muted(
+                "Grade or exclude every nucleus, then confirm your review.",
+            ));
+        }
         return body.child(prose(POS_PROSE)).child(muted(
             "Check the cells first: the lines are set on checked outlines.",
         ));
@@ -573,7 +578,60 @@ fn saved_view(page: &Page, a: &Actions, saved: &PositiveFacts, head: View) -> Vi
     if saved.dab_bands.is_some() {
         head=head.child(muted("Human grades · Counts in order: negative, weak, moderate, strong"))
 .child(muted("H-score = 100 × (weak + 2 × moderate + 3 × strong) / all eligible nuclei. No eligible nuclei gives no score."));
-        for score in &saved.dab_scores {
+        let mut table = Fitted::new(vec![
+            col("Patient", 110.),
+            col("Group", 96.),
+            col("Region", 94.),
+            col("Nuclei", 62.).number(),
+            col("Positive", 86.).number(),
+            col("H-score", 74.).number(),
+        ]);
+        let patients = &page.imaging.samples;
+        let mut included = std::collections::BTreeSet::new();
+        for (i, score) in saved
+            .dab_scores
+            .iter()
+            .filter(|r| r["field"] == "")
+            .enumerate()
+        {
+            let id = score["sample"].as_str().unwrap_or_default();
+            let group = patients
+                .rows
+                .iter()
+                .find(|r| r.sample == id)
+                .and_then(|r| r.factors.get(patients.group_factor.as_ref()?))
+                .cloned()
+                .unwrap_or_default();
+            let region = score["region"]
+                .as_str()
+                .filter(|r| !r.is_empty())
+                .unwrap_or("All");
+            let total = score["total"].as_u64().unwrap_or(0);
+            if total > 0 {
+                included.insert(id);
+            }
+            let number = |key: &str, unit: &str| {
+                score[key]
+                    .as_f64()
+                    .map_or_else(|| "—".to_owned(), |v| format!("{v:.1}{unit}"))
+            };
+            table.row(
+                table_row(false, i % 2 == 1),
+                vec![
+                    said(id.to_owned()),
+                    said(group),
+                    said(region.to_owned()),
+                    said(count(total)),
+                    said(number("percent", "%")),
+                    said(number("h_score", "")),
+                ],
+            );
+        }
+        head = head
+            .child(bold(format!("Patients with scores · {}", included.len())))
+            .child(table.draw(table_box().test_id("dab-patients"), 0.))
+            .child(bold("Counts and scores by field"));
+        for score in saved.dab_scores.iter().filter(|r| r["field"] != "") {
             let name = |k: &str| score[k].as_str().unwrap_or("");
             let num = |k: &str| {
                 score[k]

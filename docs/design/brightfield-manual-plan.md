@@ -272,3 +272,26 @@ to confirm one original at a time and review the overlay before scoring.
 A changed existing object stops for review instead of overwriting grades.
 The current path requires cell objects with a separate nuclear polygon.
 Standalone detections without one cannot supply grades.
+
+### Patient scores and reporting checkpoint
+
+Use one marker and one staining batch in each analysis. Before preparing
+fields, enter the eligibility rule and identify the controls and grade
+examples in writing. Preparing the fields locks these entries. Use a new
+analysis if the rule changes. The original photos stay in the analysis.
+The current form records the names of control examples in text. It does
+not create a separate gallery of labelled example images.
+
+A patient is the comparison unit. Identical photo hashes and declared
+mixed batches are rejected. The reader still needs to check for partial
+overlaps, different encodings and exposure differences. The field table
+passes the counts for positive share and the weighted sum for H-score
+to the existing comparison engine. Both use the total eligible count
+as denominator. The Guide also writes patients.csv and a report without
+requiring comparisons or an invented pixel calibration.
+
+The isolated test read back the patient row with 12 negative, 9 weak,
+6 moderate and 3 strong marks. The written report included the batch,
+60.00 percent positive and H-score 100.00. This was a one-patient example.
+It did not test a group difference. An interactive walkthrough, comparison
+against Explore a Table and the full release checks are still outstanding.

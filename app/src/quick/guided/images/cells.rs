@@ -89,6 +89,7 @@ pub struct LineDraft {
 /// Phase 2's part of a window's immunofluorescence Guide.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CellsGuide {
+    pub dab_rule: Option<[Signal<String>; 4]>,
     pub dab_bands: Option<[Signal<String>; 2]>,
     // ---- Channels' Measure (questions 501 and 502) ----
     /// Each Channels row's Measure, read from the record (its saved
@@ -277,6 +278,7 @@ pub struct ImageDraft {
 impl Default for CellsGuide {
     fn default() -> Self {
         CellsGuide {
+            dab_rule: None,
             dab_bands: None,
             measure: None,
             measure_pending: false,
@@ -386,6 +388,7 @@ impl FindDraft {
             _ => return Err("Enter how far each nucleus grows, in µm.".into()),
         };
         Ok(FindCellSettings {
+            dab_rule: None,
             finder: self.finder,
             device: if self.cpu_only {
                 sandhill_proto::CellDevice::Cpu

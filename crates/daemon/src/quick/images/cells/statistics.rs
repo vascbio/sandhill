@@ -940,6 +940,7 @@ pub(in super::super) fn compare(
     } else {
         ""
     };
+    let manual = analysis.kind == GuidedKind::Brightfield;
     let step = &mut analysis.steps[COMPARE];
     let adjustment = match comparison.adjustment {
         ImageMeasureAdjustment::Holm => {
@@ -949,7 +950,13 @@ pub(in super::super) fn compare(
     };
     let min_fields = comparison.min_fields;
     let fields_floor = format!("{min_fields} usable fields");
-    let (cell_pooling, floors, positive_floor) = if has_cells {
+    let (cell_pooling, floors, positive_floor) = if manual {
+        (
+            " Manual grades were pooled by patient and region before calculating positive percentages and H-scores.",
+            format!("{fields_floor} or {} nuclei", comparison.min_cells),
+            " Each patient contributed one value per comparison condition.",
+        )
+    } else if has_cells {
         (
             " Positive shares pooled cells across kept fields. Sample brightness and cell shape were medians over cells, and counts were added across fields.",
             format!(
@@ -1147,8 +1154,12 @@ pub(in super::super) fn report(
         &Work::Report(expected, fields.to_vec(), vessel_channel),
     )?;
     let state = imaging(&analysis);
-    let (report_fields, representative_measure) =
-        report_fields(record, project, &analysis, fields)?;
+    let manual = analysis.kind == GuidedKind::Brightfield;
+    let (report_fields, representative_measure) = if manual {
+        (vec![], None)
+    } else {
+        report_fields(record, project, &analysis, fields)?
+    };
 
     let reference = template(&state.fields).context("No fields are available.")?;
     let plots = bundle(project, "figures", ".image-paper-")?;
@@ -1203,9 +1214,13 @@ pub(in super::super) fn report(
     } else {
         "The report fields were chosen by eye."
     };
-    let methods = format!(
-        "Paper panels were made from projections at source resolution, using the same channel brightness limits across samples. {chosen_by} The channel names, exact display limits and scale bars are recorded. Display limits did not enter the brightness measurements."
-    );
+    let methods = if manual {
+        "Patient scores use manual grades only. The report includes counts from all eligible fields. No automatic grade or scale bar was inferred.".to_string()
+    } else {
+        format!(
+            "Paper panels were made from projections at source resolution, using the same channel brightness limits across samples. {chosen_by} The channel names, exact display limits and scale bars are recorded. Display limits did not enter the brightness measurements."
+        )
+    };
     let methods_file = project.join("results").join(format!("{prefix}-methods.md"));
     let chosen = match state.settings.field_choice {
         FieldChoice::NotRecorded => "Field selection was not recorded.",
@@ -1232,7 +1247,7 @@ pub(in super::super) fn report(
     analysis.steps[REPORT]
         .checks
         .extend(acquisition.iter().cloned().chain(no_font).map(warning));
-    analysis.steps[REPORT].facts = json!({"panels":panels,"selection":if fields.is_empty() {"group_median"} else {"by_eye"},"representative_measure":representative_measure,"methods_file":relative(project, &methods_file)?, "bleed_through":bleed});
+    analysis.steps[REPORT].facts = json!({"panels":panels,"selection":if manual {"manual_counts"}else if fields.is_empty() {"group_median"} else {"by_eye"},"representative_measure":representative_measure,"methods_file":relative(project, &methods_file)?, "bleed_through":bleed});
     analysis.steps[REPORT].methods = Some(format!(
         "{methods} {}",
         acquisition.into_iter().collect::<Vec<_>>().join(" ")

@@ -117,6 +117,11 @@ fn methods_box(page: &Page) -> Option<View> {
 }
 
 fn ready(page: &Page) -> bool {
+    if page.g.cells.dab_bands.is_some() {
+        return crate::quick::guided::finished(
+            page.status(sandhill_proto::GuidedStepId::PositiveCells),
+        );
+    }
     !facts::compare(page.analysis).tests.is_empty()
 }
 
@@ -141,15 +146,21 @@ pub fn report_body(page: &Page, a: &Actions) -> View {
         .gap(px(look::GAP_8))
         .test_id("report")
         .child(title("Report"))
-        .child(prose(PROSE));
+        .child(prose(if c.dab_bands.is_some() {
+            "Manual grades, patient scores and any completed comparisons. Research use only."
+        } else {
+            PROSE
+        }));
     if let Some(error) = page.g.error.as_ref().or(page.html.error.as_ref()) {
         body = body.child(line(error.clone(), p.err).max_w(px(WIDE)));
     }
     let ready = ready(page);
     if !ready {
-        body = body.child(muted(
-            "Compare the groups first: the report gathers every step.",
-        ));
+        body = body.child(muted(if c.dab_bands.is_some() {
+            "Save the manual scores first."
+        } else {
+            "Compare the groups first: the report gathers every step."
+        }));
         // The one already written can still be read.
         if page.analysis.report_file.is_none() {
             return body;
@@ -174,6 +185,33 @@ pub fn report_body(page: &Page, a: &Actions) -> View {
                 true,
             ))
             .children((!log.is_empty()).then(|| muted(log.clone())));
+    }
+    if c.dab_bands.is_some() {
+        if let Some(file) = page.analysis.report_file.clone() {
+            let open = a.cells.open_file(file);
+            body = body.child(
+                row().child(
+                    small_button("Open report", Kind::Plain, true, move || open())
+                        .test_id("report-open"),
+                ),
+            );
+        }
+        if let Some(path) = page
+            .analysis
+            .steps
+            .iter()
+            .find(|s| s.id == sandhill_proto::GuidedStepId::PositiveCells)
+            .and_then(|s| s.facts["patients_table"].as_str())
+        {
+            let open = a.cells.open_file(path.to_owned());
+            body = body.child(row().child(small_button(
+                "Open patient table",
+                Kind::Plain,
+                ready,
+                move || open(),
+            )));
+        }
+        return body;
     }
     if ready && c.choose.is_some() {
         return body.child(choose(page, a));
@@ -519,7 +557,12 @@ pub fn report_footer(page: &Page, a: &Actions) -> View {
     if !ready(page) {
         return bar(
             Mark::Warn,
-            "Compare the groups first.".into(),
+            if page.g.cells.dab_bands.is_some() {
+                "Save the manual scores first."
+            } else {
+                "Compare the groups first."
+            }
+            .into(),
             vec![
                 small_button("Write the Report", Kind::Primary, false, || {})
                     .test_id("report-write"),

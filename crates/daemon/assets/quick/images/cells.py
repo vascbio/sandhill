@@ -979,6 +979,11 @@ def write_cell_tables(params):
         pooled = [dict(sample=s, field='', region=r, **dab_summary(counts))
                   for (s,r),counts in sorted(donors.items())]
         extra['dab_scores'] = pooled + scores
+        with (folder/'patients.csv').open('w',newline='') as stream:
+            patients = csv.writer(stream)
+            patients.writerow(['patient','region','negative','weak','moderate','strong','total','positive_percent','h_score'])
+            for score in pooled:
+                patients.writerow([score['sample'],score['region'],*score['counts'],score['total'],score['percent'],score['h_score']])
     return dict(**extra,fields=extrema, qupath_agreement=dict(matched=agreement[0], compared=agreement[1], numeric=numeric_qupath_agreement(numeric),
                 disagreement=1-agreement[0]/agreement[1] if agreement[1] else None), sample_shares=sample_shares(folder/'fields.csv'), quadrants=quadrants if double else None,
                 scatter=scatter if double else None, double_shares=dict(

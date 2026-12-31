@@ -72,8 +72,13 @@ impl Workbench {
                 ]);
                 c.settings.finder = CellFinder::Classical;
                 c.settings.growth_um = 0.;
+                c.dab_rule
+                    .get_or_insert_with(|| std::array::from_fn(|_| signal(String::new())));
                 c.dab_bands
                     .get_or_insert_with(|| [signal("2".into()), signal("3".into())]);
+            } else {
+                c.dab_rule = None;
+                c.dab_bands = None;
             }
             if !c.settings_set
                 && let Some(run) = find.full.as_ref().or(find.trial.as_ref())
@@ -340,7 +345,14 @@ impl Workbench {
         };
         let (settings, replace_fixes, allow) = self.guide.images.with_untracked(|g| {
             (
-                g.cells.settings.clone(),
+                {
+                    let mut settings = g.cells.settings.clone();
+                    settings.dab_rule = g
+                        .cells
+                        .dab_rule
+                        .map(|rule| rule.map(|item| item.get_untracked().trim().to_owned()));
+                    settings
+                },
                 g.cells.find_again && !trial,
                 g.allow_node,
             )

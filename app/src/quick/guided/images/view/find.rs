@@ -143,10 +143,30 @@ pub fn find_body(page: &Page, a: &Actions, history: Option<View>) -> View {
     }
     if c.dab_bands.is_some() {
         if let Some(run) = find.full.as_ref() {
+            if let Some([marker, batch, rule, controls]) = &run.settings.dab_rule {
+                body = body
+                    .child(bold(format!("Locked · {marker} · {batch}")))
+                    .child(prose(rule))
+                    .child(prose(controls));
+            }
             return body.child(muted(format!(
                 "{} fields ready. Continue to mark nuclei.",
                 run.fields.len()
             )));
+        }
+        if let Some(inputs) = c.dab_rule {
+            body=body.child(prose("Use one marker and batch per analysis. Check exposure and overlapping photos before marking. These rules are locked when you prepare the fields. Start a separate analysis for different rules."));
+            for (label, value) in [
+                "Marker",
+                "Batch",
+                "Which nuclei count and what to exclude",
+                "Control photo names and examples for grades 0–3",
+            ]
+            .into_iter()
+            .zip(inputs)
+            {
+                body = body.child(bold(label)).child(field(value, label).w_full());
+            }
         }
         if !c.ready(CellFinder::Classical) {
             body = body.child(review(page, a, CellFinder::Classical));
@@ -1369,7 +1389,10 @@ pub fn find_footer(page: &Page, a: &Actions) -> View {
     let repair = matches!(c.review_for(finder), Some(Ok(r))
         if r.imaging.tools.plan.state == ReadsToolsState::NeedsRepair);
     let reviewed = matches!(c.review_for(finder), Some(Ok(_)));
-    let can = ready(page) && !busy && (tools_ready || reviewed);
+    let complete = c
+        .dab_rule
+        .is_none_or(|items| items.iter().all(|v| !v.get().trim().is_empty()));
+    let can = complete && ready(page) && !busy && (tools_ready || reviewed);
     let find_label = if c.dab_bands.is_some() {
         if tools_ready {
             "Prepare fields"
