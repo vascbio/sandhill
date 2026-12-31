@@ -224,10 +224,20 @@ fn start_working(reduce_motion: bool) -> Headless {
     config.environment.os = Os::MacOs;
     config.environment.reduce_motion = reduce_motion;
     config.viewport = nsh_core::geometry::size(px(400.0), px(120.0));
+    config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
     let mut app = Headless::start(config).unwrap();
     app.wait_for_within("id:words", Duration::from_secs(5))
         .unwrap();
     app
+}
+
+/// Whether the band shows at any moment of the next round of its sweep.
+fn shimmers(app: &mut Headless) -> bool {
+    let step = Duration::from_millis(50);
+    (0..=(look::motion::SHIMMER_MS as u128 / step.as_millis())).any(|_| {
+        app.wait(step).unwrap();
+        app.screen().matches("id:shimmer").unwrap()
+    })
 }
 
 /// The one loop (Q1508 B): while the work goes on, a band sweeps over the
@@ -235,13 +245,18 @@ fn start_working(reduce_motion: bool) -> Headless {
 /// it); it goes when the work stops, and with Reduce Motion there is none.
 /// The band is the words again in slices, each laid where the words are,
 /// so only the letters change (Juanjose, 2026-12-19, the AI pane on the
-/// column's glass).
+/// column's glass). Since nsh 0.12.0 its test driver shows only what of the
+/// band is over the words at the moment, so this looks through a round of
+/// the sweep: the waits move the app's clock a frame at a time.
 #[test]
 fn the_shimmer_shows_only_while_working_and_moving() {
     let Some(_home) = home() else { return };
     let wait = Duration::from_secs(3);
     let mut app = start_working(false);
-    app.wait_for_within("id:line >> id:shimmer", wait).unwrap();
+    app.wait_until("the whole band over the words", wait, |s| {
+        s.count("id:line >> id:shimmer >> id:shimmer-words") == Ok(look::motion::SHIMMER_SLICES)
+    })
+    .unwrap();
     {
         let s = app.screen();
         let b = |sel: &str| s.layout(sel).unwrap().unwrap().bounds;
@@ -250,10 +265,6 @@ fn the_shimmer_shows_only_while_working_and_moving() {
             (line.size.width.0 - words.size.width.0).abs() < 0.5
                 && (line.size.height.0 - words.size.height.0).abs() < 0.5,
             "{line:?} {words:?}"
-        );
-        assert_eq!(
-            s.count("id:shimmer >> id:shimmer-words").unwrap(),
-            look::motion::SHIMMER_SLICES
         );
         // Each slice's words start where the words do, before the band's
         // and their own moves, which cancel.
@@ -270,14 +281,15 @@ fn the_shimmer_shows_only_while_working_and_moving() {
             );
         }
     }
+    assert!(shimmers(&mut app));
     app.press("id:stop").unwrap();
-    app.wait_for_gone("id:shimmer", wait).unwrap();
+    app.wait_for_gone("id:line", wait).unwrap();
+    assert!(!shimmers(&mut app), "after the work stopped");
     assert!(app.screen().matches("id:words").unwrap());
     drop(app);
 
     let mut app = start_working(true);
-    app.wait(Duration::from_millis(200)).unwrap();
-    assert!(!app.screen().matches("id:shimmer").unwrap());
+    assert!(!shimmers(&mut app), "with Reduce Motion");
     assert!(app.screen().matches("id:words").unwrap());
 }
 

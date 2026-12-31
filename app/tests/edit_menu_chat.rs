@@ -23,8 +23,8 @@ use nsh_testing::Headless;
 use crate::{common, support};
 
 use support::menu_bar::{
-    ALL_MACOS, MenuBar, NONE_SELECTED, SELECTED, choose, choose_and_copy, choose_from, menu_item,
-    wait_items, watch_menu_bar,
+    MenuBar, NONE_SELECTED, SELECTED, choose, choose_and_copy, choose_from, menu_item, wait_items,
+    watch_menu_bar,
 };
 
 const SCRIPT: &str = "genes <- c(\"CD3E\", \"MS4A1\", \"CD14\")\nlength(genes)\n";
@@ -228,15 +228,15 @@ fn edit_menu_in_the_chat_box() {
         "the agents turned on again with Settings in front: the main window's menus took the bar"
     );
 
-    // Back in front: the box gave up the keyboard while it couldn't be
-    // edited, so the items are macOS's, as the keys are. A press in it
-    // gives it back, the message still selected.
+    // Back in front: the box couldn't be edited while the agents were off.
+    // It has the keyboard again, the message still selected, as in a real
+    // window, and a press in it changes neither.
     close_settings(&mut app);
     wait_items(
         &mut app,
         &bar,
         "the main window after the agents were off",
-        ALL_MACOS,
+        SELECTED,
     );
     app.press("id:agent-box-text").unwrap();
     wait_items(&mut app, &bar, "the chat box pressed again", SELECTED);
