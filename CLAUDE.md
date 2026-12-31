@@ -234,6 +234,7 @@ The plans are history: where they differ from this file or
 - `docs/design/metro-map-plan.md`: the pipeline as a metro map with the run's progress, on the run page and in a tab.
 - `docs/design/performance-plan.md`: where Sandhill's time goes, what was made faster, and what was tried or turned down. Timing scripts: `tools/perf/`.
 - `docs/design/agent-notifications-plan.md`: a macOS notification when an agent waits for you or a long turn ends.
+- `docs/design/notification-buttons-plan.md`: whether notifications get buttons (Open, or a question's own choices). Nothing built: it waits for Juanjose's choice.
 - `docs/design/agent-stop-edit-plan.md`: after Stop in the AI pane: Edit and Resend, Remove, and editing an earlier message.
 - `docs/design/static-running-mark-plan.md`: the still mark for "working now" (a green dashed circle), in place of the spinner.
 - `docs/design/ai-guide-plan.md`: the AI and the Guide together: it sees the Guide, suggests changes, asks to run steps in the Bulk RNA-seq, ATAC-seq, ChIP-seq/CUT&RUN/CUT&Tag, single-cell, RT-qPCR, Western blot and Immunofluorescence Guides. Open: the Brightfield Guide, once it is built.
