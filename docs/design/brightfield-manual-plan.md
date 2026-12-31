@@ -332,3 +332,140 @@ table and its CSV agreed on the three marks. Opening the written report
 revealed unrelated gene and fluorescence text. The report now describes
 the patient as the unit and manual grading as the method. The regression
 test rejects the old gene, automatic cell count and patch review claims.
+
+### Follow-up after Q1715 A and Q1716 B · Juanjose, 2026-12-30
+
+Keep the marking controls. Hold the merge for checks. The branch already
+included main at 6b11ef3b3. No change to fluorescence or grading was
+needed for the following checks.
+
+#### Patient rows against Explore a Table
+
+Eight hand-entered patients had two fields each. The first field had one
+negative nucleus. The second had nine nuclei. The positive counts out of
+ten were 2, 3, 4, 5 in A and 5, 7, 8, 9 in B. Weighted sums were 4, 7,
+8, 9 and 10, 13, 17, 18. The image comparison read the field rows.
+Explore read one value per patient. Both ran through the R dispatcher.
+Patient IDs, groups and values matched for both outcomes. Welch's tests
+agreed on differences, intervals and raw p values within 1e-10.
+
+| Outcome | A mean | B mean | B minus A | 95% interval | Raw p |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Positive share | 35% | 72.5% | 37.5 points | 10.8278 to 64.1722 points | 0.01436652 |
+| H-score | 70 | 145 | 75 | 19.3969 to 130.6031 | 0.01820121 |
+
+Explore ran one outcome at a time. Applying Holm's correction together
+to the two raw p values gave 0.02873305 for both, matching the Guide.
+The check used the two calculation paths directly, without clicking
+through the Explore window.
+
+#### QuPath source and safeguards
+
+QuPath 0.4.3 PathIO wrote GeoJSON via its Java API. The test supplied
+four example ellipses over the original public DeepLIIF human bladder
+photo Bladder_38000_38000_0_3.png. It did not run QuPath detection or
+use the desktop export menu. The objects carried source width and height.
+IDs and coordinates matched and rasterised centres were within one pixel.
+
+| Case | Outcome |
+| --- | --- |
+| Width declared as 1,024 instead of 512 | Blocked |
+| Repeated object ID in one file | Blocked |
+| Same unchanged import again | No new nuclei |
+| Mirror declared | Blocked |
+| Half scale declared | Blocked |
+| Crop declared | Blocked |
+| Same size, hash of the other TIFF | Blocked |
+| No proof of original photo | Preview paused for human confirmation |
+
+The incompatible declarations were deliberately added to copies of the
+export. A file without those details can hide a mirror, scale change,
+crop or substitution. Check landmarks on the original and the overlay.
+
+#### Previously failing image tests
+
+All seven failed on the main snapshot and the manual branch with the
+same messages below. The temporary Python used tifffile 2026.12.12 and
+Zarr 3.5.0. Six traces show byte-range requests that the TIFF store
+rejects. The pyramid test reported only a missing value. Switching only
+Zarr to 3.4.2 in a separate temporary environment made all seven pass on
+the manual branch, along with the human DAB and QuPath test. Optional
+Cellpose and InstanSeg trials had no weights. The regular test Python
+lacks NumPy, so the ordinary suite alone cannot confirm these results.
+
+**the_tissue_holds_what_lies_between_nuclei_and_ends_where_the_picture_does**
+
+```text
+NotImplementedError: byte_range=RangeByteRequest(start=0, end=22528) not supported
+```
+
+**vessel_hand_count_uses_five_calibrated_blind_squares_and_reports_differences**
+
+```text
+Error: No image fields could be read. data/Synthetic field.ome.tif: byte_range=RangeByteRequest(start=0, end=512) not supported. See Your images for every file's reason and export instructions.
+```
+
+**untiled_display_pyramid_and_native_tiff_subifd**
+
+```text
+called `Option::unwrap()` on a `None` value
+```
+
+**automatic_tissue_keeps_the_clear_surround_out_of_preview_and_areas**
+
+```text
+Error: No image fields could be read. data/Single CD31.ome.tif: byte_range=RangeByteRequest(start=0, end=2) not supported. See Your images for every file's reason and export instructions.
+```
+
+**areas_and_vessels_across_tiles_with_regions_controls_and_report**
+
+```text
+Error: No image fields could be read. data/A_field01.ome.tif: byte_range=RangeByteRequest(start=0, end=2) not supported. See Your images for every file's reason and export instructions.
+```
+
+**qupath_regions_and_cells_keep_full_resolution_coordinates_and_table_ids**
+
+```text
+called `Result::unwrap()` on an `Err` value: Remote("byte_range=RangeByteRequest(start=0, end=40960) not supported")
+```
+
+**cells_and_markers_from_synthetic_images_to_the_report**
+
+```text
+called `Result::unwrap()` on an `Err` value: Remote("byte_range=RangeByteRequest(start=0, end=114688) not supported")
+```
+
+#### Final checks on 0b31be659
+
+Formatting and Clippy passed for the workspace and app. Linux Clippy
+also passed. The full run used the main checkout's test Python and the
+installed R. It listed 4,182 tests, including 173 skipped and 29 partly
+skipped, with 19 more manual-only tests. Two failed:
+
+- `guided::pubomixr_styles_a_grouped_plot_in_a_real_r_session` failed
+  its check for PubOmixR 0.3.9 in the R session.
+- `figure_options::no_figure_has_bold_text` stopped because thisplot
+  did not export DimDataPlot.
+
+The R number-format and kernel-record tests ran successfully. The
+own_environment and own_lock tests passed too. The R library inventory
+matched before and after (885 DESCRIPTION file entries compared by
+path, modification time and size, including overlapping library paths).
+
+The temporary home first lacked the short ir kernel name, Ark on the
+test path and local copies of the public PBMC3k and Kang samples. The
+follow-up runs used copies of the existing kernel descriptions and
+public samples. The PBMC3k copy had to keep its original directory
+layout for the sample name check. These were targeted reruns.
+
+Matching names across the full run and reruns leaves 111 skipped and 11
+partial workspace tests, plus 4 skipped and 4 partial app tests. The
+earlier workspace-only run had 117 skipped and 10 partial. Of its 127
+names, 121 still appear. Six image tests listed above now ran fully.
+The seventh, cells_and_markers, ran except for its model trials. The
+only additional workspace name was
+`lsp::python_language_relay_shares_servers_and_routes_replies_and_diagnostics`
+because ty was unavailable on the isolated path. The eight app names
+are outside that comparison. Three required the OmicVerse test
+environment, four needed pandas and one lacked a Python completion
+reply. No real agent was used.
