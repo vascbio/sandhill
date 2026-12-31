@@ -23,13 +23,18 @@ again when the copy is made from a newer release.
   system's momentum ending stops that glide as it stops any. Fingers still
   on the trackpad hand the gesture over at the edge, as before. Since 0.12.0
   a slanted scroll moves two views, one each way (#7881), and each glides by
-  itself: only the glide that ran into its edge is handed on.
+  itself: only the glide that ran into its edge is handed on. A mouse's
+  notches glide too since 2026-12-30 (`smooth_wheel`, `app/src/screens.rs`):
+  such a view counts as at its edge once its last notch points there
+  (`can_scroll`), not when its glide arrives, or the notches in between went
+  nowhere.
 - `src/view.rs`, `src/native.rs` and `src/output_wheel.js`: an ongoing
   notebook scroll stays with the host as embedded WebKit views pass under
   the pointer. A scroll started over a web page is handled there while it
   can move. The wheel bridge passes unused steps out to the containing
   scroll views. Sandhill uses this for the capped scroll boxes around cell
-  outputs.
+  outputs. A page can't tell a mouse's notch from two fingers, so the input
+  notes which it was (`web_notched`), and an unused notch glides as others do.
 - `src/mount.rs`: a scroll view knows from the start that it scrolls
   sideways (2026-12-25). nsh-core makes a view inside a scroll view after
   the layout, and sends that view's `ScrollConfig` after the batch's

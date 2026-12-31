@@ -167,6 +167,9 @@ pub(crate) struct Input {
     /// The scroll view mouse wheel notches go to while they keep coming,
     /// whether they scroll horizontally, and when the last one came (ms).
     latch: RefCell<Option<(NshView, bool, f64)>>,
+    /// Sandhill: the last scroll over a web result was a mouse's notch. What
+    /// its page does not use of one glides in the notebook as others do.
+    web_notched: Cell<bool>,
     /// The `onWheel` listener a scroll went to, which keeps the rest of it.
     wheel_listener: RefCell<WheelLatch<NshView>>,
     /// The `onPinch` listener a trackpad pinch went to, to its end.
@@ -4682,7 +4685,8 @@ pub(crate) fn web_wheel(surface: &Rc<Surface>, view: &NshView, dy: f32) {
     }
     let dy = dy.clamp(-1000.0, 1000.0);
     if let Some(target) = scroll_in_chain(&chain(view), 0.0, dy) {
-        crate::scroll::wheel(surface, target, 0.0, dy, false, crate::scroll::now(surface));
+        let notched = surface.input.web_notched.get();
+        crate::scroll::wheel(surface, target, 0.0, dy, notched, crate::scroll::now(surface));
     }
 }
 
@@ -4989,6 +4993,7 @@ pub(crate) fn continues_in_host(surface: &Surface, native: &NSView, event: &NSEv
     let input = &surface.input;
     let phase = event.phase();
     let momentum = event.momentumPhase();
+    input.web_notched.set(!event.hasPreciseScrollingDeltas());
     let window = native.window();
     let here = |view: &NshView| window.is_some() && view.ns().window() == window;
     if !momentum.is_empty() {

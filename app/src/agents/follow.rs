@@ -207,12 +207,17 @@ impl Follow {
 /// toward the top, End, Command+Down, Latest, and a move down short of the
 /// end (the scroll bar dragged).
 fn landed_late(held: bool, was: bool, last: Option<f32>, y: f32, end: f32) -> bool {
-    held && !was && end - y <= AT_END && last.is_some_and(|last| y >= last - 0.5)
+    held && !was && end - y <= AT_END && last.is_some_and(|last| y >= last - MOVED)
 }
 
 /// Within this many points of its end, the open conversation is at its
 /// end: what the agent writes next keeps it there.
 const AT_END: f32 = 2.0;
+
+/// Less than this many points is rounding, not a move. A notch of the wheel
+/// glides (2026-12-30), and a slow one is a point long: its first frame goes
+/// about a hundredth of one.
+const MOVED: f32 = 0.005;
 
 /// Scrolled down to within this many points of its end (about three
 /// lines), the reader is back at the end: while the agent writes, the end
@@ -254,12 +259,17 @@ fn scroll_key(key: &str, m: nsh_core::keymap::Modifiers) -> Option<KeyScroll> {
 /// who stays put changes nothing, and neither does the view going up as
 /// what was under the reader's place goes (a turn's working row when it
 /// ends): only the reader's own scrolling reads back.
+///
+/// A notch of the wheel toward the top glides, and its first steps are too
+/// short to leave the end: they don't undo the reading back it began, or the
+/// next step would be taken back down (2026-12-30).
 fn follows(was: bool, last: Option<f32>, y: f32, end: f32, dragged: bool) -> bool {
-    if end - y <= AT_END {
+    let leaving = last.is_some_and(|last| y < last) && end - y > MOVED;
+    if end - y <= AT_END && (dragged || !leaving) {
         true
     } else if dragged && last.is_some_and(|last| y < last - 0.5) {
         false
-    } else if last.is_some_and(|last| y > last + 0.5) && end - y <= NEAR_END {
+    } else if last.is_some_and(|last| y > last + MOVED) && end - y <= NEAR_END {
         // Scrolled down near the end the reply keeps moving on.
         true
     } else {
@@ -271,6 +281,29 @@ fn follows(was: bool, last: Option<f32>, y: f32, end: f32, dragged: bool) -> boo
 mod follow_tests {
     use super::{KeyScroll, follows, landed_late, scroll_key};
     use nsh_core::keymap::Modifiers;
+    use proptest::prelude::*;
+
+    proptest! {
+        /// Whoever reads back goes on reading back while they go up, however
+        /// little each step takes them from the end, and none of the steps is
+        /// taken for the scroll to the end asked for before.
+        #[test]
+        fn going_up_never_follows_again(
+            steps in prop::collection::vec(0.01f32..60.0, 1..60),
+            held: bool,
+        ) {
+            let mut last = 900.0;
+            for step in steps {
+                let y = last - step;
+                if y < 0.0 {
+                    break;
+                }
+                prop_assert!(!follows(false, Some(last), y, 900.0, false), "{y} from {last}");
+                prop_assert!(!landed_late(held, false, Some(last), y, 900.0), "{y} from {last}");
+                last = y;
+            }
+        }
+    }
 
     #[test]
     fn a_scroll_to_the_end_landing_after_reading_back_is_not_the_reader() {
@@ -288,6 +321,8 @@ mod follow_tests {
         assert!(!landed_late(true, false, Some(740.0), 700.0, 760.0));
         assert!(!landed_late(true, false, Some(780.0), 760.0, 760.0));
         assert!(!landed_late(true, false, None, 760.0, 760.0));
+        // The first step of the notch that read back, before it lands.
+        assert!(!landed_late(true, false, Some(760.0), 759.86, 760.0));
     }
 
     #[test]
@@ -357,6 +392,23 @@ mod follow_tests {
     }
 
     #[test]
+    fn a_notch_gliding_up_from_the_end_reads_back() {
+        // A line's glide, 10 points in 0.2 s, frame by frame at 60 Hz: the
+        // wheel turned the following off as it began (`wheeled`). A slow
+        // notch is a tenth of a line.
+        for length in [1.0, 0.1] {
+            let mut last = 900.0;
+            for up in [0.14, 0.55, 1.25, 2.25, 3.55, 5.0, 6.45, 7.75, 9.45, 10.0] {
+                let y = 900.0 - up * length;
+                assert!(!follows(false, Some(last), y, 900.0, false), "to {y}");
+                last = y;
+            }
+        }
+        // What was under a reader near the end goes: they are at the end.
+        assert!(follows(false, Some(900.0), 890.0, 890.0, false));
+    }
+
+    #[test]
     fn scrolling_down_short_of_the_end_still_reads_back() {
         assert!(!follows(false, Some(400.0), 700.0, 1200.0, true));
         assert!(!follows(false, Some(400.0), 1100.0, 1200.0, false));
@@ -367,6 +419,8 @@ mod follow_tests {
         // Page Down got to where the end was; the reply had grown two
         // lines meanwhile (measured: 6506 of 6570).
         assert!(follows(false, Some(5800.0), 6506.0, 6570.0, false));
+        // As a slow notch glides there too.
+        assert!(follows(false, Some(6506.0), 6506.1, 6570.0, false));
         // Near the end without moving down (the reply grew under a reader
         // there), or moving up: as it was.
         assert!(!follows(false, Some(6506.0), 6506.0, 6570.0, false));

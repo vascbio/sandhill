@@ -934,3 +934,7 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   to animate but never stay hidden. The unfolding steps fade in through
   the same helper, not by the platform's fade, which only display frames
   can finish.
+- A mouse's wheel (Juanjose, 2026-12-30, Q1717): a notch of an ordinary
+  wheel glides, 0.1 to 0.2 s, to where it jumped before, in every window
+  (`smooth_wheel` in `app/src/screens.rs`). With Reduce Motion it jumps. Two
+  fingers on a trackpad are as they were.

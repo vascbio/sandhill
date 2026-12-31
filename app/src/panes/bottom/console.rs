@@ -2015,8 +2015,18 @@ impl Default for Place {
 impl Place {
     /// It moved to `y` of `end`. An end that moves on under it (more output,
     /// or a lower pane) takes it away from there no more than it scrolls it.
+    /// A slow notch of the wheel glides back in steps of less than half a
+    /// point (2026-12-30): they add up.
     fn scrolled(self, y: f32, end: f32) -> Self {
-        let at_end = end - y <= 2.0 || self.at_end && y >= self.y - 0.5;
+        if end - y <= 2.0 {
+            return Self {
+                at_end: true,
+                y,
+                ..self
+            };
+        }
+        let at_end = self.at_end && y >= self.y - 0.5;
+        let y = if at_end { y.max(self.y) } else { y };
         Self { at_end, y, ..self }
     }
 }
@@ -2869,6 +2879,9 @@ mod tests {
         ] {
             assert_eq!(ends(steps), at_end, "{steps:?}");
         }
+        // Slow notches, a tenth of a point each frame.
+        let slow: Vec<_> = (0..50).map(|n| (300.0 - n as f32 / 10.0, 300.0)).collect();
+        assert!(!ends(&slow));
     }
 
     fn spec(name: &str, language: &str) -> KernelspecInfo {

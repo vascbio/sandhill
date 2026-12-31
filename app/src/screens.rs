@@ -6,7 +6,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use nsh_core::desktop::{Display, DisplayId};
+use nsh_core::desktop::{Display, DisplayId, WindowAttributes};
 use nsh_core::element::desktop::{self, WindowRef};
 use nsh_core::prelude::*;
 use nsh_platform_macos::objc2_app_kit::{NSView, NSWindowStyleMask};
@@ -40,8 +40,13 @@ pub fn follow(window: &WindowRef) {
     });
 }
 
-/// `window` opening on the screen used last, else the primary screen.
+/// `window` opening on the screen used last, else the primary screen. A
+/// notch of an ordinary mouse's wheel glides in it, as far as it jumped
+/// before (Juanjose, 2026-12-30, Q1717); not with the Mac's Reduce Motion.
 pub fn place(window: desktop::Window) -> desktop::Window {
+    let mut glides = WindowAttributes::default();
+    glides.smooth_wheel = Some(true);
+    let window = window.attributes(glides);
     match preferred() {
         Some(display) => window.display(display.id),
         None => window,

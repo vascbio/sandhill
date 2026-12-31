@@ -1066,7 +1066,17 @@ pub(crate) fn can_scroll(view: &NshView, dx: f32, dy: f32) -> bool {
         return false;
     }
     let (min, max) = limits(&state);
-    let (d, p) = (wheel_delta(s, dx, dy), goal(s));
+    // Sandhill: a wheel's notches add up from where the last one pointed. A
+    // view that glides its last way to an edge has no room for another.
+    let p = match s.live.phase {
+        Phase::Wheel {
+            gesture: false,
+            raw,
+            ..
+        } => raw,
+        _ => goal(s),
+    };
+    let d = wheel_delta(s, dx, dy);
     let moves = |d: f32, p: f32, min: f32, max: f32| {
         max > min && ((d > 0.0 && p < max - 0.5) || (d < 0.0 && p > min + 0.5))
     };
