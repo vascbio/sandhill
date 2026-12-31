@@ -45,11 +45,13 @@ in characters; the AI's text and the widest plot in points):
 
 **Recommended: 3.** In a 1,470 window code keeps the room it has today and
 the AI gains 43 points; in a full 2,560 window the 252 points the left column
-gives up go to both. With 2, a small window cuts lines at 62 characters,
-where code is usually written to 80, and a full window sets the AI's text
-1,110 points wide, about 79 Chinese characters a line, too long to read with
-ease. A conversation beside code is read more than it is worked in, so the
-middle should be the wider one.
+gives up go to both. With 2, a small window shows 62 characters of a line of
+code, 15 fewer than today (none of the three quite reaches the usual 80), and
+a full window sets the AI's text 1,110 points wide, about 79 Chinese
+characters a line, too long to read with ease. The same line is about 52
+characters today and 63 with 3, so 3 makes it longer too, by less. A
+conversation beside code is read more than it is worked in, so the middle
+should be the wider one.
 
 The rules, for 2 and 3 alike:
 
@@ -67,11 +69,13 @@ The rules, for 2 and 3 alike:
   keeps 360. With choice 3 the left column keeps its 260 points down to a
   window of 860.
 - **One cost in the Guides.** A step's notes stand beside its results from
-  a step of 760 points (Q919). In a 1,470 window with the AI shown the step
-  is 773 points today, 730 with choice 3 and 609 with choice 2, so there
-  the notes go under the results until the right column is dragged 30
-  points narrower or hidden. From a window of about 1,520 they stand beside
-  them with choice 3, and from about 1,780 with choice 2.
+  a step of 760 points (Q919). The step is the middle, with the left column
+  hidden, less 256 for the list of steps and the edges. In a 1,470 window
+  with the AI shown it is 773 points today, 730 with choice 3 and 609 with
+  choice 2, so there the notes go under the results until the right column
+  is dragged 30 points narrower (choice 3) or hidden. From a window of about
+  1,520 they stand beside them with choice 3, and from about 1,780 with
+  choice 2.
 
 **Widths Juanjose dragged before.** They are saved for each project as
 shares of the window (`left_share`, `right_share` in the project's panes,
@@ -280,10 +284,10 @@ works by itself.
 
 They are on the Live page:
 
-1. The columns' widths: today, 1 : 1 or 3 : 2 (recommended).
-2. The right column: like the left, like the middle with a line
+1. **Q1728.** The columns' widths: today, 1 : 1 or 3 : 2 (recommended).
+2. **Q1729.** The right column: like the left, like the middle with a line
    (recommended), or like the middle.
-3. Build it as written here?
+3. **Q1730.** Build it as written here?
 
 ## 9. Not part of it
 
