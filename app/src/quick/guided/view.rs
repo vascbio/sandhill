@@ -931,7 +931,7 @@ pub fn thumbnail_box(url: Option<String>, waiting: &str) -> View {
         .rounded(px(look::CONTROL_RADIUS))
         .border(px(look::HAIRLINE))
         .border_color(p.line)
-        .bg(p.panel)
+        .bg(look::liquid::washed(p.panel))
         .overflow_hidden()
         .items_center()
         .justify_center();
@@ -1685,7 +1685,7 @@ fn frame(s: &Shown) -> AnyElement {
             .min_w(px(0.0))
             .border_b(px(look::HAIRLINE))
             .border_b_color(p.line)
-            .bg(p.chrome)
+            .bg(look::liquid::washed(p.chrome))
             .test_id("guide-step-chips")
             .child(chips)
     } else {
@@ -1699,7 +1699,7 @@ fn frame(s: &Shown) -> AnyElement {
             .h_full()
             .border_r(px(look::HAIRLINE))
             .border_r_color(p.line)
-            .bg(p.chrome)
+            .bg(look::liquid::washed(p.chrome))
             .test_id("guide-step-rail")
             .child(list)
     };
@@ -4457,7 +4457,7 @@ fn footer_frame() -> View {
         .gap(px(look::GAP_8))
         .px(px(look::PANE_PAD_X))
         .py(px(look::PANE_PAD_Y))
-        .bg(p.chrome)
+        .bg(look::liquid::washed(p.chrome))
         .border_t(px(look::HAIRLINE))
         .border_t_color(p.line)
         .test_id("guided-footer")

@@ -187,7 +187,7 @@ pub fn strip_view(wb: &Workbench, doc: &Doc) -> View {
         .flex_none()
         .px(px(look::GAP_12))
         .pt(px(look::GAP_4))
-        .bg(p.content)
+        .bg(look::liquid::content)
         .border_t(px(look::HAIRLINE))
         .border_color(p.line)
         .test_id("image-strip")

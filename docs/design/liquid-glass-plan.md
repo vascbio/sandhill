@@ -154,6 +154,15 @@ tooltips, and on the columns it reads no worse than it does today in the
 same place. A tint that fails is made deeper, even if less shows through.
 Welcome's tint in the trial was too thin for this and will be deeper.
 
+Measured on macOS 27.3 while building (2026-12-31): in Light a tint deep
+enough for the grey words of today (#737373) over a black desktop is white
+and nothing else, as macOS brightens what is behind. So in Light the grey of
+secondary words is a step darker on Liquid Glass, #666666, and the tints stay
+near the trial's: 4.7:1 on the middle column over black. Any tint is white
+over a white desktop, so the left column's greyer shade there is laid on
+the glass and not mixed into it. The numbers are held by the tests in
+`liquid.rs`.
+
 **Pictures keep their own ground.** A tissue picture lies on black, the cell
 map on white or #1E1E1E and a plot on the ground it was drawn with; seen in
 the trial, none of them lets the desktop through, and it stays so, in the
@@ -238,7 +247,7 @@ works by itself.
 1. **The columns' widths**, with the old widths carried over. It has nothing
    to do with glass and can go to main first, on its own. Built 2026-12-31.
 2. **The ground:** the table, macOS 14 and 15, Glass off, a window not in
-   use, the settings; the three columns and the title bar.
+   use, the settings; the three columns and the title bar. Built 2026-12-31.
 3. **What floats:** menus, popups, dialogs, buttons, tooltips, notices, the
    AI's message box and cards.
 4. **Content under the bars**, and everything that scrolls to a place.

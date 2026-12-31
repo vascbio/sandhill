@@ -179,7 +179,7 @@ fn body(wb: &Workbench, q: &Quick, narrow: bool) -> AnyElement {
                 scroll()
                     .flex_shrink_0()
                     .w(px(GUIDE_FACTS))
-                    .bg(p.chrome)
+                    .bg(look::liquid::washed(p.chrome))
                     .border_r(px(look::HAIRLINE))
                     .border_r_color(p.line)
                     .child(padded(facts)),
@@ -204,7 +204,7 @@ fn body(wb: &Workbench, q: &Quick, narrow: bool) -> AnyElement {
             scroll()
                 .flex_shrink_0()
                 .w(px(GUIDE_FACTS))
-                .bg(p.chrome)
+                .bg(look::liquid::washed(p.chrome))
                 .border_r(px(look::HAIRLINE))
                 .border_r_color(p.line)
                 .child(padded(facts)),

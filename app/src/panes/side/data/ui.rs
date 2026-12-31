@@ -73,7 +73,7 @@ pub fn editor(wb: &Workbench, document: View) -> View {
                     .child(map_row)
                     .style_when(
                         move || file.with(Option::is_none) && active.with(Option::is_none),
-                        |s| s.bg(p.panel),
+                        |s| s.bg(crate::look::liquid::washed(p.panel)),
                     )
             },
         ))
@@ -970,7 +970,7 @@ fn filter_editor(wb: &Workbench, table: &Table) -> impl IntoElement {
             let context = (wb.clone(), table.clone());
             let enter = context.clone();
             tool_row()
-                .bg(look::palette().panel)
+                .bg(look::liquid::washed(look::palette().panel))
                 .child(dynamic({
                     let table = table.clone();
                     move || {
@@ -1127,7 +1127,7 @@ fn column_panel(wb: &Workbench, table: &Table) -> View {
         .max_w(relative(0.40))
         .flex_none()
         .min_h(px(0.0))
-        .bg(p.panel)
+        .bg(crate::look::liquid::washed(p.panel))
         .child(
             tool_row()
                 .child(

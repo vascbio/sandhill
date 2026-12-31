@@ -10,6 +10,7 @@
 pub mod columns;
 pub mod controls;
 pub mod data;
+pub mod liquid;
 pub mod motion;
 pub mod wide;
 use motion::Eases as _;
@@ -30,6 +31,7 @@ struct Live {
     typography: crate::settings::Typography,
     glass: bool,
     see_through: u8,
+    sheets: [crate::settings::SheetGlass; 2],
 }
 
 thread_local! {
@@ -46,6 +48,7 @@ fn live() -> Live {
                 typography: crate::settings::typography(),
                 glass: crate::settings::glass(),
                 see_through: crate::settings::see_through(),
+                sheets: crate::settings::Sheet::ALL.map(crate::settings::sheet_glass),
             });
         }
         cell.clone().expect("just made")
@@ -84,6 +87,12 @@ pub fn ui_size() -> f32 {
 /// Whether the window has glass now (General's Glass, live).
 pub fn glass_on() -> bool {
     live().glass
+}
+
+/// A column's Liquid Glass as saved (live; [`liquid::sheet_now`] while its
+/// slider moves).
+fn sheet_saved(sheet: crate::settings::Sheet) -> crate::settings::SheetGlass {
+    live().sheets[sheet as usize]
 }
 
 thread_local! {
@@ -1957,6 +1966,12 @@ pub fn wall() -> AdaptiveColor {
     }
 }
 
+/// [`wall`] under the project window's columns: nothing on Liquid Glass,
+/// whose sheets lie there ([`liquid::ground`]).
+pub fn wall_under_columns() -> AdaptiveColor {
+    if liquid::on() { clear() } else { wall() }
+}
+
 /// Welcome's sidebar's translucent surface over the window's
 /// glass (opaque with Glass off), live, as General's See-through has it.
 /// The project window's side columns use Finder's sidebar instead
@@ -1973,10 +1988,16 @@ pub fn glass_surface() -> AdaptiveColor {
 }
 
 /// The palette (its `wall` and `glass` as at start-up: what follows Glass
-/// uses [`wall`] and [`glass_surface`]).
+/// uses [`wall`] and [`glass_surface`]; so is `muted`, a step darker in
+/// Light with Liquid Glass, which reads as well on a solid ground).
 pub fn palette() -> Palette {
     static GLASS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    Palette::new(*GLASS.get_or_init(crate::settings::glass))
+    let glass = *GLASS.get_or_init(crate::settings::glass);
+    let mut p = Palette::new(glass);
+    if glass && liquid::here() {
+        p.muted = liquid::muted(p.muted);
+    }
+    p
 }
 
 // ---- Surfaces ----------------------------------------------------------
@@ -1986,9 +2007,10 @@ pub fn palette() -> Palette {
 /// file list, `NSColor.controlBackgroundColor` (Juanjose, 2026-11-29,
 /// replacing Welcome's page of 2026-11-28). The columns meet edge to edge,
 /// split by thin lines, and nothing floats (Juanjose's design for the
-/// window, 2026-11-28).
+/// window, 2026-11-28). On Liquid Glass it has no colour of its own: one
+/// sheet lies under it and the right column ([`liquid::ground`]).
 pub fn pane() -> View {
-    view().bg(palette().content).overflow_hidden()
+    view().bg(liquid::content).overflow_hidden()
 }
 
 /// Finder's sidebar: AppKit's own sidebar material, an `NSVisualEffectView`
@@ -2032,7 +2054,8 @@ pub fn web_page_backing() -> AdaptiveColor {
 /// (`front`).
 ///
 /// The material is a view of its own under the column's contents, so
-/// See-through can fade it without fading them.
+/// See-through can fade it without fading them. On Liquid Glass the column
+/// has neither: a sheet lies under it ([`liquid::ground`]).
 pub fn side_pane(front: impl Fn() -> bool + 'static) -> View {
     let p = palette();
     let front = std::rc::Rc::new(front);
@@ -2050,7 +2073,8 @@ pub fn side_pane(front: impl Fn() -> bool + 'static) -> View {
                 .absolute()
                 .inset_0()
                 .pointer_events(PointerEvents::None)
-                .macos_backdrop(move || glass_on().then(sidebar_material))
+                .style_when(liquid::on, |s| s.hidden())
+                .macos_backdrop(move || (glass_on() && !liquid::on()).then(sidebar_material))
                 .bg(move || {
                     if glass_on() {
                         over().opacity(glass_mix(see_through()).solid)
@@ -3061,9 +3085,10 @@ pub fn button_label(kind: ButtonKind) -> AdaptiveColor {
 /// stands above its content, never over it. In the middle column
 /// (`solid`: the editor, the Console) a bar is its surface; in the side
 /// columns it has nothing of its own, so the column's sidebar shows
-/// (Juanjose, 2026-11-29: the right column's bars as the left's).
-pub fn bar_bg(solid: bool) -> AdaptiveColor {
-    if solid { palette().content } else { clear() }
+/// (Juanjose, 2026-11-29: the right column's bars as the left's). On Liquid
+/// Glass no bar has a colour.
+pub fn bar_bg(solid: bool) -> impl Fn() -> AdaptiveColor + Copy + 'static {
+    move || if solid { liquid::content() } else { clear() }
 }
 
 /// The wash behind an icon button that is on (a toggle on, its menu

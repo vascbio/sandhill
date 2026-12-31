@@ -408,7 +408,7 @@ fn colour_panel(wb: &Workbench, map: &Map) -> View {
         .max_w(relative(0.40))
         .flex_none()
         .min_h(px(0.0))
-        .bg(p.panel)
+        .bg(crate::look::liquid::washed(p.panel))
         .test_id("cell-map-panel")
         .child(
             tool_row()

@@ -821,7 +821,7 @@ pub fn tile(value: String, label: &str, colour: Option<AdaptiveColor>) -> View {
         .rounded(px(look::RADIUS))
         .border(px(look::HAIRLINE))
         .border_color(p.line)
-        .bg(p.chrome)
+        .bg(look::liquid::washed(p.chrome))
         .child(match colour {
             Some(c) => number.text_color(c),
             None => number,
@@ -950,7 +950,7 @@ fn bar_with(kind: Option<Mark>, message: String, buttons: Vec<View>) -> View {
         .gap(px(look::GAP_8))
         .px(px(look::PANE_PAD_X))
         .py(px(look::PANE_PAD_Y))
-        .bg(p.chrome)
+        .bg(look::liquid::washed(p.chrome))
         .border_t(px(look::HAIRLINE))
         .border_t_color(p.line)
         .test_id("guided-footer")

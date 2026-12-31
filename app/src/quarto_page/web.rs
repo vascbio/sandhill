@@ -210,7 +210,7 @@ fn said(words: String, again: Option<Box<dyn Fn()>>) -> AnyElement {
         .items_center()
         .justify_center()
         .gap(px(look::GAP_8))
-        .bg(p.chunk)
+        .bg(look::liquid::washed(p.chunk))
         .child(
             text(words)
                 .text_size(move || px(look::small()))

@@ -611,6 +611,7 @@ pub fn main_window(tabs: Vec<Opening>, front: usize) -> impl IntoElement {
         *saved.borrow_mut() = Some(places);
     });
     provide_context(shell.clone());
+    look::liquid::follow_window(desktop::current_window().into());
     // Code blocks in rendered Markdown take the editor's colours.
     provide_context(crate::editor::code_highlighter());
     // Find's keys act on the project in front.
@@ -677,7 +678,7 @@ pub fn main_window(tabs: Vec<Opening>, front: usize) -> impl IntoElement {
     view()
         .element_ref(&root)
         .size_full()
-        .bg(look::wall)
+        .bg(look::wall_under_columns)
         .text_color(p.text)
         .font_family(look::UI_FONT)
         // General's Ligatures, which every code text inherits.

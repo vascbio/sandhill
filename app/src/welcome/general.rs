@@ -211,9 +211,8 @@ pub fn page(w: &Welcome) -> AnyElement {
             "General",
             "Choices for every project on this Mac. The buttons beside the editor, notebooks and panes change the same choices.",
         ))
-        .child(widgets::settings_group(
-            "Appearance",
-            vec![
+        .child(widgets::settings_group("Appearance", {
+            let mut rows = vec![
                 widgets::settings_row(
                     "Theme",
                     Some("System follows the Mac's light or dark appearance."),
@@ -229,9 +228,14 @@ pub fn page(w: &Welcome) -> AnyElement {
                         glass_w.bump();
                     },
                 ),
-                see_through_row(),
-            ],
-        ))
+            ];
+            if look::liquid::here() {
+                rows.extend(liquid_rows(w));
+            } else {
+                rows.push(see_through_row());
+            }
+            rows
+        }))
         .child(fonts_group(w))
         .child(file_history_group(w))
         .child(widgets::settings_group(
@@ -340,16 +344,11 @@ fn see_through_row() -> AnyElement {
         Some("How much of what is behind the window shows through the glass. The mark is Finder's sidebar, the default."),
     )
     .child(
-        widgets::slider(
-            f32::from(prefs::see_through()),
-            0.0..=f32::from(prefs::SEE_THROUGH_MOST),
-            5.0,
-            Some(f32::from(prefs::SEE_THROUGH_DEFAULT)),
-            ("Solid", "Clear"),
+        clear_slider(
+            prefs::see_through(),
             prefs::glass_saved(),
             "See-through",
             |level, ended| {
-                let level = level.round() as u8;
                 if ended {
                     prefs::save_see_through(level);
                     look::see_through_moving(None);
@@ -361,6 +360,99 @@ fn see_through_row() -> AnyElement {
         .test_id("general-see-through"),
     )
     .into_element()
+}
+
+/// Glass's rows on a Mac with Liquid Glass (Juanjose, 2026-12-31, Q1729): the
+/// left column, and the middle and right ones together, each on glass or
+/// solid and with a slider of its own; and all of it as Sandhill comes.
+/// They follow at once and are saved as [`see_through_row`]'s. Faded and
+/// still while Glass is off.
+fn liquid_rows(w: &Welcome) -> Vec<AnyElement> {
+    use prefs::Sheet;
+    let glass = prefs::glass_saved();
+    let mut rows: Vec<AnyElement> = [
+        (
+            Sheet::Left,
+            "Left column",
+            "Files, Variables, Git and Packages.",
+            "general-glass-left",
+        ),
+        (
+            Sheet::Middle,
+            "Middle and right columns",
+            "The editor, tables, the Console and the Terminal; the AI, the Viewer and Help.",
+            "general-glass-middle",
+        ),
+    ]
+    .into_iter()
+    .map(|(sheet, label, detail, id)| {
+        let now = prefs::sheet_glass(sheet);
+        let switch_w = w.clone();
+        widgets::settings_row(label, Some(detail))
+            .child(
+                clear_slider(
+                    now.level,
+                    glass && now.on,
+                    &format!("{label}: see-through"),
+                    move |level, ended| {
+                        if ended {
+                            prefs::save_sheet_level(sheet, level);
+                            look::liquid::sheet_moving(sheet, None);
+                        } else {
+                            look::liquid::sheet_moving(sheet, Some(level));
+                        }
+                    },
+                )
+                .test_id(id),
+            )
+            .child(
+                widgets::switch(now.on, glass, label, move |on| {
+                    prefs::save_sheet_on(sheet, on);
+                    switch_w.bump();
+                })
+                .test_id(&format!("{id}-on")),
+            )
+            .into_element()
+    })
+    .collect();
+    let usual = Sheet::ALL
+        .iter()
+        .all(|s| prefs::sheet_glass(*s) == prefs::SheetGlass::default());
+    let restore_w = w.clone();
+    rows.push(
+        widgets::settings_row(
+            "Sandhill's own glass",
+            Some("Every column on glass, with its slider at the mark."),
+        )
+        .child(
+            widgets::enabled(
+                widgets::button("Restore Defaults", None, Kind::Plain, Size::Row),
+                glass && !usual,
+            )
+            .test_id("general-glass-restore")
+            .on_press(move || {
+                prefs::restore_glass();
+                restore_w.bump();
+            }),
+        )
+        .into_element(),
+    );
+    rows
+}
+
+/// A slider from Solid to Clear with a mark at Sandhill's own; `change` gets
+/// each level it moves through, and with `true` the one it ends at.
+fn clear_slider(level: u8, usable: bool, label: &str, change: impl Fn(u8, bool) + 'static) -> View {
+    widgets::slider(
+        f32::from(level),
+        0.0..=f32::from(prefs::SEE_THROUGH_MOST),
+        5.0,
+        Some(f32::from(prefs::SEE_THROUGH_DEFAULT)),
+        ("Solid", "Clear"),
+        usable,
+        label,
+        move |level, ended| change(level.round() as u8, ended),
+    )
 }
 
 fn file_history_group(w: &Welcome) -> View {

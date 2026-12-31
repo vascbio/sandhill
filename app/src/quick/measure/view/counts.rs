@@ -138,7 +138,7 @@ fn question_box(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
         .rounded(px(look::RADIUS))
         .border(px(look::HAIRLINE))
         .border_color(p.line)
-        .bg(p.chrome)
+        .bg(look::liquid::washed(p.chrome))
         .max_w(px(780.0))
         .test_id("measure-counts-question")
         .child(

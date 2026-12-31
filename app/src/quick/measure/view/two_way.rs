@@ -71,7 +71,7 @@ fn each_repeat_box(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         .rounded(px(look::RADIUS))
         .border(px(look::HAIRLINE))
         .border_color(p.line)
-        .bg(p.chrome)
+        .bg(look::liquid::washed(p.chrome))
         .max_w(px(760.0))
         .test_id("measure-each-repeat")
         .child(

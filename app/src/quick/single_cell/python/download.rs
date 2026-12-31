@@ -226,7 +226,7 @@ pub fn review_box(
         .border(px(look::HAIRLINE))
         .border_color(p.line)
         .rounded(px(look::CONTROL_RADIUS))
-        .bg(p.chrome)
+        .bg(look::liquid::washed(p.chrome))
         .test_id(id);
     for l in lines {
         b = b.child(l);

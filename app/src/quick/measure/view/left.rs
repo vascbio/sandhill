@@ -230,7 +230,7 @@ fn which_x(or_else: &kept::OrElse, rows: usize, a: &Actions) -> View {
         .rounded(px(look::RADIUS))
         .border(px(look::HAIRLINE))
         .border_color(p.line)
-        .bg(p.chrome)
+        .bg(crate::look::liquid::washed(p.chrome))
         .max_w(px(640.0))
         .test_id("measure-which-x")
         .child(bold("Which column is X?"))

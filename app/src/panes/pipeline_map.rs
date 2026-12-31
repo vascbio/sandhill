@@ -634,7 +634,7 @@ fn map_area(tab: MapTab, run_of: Rc<dyn Fn() -> Option<MapRun>>, acts: MapActs) 
         .h(move || px(height()))
         .w_full()
         .overflow_hidden()
-        .bg(p.panel)
+        .bg(look::liquid::washed(p.panel))
         .test_id("pipeline-map-area")
         .on_layout(move |b: &Bounds<Points>| {
             let now = (f64::from(b.size.width.0), f64::from(b.size.height.0));

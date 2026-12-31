@@ -909,7 +909,7 @@ pub(crate) fn legend_mark(state: State) -> View {
         .rounded_full()
         .flex_none()
         .border_1()
-        .bg(p.panel);
+        .bg(look::liquid::washed(p.panel));
     match state {
         State::Done => base.bg(p.ok).border_color(p.ok),
         State::Reused => base.bg(p.ok).opacity(0.5).border_color(p.ok),
@@ -1099,7 +1099,7 @@ pub(crate) fn section(run: MapRun, acts: Option<MapActs>) -> View {
             .rounded(px(look::CONTROL_RADIUS))
             .border_1()
             .border_color(p.line)
-            .bg(p.panel)
+            .bg(look::liquid::washed(p.panel))
             .overflow_hidden()
             .test_id(run.test_id)
             .child(

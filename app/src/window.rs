@@ -15,6 +15,7 @@ use nsh_core::prelude::*;
 
 use crate::icons::{icon, picture};
 use crate::layout::{ConsoleTab, Layout, LeftTab, Panel, RightTab, Split};
+use crate::look::liquid::{self, Sheet};
 use crate::look::motion::Eases as _;
 use crate::look::motion::Moves as _;
 use crate::look::{self, Floats as _, palette};
@@ -27,13 +28,15 @@ use crate::workbench::{SaveAnswer, Workbench};
 pub fn project_view(wb: &Workbench) -> View {
     let p = palette();
     view()
-        .bg(look::wall)
+        .bg(look::wall_under_columns)
         .text_color(p.text)
         .font_family(look::UI_FONT)
         .text_size(move || px(look::body()))
         .line_height(look::interface_line())
+        .child(grounds(wb))
         .child(title_bar(wb))
         .child(columns(wb))
+        .child(column_line(wb))
         .child(fill_keys(wb.layout))
         .child(crate::plot_window::window(wb))
         .child(main_menu(wb))
@@ -60,6 +63,66 @@ pub fn project_view(wb: &Workbench) -> View {
             wb.project_chooser,
         ))
         .child(crate::notices::stack(wb))
+}
+
+// ---- The columns' Liquid Glass -----------------------------------------
+
+/// The columns' grounds on Liquid Glass, behind the title bar and the
+/// columns, the window's whole height: the left column's sheet, and one
+/// under the middle and the right column together (Juanjose, 2026-12-31,
+/// Q1729), so that no seam shows between those two. They take the columns'
+/// own room, as the title bar's backdrop does ([`title_backdrop`]). Nothing
+/// without Liquid Glass, where each column has its own ground.
+fn grounds(wb: &Workbench) -> View {
+    let l = wb.layout;
+    let widths = column_widths(l);
+    view()
+        .absolute()
+        .inset_0()
+        .flex_row()
+        .pointer_events(PointerEvents::None)
+        .test_id("grounds")
+        .style_when(|| !liquid::on(), |s| s.hidden())
+        .child(
+            view()
+                .h_full()
+                .test_id("ground-left")
+                .style_with(left_room(l, widths))
+                .child(liquid::ground(Sheet::Left).absolute().inset_0()),
+        )
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .h_full()
+                .test_id("ground-rest")
+                .style_when(
+                    move || !middle_shown(l) && !l.visible(Panel::Right),
+                    |s| s.hidden(),
+                )
+                .child(liquid::ground(Sheet::Middle).absolute().inset_0()),
+        )
+}
+
+/// The thin line between the middle and the right column on Liquid Glass,
+/// from the window's top to its foot, while both show (Juanjose,
+/// 2026-12-31, Q1729): the two stand on one sheet.
+fn column_line(wb: &Workbench) -> View {
+    let l = wb.layout;
+    let widths = column_widths(l);
+    view()
+        .absolute()
+        .top(px(0.0))
+        .bottom(px(0.0))
+        .right(move || px(widths.get().2 - look::HAIRLINE))
+        .w(px(look::HAIRLINE))
+        .pointer_events(PointerEvents::None)
+        .bg(palette().line)
+        .test_id("column-line")
+        .style_when(
+            move || !(liquid::on() && l.visible(Panel::Editor) && l.visible(Panel::Right)),
+            |s| s.hidden(),
+        )
 }
 
 // ---- Title bar ---------------------------------------------------------

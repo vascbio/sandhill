@@ -597,7 +597,7 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
         .child(
             view()
                 .test_id(&format!("cell-frame-{index}"))
-                .bg(p.chunk)
+                .bg(look::liquid::washed(p.chunk))
                 .border_1()
                 .border_color(move || {
                     if selected.get() || focused.get() {
@@ -1183,7 +1183,7 @@ pub fn output_table(mut table: notebook::html_table::Table) -> AnyElement {
     let mut head = view()
         .flex_row()
         .flex_none()
-        .bg(p.chunk)
+        .bg(look::liquid::washed(p.chunk))
         .border_b(px(0.5))
         .border_b_color(p.line);
     for (column, name) in table.columns.iter().enumerate() {

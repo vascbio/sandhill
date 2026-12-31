@@ -691,7 +691,7 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
                 .h(px(24.0))
                 .px(px(10.0))
                 .gap(px(8.0))
-                .bg(p.chunk)
+                .bg(look::liquid::washed(p.chunk))
                 .child(
                     text(lines)
                         .font_weight(FontWeight::MEDIUM)

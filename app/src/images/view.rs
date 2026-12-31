@@ -697,7 +697,7 @@ fn read_row(wb: &Workbench, doc: &Doc) -> View {
         .h(move || px(look::row()))
         .px(px(SIDE_PAD))
         .gap(px(look::GAP_12))
-        .bg(p.content)
+        .bg(look::liquid::content)
         .border_t(px(look::HAIRLINE))
         .border_color(p.line)
         .overflow_hidden()
@@ -847,7 +847,7 @@ fn side(wb: &Workbench, doc: &Doc) -> View {
     view()
         .w(px(SIDE_W))
         .flex_none()
-        .bg(p.chrome)
+        .bg(look::liquid::washed(p.chrome))
         .test_id("image-side")
         .child(
             scroll().flex_1().element_ref(&doc.side).child(

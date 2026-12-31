@@ -561,7 +561,7 @@ pub(super) fn numbers_box(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Optio
         .rounded(px(look::RADIUS))
         .border(px(look::HAIRLINE))
         .border_color(p.line)
-        .bg(p.chrome)
+        .bg(look::liquid::washed(p.chrome))
         .max_w(px(640.0))
         .test_id("measure-numbers")
         .child(
@@ -876,7 +876,7 @@ fn one_row_box(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         .rounded(px(look::RADIUS))
         .border(px(look::HAIRLINE))
         .border_color(p.line)
-        .bg(p.chrome)
+        .bg(look::liquid::washed(p.chrome))
         .max_w(px(640.0))
         .test_id("measure-one-row")
         .child(

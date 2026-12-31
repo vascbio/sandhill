@@ -331,7 +331,7 @@ fn truncated_note(wb: &Workbench, path: String) -> View {
         .gap(px(look::GAP_8))
         .px(px(look::PANE_PAD_X))
         .py(px(6.0))
-        .bg(p.chrome)
+        .bg(look::liquid::washed(p.chrome))
         .child(
             text("Read-only: showing the first 5 MB of this file.")
                 .text_size(move || px(look::small()))

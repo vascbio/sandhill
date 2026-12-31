@@ -9,7 +9,10 @@
 //! and a hidden column's room going to the editor. On nsh's headless driver, with
 //! no window, whose screen is 1920 × 1080: the window first opens at a
 //! 13-inch MacBook Air's screen size, 1470 × 956, centred (other screens are
-//! `layout.rs`'s unit tests), with a test-owned sandhilld.
+//! `layout.rs`'s unit tests), with a test-owned sandhilld. The window is on
+//! Liquid Glass (which this driver doesn't draw), its columns' sheets and
+//! the line between the middle and the right one where the columns are, and
+//! at the end General's switches for them.
 //!
 //! Skips (with a message) when sandhilld isn't built.
 
@@ -108,6 +111,34 @@ fn title_follows_columns(app: &Headless) {
     let end = shown("right-column").map_or(width, |(x, _)| x);
     let middle = (end > start).then_some((start, end - start));
     assert_eq!(shown("title-middle"), middle, "over the middle");
+}
+
+/// Liquid Glass under the columns, from the window's top to its foot: the
+/// left column's sheet, one under the middle and the right column together,
+/// and a thin line where those two meet (Juanjose, 2026-12-31, Q1729).
+fn glass_follows_columns(app: &mut Headless) {
+    let main = app.window_state("main").unwrap().expect("the main window");
+    let window = main.content_bounds.size;
+    let shown = |id: &str| {
+        app.screen()
+            .layout(&format!("id:{id}"))
+            .ok()
+            .flatten()
+            .map(|n| n.bounds)
+            .filter(|b| b.size.width.0 > 0.0)
+    };
+    let across = |b: Bounds<Points>| (b.origin.x.0, b.size.width.0);
+    let (left, right) = (shown("left-column"), shown("right-column"));
+    let start = left.map_or(0.0, |b| b.origin.x.0 + b.size.width.0);
+    let rest = (window.width.0 > start).then_some((start, window.width.0 - start));
+    assert_eq!(shown("glass-left").map(across), left.map(across));
+    assert_eq!(shown("glass-middle").map(across), rest);
+    let line = right.map(|b| b.origin.x.0).filter(|x| *x > start);
+    assert_eq!(shown("column-line").map(|b| b.origin.x.0), line);
+    for id in ["glass-left", "glass-middle", "column-line"] {
+        let Some(b) = shown(id) else { continue };
+        assert_eq!((b.origin.y.0, b.size.height), (0.0, window.height), "{id}");
+    }
 }
 
 /// No line between the columns (Juanjose, 2026-11-29: "remove the grey
@@ -262,6 +293,48 @@ fn lefts(app: &Headless, ids: &[&str]) -> Vec<f32> {
         .collect()
 }
 
+/// General's rows for Liquid Glass, with the project's window behind
+/// Welcome: a column switched off is solid at once, Restore Defaults puts it
+/// back on glass, and Glass off takes the sheets and the line away.
+fn glass_in_general(app: &mut Headless) {
+    let long = Duration::from_secs(60);
+    app.press("id:page-general").unwrap();
+    app.wait_for_within("id:general-glass-left", long).unwrap();
+    app.wait_for_within("id:general-glass-middle", long)
+        .unwrap();
+    let ground = |s: &nsh_testing::Screen, id: &str| {
+        s.view_style(&format!("id:{id}"))
+            .ok()
+            .flatten()
+            .and_then(|style| style.background_color)
+    };
+    // The window isn't the one in use now: its tint is laid on as a colour.
+    for id in ["glass-left", "glass-middle"] {
+        let laid = ground(app.screen(), id).map(|c| c & 0xFF);
+        assert!(laid.is_some_and(|a| a > 0x80 && a < 0xFF), "{id}: {laid:?}");
+    }
+    app.press("role:switch[Middle and right columns]").unwrap();
+    app.wait_until("the middle is solid", long, |s| {
+        ground(s, "glass-middle") == Some(0xFFFFFFFF)
+    })
+    .unwrap();
+    app.press("id:general-glass-restore").unwrap();
+    app.wait_until("the middle is glass again", long, |s| {
+        ground(s, "glass-middle").is_some_and(|c| c & 0xFF < 0xFF)
+    })
+    .unwrap();
+    app.press("role:switch[Glass]").unwrap();
+    for id in ["glass-left", "glass-middle", "column-line"] {
+        app.wait_until(&format!("{id} goes with Glass"), long, |s| {
+            s.layout(&format!("id:{id}"))
+                .ok()
+                .flatten()
+                .is_none_or(|n| n.bounds.size.width.0 == 0.0)
+        })
+        .unwrap();
+    }
+}
+
 #[test]
 fn a_project_window_opens_in_flat_columns_with_icon_tabs() {
     let Some(exe) = support::sandhilld() else {
@@ -317,7 +390,9 @@ fn a_project_window_opens_in_flat_columns_with_icon_tabs() {
         std::env::set_var("HOME", &home);
         support::set_daemon(&dir, &exe, &state, false);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
-        std::env::set_var("SANDHILL_GLASS", "1");
+        // Glass is on as Sandhill comes, on a Mac with Liquid Glass.
+        std::env::remove_var("SANDHILL_GLASS");
+        std::env::set_var("SANDHILL_LIQUID", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
     }
     support::settings_already_asked(&home, &project);
@@ -366,6 +441,7 @@ fn a_project_window_opens_in_flat_columns_with_icon_tabs() {
     assert_eq!(line_x(&app, "split-left"), 260.0);
     assert_eq!(line_x(&app, "split-right"), 986.0);
     title_follows_columns(&app);
+    glass_follows_columns(&mut app);
     splitter_lines(&app);
 
     // The title bar's capsules stand 5 points clear of the panes' top line
@@ -580,6 +656,7 @@ fn a_project_window_opens_in_flat_columns_with_icon_tabs() {
     assert_eq!(line_x(&app, "split-right"), 986.0);
     assert_eq!(bounds(&app, "id:right-column").size.width.0, 484.0);
     title_follows_columns(&app);
+    glass_follows_columns(&mut app);
     device_hidden_with_the_left_column(&mut app);
     app.press("id:toggle-left").unwrap();
     app.wait_for_within("id:left-tabs", long).unwrap();
@@ -601,6 +678,7 @@ fn a_project_window_opens_in_flat_columns_with_icon_tabs() {
     })
     .unwrap();
     title_follows_columns(&app);
+    glass_follows_columns(&mut app);
     // This Mac follows the line. Its name is left out there, its logo and
     // dot staying against the line.
     mac_against_the_line(&app);
@@ -781,6 +859,7 @@ fn a_project_window_opens_in_flat_columns_with_icon_tabs() {
     app.wait_for_gone("id:jump-bar", long).unwrap();
     app.wait_for_gone("id:right-tabs", long).unwrap();
     title_follows_columns(&app);
+    glass_follows_columns(&mut app);
     // No line while the left column fills the window: This Mac stays where
     // the line comes back.
     let capsule = bounds(&app, "id:device-capsule");
@@ -807,6 +886,7 @@ fn a_project_window_opens_in_flat_columns_with_icon_tabs() {
     )
     .unwrap();
     title_follows_columns(&app);
+    glass_follows_columns(&mut app);
     // The left column is off screen: the device capsule with it.
     device_hidden_with_the_left_column(&mut app);
     app.press_key("escape").unwrap();
@@ -835,6 +915,7 @@ fn a_project_window_opens_in_flat_columns_with_icon_tabs() {
     .unwrap();
     app.wait_for_gone("id:console-head", long).unwrap();
     title_follows_columns(&app);
+    glass_follows_columns(&mut app);
     device_hidden_with_the_left_column(&mut app);
     app.press("id:main-menu").unwrap();
     app.wait_for_within("id:main-menu-list", long).unwrap();
@@ -1022,6 +1103,7 @@ fn a_project_window_opens_in_flat_columns_with_icon_tabs() {
         .unwrap()
         .expect("Welcome is open");
     assert!(welcome.visible, "{welcome:?}");
+    glass_in_general(&mut app);
 
     drop(app);
     let _ = serve.kill();

@@ -132,11 +132,18 @@ fn with_setting(all: &mut serde_json::Map<String, Value>, key: &str, value: Valu
 }
 
 fn write_setting(key: &str, value: Value) -> Result<(), String> {
+    write_settings([(key, value)])
+}
+
+/// Several settings saved together, so that what follows them changes once.
+fn write_settings<const N: usize>(values: [(&str, Value); N]) -> Result<(), String> {
     let mut all = read();
     let map = all
         .as_object_mut()
         .ok_or("Cannot read Sandhill's settings")?;
-    with_setting(map, key, value);
+    for (key, value) in values {
+        with_setting(map, key, value);
+    }
     write_file("gpui.json", all.to_string().as_bytes())
         .map_err(|err| format!("Cannot save Sandhill's settings: {err}"))?;
     bump();
@@ -472,6 +479,84 @@ fn see_through_of(saved: &Value) -> u8 {
 
 pub fn save_see_through(level: u8) {
     write("glassSeeThrough", json!(level.min(SEE_THROUGH_MOST)));
+}
+
+/// A part of the project window whose ground is on Liquid Glass or solid,
+/// each with its own switch and depth in General (Juanjose, 2026-12-31,
+/// `docs/design/liquid-glass-plan.md`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sheet {
+    /// The left column.
+    Left,
+    /// The middle and the right column, one sheet under both (Q1729).
+    Middle,
+}
+
+impl Sheet {
+    pub const ALL: [Sheet; 2] = [Sheet::Left, Sheet::Middle];
+
+    /// The names its switch and its depth are saved under.
+    fn keys(self) -> (&'static str, &'static str) {
+        match self {
+            Sheet::Left => ("glassLeftOn", "glassLeft"),
+            Sheet::Middle => ("glassMiddleOn", "glassMiddle"),
+        }
+    }
+}
+
+/// A sheet as saved: on glass or solid, and how see-through, on the scale of
+/// [`see_through`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SheetGlass {
+    pub on: bool,
+    pub level: u8,
+}
+
+impl Default for SheetGlass {
+    fn default() -> Self {
+        SheetGlass {
+            on: true,
+            level: SEE_THROUGH_DEFAULT,
+        }
+    }
+}
+
+/// `sheet` as saved. The left column's depth starts where See-through, the
+/// slider before Liquid Glass, was moved to; that one is left as it is, for
+/// Macs without the glass.
+pub fn sheet_glass(sheet: Sheet) -> SheetGlass {
+    let all = read();
+    let (on, level) = sheet.keys();
+    let level = match (&all[level], sheet) {
+        (Value::Null, Sheet::Left) => &all["glassSeeThrough"],
+        (level, _) => level,
+    };
+    SheetGlass {
+        on: all[on].as_bool().unwrap_or(true),
+        level: see_through_of(level),
+    }
+}
+
+pub fn save_sheet_on(sheet: Sheet, on: bool) {
+    write(sheet.keys().0, json!(on));
+}
+
+pub fn save_sheet_level(sheet: Sheet, level: u8) {
+    write(sheet.keys().1, json!(level.min(SEE_THROUGH_MOST)));
+}
+
+/// General's Restore Defaults under Glass: every sheet as Sandhill comes.
+pub fn restore_glass() {
+    let usual = json!(SEE_THROUGH_DEFAULT);
+    let (left, middle) = (Sheet::Left.keys(), Sheet::Middle.keys());
+    if let Err(err) = write_settings([
+        (left.0, json!(true)),
+        (left.1, usual.clone()),
+        (middle.0, json!(true)),
+        (middle.1, usual),
+    ]) {
+        tracing::warn!("{err}");
+    }
 }
 
 /// The choices for every project that General shows, with today's
@@ -1231,6 +1316,42 @@ mod tests {
         ] {
             assert_eq!(see_through_of(&saved), read, "{saved}");
         }
+    }
+
+    /// The plan's "What was saved is kept" (Juanjose, 2026-12-31).
+    #[test]
+    fn a_moved_see_through_becomes_the_left_columns_alone() {
+        with_home(|_| {
+            let usual = SheetGlass::default();
+            assert_eq!(Sheet::ALL.map(sheet_glass), [usual, usual]);
+            save_see_through(80);
+            assert_eq!(
+                Sheet::ALL.map(|s| sheet_glass(s).level),
+                [80, 50],
+                "80 was nearer Clear and still is; the middle was never see-through"
+            );
+            save_sheet_level(Sheet::Left, 20);
+            save_sheet_on(Sheet::Middle, false);
+            assert_eq!(
+                Sheet::ALL.map(sheet_glass),
+                [
+                    SheetGlass {
+                        on: true,
+                        level: 20
+                    },
+                    SheetGlass {
+                        on: false,
+                        level: 50
+                    },
+                ]
+            );
+            assert_eq!(see_through(), 80, "the old slider's own stays");
+            restore_glass();
+            assert_eq!(Sheet::ALL.map(sheet_glass), [usual, usual]);
+            save_sheet_level(Sheet::Middle, 250);
+            assert_eq!(sheet_glass(Sheet::Middle).level, 100);
+            assert!(glass_saved(), "Glass itself stays as it was");
+        });
     }
 
     #[test]

@@ -1080,7 +1080,7 @@ pub(crate) fn footer_bar(
         .gap(px(look::GAP_8))
         .px(px(look::PANE_PAD_X))
         .py(px(look::PANE_PAD_Y))
-        .bg(p.chrome)
+        .bg(look::liquid::washed(p.chrome))
         .border_t(px(look::HAIRLINE))
         .border_t_color(p.line)
         .test_id("guided-footer")
@@ -1687,7 +1687,7 @@ pub(crate) fn review_box(id: &str) -> View {
         .border(px(look::HAIRLINE))
         .border_color(p.line)
         .rounded(px(look::CONTROL_RADIUS))
-        .bg(p.chrome)
+        .bg(look::liquid::washed(p.chrome))
         .test_id(id)
 }
 

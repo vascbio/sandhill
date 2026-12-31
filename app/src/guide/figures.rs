@@ -407,7 +407,7 @@ pub fn frame() -> View {
         .rounded(px(look::CONTROL_RADIUS))
         .border(px(look::HAIRLINE))
         .border_color(p.line)
-        .bg(p.panel)
+        .bg(look::liquid::washed(p.panel))
         .overflow_hidden()
         .items_center()
         .justify_center()

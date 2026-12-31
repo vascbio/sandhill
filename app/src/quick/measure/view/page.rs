@@ -153,7 +153,7 @@ fn body(
         .rounded(px(look::RADIUS))
         .border(px(look::HAIRLINE))
         .border_color(p.line)
-        .bg(p.chrome)
+        .bg(look::liquid::washed(p.chrome))
         .max_w(px(780.0))
         .child(dynamic(move || {
             let p = gp();
@@ -304,7 +304,7 @@ fn panels(
                 .min_h(px(27.0))
                 .px(px(look::GAP_4))
                 .rounded(px(look::RADIUS))
-                .bg(p.chrome)
+                .bg(look::liquid::washed(p.chrome))
                 .test_id(&format!("figure-page-panel-{i}"))
                 .child(grip)
                 .child(t(letter).w(px(18.0)))

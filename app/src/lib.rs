@@ -159,6 +159,7 @@ pub fn run() -> std::process::ExitCode {
         return std::process::ExitCode::FAILURE;
     }
     notifications::post_for_real();
+    look::liquid::ask_the_mac();
     // This Mac's sandhilld is connected to while the window is built.
     daemon::Daemon::connect_early();
     // A folder on this Mac can be given relative to here.

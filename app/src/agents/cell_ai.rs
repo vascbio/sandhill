@@ -559,7 +559,7 @@ pub(crate) fn change_card(
                 .gap(px(6.0))
                 .px(px(8.0))
                 .py(px(3.0))
-                .bg(p.chunk)
+                .bg(crate::look::liquid::washed(p.chunk))
                 .child(icon("sparkle.ai", look::icon_small, p.muted))
                 .child(widgets::small(words, p.muted).flex_1())
                 .child(

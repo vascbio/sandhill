@@ -620,9 +620,11 @@ fn chunk_marks(chunks: &[Chunk], lit: Option<&str>) -> Vec<EditorDecoration> {
         d
     };
     let lit = chunks.iter().filter(|c| lit == Some(c.id.as_str()));
-    (chunks.iter().map(|c| mark(c, palette().chunk)))
-        .chain(lit.map(|c| mark(c, look::accent_mark_a(LIT))))
-        .collect()
+    (chunks
+        .iter()
+        .map(|c| mark(c, look::liquid::washed(palette().chunk)())))
+    .chain(lit.map(|c| mark(c, look::accent_mark_a(LIT))))
+    .collect()
 }
 
 /// The editor pane with a Quarto page open.

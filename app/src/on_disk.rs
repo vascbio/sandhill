@@ -567,7 +567,7 @@ fn bar(wb: &Workbench, path: &str, said: OnDisk) -> View {
         .gap(px(look::GAP_8))
         .px(px(look::PANE_PAD_X))
         .py(px(look::GAP_6))
-        .bg(p.chrome)
+        .bg(look::liquid::washed(p.chrome))
         .test_id("on-disk")
         .child(
             text(words)
