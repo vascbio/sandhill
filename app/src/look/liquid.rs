@@ -235,9 +235,15 @@ pub fn ground(sheet: Sheet) -> View {
 // ---- What stands on the columns -------------------------------------------
 
 /// The middle column's own colour, for what has it (a pane, a bar): none on
-/// Liquid Glass, where the sheet under it is what shows (tracked).
+/// Liquid Glass (tracked).
 pub fn content() -> AdaptiveColor {
-    if on() { clear() } else { palette().content }
+    on_sheet(palette().content)
+}
+
+/// `usual`, the ground of what a sheet lies under: none on Liquid Glass,
+/// where the sheet is what shows (tracked).
+pub fn on_sheet(usual: AdaptiveColor) -> AdaptiveColor {
+    if on() { clear() } else { usual }
 }
 
 /// A strip's or a box's fill on the middle column: on glass the same step off

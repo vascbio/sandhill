@@ -152,7 +152,11 @@ that rule, not by eye: over a white, a black and a busy desktop, in Light
 and Dark, muted text keeps 4.5:1 on menus, dialogs, cards, notices and
 tooltips, and on the columns it reads no worse than it does today in the
 same place. A tint that fails is made deeper, even if less shows through.
-Welcome's tint in the trial was too thin for this and will be deeper.
+Welcome's tint in the trial was too thin for this. It has the project
+window's own sheets now: its sidebar is on the left column's and its pages on
+the middle's, each following that column's switch and slider. So in Dark its
+pages have the middle column's #1E1E1E on glass, where without glass they
+stay near black (#0A0A0A).
 
 Measured on macOS 27.3 while building (2026-12-31): in Light a tint deep
 enough for the grey words of today (#737373) over a black desktop is white
@@ -266,7 +270,7 @@ works by itself.
    AI's message box and cards. Built 2026-12-31.
 4. **Content under the bars**, and everything that scrolls to a place.
    Built 2026-12-31.
-5. **Welcome.**
+5. **Welcome.** Built 2026-12-31.
 6. **A look at it all together** in real windows, the measurements below,
    the decisions written down, then the full tests and the merge question.
 

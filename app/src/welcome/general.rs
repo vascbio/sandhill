@@ -375,13 +375,13 @@ fn liquid_rows(w: &Welcome) -> Vec<AnyElement> {
         (
             Sheet::Left,
             "Left column",
-            "Files, Variables, Git and Packages.",
+            "Files, Variables, Git and Packages, and Welcome's sidebar.",
             "general-glass-left",
         ),
         (
             Sheet::Middle,
             "Middle and right columns",
-            "The editor, tables, the Console and the Terminal; the AI, the Viewer and Help.",
+            "The editor, tables, the Console and the Terminal; the AI, the Viewer and Help; Welcome's pages.",
             "general-glass-middle",
         ),
     ]

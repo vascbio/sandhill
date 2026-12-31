@@ -190,6 +190,8 @@ pub struct Welcome {
     /// The page column's scroll view, made in the window that draws it: a
     /// reference belongs to the window it was made in.
     scroll: Rc<Cell<Option<ElementRef>>>,
+    /// Whether the page column is scrolled down from its top.
+    scrolled: Signal<bool>,
     inner: Rc<Inner>,
 }
 
@@ -243,6 +245,7 @@ impl Welcome {
             agent_question: agent_pages::RowQuestion::new(),
             agent_order: signal(None),
             scroll: Rc::new(Cell::new(None)),
+            scrolled: signal(false),
             inner: Rc::new(Inner {
                 owner: Owner::current(),
                 server_attempt: Cell::default(),
@@ -1255,12 +1258,13 @@ pub fn welcome_window() -> impl IntoElement {
     w.refresh();
 
     let p = wp();
-    // Glass as the project windows have it (`glass.rs`): the Mac's blur,
+    // Glass as the project windows have it: on Liquid Glass the same two
+    // sheets, each on its own slider; else the Mac's blur (`glass.rs`),
     // stripped as today's, with the `wall` colour over it.
     crate::glass::follow();
     view()
         .size_full()
-        .bg(look::wall)
+        .bg(look::wall_under_columns)
         .text_color(p.text)
         .font_family(look::UI_FONT)
         // General's Ligatures, which every code text inherits.
@@ -1268,6 +1272,7 @@ pub fn welcome_window() -> impl IntoElement {
         .text_size(move || px(look::body()))
         .line_height(look::interface_line())
         .child(crate::screens::title_drag_owner())
+        .child(grounds())
         .child(
             view()
                 .flex_row()
@@ -1284,6 +1289,21 @@ pub fn welcome_window() -> impl IntoElement {
         .child(crate::quit::card(|| {
             crate::shell::Shell::current_shell().is_none()
         }))
+}
+
+/// Welcome's Liquid Glass: the left column's sheet under the sidebar and the
+/// middle column's under the page, as in a project's window (Juanjose,
+/// 2026-12-31, Q1730). Nothing without Liquid Glass.
+fn grounds() -> View {
+    use look::liquid::{Sheet, ground};
+    view()
+        .absolute()
+        .inset_0()
+        .flex_row()
+        .pointer_events(PointerEvents::None)
+        .z_index(-1)
+        .child(ground(Sheet::Left).w(px(SIDEBAR_WIDTH)).h_full())
+        .child(ground(Sheet::Middle).flex_1().h_full())
 }
 
 // ---- Sidebar -----------------------------------------------------------
@@ -1350,7 +1370,7 @@ fn sidebar(w: &Welcome) -> View {
     let p = wp();
     let rows = w.clone();
     view()
-        .bg(look::glass_surface)
+        .bg(|| look::liquid::on_sheet(look::glass_surface()))
         .border_r(px(look::HAIRLINE))
         .border_r_color(p.line)
         .w(px(SIDEBAR_WIDTH))
@@ -1529,10 +1549,11 @@ pub fn brand_icon() -> String {
 
 /// The title strip floating over both columns: the window drags by it,
 /// and the theme switch sits at its right. Over the page it is solid, as
-/// pane bars are (Juanjose after stage 3, question 380).
+/// pane bars are (Juanjose after stage 3, question 380); on Liquid Glass the
+/// page fades out under it.
 fn title_strip(w: &Welcome) -> View {
     let p = wp();
-    let tick = w.tick;
+    let (tick, scrolled) = (w.tick, w.scrolled);
     let theme_w = w.clone();
     view()
         .absolute()
@@ -1547,7 +1568,11 @@ fn title_strip(w: &Welcome) -> View {
                 .bottom(px(0.0))
                 .left(px(SIDEBAR_WIDTH))
                 .right(px(0.0))
-                .bg(p.bg),
+                .bg(move || look::liquid::on_sheet(p.bg))
+                .child(look::liquid::scroll_edge(
+                    move || scrolled.get(),
+                    look::liquid::Edge::Middle,
+                )),
         )
         .child(view().absolute().inset_0().window_drag(true))
         .child(
@@ -1603,12 +1628,19 @@ fn content(w: &Welcome) -> impl IntoElement {
     let page_w = w.clone();
     let problem = w.problem;
     let page = w.page;
+    let scrolled = w.scrolled;
     let drop_w = w.clone();
     scroll()
         .flex_1()
         .h_full()
-        .bg(p.bg)
+        .bg(move || look::liquid::on_sheet(p.bg))
         .element_ref(&w.page_scroll())
+        .on_scroll(move |e: &ScrollEvent| {
+            let now = e.offset.y.0 > 0.5;
+            if scrolled.get_untracked() != now {
+                scrolled.set(now);
+            }
+        })
         .test_id("welcome-page")
         // Folders dragged from Finder open as projects on this Mac, and
         // tables in Explore a Table (Juanjose, 2026-11-19).
