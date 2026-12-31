@@ -300,7 +300,7 @@ fn card(wb: &Workbench, (order, squashed, own): Shape) -> AnyElement {
         .border(px(look::HAIRLINE))
         .border_color(p.line)
         .rounded(px(look::CONTROL_RADIUS))
-        .bg(p.chunk);
+        .bg(look::liquid::inset(p.chunk));
     for (i, sha) in order.iter().enumerate() {
         let folds = squashed.contains(sha) && i + 1 < count;
         let folded_into = groups.iter().any(|(g, f)| g == sha && !f.is_empty());
@@ -401,7 +401,7 @@ fn card(wb: &Workbench, (order, squashed, own): Shape) -> AnyElement {
                         .px(px(look::GAP_8))
                         .py(px(look::GAP_4))
                         .field_look()
-                        .bg(p.bg)
+                        .bg(look::liquid::field_fill(p.bg))
                         .font_family(look::mono_family)
                         .text_size(move || px(look::small()))
                         .test_id(&format!("rw-message-{i}")),

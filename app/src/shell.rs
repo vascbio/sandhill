@@ -20,7 +20,7 @@ use nsh_core::element::desktop::{self, WindowRef};
 use nsh_core::prelude::*;
 
 use crate::icons::{icon, picture};
-use crate::look::{self, palette};
+use crate::look::{self, liquid::Part, palette};
 use crate::welcome::{self, host_label};
 use crate::workbench::{Link, Workbench};
 
@@ -858,6 +858,7 @@ pub fn device_capsule(wb: &Workbench, over_left: Memo<Option<f32>>) -> AnyElemen
         .style_when(move || !fits(), |s| s.hidden())
         .child(
             look::capsule(look::title_capsule())
+                .style_with(look::liquid::skin(Part::Raised))
                 .element_ref(&anchor)
                 .max_w(move || px(widest()))
                 .min_w(px(0.0))
@@ -1050,6 +1051,7 @@ pub fn project_capsules(wb: &Workbench) -> AnyElement {
         // `docs/design/done/welcome-back-plan.md`, as before 2026-12-01).
         .child(
             look::icon_button("add", true, || false)
+                .style_with(look::liquid::round())
                 .test_id("new-project")
                 .tooltip(look::tip("Open a project"))
                 .on_press(move || plus_pressed(&add_host)),
@@ -1116,6 +1118,7 @@ fn project_capsule(shell: &Shell, entry: &Entry, picked: bool) -> View {
     // Named, so the close circle (a group of its own, for its cross)
     // still shows under the pointer anywhere on the capsule.
     let mut pill = look::capsule(look::title_capsule())
+        .style_with(look::liquid::skin(Part::Raised))
         .group_named("capsule")
         // Short of room its name gives way after the tabs have folded:
         // the other projects' first, then this one's (`title_tabs`).

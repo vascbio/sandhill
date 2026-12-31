@@ -618,7 +618,7 @@ fn comparison_view(wb: &Workbench) -> View {
                                     .h(move || px(look::row()))
                                     .px(px(look::PANE_PAD_X))
                                     .justify_center()
-                                    .bg(p.chunk)
+                                    .bg(look::liquid::washed(p.chunk))
                                     .child(
                                         text(if *k == 1 {
                                             "1 unchanged line".to_string()

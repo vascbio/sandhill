@@ -503,7 +503,7 @@ pub fn card(wb: &Workbench, doc: &Doc) -> Option<View> {
         State::Quiet | State::NotNow => return None,
     };
     Some(
-        look::float_surface()
+        look::float_bar()
             .absolute()
             .top(px(look::GAP_12))
             .left(px(look::GAP_12))

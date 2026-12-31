@@ -1306,7 +1306,7 @@ fn pointer_label(tab: &SignalTab, rows: Memo<Vec<Row>>, drawn: Memo<Drawn>) -> O
     let w = d.window.clone()?;
     let base = w.start + x / width.max(1.0) * w.width;
     let list = rows.get();
-    let mut label = look::float_surface()
+    let mut label = look::float_bar()
         .flex_row()
         .items_center()
         .gap(px(look::GAP_8))
@@ -1578,6 +1578,7 @@ pub(super) fn pop_out(wb: &Workbench, tab: &SignalTab) {
         })
         .content(move || {
             crate::screens::follow(&desktop::current_window());
+            look::liquid::follow_window(desktop::current_window().into());
             view()
                 .size_full()
                 .bg(p.content)

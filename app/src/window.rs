@@ -15,7 +15,7 @@ use nsh_core::prelude::*;
 
 use crate::icons::{icon, picture};
 use crate::layout::{ConsoleTab, Layout, LeftTab, Panel, RightTab, Split};
-use crate::look::liquid::{self, Sheet};
+use crate::look::liquid::{self, Part, Sheet};
 use crate::look::motion::Eases as _;
 use crate::look::motion::Moves as _;
 use crate::look::{self, Floats as _, palette};
@@ -275,6 +275,7 @@ fn title_bar(wb: &Workbench) -> View {
                     title_group()
                         .child(
                             look::icon_button("search", true, || false)
+                                .style_with(liquid::round())
                                 .test_id("palette")
                                 .tooltip(look::tip("Go to a file or run a command ⌘K"))
                                 .on_press(move || {
@@ -285,6 +286,7 @@ fn title_bar(wb: &Workbench) -> View {
                         )
                         .child(
                             look::icon_button("menu", true, move || menu.get())
+                                .style_with(liquid::round())
                                 .element_ref(&menu_anchor)
                                 .test_id("main-menu")
                                 .tooltip(look::tip("Menu"))
@@ -408,7 +410,7 @@ fn title_group() -> View {
 /// bottom, the same icon and colour shown or hidden, as search and the
 /// menu beside it; the column appearing or going is the only sign.
 fn layout_toggle(column: &'static str) -> View {
-    look::icon_button(&format!("layout.{column}"), true, || false)
+    look::icon_button(&format!("layout.{column}"), true, || false).style_with(liquid::round())
 }
 
 /// The ☰ menu's Appearance row, with what is chosen at its right; it opens
@@ -729,10 +731,10 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
         .flex_row()
         .items_center()
         .flex_shrink(1.0)
-        .child(look::tab_pill(
-            move || front.get().map(|rel| pill_ref(&rel)),
-            || 0.0,
-        ))
+        .child(
+            look::tab_pill(move || front.get().map(|rel| pill_ref(&rel)), || 0.0)
+                .style_with(liquid::skin(Part::Raised)),
+        )
         .child(tabs_row)
         .into_element()
 }
@@ -1971,6 +1973,7 @@ fn console_frame(
     let refs: Vec<(Tab, ElementRef)> = tabs.iter().map(|t| (t.2, element_ref())).collect();
     let pill_refs = refs.clone();
     let mut track = look::capsule(look::tab_track())
+        .style_with(liquid::skin(Part::Track))
         .relative()
         .gap(px(1.0))
         .flex_shrink(1.0)

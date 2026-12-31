@@ -545,7 +545,17 @@ pub fn save_sheet_level(sheet: Sheet, level: u8) {
     write(sheet.keys().1, json!(level.min(SEE_THROUGH_MOST)));
 }
 
-/// General's Restore Defaults under Glass: every sheet as Sandhill comes.
+/// How see-through menus, buttons and cards are on Liquid Glass, on the scale
+/// of [`see_through`]: one level for all of them.
+pub fn glass_floats() -> u8 {
+    see_through_of(&read()["glassFloats"])
+}
+
+pub fn save_glass_floats(level: u8) {
+    write("glassFloats", json!(level.min(SEE_THROUGH_MOST)));
+}
+
+/// General's Restore Defaults under Glass: every part as Sandhill comes.
 pub fn restore_glass() {
     let usual = json!(SEE_THROUGH_DEFAULT);
     let (left, middle) = (Sheet::Left.keys(), Sheet::Middle.keys());
@@ -553,7 +563,8 @@ pub fn restore_glass() {
         (left.0, json!(true)),
         (left.1, usual.clone()),
         (middle.0, json!(true)),
-        (middle.1, usual),
+        (middle.1, usual.clone()),
+        ("glassFloats", usual),
     ]) {
         tracing::warn!("{err}");
     }
@@ -1346,8 +1357,12 @@ mod tests {
                 ]
             );
             assert_eq!(see_through(), 80, "the old slider's own stays");
+            assert_eq!(glass_floats(), 50, "nor do menus follow it");
+            save_glass_floats(0);
+            assert_eq!(glass_floats(), 0);
             restore_glass();
             assert_eq!(Sheet::ALL.map(sheet_glass), [usual, usual]);
+            assert_eq!(glass_floats(), 50);
             save_sheet_level(Sheet::Middle, 250);
             assert_eq!(sheet_glass(Sheet::Middle).level, 100);
             assert!(glass_saved(), "Glass itself stays as it was");

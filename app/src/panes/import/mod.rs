@@ -1054,7 +1054,7 @@ fn card_body(wb: &Workbench, c: &Card) -> View {
         view()
             .p(px(look::GAP_8))
             .rounded(px(look::CODE_RADIUS))
-            .bg(p.chunk)
+            .bg(look::liquid::inset(p.chunk))
             .child(
                 text(move || code.get().0)
                     .font_family(look::mono_family)

@@ -1515,6 +1515,7 @@ pub(super) fn pop_out(wb: &Workbench, map: &Map) {
         })
         .content(move || {
             crate::screens::follow(&desktop::current_window());
+            look::liquid::follow_window(desktop::current_window().into());
             view()
                 .size_full()
                 .bg(p.bg)

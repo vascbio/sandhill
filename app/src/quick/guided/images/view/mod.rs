@@ -675,7 +675,7 @@ fn dropdown_drawn(
         .rounded(px(look::CONTROL_RADIUS))
         .border(px(look::HAIRLINE))
         .border_color(p.line)
-        .bg(p.bg)
+        .bg(look::liquid::field_fill(p.bg))
         .role(AccessibilityRole::Button)
         .label(full.to_string())
         .test_id(id)

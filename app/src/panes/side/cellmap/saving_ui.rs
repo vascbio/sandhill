@@ -62,7 +62,7 @@ fn card(wb: &Workbench, map: &Map, popup: &Rc<Popup>) -> View {
     let code = view()
         .p(px(look::GAP_8))
         .rounded(px(look::CODE_RADIUS))
-        .bg(p.chunk)
+        .bg(look::liquid::inset(p.chunk))
         .child(
             scroll().max_h(px(CODE)).child(
                 text(move || draft.get().map(|d| d.code).unwrap_or_default())

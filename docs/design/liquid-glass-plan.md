@@ -163,6 +163,16 @@ over a white desktop, so the left column's greyer shade there is laid on
 the glass and not mixed into it. The numbers are held by the tests in
 `liquid.rs`.
 
+Menus, dialogs, notices, tooltips and cards needed more in Dark than a
+deeper tint (measured the same day): macOS makes a dark glass black over a
+black desktop, darker than the column under the menu, and a glass under
+about 100 points high twice as light as a large one over a white desktop. So
+some of the part's own colour is laid on its glass as well. A menu then stays
+a step lighter than what is under it (Q960), and grey words keep 4.5:1 over
+any desktop and any page. The main and the red buttons lay their colour on
+nearly whole: as a tint alone it came out too pale for white words. The
+numbers are held by the tests in `liquid/parts.rs`.
+
 **Pictures keep their own ground.** A tissue picture lies on black, the cell
 map on white or #1E1E1E and a plot on the ground it was drawn with; seen in
 the trial, none of them lets the desktop through, and it stays so, in the
@@ -249,7 +259,7 @@ works by itself.
 2. **The ground:** the table, macOS 14 and 15, Glass off, a window not in
    use, the settings; the three columns and the title bar. Built 2026-12-31.
 3. **What floats:** menus, popups, dialogs, buttons, tooltips, notices, the
-   AI's message box and cards.
+   AI's message box and cards. Built 2026-12-31.
 4. **Content under the bars**, and everything that scrolls to a place.
 5. **Welcome.**
 6. **A look at it all together** in real windows, the measurements below,

@@ -749,6 +749,7 @@ pub(super) fn pop_out(wb: &Workbench, table: &Table) {
         })
         .content(move || {
             crate::screens::follow(&desktop::current_window());
+            look::liquid::follow_window(desktop::current_window().into());
             let root = element_ref();
             super::follow_window_focus(root);
             let chooser = signal(None);

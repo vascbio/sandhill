@@ -464,7 +464,7 @@ fn rows(wb: &Workbench) -> View {
                 .border_1()
                 .border_dashed()
                 .border_color(lane_color)
-                .bg(p.bg),
+                .bg(look::liquid::bared(p.bg)),
             Some(c) => {
                 let face = avatar(&c.author, &c.email, &c.coauthors);
                 let is_head = head.as_deref() == Some(c.sha.as_str());

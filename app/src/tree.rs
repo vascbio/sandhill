@@ -495,7 +495,7 @@ fn name_field(wb: &Workbench, row: Memo<Row>) -> View {
                 .h(move || px(look::control_row()))
                 .px(px(look::GAP_4))
                 .field_look()
-                .bg(p.bg)
+                .bg(look::liquid::field_fill(p.bg))
                 .text_size(move || px(look::small()))
                 .text_color(p.text),
         )

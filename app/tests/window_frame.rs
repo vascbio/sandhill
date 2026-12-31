@@ -295,7 +295,8 @@ fn lefts(app: &Headless, ids: &[&str]) -> Vec<f32> {
 
 /// General's rows for Liquid Glass, with the project's window behind
 /// Welcome: a column switched off is solid at once, Restore Defaults puts it
-/// back on glass, and Glass off takes the sheets and the line away.
+/// back on glass, and Glass off takes the sheets, the line and the capsules'
+/// glass away.
 fn glass_in_general(app: &mut Headless) {
     let long = Duration::from_secs(60);
     app.press("id:page-general").unwrap();
@@ -309,7 +310,8 @@ fn glass_in_general(app: &mut Headless) {
             .and_then(|style| style.background_color)
     };
     // The window isn't the one in use now: its tint is laid on as a colour.
-    for id in ["glass-left", "glass-middle"] {
+    // So is that of a capsule standing on it.
+    for id in ["glass-left", "glass-middle", "device-capsule"] {
         let laid = ground(app.screen(), id).map(|c| c & 0xFF);
         assert!(laid.is_some_and(|a| a > 0x80 && a < 0xFF), "{id}: {laid:?}");
     }
@@ -323,7 +325,15 @@ fn glass_in_general(app: &mut Headless) {
         ground(s, "glass-middle").is_some_and(|c| c & 0xFF < 0xFF)
     })
     .unwrap();
+    app.screen()
+        .layout("id:general-glass-floats")
+        .unwrap()
+        .expect("a slider for menus, buttons and cards");
     app.press("role:switch[Glass]").unwrap();
+    app.wait_until("the capsule's own wash is back", long, |s| {
+        ground(s, "device-capsule") == Some(0x0A0A0A0E)
+    })
+    .unwrap();
     for id in ["glass-left", "glass-middle", "column-line"] {
         app.wait_until(&format!("{id} goes with Glass"), long, |s| {
             s.layout(&format!("id:{id}"))

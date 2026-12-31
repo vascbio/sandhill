@@ -888,7 +888,7 @@ pub fn pending(wb: &Workbench, doc: &Doc) -> Option<View> {
     )
     .test_id("image-region-finish");
     Some(
-        look::float_surface()
+        look::float_bar()
             .absolute()
             .bottom(px(look::GAP_12))
             .left(px(look::GAP_12))

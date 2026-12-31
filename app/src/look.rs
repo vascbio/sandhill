@@ -32,6 +32,7 @@ struct Live {
     glass: bool,
     see_through: u8,
     sheets: [crate::settings::SheetGlass; 2],
+    floats: u8,
 }
 
 thread_local! {
@@ -49,6 +50,7 @@ fn live() -> Live {
                 glass: crate::settings::glass(),
                 see_through: crate::settings::see_through(),
                 sheets: crate::settings::Sheet::ALL.map(crate::settings::sheet_glass),
+                floats: crate::settings::glass_floats(),
             });
         }
         cell.clone().expect("just made")
@@ -93,6 +95,12 @@ pub fn glass_on() -> bool {
 /// slider moves).
 fn sheet_saved(sheet: crate::settings::Sheet) -> crate::settings::SheetGlass {
     live().sheets[sheet as usize]
+}
+
+/// How see-through menus, buttons and cards are, as saved (live;
+/// [`liquid::parts::moving`] while its slider moves).
+fn floats_saved() -> u8 {
+    live().floats
 }
 
 thread_local! {
@@ -2127,8 +2135,20 @@ fn float_shadows(dark: bool) -> Vec<BoxShadow> {
     }
 }
 
-/// Gives `v` the floating surface: its colour, edge, `corner` and shadow.
+/// Gives `v` the floating surface: its colour, edge, `corner` and shadow. On
+/// Liquid Glass a small corner is a tooltip's glass and the rest a dialog's.
 pub fn float_on(v: View, corner: f32) -> View {
+    let part = if corner < RADIUS {
+        liquid::Part::Tip
+    } else {
+        liquid::Part::Dialog
+    };
+    float_as(v, corner, part)
+}
+
+/// [`float_on`] as another part of Liquid Glass (a notice, a bar over a
+/// picture).
+pub fn float_as(v: View, corner: f32, part: liquid::Part) -> View {
     let p = palette();
     v.bg(p.float)
         .border(px(HAIRLINE))
@@ -2136,6 +2156,7 @@ pub fn float_on(v: View, corner: f32) -> View {
         .rounded(px(corner))
         .shadow(float_shadows(false))
         .dark(|s| s.shadow(float_shadows(true)))
+        .style_with(liquid::skin(part))
 }
 
 /// `.on_float()`: a view on the floating surface, 12-point corners (a
@@ -2170,6 +2191,11 @@ pub fn float_surface() -> View {
     float_on(view(), RADIUS)
 }
 
+/// [`float_surface`] for a bar or a label over a picture.
+pub fn float_bar() -> View {
+    float_as(view(), RADIUS, liquid::Part::PictureBar)
+}
+
 /// The surface of every menu, dropdown and popup Sandhill draws (Juanjose,
 /// 2026-12-18, Q1497 A): the AI pane's KokonutUI popup (Q1470), 16-point
 /// corners, a point of edge at 10% and its soft wide shadow, on the
@@ -2183,6 +2209,7 @@ pub fn popup_on(v: View) -> View {
         .rounded(px(AI_POPUP_RADIUS))
         .shadow(ai_popup_shadows(false))
         .dark(|s| s.shadow(ai_popup_shadows(true)))
+        .style_with(liquid::skin(liquid::Part::Menu))
 }
 
 /// [`popup_on`] on a new view.
@@ -2570,6 +2597,7 @@ pub fn group() -> View {
         .rounded(px(RADIUS))
         .border(px(HAIRLINE))
         .border_color(palette().line)
+        .style_with(liquid::group)
         .overflow_hidden()
 }
 
@@ -2608,13 +2636,13 @@ pub fn raise<S: Styled>(v: S) -> S {
 /// like the picked tab; the accent stays for the one main button, focus
 /// and links (Juanjose, 2026-11-26, question 7).
 pub fn selected(v: View) -> View {
-    raise(v.bg(palette().raised))
+    raise(v.bg(liquid::plate(palette().raised)))
 }
 
 /// [`selected`] while `on` holds (the column picked in the table).
 pub fn selected_when(v: View, on: impl Fn() -> bool + 'static) -> View {
     let raised = palette().raised;
-    v.style_when(on, move |s| raise(s.bg(raised)))
+    v.style_when(on, move |s| raise(s.bg(liquid::plate(raised))))
 }
 
 /// A pane's tab: height 20, `px 8`, round, 14 px text; the picked one is
@@ -2678,6 +2706,7 @@ pub fn tab_pill(
 /// name needs ([`icon_tab_named_w`]; Juanjose, 2026-12-20).
 pub fn icon_tab_track(pill_target: impl Fn() -> Option<ElementRef> + 'static) -> View {
     capsule(icon_tab_h())
+        .style_with(liquid::skin(liquid::Part::Track))
         .relative()
         .flex_1()
         .min_w(px(0.0))
@@ -2699,7 +2728,7 @@ fn raised_behind(
             .absolute()
             .top(move || px(inset()))
             .bottom(move || px(inset()))
-            .bg(p.cap_on),
+            .bg(liquid::plate(p.cap_on)),
     )
     .test_id("tab-pill")
     .follow(move || follow())
@@ -2737,7 +2766,7 @@ fn tab_as(
         .focus_visible(focus_ring);
     if picked {
         if raised {
-            t = raise(t.bg(p.cap_on));
+            t = raise(t.bg(liquid::plate(p.cap_on)));
         }
     } else {
         t = t.hover(move |s| s.bg(p.ink(BUTTON_HOVER)));
@@ -2851,6 +2880,7 @@ impl FieldLook for nsh_core::element::Input {
         self.rounded(px(FIELD_RADIUS))
             .border_1()
             .border_color(edge)
+            .style_with(liquid::field)
             .focus_visible(move |s| {
                 s.border_color(focused)
                     .outline(px(FIELD_HALO))
@@ -2868,6 +2898,7 @@ pub fn field_frame(v: View) -> View {
     v.rounded(px(FIELD_RADIUS))
         .border_1()
         .border_color(edge)
+        .style_with(liquid::field)
         .focus_within(move |s| {
             s.border_color(focused)
                 .outline(px(FIELD_HALO))
@@ -3038,36 +3069,37 @@ pub enum ButtonKind {
 pub fn button_look(b: View, kind: ButtonKind) -> View {
     let p = palette();
     let b = b.rounded_full().eases_colors(motion::PRESS_MS);
-    match kind {
+    let b = match kind {
         ButtonKind::Plain => {
             let (hover, pressed) = (plain_fill_hover(), plain_fill_pressed());
             b.bg(plain_fill())
                 .border(px(HAIRLINE))
                 .border_color(p.control_edge)
                 .shadow(plain_shadow())
-                .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
+                .hover(move |s| s.bg(move || liquid::pointed(kind, false, hover)))
+                .active(move |s| s.bg(move || liquid::pointed(kind, true, pressed)))
         }
         // The accent, as the AI pane's main button: a little further from
         // its words pointed at and pressed (`accent_state`).
         ButtonKind::Primary | ButtonKind::Ink => b
             .bg(accent)
             .shadow(ai_ink_shadows())
-            .hover(move |s| s.bg(|| accent_state(false)))
-            .active(move |s| s.bg(|| accent_state(true))),
+            .hover(move |s| s.bg(move || liquid::pointed(kind, false, accent_state(false))))
+            .active(move |s| s.bg(move || liquid::pointed(kind, true, accent_state(true)))),
         ButtonKind::Danger => {
             let (hover, pressed) = (danger_fill_at(DANGER_HOVER), danger_fill_at(DANGER_PRESSED));
             b.bg(danger_fill())
                 .shadow(ai_ink_shadows())
-                .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
+                .hover(move |s| s.bg(move || liquid::pointed(kind, false, hover)))
+                .active(move |s| s.bg(move || liquid::pointed(kind, true, pressed)))
         }
         ButtonKind::Ghost => {
             let ai = p.ai;
             b.hover(move |s| s.bg(ai.ghost_hover))
                 .active(move |s| s.bg(ai.ghost_pressed))
         }
-    }
+    };
+    b.style_with(liquid::button(kind))
 }
 
 /// A labelled button's label colour for its kind.

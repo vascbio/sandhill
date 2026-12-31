@@ -499,7 +499,7 @@ fn field(placeholder: &str) -> nsh_core::element::Input {
         .h(px(look::control_row() + 2.0))
         .px(px(look::GAP_6))
         .field_look()
-        .bg(p.bg)
+        .bg(look::liquid::field_fill(p.bg))
         .text_size(move || px(look::small()))
 }
 

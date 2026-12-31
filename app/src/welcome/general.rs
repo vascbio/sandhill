@@ -364,7 +364,8 @@ fn see_through_row() -> AnyElement {
 
 /// Glass's rows on a Mac with Liquid Glass (Juanjose, 2026-12-31, Q1729): the
 /// left column, and the middle and right ones together, each on glass or
-/// solid and with a slider of its own; and all of it as Sandhill comes.
+/// solid and with a slider of its own; one slider for what floats; and all
+/// of it as Sandhill comes.
 /// They follow at once and are saved as [`see_through_row`]'s. Faded and
 /// still while Glass is off.
 fn liquid_rows(w: &Welcome) -> Vec<AnyElement> {
@@ -415,14 +416,38 @@ fn liquid_rows(w: &Welcome) -> Vec<AnyElement> {
             .into_element()
     })
     .collect();
-    let usual = Sheet::ALL
-        .iter()
-        .all(|s| prefs::sheet_glass(*s) == prefs::SheetGlass::default());
+    rows.push(
+        widgets::settings_row(
+            "Menus, buttons and cards",
+            Some("Popups, dialogs, tabs and the AI's cards. At Solid they are as without glass."),
+        )
+        .child(
+            clear_slider(
+                prefs::glass_floats(),
+                glass,
+                "Menus, buttons and cards: see-through",
+                |level, ended| {
+                    if ended {
+                        prefs::save_glass_floats(level);
+                        look::liquid::parts::moving(None);
+                    } else {
+                        look::liquid::parts::moving(Some(level));
+                    }
+                },
+            )
+            .test_id("general-glass-floats"),
+        )
+        .into_element(),
+    );
+    let usual = prefs::glass_floats() == prefs::SEE_THROUGH_DEFAULT
+        && Sheet::ALL
+            .iter()
+            .all(|s| prefs::sheet_glass(*s) == prefs::SheetGlass::default());
     let restore_w = w.clone();
     rows.push(
         widgets::settings_row(
             "Sandhill's own glass",
-            Some("Every column on glass, with its slider at the mark."),
+            Some("Every column on glass, and every slider at the mark."),
         )
         .child(
             widgets::enabled(

@@ -25,6 +25,12 @@ use nsh_core::prelude::*;
 use super::{both, both_a, clear, palette};
 pub use crate::settings::Sheet;
 use crate::settings::{SEE_THROUGH_DEFAULT, SEE_THROUGH_MOST, SheetGlass};
+pub use parts::{
+    Part, bared, button, code_block, field, field_fill, floating, group, inset, main_action,
+    on_glass, plate, pointed, rail, round, skin,
+};
+
+pub mod parts;
 
 // ---- Whether there is any ------------------------------------------------
 
@@ -112,7 +118,7 @@ impl Tint {
 fn depth(level: u8, usual: f32, clearest: f32) -> f32 {
     let (level, mark) = (f32::from(level), f32::from(SEE_THROUGH_DEFAULT));
     let most = f32::from(SEE_THROUGH_MOST);
-    let toward = |to: f32, t: f32| usual + (to - usual) * t.clamp(0.0, 1.0);
+    let toward = |to: f32, t: f32| usual * (1.0 - t) + to * t;
     if level <= mark {
         toward(1.0, (mark - level) / mark)
     } else {

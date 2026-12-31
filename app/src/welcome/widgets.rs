@@ -142,7 +142,7 @@ pub fn icon_button(name: &str, round: bool) -> View {
 /// an off switch shows its shape (Juanjose, 2026-12-18, Q1493 A; the text
 /// at 12% until then, from Q965 and 2026-12-16 B).
 pub fn switch_off() -> AdaptiveColor {
-    look::both(0xD4D4D8, 0x52525C)
+    look::liquid::rail(look::both(0xD4D4D8, 0x52525C))
 }
 
 /// The one switch, KokonutUI's small switch (Juanjose, 2026-12-18, Q1493 A;
@@ -224,7 +224,7 @@ pub fn slider(
     let change = std::rc::Rc::new(change);
     let ended = change.clone();
     let p = wp();
-    let rail = switch_off();
+    let rail = switch_off;
     let thumb = AdaptiveColor::new(hex(0xFFFFFF), hex(0xFAFAFA));
     let (low, high) = (*range.start(), *range.end());
     let track = nsh_base::slider()

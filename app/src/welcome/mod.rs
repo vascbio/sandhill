@@ -1215,6 +1215,7 @@ pub fn welcome_window() -> impl IntoElement {
     provide_context(w.clone());
     let this_window = desktop::current_window();
     crate::screens::follow(&this_window);
+    look::liquid::follow_window(this_window.clone().into());
     WINDOW.with(|cell| *cell.borrow_mut() = Some((this_window.clone(), w.clone())));
     match OPEN_PAGE.take() {
         Some((page, Some(host))) => w.show_page_on(page, &host),

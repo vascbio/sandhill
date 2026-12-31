@@ -1880,7 +1880,7 @@ fn way_on_lines(words: String, on: bool, pick: Act) -> View {
         .focus_visible(look::focus_ring)
         .on_press(move || pick());
     way = if on {
-        look::raise(way.bg(p.cap_on))
+        look::raise(way.bg(look::liquid::plate(p.cap_on)))
     } else {
         way.hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
     };

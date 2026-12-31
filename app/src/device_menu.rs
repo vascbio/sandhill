@@ -1433,7 +1433,7 @@ fn log_card(wb: &Workbench) -> View {
                                 .element_ref(&scroller)
                                 .h(px(420.0))
                                 .p(px(look::GAP_8))
-                                .bg(p.chunk)
+                                .bg(look::liquid::inset(p.chunk))
                                 .rounded(px(look::CODE_RADIUS))
                                 .test_id("log-text")
                                 .child(

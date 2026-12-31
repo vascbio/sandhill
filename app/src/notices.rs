@@ -291,7 +291,7 @@ fn card(wb: &Workbench, item: ReadSignal<Item>) -> AnyElement {
     let Item { id, kind } = item.get_untracked();
     // The floating surface (Juanjose, 2026-11-26; the shared rules), each
     // card with a small mark of its kind.
-    let surface = look::float_on(view(), look::RADIUS)
+    let surface = look::float_as(view(), look::RADIUS, look::liquid::Part::Notice)
         .flex_none()
         .w_full()
         .p(px(look::GAP_8))

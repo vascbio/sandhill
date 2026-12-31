@@ -141,6 +141,7 @@ pub(crate) fn card(turn: &str, items: &[Todo], working: bool) -> View {
         .test_id("agent-todos")
         .child(
             super::surfaces::raised(view(), look::AI_CARD_RADIUS)
+                .style_with(look::liquid::on_glass)
                 .w_full()
                 .overflow_hidden()
                 .child(head)

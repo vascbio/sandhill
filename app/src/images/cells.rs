@@ -839,7 +839,7 @@ pub fn pending(wb: &Workbench, doc: &Doc) -> Option<View> {
     let busy = untracked(|| known(wb, doc)).is_none_or(|k| k.busy);
     let p = palette();
     let cancel_doc = doc.clone();
-    let mut bar = look::float_surface()
+    let mut bar = look::float_bar()
         .absolute()
         .bottom(px(look::GAP_12))
         .left(px(look::GAP_12))

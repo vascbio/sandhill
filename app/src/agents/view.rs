@@ -22,7 +22,7 @@ use crate::look::Off as _;
 use crate::look::motion::Moves as _;
 use crate::{
     icons::{agent as agent_mark, icon},
-    look::{self, palette},
+    look::{self, liquid, palette},
     welcome::{
         self,
         widgets::{self, Kind, Size},
@@ -35,6 +35,16 @@ pub fn pane(wb: &Workbench) -> AnyElement {
     let body = wb.clone();
     let box_wb = wb.clone();
     let trust_wb = wb.clone();
+    // On Liquid Glass a reply's code and a table's head lie on a wash of the
+    // glass, not on a solid card.
+    let wash = |s: nsh_core::element::StyleRefinement| {
+        s.bg(move || liquid::code_block(nsh_base::theme().muted))
+    };
+    provide_context(
+        nsh_base::TextViewParts::new()
+            .part(nsh_base::TextViewPart::CodeBlock, wash)
+            .part(nsh_base::TextViewPart::TableHead, wash),
+    );
     // No page of its own: the right column's background shows, Finder's
     // sidebar as the left column's, glass or opaque as General says
     // (Juanjose, 2026-12-19: "希望和左边栏背景差不多，带透明玻璃效果",
@@ -455,6 +465,8 @@ fn history_list(wb: &Workbench) -> AnyElement {
         .flex_1()
         .min_w(px(0.0))
         .border_color(palette().cap_bg.opacity(0.0))
+        // It lies in a field of its own, which has the fill.
+        .style_with(liquid::on_glass)
         .px(px(0.0));
     let search_row = view()
         .flex_row()
@@ -3071,10 +3083,11 @@ fn composer_box(wb: &Workbench) -> View {
     // KokonutUI's raised card, its ring darker while typing in it (Q1468):
     // it was a field's edge, the accent while typing.
     let card = surfaces::raised(view(), look::AI_CARD_RADIUS)
+        .style_with(liquid::on_glass)
         .relative()
         .flex_none()
         .test_id("agent-box")
-        .focus_within(move |s| s.border_color(ai.card_ring_typing))
+        .focus_within(move |s| s.border_color(liquid::bared(ai.card_ring_typing)))
         .child(dynamic(move || {
             let refs = chips.draft().refs;
             let guide = guide_chip.get();
@@ -3177,7 +3190,7 @@ fn composer_box(wb: &Workbench) -> View {
     // KokonutUI's tray around the line and the card (Q1468). Popups keep
     // the whole box as their anchor, except the model popup, which follows
     // its own pill. The tray's top edge drags it taller.
-    surfaces::tray()
+    surfaces::tray_as(liquid::Part::Composer)
         .element_ref(&anchors.tray)
         .on_layout(move |frame: &Bounds<Points>| box_frame.set(*frame))
         .relative()
@@ -3895,11 +3908,12 @@ fn send_button(shown: Memo<Pills>, press: impl Fn() + 'static) -> View {
         )
         .hover(move |s| {
             if ready() {
-                s.bg(|| look::accent_state(false))
+                s.bg(|| liquid::pointed(look::ButtonKind::Ink, false, look::accent_state(false)))
             } else {
                 s
             }
         })
+        .style_with(liquid::main_action(move || active() || ready()))
         // Faint, not faded, while there is nothing to send: it takes no
         // presses.
         .disabled(move || !ready())
@@ -3911,6 +3925,8 @@ fn send_button(shown: Memo<Pills>, press: impl Fn() + 'static) -> View {
             .text_color(move || {
                 if active() || ready() {
                     look::on_accent()
+                } else if liquid::floating() {
+                    palette().muted
                 } else {
                     ai.on_ink_off
                 }

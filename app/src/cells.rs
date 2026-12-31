@@ -645,6 +645,7 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
                 .border_color(p.line)
                 // The middle column's surface, which it straddles.
                 .bg(p.content)
+                .style_with(look::liquid::skin(look::liquid::Part::PictureBar))
                 .opacity(0.0)
                 .group_hover(|s| s.opacity(1.0))
                 .child(
@@ -1077,6 +1078,7 @@ pub(crate) fn plot_with_tools(
             .border(px(0.5))
             .border_color(p.line)
             .bg(p.content)
+            .style_with(look::liquid::skin(look::liquid::Part::PictureBar))
             .opacity(0.0)
             .group_hover_named("plot", |s| s.opacity(1.0))
             .test_id("output-plot-tools")

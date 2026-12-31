@@ -122,7 +122,7 @@ fn zoom_card(wb: &Workbench, window: &PlotWindow) -> View {
     let narrow = computed(move || bounds.get().2 < 720.0);
     // The card's own surface, as the rest of the card.
     let strip = tool_row()
-        .bg(p.bg)
+        .bg(look::liquid::bared(p.bg))
         // Moved by its title, following the pointer (the touch responder,
         // as nsh's resize handles; once the pointer moves, so the title's
         // buttons keep their presses), with the regular arrow.
@@ -230,6 +230,7 @@ fn zoom_card(wb: &Workbench, window: &PlotWindow) -> View {
         .border_color(p.line)
         .shadow_lg()
         .bg(p.bg)
+        .style_with(look::liquid::skin(look::liquid::Part::Dialog))
         .overflow_hidden()
         .test_id("plot-zoom-card")
         .child(strip)
@@ -640,7 +641,7 @@ fn export_settings(wb: &Workbench, save: &Save, narrow: Memo<bool>) -> View {
         .flex_none()
         .w(px(260.0))
         .min_h(px(0.0))
-        .bg(p.panel)
+        .bg(look::liquid::bared(p.panel))
         .style_when(move || narrow.get(), |s| s.w_full().h(px(175.0)))
         .child(
             scroll().flex_1().min_h(px(0.0)).child(

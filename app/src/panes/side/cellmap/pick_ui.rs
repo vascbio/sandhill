@@ -320,7 +320,7 @@ fn card(wb: &Workbench, map: &Map, s: &Rc<Sending>) -> View {
     let code = view()
         .p(px(look::GAP_8))
         .rounded(px(look::CODE_RADIUS))
-        .bg(p.chunk)
+        .bg(look::liquid::inset(p.chunk))
         .child(
             scroll().max_h(px(CODE)).child(
                 text(move || plan.get().code)

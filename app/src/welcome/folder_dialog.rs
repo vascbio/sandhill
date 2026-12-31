@@ -1181,7 +1181,7 @@ pub fn card(d: &FolderDialog) -> AnyElement {
                         .flex_1()
                         .min_w(px(0.0))
                         .h(px(300.0))
-                        .bg(p.bg)
+                        .bg(look::liquid::field_fill(p.bg))
                         .border(px(look::HAIRLINE))
                         .border_color(p.line)
                         .rounded(px(look::RADIUS))

@@ -16,7 +16,11 @@ use nsh_core::prelude::*;
 use super::chat::story::Kind;
 use crate::{
     icons::icon,
-    look::{self, palette},
+    look::{
+        self,
+        liquid::{self, Part},
+        palette,
+    },
     welcome::widgets::{self, Kind as ButtonKind, Size},
 };
 
@@ -24,12 +28,19 @@ use crate::{
 /// ring outside its edge, holding a raised card ([`card`]) 4 points in
 /// (Q1468, Q1470).
 pub(crate) fn tray() -> View {
+    tray_as(Part::AiCard)
+}
+
+/// [`tray`], on Liquid Glass as `part`: there the tray is the glass and the
+/// card in it lies clear on it, one layer and never two.
+pub(crate) fn tray_as(part: Part) -> View {
     view()
         .bg(palette().ai.tray)
         .rounded(px(look::AI_TRAY_RADIUS))
         .p(px(look::AI_TRAY_PAD))
         .shadow(look::ai_tray_shadows(false))
         .dark(|s| s.shadow(look::ai_tray_shadows(true)))
+        .style_with(liquid::skin(part))
 }
 
 /// Gives `v` a raised card's look: white (#171717 in Dark), its ring as
@@ -49,6 +60,7 @@ pub(crate) fn card() -> View {
     raised(view(), look::AI_CARD_RADIUS)
         .p(px(look::AI_CARD_PAD))
         .gap(px(look::GAP_8))
+        .style_with(liquid::on_glass)
 }
 
 /// A card in the conversation (an approval, a question, the notes card,
@@ -64,6 +76,7 @@ pub(crate) fn inner_card() -> View {
     raised(view(), look::AI_INNER_RADIUS)
         .p(px(look::GAP_8))
         .gap(px(look::GAP_6))
+        .style_with(liquid::skin(Part::AiCard))
 }
 
 /// A popup in the AI pane (the model popup, the context panel, the mode
@@ -78,6 +91,7 @@ pub(crate) fn popup() -> View {
         .rounded(px(look::AI_POPUP_RADIUS))
         .shadow(look::ai_popup_shadows(false))
         .dark(|s| s.shadow(look::ai_popup_shadows(true)))
+        .style_with(liquid::skin(Part::Menu))
 }
 
 /// A command on a card (what an approval would run): a field, 8-point
@@ -109,6 +123,7 @@ pub(crate) fn white_pill(v: View, lifted: bool) -> View {
         .rounded_full()
         .shadow(shadows(false))
         .dark(|s| s.shadow(shadows(true)))
+        .style_with(liquid::skin(Part::Raised))
 }
 
 /// Your message's bubble: grey, 18-point corners but the one at the
@@ -121,6 +136,7 @@ pub(crate) fn bubble() -> View {
         .rounded(px(look::AI_BUBBLE_RADIUS))
         .rounded_br(px(look::AI_BUBBLE_TAIL))
         .bg(palette().ai.bubble)
+        .style_with(liquid::skin(Part::Bubble))
 }
 
 /// A message box pill (the mode, Code File, the model): KokonutUI's ghost

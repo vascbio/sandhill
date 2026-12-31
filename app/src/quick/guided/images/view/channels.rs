@@ -382,7 +382,7 @@ fn menu_face(value: &str, width: f32, id: &str, items: Vec<MenuEntry>) -> View {
         .rounded(px(look::CONTROL_RADIUS))
         .border(px(look::HAIRLINE))
         .border_color(p.line)
-        .bg(p.bg)
+        .bg(look::liquid::field_fill(p.bg))
         .role(AccessibilityRole::Button)
         .label(value.to_string())
         .test_id(id)
