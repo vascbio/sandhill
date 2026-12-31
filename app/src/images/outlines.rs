@@ -37,6 +37,7 @@ pub struct OutlineSpec {
     pub trial: bool,
     /// The classical way's outlines from an InstanSeg trial.
     pub classical: bool,
+    pub manual: bool,
     /// Outlines by one marker's line, or (with `second`) by two.
     pub threshold: Option<CellThreshold>,
     pub second: Option<CellThreshold>,
@@ -56,6 +57,7 @@ impl OutlineSpec {
             revision,
             trial: false,
             classical: false,
+            manual: false,
             threshold: None,
             second: None,
             colours: [[0x2b, 0xff, 0x4f], [0xff, 0x2b, 0xd6]],
@@ -329,6 +331,16 @@ pub fn colour(word: u32, spec: &OutlineSpec) -> Option<[u8; 4]> {
     if spec.selected.contains(&id) {
         let [r, g, b] = SELECTED;
         return Some([r, g, b, 255]);
+    }
+    if spec.manual {
+        return Some(match word & 7 {
+            1 => [70, 202, 255, 255],
+            2 => [255, 220, 0, 255],
+            3 => [255, 132, 15, 255],
+            5 => [239, 43, 98, 255],
+            4 => [150, 150, 150, 160],
+            _ => [0, 255, 145, 255],
+        });
     }
     let lines = spec.threshold.is_some();
     let [first, second] = spec.colours;

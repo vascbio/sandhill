@@ -180,7 +180,30 @@ pub fn check_body(page: &Page, a: &Actions) -> View {
     }
     let (cells, fields, median) = found_counts(page, run);
     if c.dab_bands.is_some() {
-        body = body.child(rows(page, a, &check, run, (cells, fields, median)));
+        for (index, field) in run.fields.iter().enumerate() {
+            let open = a.open_field.clone();
+            let id = field.field.clone();
+            body = body.child(check_row(
+                if field.ungraded > 0 {
+                    Mark::Warn
+                } else {
+                    Mark::Ok
+                },
+                &format!("Field {}", index + 1),
+                view().child(t(format!(
+                    "{} marks · {} ungraded",
+                    field.cells, field.ungraded
+                ))),
+                vec![small_button(
+                    "Open field",
+                    Kind::Plain,
+                    !page.sending(),
+                    move || open(id.clone()),
+                )],
+                index == 0,
+                &format!("dab-field-{index}"),
+            ));
+        }
         return body.child(fix_list(page, a, &check));
     }
     let auto = &check.autofluorescence;
@@ -976,6 +999,14 @@ pub fn check_footer(page: &Page, a: &Actions) -> View {
         );
     }
     if page.g.cells.dab_bands.is_some() {
+        let remaining: u64 = run.fields.iter().map(|f| u64::from(f.ungraded)).sum();
+        if remaining > 0 {
+            return bar(
+                Mark::Warn,
+                format!("{remaining} still ungraded. Grade or exclude each one before confirming."),
+                vec![],
+            );
+        }
         let go = a.cells.act(|wb| wb.images_confirm_cells());
         return bar(
             Mark::Ok,

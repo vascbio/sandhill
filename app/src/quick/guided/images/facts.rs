@@ -79,6 +79,8 @@ pub struct FoundField {
     pub field: String,
     pub folder: String,
     pub cells: u32,
+    #[serde(default)]
+    pub ungraded: u32,
     pub autofluorescence: u32,
     pub diameter_um: Option<f64>,
 }

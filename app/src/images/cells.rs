@@ -109,6 +109,7 @@ pub struct CellsUi {
     pub by: Signal<By>,
     pub tool: Signal<Tool>,
     grade: Signal<Option<u8>>,
+    tile: Signal<Option<(String, u32)>>,
     /// Cells picked (Look, Merge, Split's cell), drawn in yellow.
     pub picked: Signal<Vec<u32>>,
     /// Split's line or Draw's points, in full-resolution pixels.
@@ -134,6 +135,7 @@ impl CellsUi {
             by: signal(By::Found),
             tool: signal(Tool::Look),
             grade: signal(None),
+            tile: signal(None),
             picked: signal(Vec::new()),
             points: signal(Vec::new()),
             nucleus: signal(false),
@@ -159,7 +161,7 @@ impl CellsUi {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Known {
     pub pixels: bool,
-    pub dab_bands: Option<[f64; 2]>,
+    ungraded: u32,
     pub project: String,
     pub field: String,
     pub revision: u64,
@@ -214,8 +216,12 @@ pub fn known(wb: &Workbench, doc: &Doc) -> Option<Known> {
         })
         .unwrap_or_default();
     Some(Known {
+        ungraded: run
+            .fields
+            .iter()
+            .find(|f| f.field == field)
+            .map_or(0, |f| f.ungraded),
         pixels: analysis.kind == sandhill_proto::GuidedKind::Brightfield,
-        dab_bands: positive.dab_bands,
         revision,
         markers,
         lines: positive
@@ -272,6 +278,7 @@ fn marker_rgb(opened: &Opened, channel: u32) -> Option<[u8; 3]> {
 /// the cells' or their nuclei's.
 fn spec(k: &Known, by: By, opened: &Opened, selected: Vec<u32>, nucleus: bool) -> OutlineSpec {
     let mut s = OutlineSpec::new(k.project.clone(), k.field.clone(), k.revision);
+    s.manual = k.pixels;
     s.nucleus = nucleus;
     let line = |i: usize| k.lines.get(i).map(|l| l.1.clone());
     let colour = |i: usize, or: [u8; 3]| {
@@ -406,22 +413,16 @@ pub fn pointer_words(
     details: Option<&ImageCellDetails>,
 ) -> String {
     let cell = word >> 4;
-    if let Some([moderate, strong]) = k.dab_bands
-        && let Some((_, line)) = k.lines.first()
-        && let Some(d) = details
-        && let Some(value) = d.mean.get(&line.channel)
-    {
-        let grade = [line.value, moderate, strong]
-            .iter()
-            .filter(|limit| value >= *limit)
-            .count();
-        let label = ["Negative", "Weak", "Moderate", "Strong"][grade];
-        let status = if d.excluded.is_some() {
-            " · left out"
-        } else {
-            ""
+    if k.pixels {
+        let grade = match word & 7 {
+            1 => "0 Negative",
+            2 => "1 Weak",
+            3 => "2 Moderate",
+            4 => "Excluded",
+            5 => "3 Strong",
+            _ => "Ungraded",
         };
-        return format!("Nucleus {cell} · DAB {value:.2} · {label}{status}");
+        return format!("Nucleus {cell} · {grade}");
     }
     let mut parts = vec![format!(
         "Cell {}",
@@ -749,12 +750,7 @@ pub fn tools(wb: &Workbench, doc: &Doc) -> Option<View> {
                 label,
                 doc.cells.grade.get() == Some(grade as u8),
                 move || {
-                    doc.cells.reset();
-                    doc.cells.on.set(true);
-                    doc.cells.tool.set(Tool::Look);
-                    doc.regions.tool.set(super::regions::Tool::Off);
-                    doc.hand.set(false);
-                    doc.cells.grade.set(Some(grade as u8));
+                    select_grade(&doc, grade as u8);
                 },
             ));
         }
@@ -967,6 +963,73 @@ fn counts_line(k: &Known) -> String {
     parts.join(" · ")
 }
 
+pub fn select_grade(doc: &Doc, grade: u8) {
+    batch(|| {
+        doc.cells.reset();
+        doc.cells.on.set(true);
+        doc.cells.tool.set(Tool::Look);
+        doc.regions.tool.set(super::regions::Tool::Off);
+        doc.hand.set(false);
+        doc.cells.grade.set(Some(grade));
+    });
+}
+
+fn walk_tiles(doc: &Doc, k: &Known, opened: &Opened) -> View {
+    let width = opened.field.width;
+    let height = opened.field.height;
+    let cols = width.div_ceil(256);
+    let total = cols * height.div_ceil(256);
+    let current = doc
+        .cells
+        .tile
+        .get()
+        .filter(|(id, _)| id == &k.field)
+        .map(|(_, i)| i);
+    let mut nav = view().flex_row().gap(px(look::GAP_6));
+    for (label, next) in [
+        ("Back", current.and_then(|i| i.checked_sub(1))),
+        (
+            if current.is_none() { "Start" } else { "Next" },
+            Some(current.map_or(0, |i| i + 1)).filter(|i| *i < total),
+        ),
+    ] {
+        let doc = doc.clone();
+        let field = k.field.clone();
+        let button = crate::window::button(label, false);
+        nav = nav.child(if let Some(i) = next {
+            button.on_press(move || {
+                let x = (i % cols) * 256;
+                let y = (i / cols) * 256;
+                let (zoom, centre) = super::view::square_zoom(
+                    [
+                        x as f64,
+                        y as f64,
+                        (x + 256).min(width) as f64,
+                        (y + 256).min(height) as f64,
+                    ],
+                    doc.canvas.get_untracked(),
+                );
+                batch(|| {
+                    doc.cells.tile.set(Some((field.clone(), i)));
+                    doc.zoom.set(Some(zoom));
+                    doc.centre.set(Some(centre));
+                });
+            })
+        } else {
+            button.disabled(true).opacity(0.5)
+        });
+    }
+    let doc = doc.clone();
+    nav.child(crate::window::button("Overview", false).on_press(move || {
+        doc.cells.tile.set(None);
+        super::view::fit(&doc);
+    }))
+    .child(iv::note(format!(
+        "{} / {total}",
+        current.map_or(0, |i| i + 1)
+    )))
+}
+
 /// The right side's Cells section (tracked).
 pub fn section(wb: &Workbench, doc: &Doc) -> Option<View> {
     let k = known(wb, doc)?;
@@ -979,7 +1042,7 @@ pub fn section(wb: &Workbench, doc: &Doc) -> Option<View> {
         view()
             .flex_row()
             .items_center()
-            .child(iv::heading("Cells"))
+            .child(iv::heading(if k.pixels { "DAB nuclei" } else { "Cells" }))
             .child(view().flex_1())
             .children((!k.counting).then(|| {
                 toggle(
@@ -995,83 +1058,110 @@ pub fn section(wb: &Workbench, doc: &Doc) -> Option<View> {
             "Hidden while you count a few by hand, so they can’t lead your eye.".into(),
         )));
     }
+    if k.pixels {
+        s = s
+            .child(walk_tiles(doc, &k, &opened))
+            .child(iv::note(format!(
+                "{} marks · {} ungraded",
+                k.cells.unwrap_or_default(),
+                k.ungraded
+            )));
+    }
     if !on {
-        return Some(s.child(iv::note(counts_line(&k))));
+        return Some(s.child(iv::note(if k.pixels {
+            "Marks hidden for review.".into()
+        } else {
+            counts_line(&k)
+        })));
     }
-    if !k.lines.is_empty() {
-        let item = |label: String, value: By| -> Option<(String, bool, Act)> {
-            let ui = ui.clone();
-            Some((
-                label,
-                by == value,
-                std::rc::Rc::new(move || ui.by.set(value)) as Act,
+    if k.pixels {
+        s = s
+            .child(iv::note(
+                "Blue 0 · Yellow 1 · Orange 2 · Pink 3 · Green ungraded".into(),
             ))
-        };
-        let name = |i: usize| k.lines.get(i).map(|l| l.0.clone()).unwrap_or_default();
-        let mut items = vec![item("Found cells".into(), By::Found), None];
-        items.push(item(name(0), By::First));
-        if k.lines.len() >= 2 {
-            items.push(item(name(1), By::Second));
-            items.push(item(format!("{} and {}", name(0), name(1)), By::Both));
+            .child(iv::note(if k.busy {
+                "Saving… Wait before marking again.".into()
+            } else if let Some(grade) = ui.grade.get() {
+                format!("Grade {grade} selected. Click to add or change a grade.")
+            } else {
+                ui.tool.get().hint().into()
+            }));
+    } else {
+        if !k.lines.is_empty() {
+            let item = |label: String, value: By| -> Option<(String, bool, Act)> {
+                let ui = ui.clone();
+                Some((
+                    label,
+                    by == value,
+                    std::rc::Rc::new(move || ui.by.set(value)) as Act,
+                ))
+            };
+            let name = |i: usize| k.lines.get(i).map(|l| l.0.clone()).unwrap_or_default();
+            let mut items = vec![item("Found cells".into(), By::Found), None];
+            items.push(item(name(0), By::First));
+            if k.lines.len() >= 2 {
+                items.push(item(name(1), By::Second));
+                items.push(item(format!("{} and {}", name(0), name(1)), By::Both));
+            }
+            let value = match by {
+                By::Found => "Found cells".to_string(),
+                By::First => name(0),
+                By::Second => name(1),
+                By::Both => format!("{} and {}", name(0), name(1)),
+            };
+            s = s.child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(look::GAP_6))
+                    .child(
+                        text("Outlines by")
+                            .text_size(move || px(look::small()))
+                            .text_color(palette().text),
+                    )
+                    .child(view().flex_1())
+                    .child(dropdown_with(&value, 150.0, "image-cells-by", items)),
+            );
         }
-        let value = match by {
-            By::Found => "Found cells".to_string(),
-            By::First => name(0),
-            By::Second => name(1),
-            By::Both => format!("{} and {}", name(0), name(1)),
-        };
-        s = s.child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(look::GAP_6))
-                .child(
-                    text("Outlines by")
-                        .text_size(move || px(look::small()))
-                        .text_color(palette().text),
-                )
-                .child(view().flex_1())
-                .child(dropdown_with(&value, 150.0, "image-cells-by", items)),
-        );
+        let nucleus = ui.nucleus.get();
+        let (cell_ui, nucleus_ui) = (ui.clone(), ui.clone());
+        s = s
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(look::GAP_2))
+                    .test_id("image-cells-layer")
+                    .child(
+                        pill("Cell", !nucleus, move || cell_ui.nucleus.set(false))
+                            .tooltip(look::tip("Each cell’s outline"))
+                            .test_id("image-cells-cell"),
+                    )
+                    .child(
+                        pill("Nucleus", nucleus, move || nucleus_ui.nucleus.set(true))
+                            .tooltip(look::tip("Each cell’s nucleus, the same cells"))
+                            .test_id("image-cells-nucleus"),
+                    ),
+            )
+            .child(legend(&k, by, &opened))
+            .child(iv::note(counts_line(&k)));
+        let picked = ui.picked.get();
+        if ui.tool.get() == Tool::Look
+            && let [cell] = picked[..]
+        {
+            s = s.child(
+                text(format!(
+                    "Cell {}",
+                    crate::quick::guided::count(u64::from(cell))
+                ))
+                .text_size(move || px(look::small()))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(palette().text)
+                .test_id("image-cells-picked"),
+            );
+        }
+        s = s.child(iv::note(ui.tool.get().hint().into()));
     }
-    let nucleus = ui.nucleus.get();
-    let (cell_ui, nucleus_ui) = (ui.clone(), ui.clone());
-    s = s
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(look::GAP_2))
-                .test_id("image-cells-layer")
-                .child(
-                    pill("Cell", !nucleus, move || cell_ui.nucleus.set(false))
-                        .tooltip(look::tip("Each cell’s outline"))
-                        .test_id("image-cells-cell"),
-                )
-                .child(
-                    pill("Nucleus", nucleus, move || nucleus_ui.nucleus.set(true))
-                        .tooltip(look::tip("Each cell’s nucleus, the same cells"))
-                        .test_id("image-cells-nucleus"),
-                ),
-        )
-        .child(legend(&k, by, &opened))
-        .child(iv::note(counts_line(&k)));
-    let picked = ui.picked.get();
-    if ui.tool.get() == Tool::Look
-        && let [cell] = picked[..]
-    {
-        s = s.child(
-            text(format!(
-                "Cell {}",
-                crate::quick::guided::count(u64::from(cell))
-            ))
-            .text_size(move || px(look::small()))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(palette().text)
-            .test_id("image-cells-picked"),
-        );
-    }
-    s = s.child(iv::note(ui.tool.get().hint().into()));
     if k.any_fixes {
         let wb = wb.clone();
         let b = crate::window::button("Undo the Last Fix", false)
@@ -1103,7 +1193,7 @@ mod tests {
         };
         Known {
             pixels: false,
-            dab_bands: None,
+            ungraded: 0,
             project: "/p".into(),
             field: "f".into(),
             revision: 4,
@@ -1119,25 +1209,21 @@ mod tests {
     }
 
     #[test]
-    fn dab_pointer_includes_each_lower_limit_and_never_invents_a_scale() {
-        let mut k = known(1);
-        k.dab_bands = Some([300., 600.]);
+    fn dab_pointer_reads_manual_grade_only() {
+        let mut k = known(0);
         k.pixels = true;
-        for (value, grade) in [
-            (99., "Negative"),
-            (100., "Weak"),
-            (300., "Moderate"),
-            (600., "Strong"),
+        for (flag, label) in [
+            (1, "0 Negative"),
+            (2, "1 Weak"),
+            (3, "2 Moderate"),
+            (4, "Excluded"),
+            (5, "3 Strong"),
+            (6, "Ungraded"),
         ] {
-            let details = ImageCellDetails {
-                cell: 1,
-                area_um2: 12.,
-                nucleus_area_um2: None,
-                mean: [(1, value)].into_iter().collect(),
-                excluded: None,
-            };
-            let words = pointer_words(&k, By::First, true, 16 | 2, Some(&details));
-            assert!(words.ends_with(grade) && !words.contains("µm"));
+            assert_eq!(
+                pointer_words(&k, By::Found, true, 16 | 8 | flag, None),
+                format!("Nucleus 1 · {label}")
+            );
         }
     }
 

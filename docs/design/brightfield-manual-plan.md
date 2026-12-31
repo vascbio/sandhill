@@ -230,3 +230,24 @@ unless separately approved. Compare blinded manual and assisted readings,
 misses and time on development photos first. It cannot bypass the automatic
 targets. No H&E analysis, whole slides, servers, Allred, tumour diagnosis,
 clinical cutoffs or treatment decisions. Research use only.
+
+## Implementation record · 2026-12-30
+
+The first local checkpoint covers the manual grade buttons and keys, tile
+navigation, separate counts of ungraded nuclei, blocking confirmation,
+and pooled results. Colour scoring and automatic finding remain off.
+
+For the software check only, the public human DeepLIIF bladder fields
+Bladder_38000_38000_0_3, Bladder_38000_38000_1_0 and
+Bladder_38000_38000_1_2 supplied the first colour panels as PNG, JPEG
+and TIFF respectively. These are reserved photos. No labels were read
+and no settings or thresholds were chosen. The test opened them, drew
+an ungraded outline, checked that confirmation failed, undid the outline,
+saved ten hand-entered grades per field and read back the pooled report.
+The three lists of four negative, three weak, two moderate and one strong
+gave 18/30 positive (60%) and H-score 100. A separate arithmetic check
+with ten marks, one strong mark and an empty field gave 7/11 positive
+and H-score 1300/11. The empty field had no score.
+
+These checks do not establish agreement with a human reader. The full
+checks in section 4 and the window walkthrough remain separate steps.

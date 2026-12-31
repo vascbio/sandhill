@@ -595,6 +595,7 @@ fn saved_view(page: &Page, a: &Actions, saved: &PositiveFacts, head: View) -> Vi
                 t(label)
             });
         }
+        return head;
     }
     let mut tiles = row().gap(px(look::GAP_8));
     // DAB already has exact counts above. A histogram bin can straddle the line.

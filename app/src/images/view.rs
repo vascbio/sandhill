@@ -150,6 +150,22 @@ fn body(wb: &Workbench, doc: &Doc) -> View {
             move |_| super::step(&wb, &doc, across, down),
         );
     }
+    for (grade, key) in ["0", "1", "2", "3"].into_iter().enumerate() {
+        let (wb, doc) = (wb.clone(), doc.clone());
+        on_key_with(
+            key,
+            KeyOptions {
+                when: nsh_core::keymap::When::NotEditing,
+                ..Default::default()
+            },
+            move |_| {
+                if !untracked(|| super::cells::known(&wb, &doc)).is_some_and(|k| k.pixels) {
+                    return;
+                }
+                super::cells::select_grade(&doc, grade as u8);
+            },
+        );
+    }
     let (wb2, doc2) = (wb.clone(), doc.clone());
     view()
         .flex_1()
