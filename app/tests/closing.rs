@@ -91,11 +91,7 @@ fn raised_row(app: &Headless) -> Option<String> {
         .map(str::to_string)
         .collect();
     rows.into_iter().find(|row| {
-        screen
-            .view_style(&format!("id:welcome-sidebar >> id:{row}"))
-            .ok()
-            .flatten()
-            .is_some_and(|s| s.background_color == Some(0xFFFFFFFF))
+        support::surfaces::is_raised(screen, &format!("id:welcome-sidebar >> id:{row}"))
     })
 }
 

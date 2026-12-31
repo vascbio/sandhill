@@ -120,7 +120,8 @@ fn the_ai_works_beside_a_python_single_cell_guide() {
         "cluster,gene,padj\n1,LYZ,0.0001\n2,CD79A,0.0002\n",
     )
     .unwrap();
-    app.press("text:markers.ipynb >> nth=0").unwrap();
+    // Its tab: the conversation names the file too, in what it changed.
+    app.press("id:file-tab-notebooks/markers.ipynb").unwrap();
     wait_for(
         app,
         "id:guide-notebook-source >> text:From the Guide · Marker genes changed. Run All to bring this notebook up to date.",

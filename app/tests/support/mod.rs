@@ -13,6 +13,7 @@ pub mod menu_bar;
 pub mod outside;
 pub mod quarto_agent;
 pub mod recovery;
+pub mod surfaces;
 pub mod web;
 
 use std::ffi::OsStr;
@@ -316,6 +317,20 @@ pub fn wait_outside(
         assert!(start.elapsed() < wait, "{what} never happened in {wait:?}");
         app.wait(Duration::from_millis(100)).unwrap();
     }
+}
+
+/// Waits until `selector`, which just came at the end of the conversation,
+/// stands clear above the message box: the conversation scrolls to it a frame
+/// after it is drawn, and on glass the message box lies over that end until
+/// then.
+pub fn above_message_box(app: &mut nsh_testing::Headless, selector: &str, wait: Duration) {
+    app.wait_until(&format!("{selector} above the message box"), wait, |s| {
+        let bounds = |selector: &str| Some(s.layout(selector).ok()??.bounds);
+        bounds(selector)
+            .zip(bounds("id:agent-box-tray"))
+            .is_some_and(|(it, tray)| it.origin.y.0 + it.size.height.0 <= tray.origin.y.0)
+    })
+    .unwrap();
 }
 
 /// [`wait_outside`] for something the window comes to show of what changed

@@ -182,10 +182,8 @@ fn a_linked_data_file_asks_before_its_original_is_saved() {
             cancel.origin.x.0 < save.origin.x.0,
             "Cancel, then Save Original"
         );
-        // The floating surface (white in light, as the headless driver
-        // draws), and no close card beside it.
-        let style = s.view_style("id:linked-card").unwrap().unwrap();
-        assert_eq!(style.background_color, Some(0xFFFFFFFF));
+        // The floating surface, and no close card beside it.
+        support::surfaces::assert_floats(&app, "id:linked-card");
         assert!(!s.matches("id:close-card").unwrap());
     }
     let said = tabs(&mut sent);

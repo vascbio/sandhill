@@ -200,12 +200,20 @@ fn presses_land_while_reports_stream_in() {
     stay(&app, "as a turn ended");
     stays(&mut app, &state, "id:agent-take-out-resend", ring);
 
+    // An answer shows a moment before its turn ends, and until then the
+    // button is Stop.
+    let ended = |app: &mut Headless| {
+        app.wait_for_within("label:Send", wait)
+            .unwrap_or_else(|err| panic!("the turn never ended: {err}"));
+    };
+
     // Send sends what was just typed, each time; typing doesn't make the
     // row again either.
     for (n, words) in ["Say hello", "Say hello again", "One more"]
         .iter()
         .enumerate()
     {
+        ended(&mut app);
         let send = app.screen().id("id:agent-send").unwrap();
         app.type_text("id:agent-composer", words).unwrap();
         assert_eq!(
@@ -224,6 +232,7 @@ fn presses_land_while_reports_stream_in() {
     // take their presses: a suggestion for the project notes, a failed
     // turn, a question.
     let say = |app: &mut Headless, words: &str| {
+        ended(app);
         app.type_text("id:agent-composer", words).unwrap();
         app.press_key("enter").unwrap();
     };
@@ -243,6 +252,7 @@ fn presses_land_while_reports_stream_in() {
     say(&mut app, "Ask me a question");
     app.wait_for_within("id:agent-question-option", wait)
         .unwrap();
+    support::above_message_box(&mut app, "id:agent-question-option", wait);
     app.press("id:agent-question-option").unwrap();
     stays(&mut app, &state, "id:agent-answer-question", ring);
     app.press("id:agent-answer-question").unwrap();

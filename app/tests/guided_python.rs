@@ -238,7 +238,7 @@ fn a_python_analysis_without_omicverse_says_what_is_missing() {
         .view_style("id:welcome-sidebar >> id:page-ready")
         .unwrap()
         .unwrap();
-    assert_eq!(row.background_color, Some(0xFFFFFFFF), "{row:?}");
+    assert_eq!(row.background_color, support::surfaces::raised(), "{row:?}");
 
     // Marker genes onward say the same, with Run off: every step has its
     // Python screen now.

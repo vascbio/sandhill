@@ -3,7 +3,7 @@
 //! Q1536): a colour picked there reaches what already shows at once, on the
 //! same views, nothing made again; Multicolor gives Sandhill's navy, and a
 //! switch from it to Blue shows too; with none, the ink. A fill keeps the
-//! colour, and a mark (here the slider's edge) is deepened in Light to
+//! colour, and a mark (here a slider's edge) is deepened in Light to
 //! 3:1 on the darkest surface it shows on (`look::mark_ground`). The Mac's colour comes in through the window's
 //! environment, as the Mac host writes it when the theme colour changes;
 //! here the test writes it, with AppKit's own shades (`look::MAC_ACCENTS`).
@@ -102,8 +102,13 @@ fn the_accent_follows_the_macs_theme_colour_at_once() {
     app.wait_for_within(glass, long)
         .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
     let switch = app.screen().id(glass).unwrap();
-    // See-through's thumb, edged with the accent as a mark.
-    let thumb = "role:adjustable[See-through]";
+    // The thumb of how see-through the window is, edged with the accent as a
+    // mark. On Liquid Glass each column has its own.
+    let thumb = if support::surfaces::on_glass() {
+        "role:adjustable[Left column: see-through]"
+    } else {
+        "role:adjustable[See-through]"
+    };
     assert_eq!(
         background(&app, glass),
         Some(opaque(look::ACCENT.0)),

@@ -417,7 +417,7 @@ fn options_open_in_the_step_cancel_changes_nothing_and_keep_saves_the_figure() {
     let accent = look::accent();
     assert!(
         [accent.light, accent.dark]
-            .map(|color| Some(u32::from(Rgba::from(color))))
+            .map(|color| support::surfaces::main_button(u32::from(Rgba::from(color)) >> 8))
             .contains(&style.background_color),
         "Save uses the primary button's fill: {style:?}"
     );

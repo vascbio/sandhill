@@ -350,13 +350,16 @@ fn a_count_ends(w: &World) {
 /// Counting reads, or the full pipeline, is told while a project with reads
 /// is open (`reads/banners.rs`). A press opens the project it names (Q1723),
 /// on the step that counts: opened by itself, this one shows Your reads. The
-/// test waits for Sandhill to ask for the notices, every 30 seconds.
+/// test waits for Sandhill to ask for the notices, every 30 seconds, of what
+/// ended since it began to; it begins just before it asks how the count
+/// stands, and Your reads shows with the answer.
 #[test]
 fn a_counts_notification_opens_its_project_too() {
     let Some(w) = support::guide_world::cell_reads_world("codex") else {
         return;
     };
     let mut app = open(&w);
+    wait_for(&mut app, "id:reads-page");
     a_count_ends(&w);
     is_told(&mut app, &w, 1);
     let [id, title, body] = told(&w).remove(0);

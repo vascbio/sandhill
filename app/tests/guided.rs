@@ -151,7 +151,7 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
         .view_style("id:welcome-sidebar >> id:page-ready")
         .unwrap()
         .unwrap();
-    assert_eq!(row.background_color, Some(0xFFFFFFFF), "{row:?}");
+    assert_eq!(row.background_color, support::surfaces::raised(), "{row:?}");
     // The main window isn't open: Sandhill starts on Welcome alone.
     assert!(!app.window_ids().unwrap().iter().any(|w| w == "main"));
     app.press("id:setup-later").unwrap();
@@ -249,15 +249,11 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
     assert_eq!(in_box + in_line, 1, "one Open Agents");
     // Who receives the messages waits until an agent is signed in.
     app.wait_for_gone("id:explore-without-ai", long).unwrap();
-    // The step shown is raised and neutral, like the picked tab (white in
-    // light, as the headless driver draws), not the accent's soft fill.
+    // The step shown is raised and neutral, like the picked tab, not the
+    // accent's soft fill.
     app.press("id:guided-step-2").unwrap();
     app.wait_until("the step shown is raised", long, |screen| {
-        screen
-            .view_style("id:guided-step-2")
-            .ok()
-            .flatten()
-            .is_some_and(|style| style.background_color == Some(0xFFFFFFFF))
+        support::surfaces::is_raised(screen, "id:guided-step-2")
     })
     .unwrap();
 

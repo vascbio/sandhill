@@ -192,7 +192,11 @@ fn the_last_quits_projects_are_first_in_welcomes_recent_none_reopened() {
         .view_style("id:welcome-sidebar >> id:page-projects")
         .unwrap()
         .unwrap();
-    assert_eq!(raised.background_color, Some(0xFFFFFFFF), "{raised:?}");
+    assert_eq!(
+        raised.background_color,
+        support::surfaces::raised(),
+        "{raised:?}"
+    );
     // Last time's projects come first, notes after them though it was
     // opened last.
     let top = |app: &Headless, path: &str| {

@@ -116,15 +116,14 @@ fn picked(app: &Headless, selector: &str) -> bool {
         .selected
 }
 
-/// Whether a sidebar row is the raised, selected one (white in light, as
-/// the headless driver draws).
+/// Whether a sidebar row is the raised, selected one.
 fn raised(app: &Headless, id: &str) -> bool {
     app.screen()
         .view_style(&format!("id:welcome-sidebar >> id:{id}"))
         .unwrap()
         .unwrap_or_else(|| panic!("no row {id}"))
         .background_color
-        == Some(0xFFFFFFFF)
+        == support::surfaces::raised()
 }
 
 /// The one sidebar row raised.
@@ -479,10 +478,7 @@ fn the_sidebar_tabs_files_and_links_follow_the_chosen_device() {
     // and the device menu ----
     app.press("id:server-device").unwrap();
     app.wait_until("lab-gpu's row selected", long, |s| {
-        s.view_style("id:welcome-sidebar >> id:device-lab-gpu")
-            .ok()
-            .flatten()
-            .is_some_and(|v| v.background_color == Some(0xFFFFFFFF))
+        support::surfaces::is_raised(s, "id:welcome-sidebar >> id:device-lab-gpu")
     })
     .unwrap();
     // Resources and Storage open on This Mac…
@@ -521,10 +517,7 @@ fn the_sidebar_tabs_files_and_links_follow_the_chosen_device() {
         .unwrap();
     app.press("text:What Sandhill Installed").unwrap();
     app.wait_until("R and Python's page", long, |s| {
-        s.view_style("id:welcome-sidebar >> id:page-ready")
-            .ok()
-            .flatten()
-            .is_some_and(|v| v.background_color == Some(0xFFFFFFFF))
+        support::surfaces::is_raised(s, "id:welcome-sidebar >> id:page-ready")
     })
     .unwrap();
     assert!(picked(&app, "id:device-tab-local"));

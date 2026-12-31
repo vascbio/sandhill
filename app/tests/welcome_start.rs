@@ -31,14 +31,9 @@ fn command(checks: &Path, sent: &mut Vec<String>, line: &str) {
     std::fs::write(checks.join("commands"), sent.join("\n") + "\n").unwrap();
 }
 
-/// Whether a row of Welcome's sidebar is the raised, selected one (white in
-/// light, as the headless driver draws).
+/// Whether a row of Welcome's sidebar is the raised, selected one.
 fn raised(app: &Headless, id: &str) -> bool {
-    app.screen()
-        .view_style(&format!("id:welcome-sidebar >> id:{id}"))
-        .ok()
-        .flatten()
-        .is_some_and(|s| s.background_color == Some(0xFFFFFFFF))
+    support::surfaces::is_raised(app.screen(), &format!("id:welcome-sidebar >> id:{id}"))
 }
 
 /// Waits until `id` is the sidebar's selected row.

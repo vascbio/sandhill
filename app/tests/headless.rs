@@ -679,7 +679,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         app.wait_for_within("id:data-col-chip-1", long).unwrap();
         app.hover("id:data-col-badge-0").unwrap();
         app.wait_until("the filtered value raised", long, |s| {
-            background(s, "id:data-col-value-1-0") == Some(0xffffffff)
+            background(s, "id:data-col-value-1-0") == support::surfaces::raised()
                 && background(s, "id:data-col-dot-1-0") == Some(FIRST_GROUP)
         })
         .unwrap();
@@ -719,7 +719,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         app.press("id:data-column-0").unwrap();
         app.choose_menu_item("Select").unwrap();
         app.wait_until("number's row raised", long, |s| {
-            background(s, "id:data-col-row-0") == Some(0xffffffff)
+            background(s, "id:data-col-row-0") == support::surfaces::raised()
         })
         .unwrap();
         app.press("id:data-toggle-columns").unwrap();

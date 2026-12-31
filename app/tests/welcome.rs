@@ -117,13 +117,16 @@ fn settings_opens_projects_and_keeps_its_settings() {
     app.wait_for_within("id:welcome-sidebar", long).unwrap();
     assert!(!app.window_ids().unwrap().iter().any(|w| w == "main"));
     // ⌘, (Sandhill → Settings…): Welcome on General. The selected page is
-    // raised and neutral, like the picked tab (white in light, as the
-    // headless driver draws), not filled with the accent; the others are
-    // clear.
+    // raised and neutral, like the picked tab, not filled with the accent;
+    // the others are clear.
     app.press_key("mod+,").unwrap();
     app.wait_for_within("text:Code font", long).unwrap();
     let picked = app.screen().view_style("id:page-general").unwrap().unwrap();
-    assert_eq!(picked.background_color, Some(0xFFFFFFFF), "{picked:?}");
+    assert_eq!(
+        picked.background_color,
+        support::surfaces::raised(),
+        "{picked:?}"
+    );
     let other = app
         .screen()
         .view_style("id:page-accounts")
@@ -132,13 +135,8 @@ fn settings_opens_projects_and_keeps_its_settings() {
     assert_eq!(other.background_color, None, "{other:?}");
     // The check aid's `settings …` commands drive it, and `welcome …`
     // still does, by its old name.
-    let raised = |app: &Headless, id: &str| {
-        app.screen()
-            .view_style(&format!("id:{id}"))
-            .ok()
-            .flatten()
-            .is_some_and(|s| s.background_color == Some(0xFFFFFFFF))
-    };
+    let raised =
+        |app: &Headless, id: &str| support::surfaces::is_raised(app.screen(), &format!("id:{id}"));
     std::fs::write(checks.join("commands"), "settings page agents\n").unwrap();
     for _ in 0..600 {
         if raised(&app, "page-accounts") {

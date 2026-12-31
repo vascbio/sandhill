@@ -619,6 +619,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     // its check and says so, and a second press takes it back (Q1298).
     app.wait_for_within("id:agent-question-option >> text:Counts", wait)
         .unwrap();
+    support::above_message_box(&mut app, "id:agent-question-option", wait);
     app.press("id:agent-question-option").unwrap();
     app.wait_for_within("id:agent-question-picked", wait)
         .unwrap();
@@ -649,16 +650,15 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         wait,
     )
     .unwrap();
-    assert!(
-        app.screen()
-            .matches("id:agent-work >> text:/^Failed after /")
-            .unwrap()
-    );
+    // The error comes a moment before its turn has ended.
+    app.wait_for_within("id:agent-work >> text:/^Failed after /", wait)
+        .unwrap();
     assert!(
         !app.screen()
             .matches("text:stream disconnected before completion")
             .unwrap()
     );
+    support::above_message_box(&mut app, "id:agent-error-details", wait);
     app.press("id:agent-error-details").unwrap();
     app.wait_for_within("text:stream disconnected before completion", wait)
         .unwrap();

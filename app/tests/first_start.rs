@@ -99,7 +99,7 @@ fn a_first_start_is_welcome_offering_r_and_pythons_set_up() {
         .view_style("id:welcome-sidebar >> id:page-ready")
         .unwrap()
         .unwrap();
-    assert_eq!(row.background_color, Some(0xFFFFFFFF), "{row:?}");
+    assert_eq!(row.background_color, support::surfaces::raised(), "{row:?}");
     let opened = app.window_ids().unwrap();
     assert_eq!(opened, ["welcome"], "only Welcome opens");
 

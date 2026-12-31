@@ -52,6 +52,19 @@ fn alpha(share: f32) -> u32 {
     (share * 255.0).round() as u32
 }
 
+/// The fill of a tray (the message box's, a card's) and of the raised card
+/// in it, in Light or Dark. On Liquid Glass the tray is the glass, with
+/// nothing laid on it in Light and a little of the card's grey in Dark, and
+/// the card has no fill of its own, so that the one glass shows.
+fn tray_and_card(dark: bool) -> (Option<u32>, Option<u32>) {
+    match (support::surfaces::on_glass(), dark) {
+        (false, false) => (Some(0x0A0A0A00 | alpha(0.035)), Some(0xFFFFFFFF)),
+        (false, true) => (Some(0xFFFFFF00 | alpha(0.035)), Some(0x171717FF)),
+        (true, false) => (None, None),
+        (true, true) => (Some(0x17171700 | alpha(0.3)), None),
+    }
+}
+
 #[test]
 fn the_ai_pane_draws_kokonutuis_parts() {
     let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
@@ -116,17 +129,15 @@ fn the_ai_pane_draws_kokonutuis_parts() {
     // No page of its own: the right column's sidebar shows through, as
     // the left column's (Juanjose, 2026-12-19, withdrawing Q1467's plain
     // page); the message box's tray, its card white (Q1468).
+    let (tray, card) = tray_and_card(false);
     assert_eq!(background(&app, "id:agents-pane"), None);
     assert!(
         app.screen()
             .matches("id:right-column >> id:agents-pane")
             .unwrap()
     );
-    assert_eq!(background(&app, "id:agent-box"), Some(0xFFFFFFFF));
-    assert_eq!(
-        background(&app, "id:agent-box-tray"),
-        Some(0x0A0A0A00 | alpha(0.035))
-    );
+    assert_eq!(background(&app, "id:agent-box"), card);
+    assert_eq!(background(&app, "id:agent-box-tray"), tray);
 
     app.type_text(
         "id:agent-composer",
@@ -225,7 +236,8 @@ fn the_ai_pane_draws_kokonutuis_parts() {
         .unwrap();
     app.press("id:agent-context").unwrap();
     app.wait_for_within("id:ctx-compact", wait).unwrap();
-    assert_eq!(background(&app, "id:ctx-compact"), Some(0x171717FF));
+    let ink = support::surfaces::main_button(0x171717);
+    assert_eq!(background(&app, "id:ctx-compact"), ink);
     app.press("id:agent-context").unwrap();
     app.wait_for_gone("id:ctx-compact", wait).unwrap();
 
@@ -240,11 +252,8 @@ fn the_ai_pane_draws_kokonutuis_parts() {
             .matches("id:agent-ask-command >> text:/BiocManager::install/")
             .unwrap()
     );
-    assert_eq!(background(&app, "id:agent-ask-main"), Some(0x171717FF));
-    assert_eq!(
-        background(&app, "id:agent-ask"),
-        Some(0x0A0A0A00 | alpha(0.035))
-    );
+    assert_eq!(background(&app, "id:agent-ask-main"), ink);
+    assert_eq!(background(&app, "id:agent-ask"), tray);
 
     // Dark: the card #171717, the ink white, the panel still dark, the
     // tray what lies under it lightened, and still no page.
@@ -253,15 +262,13 @@ fn the_ai_pane_draws_kokonutuis_parts() {
         s.view_style("id:agent-ask-main")
             .ok()
             .flatten()
-            .is_some_and(|style| style.background_color == Some(0xFFFFFFFF))
+            .is_some_and(|style| style.background_color == support::surfaces::main_button(0xFFFFFF))
     })
     .unwrap();
     assert_eq!(background(&app, "id:agents-pane"), None);
-    assert_eq!(background(&app, "id:agent-box"), Some(0x171717FF));
-    assert_eq!(
-        background(&app, "id:agent-ask"),
-        Some(0xFFFFFF00 | alpha(0.035))
-    );
+    let (tray, card) = tray_and_card(true);
+    assert_eq!(background(&app, "id:agent-box"), card);
+    assert_eq!(background(&app, "id:agent-ask"), tray);
     assert_eq!(
         background(&app, "id:agent-todos"),
         background(&app, "id:agent-ask")
