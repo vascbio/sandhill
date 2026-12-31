@@ -113,6 +113,11 @@
 //!   `mouse-down X Y` and `mouse-up X Y`: the left button pressed and let
 //!   go there, alone (a press held for a picture of its pressed look,
 //!   then let go away from what was pressed, so it does nothing);
+//! - `wheel X Y DX DY N`: a mouse's wheel turned N notches of DX and DY
+//!   lines each at (X, Y), 80 ms apart (down and right positive); `fingers
+//!   X Y DX DY N [flick]`: two fingers moving N times by DX and DY points on
+//!   a trackpad there, 8 ms apart, then lifted, or lifted as they move, so
+//!   that the view glides on. As the system sends them, to the window alone;
 //! - `appearance`: log the theme used to draw and each visible window's
 //!   AppKit appearance alongside the application's inherited appearance;
 //! - `data-pop-out`: open the active Data Explorer table in its own window;
@@ -1121,6 +1126,39 @@ async fn run(dir: &std::path::Path, line: &str) {
                 timer(Duration::from_millis(30)).await;
             }
         }
+        "wheel" | "fingers" => {
+            let v: Vec<&str> = arg.split_whitespace().collect();
+            let n: Vec<f64> = v.iter().filter_map(|v| v.parse().ok()).collect();
+            let [x, y, dx, dy, times] = n[..] else {
+                log(dir, &format!("{cmd} needs X Y DX DY N"));
+                return;
+            };
+            let (dx, dy, times) = (dx as i32, dy as i32, times as usize);
+            // Each event's phase, the system's momentum after it, and how
+            // long the next one waits.
+            let mut events = vec![(None, 0, 80); times];
+            if cmd == "fingers" {
+                events = vec![(Some(2), 0, 8); times];
+                events[0].0 = Some(1);
+                events.push((Some(4), 0, 8));
+                if v.last() == Some(&"flick") {
+                    events.push((None, 1, 8));
+                    events.extend(vec![(None, 2, 8); 240]);
+                    events.push((None, 3, 8));
+                }
+            }
+            for (phase, momentum, ms) in events {
+                // Lifted fingers move nothing.
+                let still = phase == Some(4) || momentum == 3;
+                let (dx, dy) = if still { (0, 0) } else { (dx, dy) };
+                let sent = run_on_main_thread(move || scroll((x, y), (dx, dy), phase, momentum));
+                if let Ok(Err(err)) = sent.await {
+                    log(dir, &err);
+                    return;
+                }
+                timer(Duration::from_millis(ms)).await;
+            }
+        }
         "size" => {
             let mut wh = arg.split_whitespace().filter_map(|v| v.parse::<f64>().ok());
             let (w, h) = (wh.next().unwrap_or(1680.0), wh.next().unwrap_or(1000.0));
@@ -1569,6 +1607,74 @@ fn mouse_click(kind: Mouse, x: f64, y: f64, clicks: isize) -> Result<(), String>
     } else {
         app.postEvent_atStart(&event, false);
     }
+    Ok(())
+}
+
+/// A scroll by `delta` (down and right positive) at `at`, points from the
+/// top left of the project window's content: lines of a mouse's wheel, or
+/// with a `phase` (a `CGScrollPhase`) or a `momentum` (a
+/// `CGMomentumScrollPhase`) points of a trackpad.
+fn scroll(
+    at: (f64, f64),
+    delta: (i32, i32),
+    phase: Option<i64>,
+    momentum: i64,
+) -> Result<(), String> {
+    use nsh_platform_macos::objc2::MainThreadMarker;
+    use nsh_platform_macos::objc2_app_kit::{NSApplication, NSEvent, NSScreen};
+    use nsh_platform_macos::objc2_foundation::NSPoint;
+    use objc2_core_graphics::{CGEvent, CGEventField, CGScrollEventUnit};
+    let mtm = MainThreadMarker::new().ok_or("Not on the main thread")?;
+    let app = NSApplication::sharedApplication(mtm);
+    let window = app
+        .mainWindow()
+        .or_else(|| app.windows().iter().find(|w| w.isVisible()))
+        .ok_or("No window is shown")?;
+    let content = window
+        .contentView()
+        .ok_or("The window has no content view")?;
+    let trackpad = phase.is_some() || momentum != 0;
+    let unit = if trackpad {
+        CGScrollEventUnit::Pixel
+    } else {
+        CGScrollEventUnit::Line
+    };
+    // What is shown follows the fingers: down is a negative delta.
+    let event = CGEvent::new_scroll_wheel_event2(None, unit, 2, -delta.1, -delta.0, 0)
+        .ok_or("The system made no scroll event")?;
+    let event = Some(&*event);
+    // An event with no window has a place on the screen, which the window
+    // reads as a place in itself.
+    let place = NSPoint::new(at.0, content.frame().size.height - at.1);
+    let screen = NSScreen::screens(mtm)
+        .firstObject()
+        .map_or(0.0, |s| s.frame().size.height);
+    CGEvent::set_location(event, NSPoint::new(place.x, screen - place.y));
+    let fields = [
+        (
+            CGEventField::ScrollWheelEventScrollPhase,
+            phase.unwrap_or(0),
+        ),
+        (CGEventField::ScrollWheelEventMomentumPhase, momentum),
+    ];
+    for (field, value) in fields {
+        if value != 0 {
+            CGEvent::set_integer_value_field(event, field, value);
+        }
+    }
+    let event = event
+        .and_then(NSEvent::eventWithCGEvent)
+        .ok_or("AppKit made no scroll event")?;
+    if momentum == 0 {
+        window.sendEvent(&event);
+        return Ok(());
+    }
+    // A window drops momentum it did not see begin: straight to the view
+    // under the pointer.
+    let origin = content.frame().origin;
+    let point = NSPoint::new(origin.x + place.x, origin.y + place.y);
+    let view = content.hitTest(point).unwrap_or(content);
+    view.scrollWheel(&event);
     Ok(())
 }
 
