@@ -6204,6 +6204,14 @@ fn near(a: (f32, f32), b: (f32, f32)) -> bool {
     (a.0 - b.0).abs() <= 0.5 && (a.1 - b.1).abs() <= 0.5
 }
 
+/// Rolls the table sideways, then down: a slanted scroll that is mostly one
+/// way moves only that way, as fingers on a trackpad drift.
+fn roll(app: &mut nsh_testing::Headless, x: f32, y: f32) {
+    for by in [point(px(x), px(0.0)), point(px(0.0), px(y))] {
+        app.wheel("id:measure-grid", by).unwrap();
+    }
+}
+
 /// 40 rows and 40 groups, scrolled both ways to the middle of a cell.
 fn in_the_middle(remakes: bool, look: impl FnOnce(&mut nsh_testing::Headless)) {
     in_the_middle_by(nsh_core::time::Clock::system(), remakes, look);
@@ -6219,8 +6227,7 @@ fn in_the_middle_by(
     look_at_by(clock, s, |app| {
         app.wait_for("id:measure-cell-box").unwrap();
         app.type_text("id:measure-cell-box", "").unwrap();
-        app.wheel("id:measure-grid", point(px(655.0), px(301.0)))
-            .unwrap();
+        roll(app, 655.0, 301.0);
         assert!(near(place(app), (655.0, 301.0)), "{:?}", place(app));
         look(app);
     });
@@ -6384,11 +6391,7 @@ fn a_press_on_a_cell_partly_hidden_moves_by_that_part_alone() {
             assert_eq!(now().0.active, pos);
             assert!(near(place(app), want), "{pos:?} again");
             app.press_key("escape").unwrap();
-            app.wheel(
-                "id:measure-grid",
-                point(px(before.0 - want.0), px(before.1 - want.1)),
-            )
-            .unwrap();
+            roll(app, before.0 - want.0, before.1 - want.1);
             assert!(near(place(app), before));
         }
     });
@@ -6415,11 +6418,7 @@ fn the_keys_bring_the_next_cell_in_by_no_more_than_that_takes() {
         ] {
             // Back in the middle, from a cell at the edge the key goes to.
             let now_at = place(app);
-            app.wheel(
-                "id:measure-grid",
-                point(px(655.0 - now_at.0), px(301.0 - now_at.1)),
-            )
-            .unwrap();
+            roll(app, 655.0 - now_at.0, 301.0 - now_at.1);
             press_cell(app, from);
             let start = place(app);
             assert!(near(start, (655.0, 301.0)), "{key}: {start:?}");

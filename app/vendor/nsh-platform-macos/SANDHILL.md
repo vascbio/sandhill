@@ -1,10 +1,11 @@
-# Sandhill's copy of nsh-platform-macos 0.11.1
+# Sandhill's copy of nsh-platform-macos 0.12.0
 
-Source: crates.io release `nsh-platform-macos` 0.11.1
+Source: crates.io release `nsh-platform-macos` 0.12.0
 (<https://github.com/longbridge/nsh>), Apache-2.0 (`LICENSE-APACHE`).
 Used through `[patch.crates-io]` in `app/Cargo.toml`. Copied again from
-0.11.1 on 2026-12-30 (`docs/design/nsh-0.11.1-upgrade.md`), after 0.11.0
-on 2026-12-25, 0.10.0 on 2026-12-16 and 0.9.0 on 2026-12-11 (Q1239).
+0.12.0 on 2026-12-30 (`docs/design/nsh-0.12.0-upgrade.md`), after 0.11.1 the
+same day, 0.11.0 on 2026-12-25, 0.10.0 on 2026-12-16 and 0.9.0 on 2026-12-11
+(Q1239).
 
 The release's `tests/` folder and `Cargo.lock` are left out, with the
 `[[test]]` entries of `Cargo.toml` that point into `tests/`
@@ -20,7 +21,9 @@ again when the copy is made from a newer release.
   runs into its edge hands the speed it has left there to the ancestor,
   which glides on with it (`scroll::glide`, `input::glide_out`); the
   system's momentum ending stops that glide as it stops any. Fingers still
-  on the trackpad hand the gesture over at the edge, as before.
+  on the trackpad hand the gesture over at the edge, as before. Since 0.12.0
+  a slanted scroll moves two views, one each way (#7881), and each glides by
+  itself: only the glide that ran into its edge is handed on.
 - `src/view.rs`, `src/native.rs` and `src/output_wheel.js`: an ongoing
   notebook scroll stays with the host as embedded WebKit views pass under
   the pointer. A scroll started over a web page is handled there while it
@@ -38,10 +41,6 @@ again when the copy is made from a newer release.
   driver makes every view at once and never shows the fault: check a change
   here in a window. `Core::ensure_created` sends the behaviour before the
   commands for the same reason, and would be the place for it in nsh.
-- `src/system.rs`: the standalone runner observes
-  AppKit's application appearance so System keeps following macOS when the
-  host window is hidden. The release still derives the scheme from the
-  root view and watches the root's appearance changes.
 - `src/system.rs` and `src/lib.rs`: the app's own accent colour while the
   theme colour of System Settings → Appearance is Multicolor (2026-12-20,
   Juanjose's Q1536: Sandhill's navy there; `app/src/lib.rs`). With
@@ -110,6 +109,13 @@ again when the copy is made from a newer release.
   (`app/src/checks.rs`), in the numbers table, a notebook, a Quarto page,
   the chat box, the Console and the Terminal.
 
+## What went with 0.12.0
+
+- **Following the Mac's Light and Dark while the window is hidden**
+  (`src/system.rs`). The release observes the application's appearance
+  itself (`effectiveAppearance`, by key-value observing) and reads the colour
+  scheme from it while no window shows.
+
 ## What went with 0.11.0
 
 - **Copying a long output whole** (`src/long_text.rs`, `Reach` and its
@@ -126,20 +132,19 @@ again when the copy is made from a newer release.
   [issue draft](../../../docs/design/nsh-issue-tooltip-pointer.md) was
   never posted.
 
-## What 0.11.1 already provides
+## What 0.12.0 already provides
 
 - `src/view.rs` routes the Edit menu's Copy and Select All through the
   focused child's root. Copy validation and Services also use that root
   via `menu_surface` (since 0.10.0).
 - `system::apply_appearance` sets the appearance of the standalone
   application, its windows, root and popups, and new windows inherit it
-  (since 0.10.0). Only the standalone observation and scheme read above
-  stay.
+  (since 0.10.0).
 
 The wheel handoff for AppKit text inputs does not cover scrolling WebKit
 outputs or handing off a nested native scroll view's remaining glide. The
 release still lacks a code-only ligature switch, an app's own accent
 colour under Multicolor, a dialog for files and folders at once, a
-horizontal scroll view's start inside another scroll view, and keys that
-wait for the press before them.
+horizontal scroll view's start inside another scroll view (#9180, on nsh's
+main, may bring it), and keys that wait for the press before them.
 Return to the crates.io release once upstream offers these behaviors.

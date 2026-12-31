@@ -333,7 +333,8 @@ pub fn code_editor_with(
         .font_size(move || px(look::code()))
         .line_height(move || px(look::code_line()))
         .fold_ranges(move || folds.get())
-        .on_change(move |text: &SharedString| {
+        .on_change(move |change: &nsh_base::editor::EditorChange| {
+            let text = &change.value;
             edits.edited(text);
             if let Some(l) = fold_language
                 && text.len() <= SYNC_BYTES

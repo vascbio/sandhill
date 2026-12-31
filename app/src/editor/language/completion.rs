@@ -995,7 +995,9 @@ mod tests {
                         .auto_close(true)
                         .completion(true)
                         .completion_trigger_characters(vec![SharedString::from("(")])
-                        .on_change(move |s: &SharedString| value.set(s.to_string()))
+                        .on_change(move |change: &nsh_base::editor::EditorChange| {
+                            value.set(change.value.to_string())
+                        })
                         .on_completion_request(move |request: &EditorCompletionRequest| {
                             let mut item = serde_json::from_value(props.item.clone()).unwrap();
                             let source = Source {
@@ -1199,7 +1201,9 @@ mod tests {
                     focuses.update(|n| *n += 1);
                 });
             })
-            .on_change(move |s: &SharedString| value.set(s.to_string()))
+            .on_change(move |change: &nsh_base::editor::EditorChange| {
+                value.set(change.value.to_string())
+            })
             .on_selection_change(move |_: &Vec<nsh_base::EditorSelection>| {
                 if let Some(api) = api.api::<EditorApi>() {
                     selected.set(api.selected_text());

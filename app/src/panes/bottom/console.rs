@@ -2384,7 +2384,8 @@ fn prompt(wb: &Workbench) -> View {
                         });
                     })
                     .on_blur(move || focused.set(false))
-                    .on_change(move |value: &SharedString| {
+                    .on_change(move |change: &nsh_base::editor::EditorChange| {
+                        let value = &change.value;
                         if changed.draft() != value.as_str() {
                             changed.walk.borrow_mut().take();
                             changed.typed();

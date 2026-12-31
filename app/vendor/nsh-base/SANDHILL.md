@@ -1,6 +1,6 @@
-# Sandhill's copy of nsh-base 0.11.1
+# Sandhill's copy of nsh-base 0.12.0
 
-Source: the crates.io release `nsh-base` 0.11.1 (<https://github.com/longbridge/nsh>,
+Source: the crates.io release `nsh-base` 0.12.0 (<https://github.com/longbridge/nsh>,
 <https://nsh.dev>), Apache-2.0 (its `Cargo.toml`; the licence text is
 `LICENSE-APACHE`, beside this file), used through `[patch.crates-io]` in
 `app/Cargo.toml` (first 0.6.1 on 2026-11-24, phase 2 of
@@ -9,8 +9,9 @@ when Sandhill needs a change nsh does not have yet; copied again from 0.7.0
 and the changes re-applied on 2026-11-24; moved to 0.7.1 on 2026-11-25;
 copied again from 0.8.1 and every change re-applied on 2026-12-04;
 copied again from 0.9.0 and every change re-applied on 2026-12-11,
-Q1239; from 0.10.0 on 2026-12-16; from 0.11.0 on 2026-12-25), and from
-0.11.1 on 2026-12-30 (`docs/design/nsh-0.11.1-upgrade.md`).
+Q1239; from 0.10.0 on 2026-12-16; from 0.11.0 on 2026-12-25; from 0.11.1 on
+2026-12-30), and from 0.12.0 on 2026-12-30
+(`docs/design/nsh-0.12.0-upgrade.md`).
 
 The release's `tests/` folder and `Cargo.lock` are left out, with the
 `[[test]]` entries of `Cargo.toml` that point into `tests/`
@@ -21,7 +22,8 @@ Every file is the release's, unchanged, except the files below and
 those left out above. In `src/editor/completion.rs`, the release's snippet
 session (`SnippetSession`) and the unit tests specific to it are left out too:
 Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
-0.8.1's.
+0.8.1's. With the session goes the menu of a blank's choices that 0.12.0 gave
+it: the walk puts the first choice in, as before.
 
 ## Sandhill changes
 
@@ -42,7 +44,7 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   so the CSV's pinned header row follows the text's scrolling (added
   2026-11-25; nsh's `scroll_offset` reads it untracked). 0.8 added an
   `onScroll` event (`EditorEvent::Scroll`), but no tracked read, nor has
-  0.11.1: kept.
+  0.12.0: kept.
 - `src/editor/view.rs`: every editor's caret is a text field's, as
   `RichEditor` draws its own (1.5 points on whole device pixels, one em
   tall in the middle of its row), in place of the 2-point bar the row's
@@ -128,7 +130,7 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   Sandhill's Edit menu runs these in the chat box instead
   (`app/src/editor/edit_menu.rs`). nsh 0.8.1's ref offers no clipboard
   commands (checked 2026-12-04), nor does 0.9.0's (checked 2026-12-11:
-  its new right-click edit menu has no Rust call), nor 0.11.1's
+  its new right-click edit menu has no Rust call), nor 0.12.0's
   (checked 2026-12-30).
 - `src/data_table/mod.rs` and `src/data_table/controller.rs`: a
   `DataTable` event, `FocusChange(bool)` (`onFocusChange`), when the table
@@ -137,7 +139,7 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   the keyboard, and nsh tells an app nothing of it, so Sandhill binds its
   own ⌘C (a block of cells, where nsh copies one cell), ⌘A and Shift-arrows
   for the table only for as long. nsh 0.8.1 has no such event (checked
-  2026-12-04), nor has 0.9.0 (checked 2026-12-11) or 0.11.1 (checked
+  2026-12-04), nor has 0.9.0 (checked 2026-12-11) or 0.12.0 (checked
   2026-12-30). 0.9.0's table copies a
   block of cells itself, extends it with Shift and the arrows, and leaves
   on Tab at its edges and on Escape; each way out still passes through
@@ -155,7 +157,7 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   of view isn't. `place_showing` works out the nearest place that shows a
   cell whole, a column that has to move stopping clear of the faded edge.
   `reveal_row` is the table's own keys' way to a row: one that shows stays
-  where it is, where `scroll_to_row` brings it to the top. 0.11.1 has none
+  where it is, where `scroll_to_row` brings it to the top. 0.12.0 has none
   of the four (checked 2026-12-30).
 - `src/data_table/mod.rs`, `src/data_table/controller.rs` and
   `src/data_table/view.rs`: a `DataTable` prop, `start_offset`, where its
@@ -165,7 +167,7 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   the two scroll views, and the cells follow only once those report back,
   so the table showed its start in between. With the prop the first cells
   drawn are the ones there. Sideways it needs the change to `src/mount.rs`
-  in nsh-platform-macos's copy. 0.11.1 has no such prop (checked
+  in nsh-platform-macos's copy. 0.12.0 has no such prop (checked
   2026-12-30).
 
 - `src/editor/mod.rs` and `src/editor/display.rs`: Sandhill can read the
@@ -187,7 +189,7 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   (2026-12-23). A blink begun under an owner that outlives the editor went
   on after it was gone and wrote a disposed signal, which panics: seen when
   a file being typed in was coloured as another kind, which makes its
-  editor again. The released 0.11.1 still does this.
+  editor again. The released 0.12.0 still does this.
 - `src/editor/mod.rs`, `src/editor/state.rs` and `src/editor/display.rs`:
   `EditorApi::block_lines` reads the line each of the app's blocks is
   beside, which edits carry along, and `EditorApi::put_blocks_back` sets
@@ -228,7 +230,7 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   `scroll_to_place`: `app/src/look/wide.rs` keeps the event's numbers in
   signals of its own.
 
-## What 0.11.0 already provides
+## What 0.12.0 already provides
 
 Full-text replacement ends the active snippet through
 `after_text_replaced` (since 0.10.0), so Sandhill uses that path for

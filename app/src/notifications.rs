@@ -101,7 +101,7 @@ pub(crate) fn listen() {
     }
     crate::tasks::lasting(async {
         loop {
-            let id = next_notification_press().await;
+            let id = next_notification_press().await.id;
             pressed(&id);
         }
     });

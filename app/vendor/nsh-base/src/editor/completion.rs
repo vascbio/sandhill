@@ -30,6 +30,10 @@
 //! and the first is selected, Tab and Shift+Tab walk them (`snippet.rs`),
 //! and Escape or an edit outside them ends the walk. Other items go in as
 //! their text is.
+//!
+//! Tab takes the whole inline completion. Mod+Right takes one word by
+//! the editor's word movement rules, leaving the rest at the new caret
+//! without another request.
 
 use std::{cell::RefCell, ops::Range, rc::Rc, time::Duration};
 
@@ -47,7 +51,7 @@ use super::{
     commands::Outcome,
     controller::Ed,
     hooks::{rows_in_view, utf16_offset},
-    snippet,
+    movement, snippet,
     state::State,
     types::{Selection, Selections},
     view::parts,
@@ -356,9 +360,17 @@ pub(crate) struct Hit {
     pub(crate) highlights: Vec<Range<usize>>,
 }
 
-/// Whether two chars are the same in any case.
+/// Whether two chars are the same in any case, the Turkish dotted and
+/// dotless i all one letter, as in the other lists' search.
 fn same_char(a: char, b: char) -> bool {
-    a == b || a.eq_ignore_ascii_case(&b) || a.to_lowercase().eq(b.to_lowercase())
+    // One char stands for each: only `İ` lowers to more, and it is taken
+    // first.
+    let lower = |c: char| match c {
+        'ı' | 'İ' => 'i',
+        c if c.is_ascii() => c.to_ascii_lowercase(),
+        c => c.to_lowercase().next().unwrap_or(c),
+    };
+    a == b || lower(a) == lower(b)
 }
 
 /// How `query` matches `text` as a subsequence, in any case: the most
@@ -541,11 +553,6 @@ struct Menu {
     incomplete: bool,
     /// A provisional list stays visible during a newer request.
     request_text: Rc<Buffer>,
-    /// Where the caret was when the request that produced this menu was sent.
-    request_pos: EditorPosition,
-    /// UTF-16 length of `request_pos.line` when that request was sent, used to
-    /// carry an explicit `item.range.end` across characters typed since.
-    request_line_utf16: u32,
     /// The items the query matches, best first.
     hits: Vec<Hit>,
     /// Which hit is selected.
@@ -573,10 +580,6 @@ struct Session {
     requested_from: usize,
     /// The trigger carried forward on incomplete answers.
     character: Option<String>,
-    /// Where the caret was when request `id` was issued.
-    requested_caret: EditorPosition,
-    /// UTF-16 length of `requested_caret.line` when request `id` was issued.
-    requested_line_utf16: u32,
     menu: Option<Menu>,
 }
 
@@ -585,11 +588,11 @@ struct Session {
 struct Inline {
     /// The request (0 while it waits for the pause to end).
     id: u32,
-    /// The caret it is for.
+    /// The caret at the time of the request.
     at: usize,
-    /// The buffer's version it is for.
+    /// The buffer's version at the time of the request.
     version: u64,
-    /// The app's text, once shown.
+    /// The part of the app's answer still shown at the caret.
     text: Option<String>,
 }
 
@@ -752,7 +755,11 @@ impl Ed {
                 return;
             }
             let e = ed.clone();
-            on_key_with("tab", always(), move |_| e.accept_inline_completion());
+            on_key_with("tab", always(), move |_| e.accept_inline_completion(false));
+            let e = ed.clone();
+            on_key_with("mod+right", always(), move |_| {
+                e.accept_inline_completion(true)
+            });
             let e = ed.clone();
             on_key_with("escape", always(), move |_| e.hide_inline_completion());
         });
@@ -971,7 +978,7 @@ impl Ed {
     /// edits, and an edit outside them ends the walk. Sandhill: an accepted
     /// suggestion's edit counts too, so one accepted inside a blank keeps
     /// the walk (`accept_completion` ends it first otherwise).
-    pub(crate) fn snippet_edited(&self, changes: &[Change]) {
+    pub(crate) fn snippet_edited(&self, changes: &[Change], _from_history: bool) {
         if changes.is_empty() || !self.completion.inner.borrow().snippet.is_on() {
             return;
         }
@@ -1033,10 +1040,6 @@ impl Ed {
             let id = inner.last_id;
             let caret = st.primary_head();
             let version = st.buffer.version();
-            let requested_caret = st.position(caret);
-            let requested_line_utf16 = st
-                .position(st.buffer.line_end(st.buffer.line_of(caret)))
-                .column;
             match &mut inner.session {
                 Some(s) if again => {
                     s.id = id;
@@ -1044,8 +1047,6 @@ impl Ed {
                     character.clone_from(&s.character);
                     s.requested_text = Rc::new(st.buffer.snapshot());
                     s.requested_from = s.changes.len();
-                    s.requested_caret = requested_caret;
-                    s.requested_line_utf16 = requested_line_utf16;
                 }
                 _ => {
                     inner.session = Some(Session {
@@ -1057,8 +1058,6 @@ impl Ed {
                         changes: Vec::new(),
                         requested_from: 0,
                         character: character.clone(),
-                        requested_caret,
-                        requested_line_utf16,
                         menu: None,
                     });
                 }
@@ -1066,7 +1065,7 @@ impl Ed {
             EditorCompletionRequest {
                 id,
                 offset: utf16_offset(&st.buffer, caret),
-                position: requested_caret,
+                position: st.position(caret),
                 query: st.buffer.slice(query_start..caret),
                 query_start: utf16_offset(&st.buffer, query_start),
                 trigger,
@@ -1115,17 +1114,13 @@ impl Ed {
                 Some(s) if s.id == id => {
                     let fresh = s.version == st.buffer.version() && holds(&st, s.query_start);
                     let edited = s.requested_text.version() != st.buffer.version();
-                    let again = (s.query_start, s.trigger);
-                    let req = (s.requested_caret, s.requested_line_utf16);
-                    Some((fresh, edited, again, req))
+                    Some((fresh, edited, s.query_start, s.trigger))
                 }
                 // Another request since, or a session that ended.
                 _ => None,
             }
         };
-        let Some((fresh, edited, (query_start, trigger), (request_pos, request_line_utf16))) =
-            state
-        else {
+        let Some((fresh, edited, query_start, trigger)) = state else {
             return;
         };
         if !fresh || !self.focused.get_untracked() {
@@ -1148,8 +1143,6 @@ impl Ed {
                 request_text: s.requested_text.clone(),
                 items,
                 incomplete,
-                request_pos,
-                request_line_utf16,
                 hits: Vec::new(),
                 selected: 0,
                 kinds: false,
@@ -1292,28 +1285,18 @@ impl Ed {
             }
             let caret = st.primary_head();
             let range = match item.range {
-                Some(r) if !extra.is_empty() => {
-                    let original = checked_range(&menu.request_text, r)?;
+                Some(r) => {
+                    // Other carets can type on the same line. Carry the range
+                    // through the edits since this menu's request.
+                    let original = if extra.is_empty() {
+                        let a = menu.request_text.offset_of(r.start);
+                        let b = menu.request_text.offset_of(r.end);
+                        a.min(b)..a.max(b)
+                    } else {
+                        checked_range(&menu.request_text, r)?
+                    };
                     map_offset(&s.changes, original.start, Bias::Left)
                         ..map_offset(&s.changes, original.end, Bias::Right)
-                }
-                Some(mut r) => {
-                    // An explicit replacement range was built for the text at
-                    // request time: carry its end across edits typed in the
-                    // query while the list stayed open or the request was in
-                    // flight.
-                    if r.end.line == menu.request_pos.line
-                        && r.end.column >= menu.request_pos.column
-                        && (r.end.line as usize) < st.buffer.line_count()
-                    {
-                        let cur_line_utf16 =
-                            st.position(st.buffer.line_end(r.end.line as usize)).column;
-                        let delta = cur_line_utf16 as i64 - menu.request_line_utf16 as i64;
-                        r.end.column =
-                            (r.end.column as i64 + delta).max(r.start.column as i64) as u32;
-                    }
-                    let (a, b) = (st.offset_of(r.start), st.offset_of(r.end));
-                    a.min(b)..a.max(b)
                 }
                 None => s.query_start..caret,
             };
@@ -1637,10 +1620,11 @@ impl Ed {
     /// caret, unless stale.
     pub(crate) fn present_inline_completion(&self, id: u32, text: String) {
         // Ignore in-flight inline answers once the editor is read-only.
-        if self.read_only() || text.is_empty() {
+        if self.read_only() {
             self.hide_inline_completion();
             return;
         }
+        let empty = text.is_empty();
         {
             let st = self.st.borrow();
             let mut inner = self.completion.inner.borrow_mut();
@@ -1658,7 +1642,11 @@ impl Ed {
                 _ => return,
             }
         }
-        self.completion.ghost.set(true);
+        if empty {
+            self.hide_inline_completion();
+        } else {
+            self.completion.ghost.set(true);
+        }
     }
 
     /// Clears the inline completion, shown or asked for.
@@ -1672,22 +1660,43 @@ impl Ed {
         }
     }
 
-    /// Tab: inserts the inline completion at the caret.
-    fn accept_inline_completion(&self) {
+    /// Mod+Right inserts one word, Tab the whole remaining suggestion.
+    fn accept_inline_completion(&self, word: bool) {
         if self.read_only() {
             self.hide_inline_completion();
             self.end_snippet();
             return;
         }
-        let found = {
-            let inner = self.completion.inner.borrow();
-            inner
-                .inline
-                .as_ref()
-                .and_then(|i| Some((i.at, i.text.clone()?)))
+        let (at, text, done) = {
+            let st = self.st.borrow();
+            let mut inner = self.completion.inner.borrow_mut();
+            let Some(inline) = &mut inner.inline else {
+                return;
+            };
+            let Some(mut text) = inline.text.take() else {
+                return;
+            };
+            if word {
+                let suggestion = Buffer::new(&text);
+                let end = movement::next_word_end(&suggestion, 0, st.language.word_chars);
+                if end < suggestion.len() {
+                    // Split the normalized text: a CRLF counts as one byte.
+                    inline.text = Some(suggestion.slice(end..suggestion.len()));
+                    text = suggestion.slice(0..end);
+                }
+            }
+            // Keep the request's caret and version: late answers for it
+            // must not replace the remainder after the insertion.
+            (st.primary_head(), text, inline.text.is_none())
         };
-        self.hide_inline_completion();
-        let Some((at, text)) = found else { return };
+        if done {
+            self.hide_inline_completion();
+        }
+        if word {
+            // A list still pending for the original word cannot be refined
+            // by typing after the accepted prefix.
+            self.hide_completions();
+        }
         self.end_snippet();
         self.insert_completion(vec![(at..at, text)]);
     }
@@ -2254,6 +2263,18 @@ mod tests {
         assert_eq!(f.ranges, vec![4..6]);
         // Multi-byte chars: byte ranges.
         assert_eq!(fuzzy("你好世界", "好世").unwrap().ranges, vec![3..9]);
+    }
+
+    #[test]
+    fn the_turkish_i_letters_match_as_case_pairs() {
+        let items = [item("İstanbul"), item("Isparta"), item("ılık")];
+        // As in the other lists' search; those in the query's letters first.
+        assert_eq!(labels(&items, "is"), ["Isparta", "İstanbul"]);
+        assert_eq!(labels(&items, "İs"), ["İstanbul", "Isparta"]);
+        assert_eq!(labels(&items, "ı"), ["ılık", "Isparta", "İstanbul"]);
+        assert_eq!(labels(&[item("IŞIK")], "ışık"), ["IŞIK"]);
+        // The label's own bytes are highlighted.
+        assert_eq!(filter(&items[..1], "is")[0].highlights, vec![0..3]);
     }
 
     #[test]

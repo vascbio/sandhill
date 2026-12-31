@@ -53,6 +53,7 @@ fn NotebookEditor() -> impl IntoElement {
     let notebook = wb.notebook;
     let other = wb.clone();
     view()
+        .size_full()
         .child(
             view()
                 .h(px(30.0))
