@@ -6047,11 +6047,24 @@ async fn brightfield_donor_counts_and_grades() {
         })
         .await
         .unwrap();
-    for field in fields {
+    for (index, field) in fields.iter().enumerate() {
+        let revision = rev(read(&client, &project).await);
+        if index == 0 {
+            // Simulate the previous mark's table read still holding the worker.
+            let lock = fs::File::options()
+                .write(true)
+                .open(Path::new(&project).join(".sandhill/images-work.lock"))
+                .unwrap();
+            lock.lock().unwrap();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                drop(lock);
+            });
+        }
         let _: GuidedImaging = client
             .call(Call::EditImageCells {
                 project: project.clone(),
-                revision: rev(read(&client, &project).await),
+                revision,
                 field: field.id.clone(),
                 corrections: [0, 0, 0, 0, 1, 1, 1, 2, 2, 3]
                     .into_iter()

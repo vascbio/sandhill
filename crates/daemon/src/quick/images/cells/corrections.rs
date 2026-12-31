@@ -20,7 +20,16 @@ pub(crate) fn edit(
     field: &str,
     corrections: &[CellCorrection],
 ) -> Result<GuidedImaging> {
-    let _worker = worker_lock(project)?;
+    // Reading the updated table after the previous mark can still own the
+    // worker. Wait briefly, then check the revision under the lock as usual.
+    let _worker = if corrections
+        .iter()
+        .any(|c| matches!(c, CellCorrection::Grade { .. }))
+    {
+        super::super::analysis::worker_lock_for(project, super::super::AREA_HANDOFF)?
+    } else {
+        worker_lock(project)?
+    };
     let analysis = read(project)?;
     revision(&analysis, expected)?;
     let image = image(&analysis, field)?;
