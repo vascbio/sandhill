@@ -1942,10 +1942,12 @@ fn work(
         let threads: Vec<bool> = (0..lines.len())
             .map(|at| matches!(lines.get(at + 1), Some(chat::story::Line::Step { .. })))
             .collect();
-        let mut list = view()
-            .test_id("agent-steps")
-            .gap(px(look::AI_STEPS_GAP))
-            .fades_in();
+        let mut list = view().test_id("agent-steps").gap(px(look::AI_STEPS_GAP));
+        // They fade in as they unfold. A running turn's stand open, and this
+        // runs again at each step: the whole list would blink.
+        if state.ended() {
+            list = list.fades_in();
+        }
         for (line, thread) in lines.into_iter().zip(threads) {
             list = list.child(story_line(&workbench, line, now, thread));
         }
@@ -4349,6 +4351,69 @@ mod tests {
         said(&app, "started 1, stopped 1");
         app.press("label:Send").unwrap();
         said(&app, "started 2, stopped 1");
+    }
+
+    /// A turn that reads one file after another, and ends.
+    #[component]
+    fn Reading() -> impl IntoElement {
+        use super::chat::{Step, StepStatus, WorkPart, WorkState};
+        let wb = crate::workbench::Workbench::new("local".into());
+        let (read, ended) = (signal(1), signal(false));
+        let step = |n: usize| WorkPart::Step {
+            key: n.to_string(),
+            step: Step {
+                id: n.to_string(),
+                tool: "Read".into(),
+                input: serde_json::json!({ "file_path": format!("counts-{n}.csv") }),
+                output: None,
+                error: None,
+                ms: None,
+                status: StepStatus::Done,
+                ask: None,
+                at_ms: None,
+                done_ms: None,
+            },
+        };
+        let on = |id: &'static str, press: fn(Signal<usize>, Signal<bool>)| {
+            (text(id).on_press(move || press(read, ended))).test_id(id)
+        };
+        view()
+            .child(on("next", |read, _| read.update(|n| *n += 1)))
+            .child(on("end", |_, ended| ended.set(true)))
+            .child(dynamic(move || {
+                let state = match ended.get() {
+                    true => WorkState::Done,
+                    false => WorkState::Working,
+                };
+                let parts = (1..=read.get()).map(step).collect();
+                super::work(&wb, "turn".into(), parts, state, None, None, None)
+            }))
+    }
+
+    /// The steps fade in as they unfold, and stand still as the next one
+    /// comes: the whole list blinked at each, with the figures in what the
+    /// agent said between them (2026-12-31).
+    #[test]
+    fn a_turns_steps_stand_still_as_the_next_one_comes() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        static FADES: AtomicUsize = AtomicUsize::new(0);
+        const STEPS: &str = "id:agent-steps";
+        let mut app = crate::window::double_click_tests::start::<Reading>(STEPS);
+        app.observe(|_, batch| {
+            if crate::look::motion::tests::starts_an_entrance(batch) {
+                FADES.fetch_add(1, SeqCst);
+            }
+        });
+        app.press("id:next").unwrap();
+        let read = app.screen().texts().join(" ");
+        assert!(read.contains("counts-2.csv"), "{read}");
+        assert_eq!(FADES.load(SeqCst), 0, "the steps faded in again");
+        app.press("id:end").unwrap();
+        assert!(!app.screen().matches(STEPS).unwrap(), "it didn't fold");
+        FADES.store(0, SeqCst);
+        app.press("id:agent-work").unwrap();
+        assert!(app.screen().matches(STEPS).unwrap(), "it didn't unfold");
+        assert_ne!(FADES.load(SeqCst), 0, "the steps unfolded at once");
     }
 
     #[test]

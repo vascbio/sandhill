@@ -213,6 +213,17 @@ fn an_answer_shows_the_projects_pictures_and_the_names_of_the_others() {
     app.type_text("id:agent-composer", ASKED).unwrap();
     app.press_key("enter").unwrap();
 
+    // Between the agent's steps too, and it stays as the next step comes.
+    let first = (40, 30);
+    draw(&figures.join("first.png"), first);
+    answer.write("Said: Look first:\n\n![First](figures/first.png)");
+    answer.write("Read: samples.csv");
+    wait_for_picture(&mut app, "a picture between steps", first);
+    answer.write("Read: counts.csv");
+    let steps = "id:agent-steps >> text:Read samples.csv and counts.csv";
+    app.wait_for_within(steps, WAIT).unwrap();
+    assert!(shows(app.screen(), first), "it went as the next step came");
+
     // Half of an address shows nothing and asks for nothing, not even for the
     // file that half of it names; the whole one shows its picture while the
     // answer goes on.
