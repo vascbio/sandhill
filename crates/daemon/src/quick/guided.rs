@@ -1605,7 +1605,9 @@ pub(crate) fn report_text_in(
             "## {label}\n\n{}\n\n",
             explanation_for(analysis, step.id)
         ));
-        if let Some(sentence) = step.sentence.as_deref().filter(|s| !s.trim().is_empty()) {
+        if analysis.kind == GuidedKind::Brightfield && step.id == GuidedStepId::FindCells {
+            out.push_str("Fields were prepared for manual grading. No automatic nucleus finder was used.\n\n");
+        } else if let Some(sentence) = step.sentence.as_deref().filter(|s| !s.trim().is_empty()) {
             out.push_str(&format!("{}\n\n", sentence.trim()));
         }
         if !step.checks.is_empty() {
@@ -2445,6 +2447,9 @@ fn gene_label_methods(done: &[&GuidedStep]) -> Option<String> {
 }
 
 fn step_method(kind: GuidedKind, step: &GuidedStep) -> Option<String> {
+    if kind == GuidedKind::Brightfield && step.id == GuidedStepId::CheckCells {
+        return Some("The reader confirmed the review. Each included nucleus required a grade before scoring.".into());
+    }
     let text = step.methods.as_deref()?.trim();
     if text.is_empty() {
         return None;
@@ -2755,6 +2760,9 @@ pub(super) fn explanation(
         }
         GuidedStepId::Quality if kind == GuidedKind::SingleCell => {
             "scop finds cells far from each sample's usual counts and genes, cells with a high share of mitochondrial reads, and doublets: two cells caught in one droplet. The violins also show hemoglobin and cytosolic ribosomal percentages. Only the cutoffs in use are drawn. The summary shows why cells were left out; a cell can fail more than one check."
+        }
+        GuidedStepId::Samples if kind == GuidedKind::Brightfield => {
+            "Each patient contributes one value per measure and region. Counts are pooled across the patient's fields before scoring."
         }
         GuidedStepId::Samples if kind == GuidedKind::Immunofluorescence => {
             "This step says what one sample is (a person, an animal, an independent experiment) and which group each belongs to; the first group is the one that the others are compared with. The tests use one value for each sample, never its images or its cells."

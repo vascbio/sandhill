@@ -293,5 +293,42 @@ requiring comparisons or an invented pixel calibration.
 The isolated test read back the patient row with 12 negative, 9 weak,
 6 moderate and 3 strong marks. The written report included the batch,
 60.00 percent positive and H-score 100.00. This was a one-patient example.
-It did not test a group difference. An interactive walkthrough, comparison
-against Explore a Table and the full release checks are still outstanding.
+It did not test a group difference.
+
+### Walkthrough and independent arithmetic check · 2026-12-30
+
+In a test window on the PNG, changing weak to strong left one point.
+Undo restored weak. After closing and reopening the photo the count was
+two marks, one ungraded. Giving the outline grade 3 and adding a grade 0
+point gave 2 of 3 positive (66.7%) and an H-score of 133.3. The other two
+fields were empty and showed no score. One click during a busy period
+failed to save and needed a retry. Grade saves now wait up to two seconds
+for the image worker and still check the revision. A regression check
+holds that lock for 400 ms during grading.
+
+The arithmetic check used the final panels of the original 16 development
+photos only (every fifth bladder filename starting at the first, through
+the 76th). SciPy and scikit-image independently labelled red and blue
+interiors sharing a side. Counting diagonal contact too would join 11
+objects. With side contact the two label maps agreed pixel for pixel
+and reproduced the earlier total of 1,768 (1,493 blue and 275 red).
+The test assigned an ID to each interior and passed the IDs and binary
+grades to the Guide's table writer. All IDs, grades and counts survived.
+Every field's positive share agreed to within 0.01 percentage point.
+The reference has no four-level grades. Its alignment with the original
+photo cannot affect this calculation on supplied grades.
+
+Separate hand entries checked equal counts, no nuclei, all strong,
+overlapping regions and unequal fields. Four grades (0, 1, 2, 3) and
+one further strong nucleus pooled to 80% and 180. The two overlapping
+regions scored 133⅓ and 200. All unrounded results agreed within 0.01
+of hand calculation. A comparison against Explore a Table still needs
+an isolated R test environment. Automatic proposals and measured colour
+scores remain off.
+
+The test window reopened the saved project. The QuPath preview showed
+four objects and kept import disabled pending a source check. The patient
+table and its CSV agreed on the three marks. Opening the written report
+revealed unrelated gene and fluorescence text. The report now describes
+the patient as the unit and manual grading as the method. The regression
+test rejects the old gene, automatic cell count and patch review claims.

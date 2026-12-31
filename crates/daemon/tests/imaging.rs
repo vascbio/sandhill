@@ -6145,6 +6145,16 @@ async fn brightfield_donor_counts_and_grades() {
     assert_eq!(planned["measures"][1]["id"], "h_score");
     let report = sandhill_daemon::quick::guided::report_text(&result, "2026-12-22");
     assert!(report.contains("| Donor | All | All |") && report.contains("H-score"));
+    assert!(report.contains("Each patient contributes one value"));
+    assert!(report.contains("No automatic nucleus finder"));
+    for stray in [
+        "a gene is",
+        "sampled patches",
+        "autofluorescence switch",
+        "cells found in",
+    ] {
+        assert!(!report.contains(stray), "{report}");
+    }
     finished(
         &client,
         client
