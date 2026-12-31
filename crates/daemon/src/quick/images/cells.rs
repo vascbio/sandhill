@@ -39,6 +39,8 @@ struct FoundField {
     field: String,
     folder: String,
     cells: u32,
+    #[serde(default)]
+    ungraded: u32,
     autofluorescence: u32,
     background: BTreeMap<u32, f64>,
     diameter_um: Option<f64>,
@@ -870,7 +872,7 @@ fn found_diameter(found: &[FoundField]) -> Option<f64> {
 
 fn find_methods(analysis: &GuidedAnalysis, run: &CellRun) -> String {
     if analysis.kind == sandhill_proto::GuidedKind::Brightfield {
-        return "Sandhill estimated white from the 99.9th percentile of each colour, separated haematoxylin and DAB in optical density and used a distance watershed on both stains. Nuclear mean DAB is in thousandths of optical density. Review detections manually. Sizes without calibration are in pixels.".into();
+        return "A reader marked nuclei or reviewed imported outlines and assigned DAB grades from 0 to 3. Stain separation was for display only.".into();
     }
     let state = imaging(analysis);
     let finder = match run.settings.finder {
@@ -1375,6 +1377,13 @@ pub(crate) fn confirm(
     let mut analysis = read(project)?;
     revision(&analysis, expected)?;
     let found = full_run(&analysis)?.full.context("Find the cells first.")?;
+    if analysis.kind == GuidedKind::Brightfield {
+        let remaining: u64 = found.fields.iter().map(|f| u64::from(f.ungraded)).sum();
+        ensure!(
+            remaining == 0,
+            "{remaining} nuclei still need a grade. Open each marked field and grade or exclude them."
+        );
+    }
     let patches: Vec<CellPatch> =
         serde_json::from_value(analysis.steps[CHECK].facts["manual_patches"].clone())?;
     let mut used = Vec::new();
@@ -1549,7 +1558,7 @@ fn suggestions(
     let found = full_run(analysis)?.full.context("Find the cells first.")?;
     if analysis.kind == GuidedKind::Brightfield {
         return Ok(vec![
-            json!({"channel":1,"label":"Human grade","histogram":{"cells":1},"method":"manual","weak":false}),
+            json!({"channel":1,"label":"Human grade","method":"manual","weak":false}),
         ]);
     }
     let markers = marker_rows(analysis)?;
@@ -1657,7 +1666,7 @@ pub(crate) fn save_thresholds(
     if let Some([medium, strong]) = dab_bands {
         ensure!(
             matches!(saved.as_slice(),[line] if line.channel==1 && line.value==1. && medium==2. && strong==3.),
-            "Enter increasing DAB lines. Positive must be above zero, then moderate, then strong."
+            "Use manual grades 0, 1, 2 and 3."
         );
     }
     let output = bundle(project, "tables", "image-cells-")?;

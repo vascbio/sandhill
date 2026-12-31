@@ -107,6 +107,7 @@ pub(crate) fn apply_qupath(
             field: field_id.into(),
             folder,
             cells: 0,
+            ungraded: 0,
             autofluorescence: 0,
             background: Default::default(),
             diameter_um: None,

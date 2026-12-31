@@ -336,7 +336,7 @@ def publish_cells(folder, field, entries, masks, spacing, settings, regions, rem
     # Keep the outline labels independent of the decision to leave an object out.
     slices = ndimage.find_objects(cells)
     nucleus_slices = ndimage.find_objects(nuclei, max_label=len(slices))
-    count = excluded = 0
+    count = excluded = ungraded = 0
     regions = [polygon_mask(polygon, cells.shape) for polygon in regions]
     marks = field['measurements']
     mnames = [k for m in marks for k in (f"mean_{m['channel']}", f"median_{m['channel']}")]
@@ -412,12 +412,14 @@ def publish_cells(folder, field, entries, masks, spacing, settings, regions, rem
             candidate = len(auto_high) >= 2 and all(auto_high)
             row['autofluorescent'] = int(candidate)
             row['excluded'] = 'removed' if i in removed else 'region' if in_region else ''
+            if not row['excluded'] and row.get('manual_grade') == '':
+                ungraded += 1
             writer.writerow(row)
             count += 1
             excluded += int(candidate and not row['excluded'])
     label_file(folder / 'nuclei.tif', nuclei)
     label_file(folder / 'cells.tif', cells)
-    return dict(cells=count, autofluorescence=excluded, background={} if rolling else values)
+    return dict(cells=count, ungraded=ungraded, autofluorescence=excluded, background={} if rolling else values)
 
 
 def polygon_mask(points, shape):
@@ -845,7 +847,9 @@ def write_cell_tables(params):
     agreement = [0, 0]
     numeric = defaultdict(list)
     with (folder/'cells.csv').open('w', newline='') as cell_file, (folder/'fields.csv').open('w', newline='') as field_file:
-        fields = [*cell_columns(params['channels'],params['fields']), *(['strength'] if bands else []),
+        columns = (['field','sample','role','cell','x','y','excluded','manual_grade','strength']
+                   if bands else cell_columns(params['channels'],params['fields']))
+        fields = [*columns,
                   *(f'positive_{c}' for c in channels), 'region', 'region_name', 'qupath_object_id', 'qupath_class',
                   *('QuPath: '+name for name in extra_columns)]
         cells_csv = csv.DictWriter(cell_file, fields, extrasaction='ignore')
@@ -870,7 +874,7 @@ def write_cell_tables(params):
                            region=identity[0], region_name=identity[1])
                 if not row['excluded']:
                     kept += 1
-                    if not int(row['edge']):
+                    if not bands and not int(row['edge']):
                         if row.get('area_um2'):
                             sizes.append(float(row['area_um2']))
                         rounds.append(float(row['roundness']))
@@ -890,7 +894,7 @@ def write_cell_tables(params):
                             else:
                                 positive = int(value > limit)
                             row[f'positive_{c}'] = positive
-                            if positive:
+                            if positive and not bands:
                                 measures[c].append(value)
                             denominators[c] += 1
                             positives[c] += positive
@@ -949,14 +953,16 @@ def write_cell_tables(params):
                     field_row(['negative','weak','moderate','strong'][i],count,count,1)
                 field_row('h_score',stat['h_score'],100*sum(i*k for i,k in enumerate(counts)),stat['total'])
             field_row('cell_count', kept, kept, 1)
-            field_row('cell_area', float(np.median(sizes)) if sizes else '')
-            field_row('cell_roundness', float(np.median(rounds)) if rounds else '')
+            if not bands:
+                field_row('cell_area', float(np.median(sizes)) if sizes else '')
+                field_row('cell_roundness', float(np.median(rounds)) if rounds else '')
             for c in channels:
                 denom = denominators[c]
                 measure = f'positive_{c}'
                 field_row(measure, positives[c]/denom if denom else '',
                           positives[c], denom)
-                field_row(f'brightness_{c}', float(np.median(measures[c])) if measures[c] else '')
+                if not bands:
+                    field_row(f'brightness_{c}', float(np.median(measures[c])) if measures[c] else '')
             if double:
                 numerator, denominator = positives['double_positive'], denominators['double_positive']
                 field_row('double_positive', numerator/denominator if denominator else '', numerator, denominator)

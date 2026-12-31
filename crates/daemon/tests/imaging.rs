@@ -5975,6 +5975,7 @@ async fn brightfield_donor_counts_and_grades() {
         &client,
         client
             .call(Call::CheckImages {
+                author: None,
                 project: project.clone(),
                 allow_scheduler_node: false,
             })
@@ -5987,6 +5988,7 @@ async fn brightfield_donor_counts_and_grades() {
         &client,
         client
             .call(Call::FindImageCells {
+                author: None,
                 project: project.clone(),
                 revision: rev(read(&client, &project).await),
                 settings: FindCellSettings {
@@ -6004,6 +6006,38 @@ async fn brightfield_donor_counts_and_grades() {
     .await;
     let prepared = read(&client, &project).await;
     let fields = &prepared.imaging.as_ref().unwrap().fields;
+    // Hand-entered edit examples exercise persistence and arithmetic only.
+    let drawn: GuidedImaging = client
+        .call(Call::EditImageCells {
+            project: project.clone(),
+            revision: rev(prepared.clone()),
+            field: fields[0].id.clone(),
+            corrections: vec![CellCorrection::Draw {
+                outline: vec![[15., 15.], [32., 15.], [32., 32.], [15., 32.]],
+                nucleus: None,
+            }],
+        })
+        .await
+        .unwrap();
+    let blocked = client
+        .call::<GuidedImaging>(Call::ConfirmImageCells {
+            project: project.clone(),
+            revision: drawn.revision,
+            hand_counts: vec![],
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        blocked.to_string().contains("1 nuclei still need"),
+        "{blocked}"
+    );
+    let _: GuidedImaging = client
+        .call(Call::UndoImageCellFix {
+            project: project.clone(),
+            revision: drawn.revision,
+        })
+        .await
+        .unwrap();
     for field in fields {
         let _: GuidedImaging = client
             .call(Call::EditImageCells {
