@@ -1,0 +1,232 @@
+# Brightfield phase 1 · People mark nuclei, Sandhill calculates scores
+
+Juanjose, 2026-12-30. Q1707 A allows graded points, hand outlines and
+QuPath nuclear outlines. Q1708 A requires reviewing the entire chosen
+area in tiles, without sampling. Q1709 A requires the arithmetic and
+handling checks below, with independent validation before enabling
+either measured colour score. Q1710 A rules out machine suggestions.
+Q1711 A approves building this separate manual route. Merging still
+requires a separate decision.
+
+Proposal for Juanjose, 2026-12-30. [Chinese choices and sketches](ui/brightfield/manual.html).
+The [original plan](brightfield-plan.md) still covers file types, human research use
+and stain separation. [Finder results](brightfield-finder-review.md) explain Q1706 A.
+
+Juanjose said “想做” about a separate manual route. This authorises planning.
+Keep automatic finding paused. Leave the original 40 bladder fields, reference
+interiors, one-to-one overlap of at least 0.5, F1 of at least 0.80 and median
+absolute positive-share error of at most five percentage points unchanged.
+No new finder runs, tuning or alignment. A pass here cannot qualify a finder.
+
+## 1. What a person does
+
+Start with single-frame 8-bit RGB TIFF, PNG or JPEG DAB photos on This Mac.
+Confirm patient, group, section, field, marker, batch and control. Before showing
+group results, define which nuclei count, what to exclude and how to treat
+unreadable ones. Keep one scoring method per comparison. Hide group names
+and live percentages while marking. Show how many places remain to check.
+
+| Method | Work for 300 nuclei | What it supports |
+|---|---|---|
+| Click a centre with a grade selected | 300 clicks. At an assumed 2 seconds each, about 10 minutes | Counts and positive share with human positive/negative calls. Human H-score only if every included nucleus has a 0–3 grade. |
+| Trace each rim with a closed stroke | 300 strokes. At an assumed 10 seconds each, about 50 minutes | Mean brown stain inside each nucleus, positive share and H-score after confirming the lines. |
+| Import existing outlines | One export per photo and an overlay check, then fixes | Same readings as tracing if these really are nuclear boundaries. |
+
+Times illustrate effort, excluding review. They are not measured. Recommend
+clicks for new counts and QuPath outlines for existing work. Add tracing for
+missing or damaged outlines. A bare point has no grade. Never infer strength
+from one pixel or a guessed disc. A blue nucleus next to brown tissue can
+otherwise look positive.
+
+Use keys 0–3 or labelled buttons, then click. In binary mode offer negative
+and positive only. Keep the selected grade until changed. Draw a small symbol
+with the grade, with a hold-to-hide overlay and a magnified view. Pan without
+marking. Select a mark to move, change grade, exclude with a reason or remove.
+Reject an identical click. Flag close neighbours or intersecting outlines for
+zoomed review, never silently combine them. Resolve overlap before measuring.
+An added outline replaces its linked point. Never count both. Undo and redo
+one change or a whole import. Keep previous versions with source and time.
+
+Walk through numbered tiles in order, show an overview and let the reader
+flag uncertain marks. Revisit flagged and unfinished tiles before confirming,
+including a second sweep with marks hidden. A program cannot tell whether
+every nucleus was clicked. Empty tiles need explicit confirmation. Autosave
+each edit in the project with original pixel positions, image fingerprint,
+grade rules, zoom, tile, history and progress. Show save failure immediately,
+block completion and offer retry. On reopening restore the last saved state,
+including undo. Changed image content blocks reuse. Editing marks or rules
+makes affected results and comparisons stale until recalculated and checked.
+
+### Many nuclei
+
+Default to the entire eligible area. Move a window over it with overlapping
+view margins and non-overlapping counting boxes. Assign by centre, including
+top and left edges and excluding bottom and right. For outlines use the
+area centroid. Keep the entire outline for stain readings. Flag cut-off
+nuclei at the actual photo edge under the same exclusion rule for all groups.
+
+Optional sampling needs a decision. Before marking, draw eligible tissue and
+exclusions while blind to groups, freeze the grid size and number of boxes,
+then draw uniformly without replacement from all boxes touching eligible
+tissue. Include partial boxes and empty selections. Use the same sampling
+fraction across fields, or weight counts by the reciprocal of each box's
+inclusion probability before pooling. If fewer boxes exist, take all.
+Save the candidate list, random seed and selections. No redraw to find
+browner areas. Record damaged areas and any fresh sampling as a new version.
+Report sampled counts, coverage and estimates separately from full counts.
+Sampling within a chosen photo cannot remove bias in choosing the photo.
+Start with full counts until sampling has its own check against complete fields.
+
+## 2. Bringing in work from another program
+
+Start with QuPath. Its [export guide](https://qupath.readthedocs.io/en/stable/docs/advanced/exporting_annotations.html)
+and [0.7.0 writer](https://github.com/qupath/qupath/blob/v0.7.0/qupath-core/src/main/java/qupath/lib/io/QuPathTypeAdapters.java)
+describe full-resolution pixels from the top left. Export objects as GeoJSON
+from the same original photo. Read FeatureCollection, Feature or a list.
+Check properties.objectType and the feature's id. A cell's geometry is
+its outer boundary. Require nucleusGeometry for its nucleus. A detection
+or hand-drawn annotation may use geometry only after the user identifies
+a nuclear class or a dedicated nuclear export. Otherwise annotations stay
+regions. Accept closed Polygon rings, preserving holes and floating point
+coordinates. Flag disconnected parts for review. Never treat a tissue
+region as one nucleus. Ask whether outlines were drawn or generated
+elsewhere. Keep this origin in the report and require review either way.
+
+A matching measurement CSV or tab-separated table is optional. Join by
+unique Object ID within the correct image. Report missing, duplicate and
+unmatched rows. Keep classes and measurements beside the new readings.
+As in Q542–Q543, use the confirmed Sandhill lines, warn if over 5% of
+comparable mapped classes disagree, show the denominator and record
+undoable changes from QuPath. No standalone totals, unlabelled centroids
+or live project files. Table-only grading would need its own mapping and
+approval. Keep QuPath separate. No new installation.
+
+Second choice if needed later is Fiji/ImageJ. The official [ROI Manager](https://imagej.net/ij/developer/source/ij/plugin/frame/RoiManager.java.html)
+saves a set as a ZIP of individual .roi files. The [decoder](https://imagej.net/ij/developer/source/ij/io/RoiDecoder.java.html)
+defines the Iout header, type, bounding box, point count and coordinates.
+Start only with single-plane polygon and freehand area selections, one
+nucleus per entry. Integer coordinates are offsets from left and top.
+Handle absolute subpixel arrays explicitly or reject them. Skip no
+unsupported entries silently. Lines, composite shapes and point sets
+cannot supply nuclear interiors. Limit expanded archive size and count.
+Review a reader's licence before adding it. No copying either program's code.
+
+### Prevent a wrong match
+
+1. Pair one export with one original. Check identity and original dimensions
+   where supplied, source crop, orientation, plane, units, pixel scale,
+   finite coordinates, closed valid rings, IDs and bounds. Never guess a
+   scale from the largest coordinate. Reject known mismatches and unsupported
+   transforms. For example, “The outline reaches x = 812 but this photo is
+   512 pixels wide. Export again on the full original.”
+2. A file may lack an image identifier or still fit the wrong photo. Require
+   explicit confirmation of the original and an overlay at the centre and
+   distant occupied edges, with a zoomed toggle. Show any missing metadata.
+   If identity, crop or alignment is uncertain, block scoring and request a
+   fresh export. No automatic scaling, flipping or shifting. Manual confirmation
+   cannot guarantee identity. Save the confirmed pair with both file hashes.
+3. Preview accepted, rejected and unresolved counts. Commit only after review.
+   Reimport by source ID with a difference view. Preserve edits and flag
+   conflicts. An unchanged import adds zero marks. Save revisions locally.
+
+## 3. Scoring and comparison
+
+The reader sets a positive boundary using negative and positive controls
+before seeing group results. For manual calls save labelled example images
+and the same written rule for all readers. For measured outlines display
+original, separated brown stain, histogram, draggable lines and examples
+on either side. Measure the mean DAB optical density inside each confirmed
+outline from original pixels, including pixels whose centres lie inside,
+excluding holes. Record units in thousandths of optical density and keep
+unrounded means for decisions. Equality takes the stronger grade. One
+line gives binary calls. Three increasing lines give 0, 1, 2 and 3.
+No preset from the paused finder. If controls or boundaries are missing,
+keep draft counts and withhold measured grades.
+
+Lock the grade examples or lines, stain settings and exposure checks across
+a marker and batch. A change creates a new version for the whole batch.
+Remeasure outlines or require manual regrading as appropriate. Flag mixed
+exposures and block pooling incompatible methods, scales or batches until
+comparability is documented. Show excluded and uncertain counts separately.
+Unresolved marks prevent finalisation. No eligible nuclei means no score.
+
+For N eligible nuclei, positive share is 100 × positive count / N.
+H-score is 100 × (weak + 2 × moderate + 3 × strong) / N, from 0 to 300.
+For 4 negative, 3 weak, 2 moderate, 1 strong, show 60% and 100.
+Binary-only data cannot give H-score. Preserve raw counts in exports.
+
+Sum counts across distinct fields and sections for each patient, marker,
+condition and named region before dividing. For 1/2 and 9/98 from one
+patient show 10/100, or 10%. Check duplicate and overlapping photos.
+Count a nucleus once per region and once in the overall union. Keep
+exclusions across regions. Compare groups through the existing statistics
+engine with one value per patient per condition. Pair repeated conditions
+by patient, show individual values and missing pairs, and suppress group
+tests without enough independent patients. Always show patient counts.
+
+## 4. Proposed checks for Juanjose to choose
+
+- **Required arithmetic check.** Import the published red and blue interiors
+  from the original 16 human DeepLIIF development fields as supplied labels
+  in an evaluation harness. Keep the source IDs and compare against a separate
+  tally of the same interiors. Require exact IDs, grades and counts, and
+  absolute errors below 0.01 percentage point and 0.01 H-score unit versus
+  independent arithmetic before display rounding. Use hand-entered grade
+  examples for H-score because binary reference colours cannot validate it.
+  Include equality, empty, all strong, overlapping regions and unequal fields.
+- **Required handling check.** Verify a real QuPath export from a public human
+  photo. Require identical object counts, unchanged source coordinates and
+  overlay landmarks within one original pixel. Check wrong size, duplicate,
+  mirrored, scaled, cropped, same-size wrong photo and missing identity cases.
+  Require every known mismatch to block and every ambiguous case to stop for
+  review. Require zero lost or duplicated edits after undo, reopen or reimport.
+  Compare patient results against Explore a Table on identical patient rows.
+- **Additional gate for measured colour, recommended.** After fixing control
+  lines on separate examples, use at least 20 new public human DAB fields
+  with verified same-image nuclear outlines and independent positive calls.
+  Propose median absolute share error at most 5 percentage points and report
+  every field. For measured H-score require independent four-grade readings
+  on those fields and propose median absolute error at most 10 H-score units.
+  These are proposals. Without suitable licensed labels or a pass for an
+  endpoint, keep that measured endpoint off. Manual-grade arithmetic can
+  proceed separately. Also have two readers independently grade the same
+  practice fields and report disagreements separately from arithmetic.
+- For diagnosis of errors only, compare colour readings inside unchanged
+  development outlines with their published calls. Prior whole-field shifts
+  had a median length of 7.2 pixels. A misplaced outline can sample a neighbour
+  or background while imported label arithmetic remains exact. Show overlays
+  and the difference with and without the prior development-only alignment
+  separately. Never replace official answers. Do not revisit the 40 reserved
+  fields. See the [data licences and previous review](brightfield-finder-review.md).
+
+## 5. Delivery after approval
+
+Start a fresh branch from current main (reviewed at `e0669aa43`). Keep
+`ghostex/7fe4fadd` intact. Bring across only reviewed pieces of `affea3b2`.
+Main has since added QuPath exchange, corrections and hand-count screens.
+Keep its current shared viewer and protocol. Do not replace whole files or
+merge the paused branch. Carry the dated decisions and checks into the new
+plan history. No change to main until Juanjose chooses to merge.
+
+1. **Point counts.** Show a separate DAB entry, photo, eligibility regions,
+   grade buttons, saved progress and a count table. Reuse dab_photo in
+   brightfield.py, main's app/src/images viewer, regions, zoom and hand
+   counting gestures. Add persistent graded points independent of a finder.
+   Check reopen, undo and the hand examples with Juanjose.
+2. **Outlines.** Show tracing, QuPath preview and the review of mismatches.
+   Adapt main's qupath.py, quick/images/qupath.rs and view/qupath.rs.
+   Keep a nuclear-only path through corrections. Validate imports before
+   enabling colour scores. Keep fluorescence behaviour and tests intact.
+3. **Results.** Show the locked rules, patient table, comparisons and report.
+   Reuse dab_grade and dab_summary in cells.py and patient pooling through
+   cells/statistics.rs. Check each endpoint above and present a test build
+   walkthrough in both themes for a separate merge decision.
+
+No dab_diameter, dab_nuclei, Find Again, model download or automatic
+proposals by default. A separate future trial could pre-draw outlines for
+people to correct. It may save time on clear fields but directs attention
+toward detected nuclei and can hide omissions. It conflicts with Q1706 A
+unless separately approved. Compare blinded manual and assisted readings,
+misses and time on development photos first. It cannot bypass the automatic
+targets. No H&E analysis, whole slides, servers, Allred, tumour diagnosis,
+clinical cutoffs or treatment decisions. Research use only.

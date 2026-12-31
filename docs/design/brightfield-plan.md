@@ -1,5 +1,8 @@
 # The Brightfield Guide for DAB and H&E tissue sections
 
+The pause applies to automatic finding. Juanjose approved a [separate manual route](brightfield-manual-plan.md) on 2026-12-30 (Q1707–Q1711).
+
+
 **Paused at phase 1 (Q1741, 2026-12-22)**
 
 Juanjose paused automatic nucleus finding until a better method is

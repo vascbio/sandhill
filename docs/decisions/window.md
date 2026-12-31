@@ -2223,6 +2223,36 @@ Phase 3 screen answers (Juanjose, 2026-12-02, Q532–Q543 and Q548).
     from them, are out of date with one line that says why. Their numbers
     stay until they are measured again.
 
+### Brightfield tissue
+
+Juanjose, 2026-12-30. Q1707 A allows graded points, hand outlines and
+QuPath nuclear outlines. Q1708 A requires reviewing the entire chosen
+area in tiles, without sampling. Q1709 A requires the arithmetic and
+handling checks in the manual scoring plan, with independent validation before enabling
+either measured colour score. Q1710 A rules out machine suggestions.
+Q1711 A approves building this separate manual route. Merging still
+requires a separate decision.
+
+Juanjose, 2026-12-30. After Q1706 A, Juanjose said “想做” about
+option B, a separate route where people mark nuclei or import outlines
+and Sandhill calculates scores. Plan this route for review first.
+Automatic finding stays paused with its original reference and targets.
+See the [manual scoring plan](../design/brightfield-manual-plan.md).
+
+Juanjose, 2026-12-30, Q1706 A. Keep automatic nucleus finding paused
+after the Cellpose check. Preserve the phase 1 work and the existing
+accuracy requirements. Leave the Guide out of main.
+
+Juanjose, 2026-12-22, Q1661 A. Show only DAB in the first release of
+Brightfield. Add H&E and QuPath when they work.
+
+Juanjose, 2026-12-22, Q1621–Q1625. Give brightfield its own Guide next
+to Immunofluorescence images under Images, blots and qPCR. Phase 1
+opens TIFF, PNG and JPEG microscope photos on This Mac. Review the
+nuclei and their staining, then compare the share of DAB-positive
+nuclei and the H-score by donor. See the
+[Brightfield plan](../design/brightfield-plan.md), section 9.
+
 ### RT-qPCR
 
 Juanjose, 2026-12-08, Q1016 to Q1034, phase 0's answers Q1043 to Q1051

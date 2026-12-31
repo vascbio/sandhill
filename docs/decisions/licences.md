@@ -171,6 +171,12 @@ are in `look.md`.
   their dependencies. Cellpose keeps its separate non-commercial
   review in Find the cells.
 
+- Brightfield (Juanjose, 2026-12-30). Cellpose 4.2.1.1 and `cpsam_v2`
+  may be evaluated for non-commercial work. If offered in Brightfield,
+  show the separate non-commercial licence notice before installation,
+  as in Immunofluorescence. The authors report CC BY-NC training
+  data. An existing installation does not count as acceptance.
+
 - Immunofluorescence optional runtimes (Juanjose, 2026-12-02, Q530,
   building Q472 and Q473 from 2026-12-01). Bio-Formats 8.5.0
   (GPL-2.0-or-later) uses the pinned upstream bundle and conda-forge

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="ghostex-page" content="v2">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>明场向导 · 人标核，向导算分</title>
+<style>
+.sketch{margin:1rem 0;border:1px solid #85929e66;border-radius:14px;overflow:hidden;background:#889cb00c}
+.bar,.foot{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:10px 14px;font-size:.87em}
+.panes{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#8996a32b}
+.frame{position:relative;aspect-ratio:1;overflow:hidden}
+.frame img{position:absolute;left:0;top:0;width:300%;max-width:none!important;height:100%;border-radius:0}
+.frame svg{position:absolute;inset:0;width:100%;height:100%}
+.key{position:absolute;top:6px;left:6px;border-radius:6px;color:white;background:#172733e6;font-size:.8em;padding:4px 7px}
+.foot span{border:1px solid #8396aa70;padding:3px 8px;border-radius:6px}
+.credit{font-size:.8em;line-height:1.55}
+</style></head><body><gx-questions>
+<header><span class="gx-eyebrow">明场向导 · DAB · 计划草图</span>
+<h1>人来认核，向导算分</h1>
+<p class="gx-lede">建议先让人选等级、点核。已有 QuPath 轮廓的照片可以直接导入，先看看圈得对不对。向导按病人汇总。自动找核继续暂停。</p></header>
+<gx-question tag="auto" title="第一版先做哪些标记方式？">
+<div class="sketch">
+<div class="bar"><strong>标记细胞核</strong><span>第 3 / 12 格　·　已保存</span></div>
+<div class="panes">
+<div class="frame"><img src="review/cp2.jpg" alt="原图上三个手动点击的位置"><svg viewBox="0 0 270 270" aria-hidden="true"><g fill="#123951" stroke="white" stroke-width="2"><circle cx="119" cy="74" r="12"/><circle cx="207" cy="160" r="12"/><circle cx="179" cy="202" r="12"/></g><g fill="white" font-size="16" text-anchor="middle"><text x="119" y="80">0</text><text x="207" y="166">0</text><text x="179" y="208">0</text></g></svg><span class="key">选等级后点一下</span></div>
+<div class="frame"><img src="review/cp2.jpg" alt="同一张照片上叠加示意核轮廓"><svg viewBox="0 0 270 270" aria-hidden="true"><g stroke="#00716f" stroke-width="3" fill="#00bfa523"><ellipse cx="119" cy="75" rx="34" ry="49" transform="rotate(43 119 75)"/><ellipse cx="180" cy="202" rx="35" ry="15" transform="rotate(-38 180 202)"/></g><ellipse cx="199" cy="161" rx="27" ry="19" stroke="#944800" stroke-dasharray="5 3" stroke-width="3" fill="none"/></svg><span class="key">导入后核对位置</span></div>
+</div><div class="foot"><span>0 阴性</span><span>1 弱</span><span>2 中</span><span>3 强</span><span>撤销</span><span>下一格 →</span></div></div>
+<p>点 300 个核估计约 10 分钟，逐个圈约 50 分钟，没算复核时间。只点位置不能判断深浅。人分阴阳就能算阳性比例，分四级才能算 H-score。要让程序量颜色，得有核轮廓。</p>
+<p>关掉再开从原处继续。多张照片先合并同一病人的计数，例如 1/2 和 9/98 合起来是 10/100。比较时这位病人只算一人。</p>
+<p>推荐 A。自己标时省力，已有圈也不用重画。QuPath 的核圈要先核对原图，不能用整个细胞外框代替。</p>
+<gx-choice value="A" recommended>A. 点核分级，也能导入 QuPath 和手画补圈</gx-choice>
+<gx-choice value="B">B. 先只点核分级，暂时不量颜色</gx-choice>
+<gx-choice value="C">C. 先做轮廓，支持 QuPath 和 Fiji，暂不做点核</gx-choice>
+</gx-question>
+<gx-question tag="auto" title="核太多时，要不要允许抽样？">
+<p>推荐 A。分格看比较不容易漏。抽样能省时间，但小片区域可能代表不了整张照片。</p>
+<gx-choice value="A" recommended>A. 第一版逐格标完事先选定的全部组织</gx-choice>
+<gx-choice value="B">B. 也能随机抽格，先固定格数，空格保留，结果注明抽样</gx-choice>
+</gx-question>
+<gx-question tag="auto" title="要通过哪些检查才能用？">
+<p>推荐 A。两种选择都要求计数完全一致、算分误差小于 0.01、错图要拦截或停下来核对。自动找核原来的考核照旧。</p>
+<gx-choice value="A" recommended>A. 人工分级先用。程序量颜色另查至少 20 张新照片，阳性比例误差中位数最多 5 个百分点，H-score 最多差 10 分，各自过关才开放</gx-choice>
+<gx-choice value="B">B. 只开放人工分级和算分，程序量颜色留到以后再定</gx-choice>
+</gx-question>
+<gx-question tag="auto" title="要让程序先画一遍，人再改吗？">
+<p>推荐 A。预画也许能省时间，但人容易只看已有的圈，忽略漏掉的核。</p>
+<gx-choice value="A" recommended>A. 不预画，自动找核继续暂停</gx-choice>
+<gx-choice value="B">B. 另写试验计划，先比较漏核和耗时，不直接放进向导</gx-choice>
+</gx-question>
+<gx-question tag="auto" title="这份计划可以开始做吗？">
+<p>推荐 A。按上面的选择分步做，先看标核和保存，再看按病人算分。合并前另请你确认。</p>
+<gx-choice value="A" recommended>A. 按这个计划做</gx-choice>
+<gx-choice value="B">B. 先改一下</gx-choice>
+<gx-choice value="C">C. 先不做</gx-choice>
+</gx-question>
+<p class="credit">仅供研究，不作临床诊断。草图取自 Ghahremani 等人的 <a href="https://zenodo.org/records/4751737">DeepLIIF 人膀胱照片</a>（<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>）。已裁切、放大，点和圈为示意，并非实际导入结果。</p>
+</gx-questions></body></html>

@@ -249,6 +249,7 @@ The plans are history: where they differ from this file or
 - `docs/design/kokonut-app-wide-plan.md`: KokonutUI's controls, colours and motion in the rest of the app.
 - `docs/design/ai-branches-plan.md`: conversation branches: an edited message or an answer asked again kept as a version (‹ 1/2 ›).
 - `docs/design/ai-pane-start-plan.md`: the AI pane's new conversation page, and the Guided | Full capsule. Finished screens: `docs/design/ui/ai-pane-start/built/`.
+- `docs/design/brightfield-manual-plan.md`: manual DAB grades and imported nuclear outlines, with scores by patient.
 - `docs/design/brightfield-plan.md`: the Brightfield Guide for DAB and H&E. Paused at phase 1 until automatic nucleus finding improves.
 - `docs/design/slurm-plan.md`: the nf-core pipelines on a cluster with Slurm: Nextflow in a small job of its own, each step a job. Put off until Juanjose asks for it (2026-12-26); none of it is built.
 - `docs/design/done/guide-background-plan.md`: a Guide's step runs to its end in the background: the daemon carries the run and writes its result, Recent and a notification tell how it ended, and an agent's card waits for Run with the project closed.
