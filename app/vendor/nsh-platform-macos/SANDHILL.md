@@ -77,6 +77,13 @@ again when the copy is made from a newer release.
   every font a view uses, the interface's included, and not from the
   window's root down to code alone; so the bit stays, now applied with
   those settings (a feature the settings name keeps their value).
+- `src/text.rs`: a text's height is a whole point, rounded up, as it was up to
+  0.11.1 (2026-12-30, two calls). The release takes the lines' exact height
+  (#8496). Sandhill's interface lines are 1.35 times their size, so ten labels
+  of 12 points under one another would take 162 points in place of 170, and
+  every page would move up a little. The tests' driver measures text roughly
+  and can't show it: check a change here in a window, or with a small program
+  on the Mac's own text.
 - `src/selectable_view.rs`: three clicks on a document of lines
   (`SelectionDocument`, below) select all of it, as they select a whole
   text elsewhere (2026-12-25; since 2026-12-13 as part of the change that

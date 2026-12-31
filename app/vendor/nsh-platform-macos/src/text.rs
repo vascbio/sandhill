@@ -1460,8 +1460,10 @@ impl CorePrepared {
                 NonNull::from(&mut origin),
             );
             // CoreText can give the last line the font's own descent.
+            // Sandhill: a whole point, as up to 0.11.1, so that no page
+            // moves (the interface's lines are 1.35 times their size).
             let height = if self.fixed_height() {
-                count as CGFloat * self.line_height
+                (count as CGFloat * self.line_height).ceil()
             } else {
                 (MEASURE_HEIGHT - origin.y + descent).ceil()
             };
@@ -2245,7 +2247,7 @@ impl TextEngine for CoreTextEngine {
                     )
                 };
                 if cut.is_some() && prepared.fixed_height() {
-                    size.height = prepared.max_lines as CGFloat * prepared.line_height;
+                    size.height = (prepared.max_lines as CGFloat * prepared.line_height).ceil();
                 }
                 if prepared.may_undermeasure_last_line && size.height > 0.0 {
                     // SAFETY: `range` lies within `prepared.string`.
