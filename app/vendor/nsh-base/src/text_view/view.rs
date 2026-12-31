@@ -3210,6 +3210,18 @@ impl Cx {
                 // sits nearer to the bottom of its line, which is all its own.
                 let spacing = self.spacing;
                 let shift = move |height| inline_image_shift(height, line, spacing);
+                // Sandhill: taller than its line it has the corners of one on
+                // its own, as pictures that touch had up to 0.11.1, when each
+                // was on its own.
+                let tall = move || match (width, height) {
+                    (_, Some(ImageLength::Points(h))) => h,
+                    (Some(ImageLength::Points(w)), _) => w / aspect(),
+                    _ => natural().map_or(blank, |s| s.height),
+                };
+                let el = el.rounded(move || match tall() > px(line) {
+                    true => px(8.0),
+                    false => px(0.0),
+                });
                 let el = match (width, height) {
                     (_, Some(ImageLength::Points(h))) => el.translate_y(shift(h)),
                     (Some(ImageLength::Points(w)), _) => {

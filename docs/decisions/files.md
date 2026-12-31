@@ -78,7 +78,12 @@ wins.
   Restricted Mode nothing is asked of the web: where such an image would be
   stands its description with "(Restricted Mode: trust this folder to load
   pictures from the web.)", and the project's own images and the attachments
-  still show (Juanjose, 2026-12-25). A link to a heading of the same text
+  still show (Juanjose, 2026-12-25). A picture has its own size, up to the
+  text's width, also among words; pictures with nothing, a space or one line
+  break between them stand side by side where they fit (Juanjose, 2026-12-30,
+  Q1717: as on GitHub. Before, only pictures that touched had their own size,
+  one under another; the others were as small as the text). A link to a
+  heading of the same text
   (`[…](#qc-results)`) goes there with a plain click, as this text isn't
   edited; in a notebook also to a heading of another text cell (Juanjose,
   2026-12-25). A heading's id is the one it has on a Quarto page: one written

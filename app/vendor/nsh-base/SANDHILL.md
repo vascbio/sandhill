@@ -104,7 +104,10 @@ it: the walk puts the first choice in, as before.
   the sizes and font are nsh's. 0.8 moved the centring of an image in a
   line into `inline_image_shift`, which takes the spacing, and sizes
   the stand-in for a long list run it defers by the text's own line.
-  0.9 gave headings an `align`; the heading sizes keep it.
+  0.9 gave headings an `align`; the heading sizes keep it. A picture in a
+  line that is taller than the line has the corners of one on its own
+  (2026-12-31): since 0.12.0 pictures that touch are in a line too, and in Dark
+  a figure's white corners were square beside the round ones of the next.
 - `src/editor/controller.rs`, `src/editor/view.rs` and
   `src/editor/mod.rs`: an `EditorReadOnlyTyping` an app gives the editors
   below it with `provide_context`. A read-only editor hands it what is
