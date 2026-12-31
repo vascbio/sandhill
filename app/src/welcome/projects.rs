@@ -1430,6 +1430,7 @@ mod tests {
         use crate::devices::{Link, Machine};
         let info = |path: &str, opened_ms: i64| sandhill_proto::ProjectInfo {
             path: path.into(),
+            real_path: None,
             name: path.trim_start_matches('/').into(),
             opened_ms,
             exists: true,
@@ -1494,6 +1495,7 @@ mod tests {
         let local = sandhill_link::LOCAL.to_string();
         let info = |path: &str, opened_ms: i64| sandhill_proto::ProjectInfo {
             path: path.into(),
+            real_path: None,
             name: path.trim_start_matches('/').into(),
             opened_ms,
             exists: true,
@@ -1821,6 +1823,7 @@ mod tests {
     fn project(name: &str, opened_ms: i64) -> sandhill_proto::ProjectInfo {
         sandhill_proto::ProjectInfo {
             path: format!("/{name}"),
+            real_path: None,
             name: name.into(),
             opened_ms,
             exists: true,

@@ -16,7 +16,9 @@ use serde_json::{Value, json};
 use super::{
     Agents, Conversation, GuideChip, Menu,
     chat::{self, Ask, Item},
-    composer, kind_of, surfaces, turned_off,
+    composer,
+    follow::Kept,
+    kind_of, surfaces, turned_off,
 };
 use crate::look::Off as _;
 use crate::look::motion::Moves as _;
@@ -719,6 +721,14 @@ fn latest(wb: &Workbench) -> AnyElement {
     .into_element()
 }
 
+/// Between the rows of the open conversation.
+const ROW_GAP: f32 = look::GAP_8;
+
+/// What the row of the turn's work is to `Follow`.
+fn work_row(turn: &str) -> String {
+    format!("work {turn}")
+}
+
 fn transcript(wb: &Workbench) -> AnyElement {
     let state = wb.agents.clone();
     if state.menu.get() == Some(Menu::History) {
@@ -751,6 +761,14 @@ fn transcript(wb: &Workbench) -> AnyElement {
         };
         let data = state.clone();
         let row_wb = wb.clone();
+        let (turns, steps, follow) = (state.open_turns, state.open_steps, state.follow);
+        let made = std::cell::Cell::new(false);
+        effect(move || {
+            turns.with(|_| steps.with(|_| ()));
+            if made.replace(true) {
+                follow.reader_opens();
+            }
+        });
         // What the agent writes is followed only at the end; the reader's
         // own scrolling up keeps its place (Juanjose, 2026-12-15; `follow`).
         let foot = state.clone();
@@ -770,7 +788,7 @@ fn transcript(wb: &Workbench) -> AnyElement {
             .test_id("agent-transcript")
             .child(
                 view()
-                    .gap(px(look::GAP_8))
+                    .gap(px(ROW_GAP))
                     .px(px(look::AI_PAD_X))
                     .py(px(look::PANE_PAD_X))
                     .test_id("agent-transcript-items")
@@ -850,8 +868,20 @@ fn transcript_row(
         return dynamic(move || saved_message(item.get())).into_element();
     }
     let wb = wb.clone();
-    if matches!(item.get_untracked(), Item::Reply { .. }) {
-        return reply_text(&wb, move || {
+    // A turn without steps has no such row once it ends (`chat`): what is
+    // read under it stays where it is. (Another version's rows, shown in
+    // the same view, take the place of all of these.)
+    if let Item::Work { turn, .. } = item.get_untracked() {
+        let (follow, selected) = (wb.agents.follow, wb.agents.selected);
+        let open = selected.get_untracked();
+        cleanup(move || {
+            if selected.get_untracked() == open {
+                follow.work_goes(&work_row(&turn), ROW_GAP);
+            }
+        });
+    }
+    if let Item::Reply { key, .. } = item.get_untracked() {
+        return reply_text(&wb, key, move || {
             item.with(|item| match item {
                 Item::Reply { text, .. } => text.clone(),
                 _ => String::new(),
@@ -1478,7 +1508,7 @@ fn message(wb: &Workbench, item: Item, marks: Memo<super::versions::view::Marks>
                 .child(under)
                 .into_element()
         }
-        Item::Reply { text, .. } => reply_text(wb, move || text.clone()),
+        Item::Reply { key, text } => reply_text(wb, key, move || text.clone()),
         // Steps show inside their turn's work; one on its own reads alike.
         Item::Step { key, step } => {
             let part = chat::WorkPart::Step { key, step };
@@ -1966,6 +1996,9 @@ fn work(
         })
         .child((!empty).then(|| look::fold_chevron(move || open.get(), look::icon_small, p.muted)));
     let card_turn = turn.clone();
+    // Its steps fold as it ends: who reads the answer under them stays there.
+    let (place, ended) = (element_ref(), state.ended());
+    (wb.agents.follow).keep_place(work_row(&turn), place, Kept::Work { ended });
     let header = if state.ended() && !empty {
         header.on_press(move || {
             // The steps open and close smoothly (motion).
@@ -2013,10 +2046,12 @@ fn work(
         let threads: Vec<bool> = (0..lines.len())
             .map(|at| matches!(lines.get(at + 1), Some(chat::story::Line::Step { .. })))
             .collect();
-        let mut list = view()
-            .test_id("agent-steps")
-            .gap(px(look::AI_STEPS_GAP))
-            .fades_in();
+        let mut list = view().test_id("agent-steps").gap(px(look::AI_STEPS_GAP));
+        // They fade in as they unfold. A running turn's stand open, and this
+        // runs again at each step: the whole list would blink.
+        if state.ended() {
+            list = list.fades_in();
+        }
         for (line, thread) in lines.into_iter().zip(threads) {
             list = list.child(story_line(&workbench, line, now, thread));
         }
@@ -2040,6 +2075,7 @@ fn work(
         steps().into_element()
     };
     let mut contents = view()
+        .element_ref(&place)
         .w_full()
         .gap(px(look::GAP_4))
         .child(header)
@@ -2099,8 +2135,8 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>, thread:
     let p = palette();
     let ai = p.ai;
     let (keys, steps, mark, words, changes, ms) = match line {
-        Line::Reply { text, .. } => {
-            return view().child(reply_text(wb, move || text.clone()));
+        Line::Reply { key, text } => {
+            return view().child(reply_text(wb, key, move || text.clone()));
         }
         Line::Step {
             keys,
@@ -2541,20 +2577,26 @@ fn selectable_message(wb: &Workbench, text: impl Fn() -> String + 'static) -> Vi
         })
 }
 
-fn reply_text(wb: &Workbench, body: impl Fn() -> String + Clone + 'static) -> AnyElement {
+/// An agent's words, `key` in the open conversation, which shows them.
+fn reply_text(
+    wb: &Workbench,
+    key: String,
+    body: impl Fn() -> String + Clone + 'static,
+) -> AnyElement {
     let state = wb.agents.clone();
+    let options = move || MarkdownOptions {
+        streaming: state.current().is_some_and(|c| c.active()),
+        ..Default::default()
+    };
+    let text = look::document_text()
+        // KokonutUI's 28 points on 15 (Juanjose, 2026-12-18, Q1477).
+        .line_spacing(|| Some(look::AI_REPLY_SPACING))
+        .test_id("agent-reply");
+    let blocks = wb.agents.follow.pictures(key);
     selectable_message(wb, body.clone())
         .child(with_reply_actions(
             wb,
-            look::document_text()
-                // KokonutUI's 28 points on 15 (Juanjose, 2026-12-18, Q1477).
-                .line_spacing(|| Some(look::AI_REPLY_SPACING))
-                .test_id("agent-reply")
-                .markdown(move || Some(SharedString::from(body())))
-                .options(move || MarkdownOptions {
-                    streaming: state.current().is_some_and(|c| c.active()),
-                    ..Default::default()
-                })
+            super::pictures::show(wb, text, blocks, body, options)
                 .text_color(palette().text)
                 .links(TextViewLinks::Report)
                 .on_link_press({
@@ -2661,7 +2703,7 @@ fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
         });
     }
     if let Some(plan) = caption.plan {
-        contents = contents.child(reply_text(wb, move || plan.clone()));
+        contents = contents.child(reply_text(wb, ask.id.clone(), move || plan.clone()));
     }
     let send = {
         let wb = wb.clone();
@@ -4418,6 +4460,123 @@ mod tests {
         said(&app, "started 1, stopped 1");
         app.press("label:Send").unwrap();
         said(&app, "started 2, stopped 1");
+    }
+
+    /// A turn that reads one file after another, and ends.
+    #[component]
+    fn Reading() -> impl IntoElement {
+        use super::chat::{Step, StepStatus, WorkPart, WorkState};
+        let wb = crate::workbench::Workbench::new("local".into());
+        let (read, ended) = (signal(1), signal(false));
+        let step = |n: usize| WorkPart::Step {
+            key: n.to_string(),
+            step: Step {
+                id: n.to_string(),
+                tool: "Read".into(),
+                input: serde_json::json!({ "file_path": format!("counts-{n}.csv") }),
+                output: None,
+                error: None,
+                ms: None,
+                status: StepStatus::Done,
+                ask: None,
+                at_ms: None,
+                done_ms: None,
+            },
+        };
+        let on = |id: &'static str, press: fn(Signal<usize>, Signal<bool>)| {
+            (text(id).on_press(move || press(read, ended))).test_id(id)
+        };
+        view()
+            .child(on("next", |read, _| read.update(|n| *n += 1)))
+            .child(on("end", |_, ended| ended.set(true)))
+            .child(dynamic(move || {
+                let state = match ended.get() {
+                    true => WorkState::Done,
+                    false => WorkState::Working,
+                };
+                let parts = (1..=read.get()).map(step).collect();
+                super::work(&wb, "turn".into(), parts, state, None, None, None)
+            }))
+    }
+
+    /// The steps fade in as they unfold, and stand still as the next one
+    /// comes: the whole list blinked at each, with the figures in what the
+    /// agent said between them (2026-12-31).
+    #[test]
+    fn a_turns_steps_stand_still_as_the_next_one_comes() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        static FADES: AtomicUsize = AtomicUsize::new(0);
+        const STEPS: &str = "id:agent-steps";
+        let mut app = crate::window::double_click_tests::start::<Reading>(STEPS);
+        app.observe(|_, batch| {
+            if crate::look::motion::tests::starts_an_entrance(batch) {
+                FADES.fetch_add(1, SeqCst);
+            }
+        });
+        app.press("id:next").unwrap();
+        let read = app.screen().texts().join(" ");
+        assert!(read.contains("counts-2.csv"), "{read}");
+        assert_eq!(FADES.load(SeqCst), 0, "the steps faded in again");
+        app.press("id:end").unwrap();
+        assert!(!app.screen().matches(STEPS).unwrap(), "it didn't fold");
+        FADES.store(0, SeqCst);
+        app.press("id:agent-work").unwrap();
+        assert!(app.screen().matches(STEPS).unwrap(), "it didn't unfold");
+        assert_ne!(FADES.load(SeqCst), 0, "the steps unfolded at once");
+    }
+
+    /// A conversation with a long answer, and a version of it whose own is
+    /// still being written: `switch` shows the first.
+    #[component]
+    fn TwoVersions() -> impl IntoElement {
+        let wb = crate::workbench::Workbench::new("local".into());
+        let version = |id: &str, state: &str, answer: String| {
+            let info = serde_json::json!({
+                "id": id, "kind": "codex", "title": "Codex", "cwd": "/work",
+                "created_ms": 1, "running": true, "end": 0, "agent": { "state": state },
+                "version": { "group": "first", "source": "first", "turn": "first" },
+            });
+            let entries = [
+                serde_json::json!({ "kind": "prompt", "turn": id, "text": "Asked" }),
+                serde_json::json!({ "kind": "text", "turn": id, "text": answer }),
+            ];
+            crate::agents::Conversation {
+                info: serde_json::from_value(info).unwrap(),
+                entries: (0..)
+                    .zip(entries)
+                    .map(|(seq, event)| (seq, super::chat::Entry { seq, event }))
+                    .collect(),
+                screen: None,
+                due: None,
+            }
+        };
+        let long = "A line of it.\n\n".repeat(40);
+        wb.agents.conversations.set(vec![
+            version("first", "idle", long),
+            version("second", "busy", "A line.".into()),
+        ]);
+        wb.agents.select(Some("second".into()));
+        let agents = wb.agents.clone();
+        let switch = move || agents.show_version("first", -1.0, 0);
+        view()
+            .size_full()
+            .child(text("switch").test_id("switch").on_press(switch))
+            .child(view().h(px(160.0)).child(super::transcript(&wb)))
+    }
+
+    /// The row of the running turn goes with the others, but the turn hasn't
+    /// ended: the message where the two part stays in view.
+    #[test]
+    fn another_version_shows_from_its_message_while_a_turn_runs() {
+        let mut app = crate::window::double_click_tests::start::<TwoVersions>("id:agent-work");
+        let asked = |app: &nsh_testing::Headless| {
+            let sent = app.screen().layout("id:agent-sent").unwrap();
+            sent.expect("no message").bounds.origin.y.0
+        };
+        let at = asked(&app);
+        app.press("id:switch").unwrap();
+        assert!(!app.screen().matches("id:agent-work").unwrap());
+        assert_eq!(asked(&app), at);
     }
 
     #[test]

@@ -412,6 +412,33 @@ elif "app-server" in sys.argv:
                             "turnId": turn["id"], "itemId": "reply-" + turn["id"], "delta": piece}})
                 finish(turn, written + "End of the list.")
                 continue
+            if text == "Describe the figures":
+                # The pictures' test writes each piece of the reply as it goes
+                # on; an empty one ends it. "Said: WORDS" is a message before
+                # it, and "Read: FILE" a step.
+                written = ""
+                for step in itertools.count():
+                    instruction = Path(os.environ["FAKE_CODEX_REPLY_STEPS"]) / str(step)
+                    wait_for_test_file(instruction)
+                    piece = instruction.read_text()
+                    if not piece:
+                        break
+                    what, _, words = piece.partition(": ")
+                    if what in ("Said", "Read"):
+                        item = {"type": "agentMessage", "id": f"said-{step}", "text": words}
+                        if what == "Read":
+                            command = "sed -n 1,20p " + words
+                            item = {"type": "commandExecution", "id": f"read-{step}", "command": command,
+                                    "commandActions": [{"type": "read", "command": command,
+                                                        "name": words, "path": words}],
+                                    "aggregatedOutput": "", "status": "completed"}
+                        send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
+                        continue
+                    written += piece
+                    send({"method": "item/agentMessage/delta", "params": {
+                        "turnId": turn["id"], "itemId": "reply-" + turn["id"], "delta": piece}})
+                finish(turn, written)
+                continue
             if text == "Ask me a question":
                 waiting = turn
                 send({"id": "test-question", "method": "item/tool/requestUserInput", "params": {

@@ -108,6 +108,20 @@ it: the walk puts the first choice in, as before.
   line that is taller than the line has the corners of one on its own
   (2026-12-31): since 0.12.0 pictures that touch are in a line too, and in Dark
   a figure's white corners were square beside the round ones of the next.
+  A view remembers the sizes of its pictures, and which failed to load
+  (2026-12-31). The paragraph around a picture is made again by each of the
+  next words of a reply being written: the picture had no room until nsh
+  told its size again, and blinked, and one that failed, which nsh tells an
+  image once, stood empty, without its name (`app/tests/agent_pictures.rs`);
+  so did one that could be had later. Pictures are asked for as often as
+  before.
+  `image_blocks` (2026-12-31) tells the app of each block that holds an
+  image, with a ref to a view around the block: the AI pane measures it, to
+  keep in place what is read under a picture that comes or changes
+  (`app/src/agents/follow.rs`). Without it a block is made as nsh makes it,
+  with no view around it. Its `asks` lets the app say that only other
+  pictures of a block changed: a picture of the web isn't asked for once more
+  because a file of the project beside it was drawn again.
 - `src/editor/controller.rs`, `src/editor/view.rs` and
   `src/editor/mod.rs`: an `EditorReadOnlyTyping` an app gives the editors
   below it with `provide_context`. A read-only editor hands it what is

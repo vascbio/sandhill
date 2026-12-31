@@ -301,18 +301,23 @@ fn the_conversation_follows_its_end_only_while_the_reader_is_there() {
         .unwrap_or_else(|err| panic!("{err}; {} below the end", below_end(&app)));
 
     // Scrolled up while the turn ends (its working row goes, the reply's
-    // pieces become its whole text): what the reader looks at stays.
+    // pieces become its whole text): the line the reader looks at stays.
     app.scroll(VIEW, px(-400.0)).unwrap();
     app.wait_for_within(LATEST, wait).unwrap();
-    let top = bounds(&app, ITEMS).origin.y.0;
+    let view = bounds(&app, VIEW);
+    let middle = view.origin.y.0 + view.size.height.0 / 2.0;
+    let line_top = |app: &Headless, n| bounds(app, &format!("text:/^Line {n}: /")).origin.y.0;
+    let mut lines = (1..=stream.lines).rev();
+    let line = lines.find(|n| line_top(&app, *n) < middle).unwrap();
+    let top = line_top(&app, line);
     stream.send(0);
     app.wait_for_within("label:Send", Duration::from_secs(90))
         .unwrap();
     app.wait(Duration::from_millis(500)).unwrap();
-    let now = bounds(&app, ITEMS).origin.y.0;
+    let now = line_top(&app, line);
     assert!(
         (now - top).abs() < 0.5,
-        "the turn's end moved the conversation from {top} to {now}"
+        "the turn's end moved line {line} from {top} to {now}"
     );
 
     // Scrolled up, the reader's own message goes back to the end and

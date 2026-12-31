@@ -16,6 +16,7 @@ mod mentions;
 pub(crate) mod notes;
 pub mod notify;
 mod picker;
+mod pictures;
 pub mod quick;
 mod rewind;
 mod suggestions;
@@ -346,6 +347,8 @@ pub struct Agents {
     /// The open conversation's scroll view, following what the agent
     /// writes only at its end (`follow`).
     pub(crate) follow: follow::Follow,
+    /// The project's pictures that answers show (`pictures`).
+    pictures: crate::md_images::MdImages,
     #[allow(clippy::type_complexity)]
     recall: Signal<Option<(usize, String)>>,
     pub(crate) editor_changes: Signal<u64>,
@@ -466,6 +469,7 @@ impl Default for Agents {
             confirm_remove: signal(false),
             rename: signal(None),
             follow: follow::Follow::default(),
+            pictures: Default::default(),
             recall: signal(None),
             focus_report: signal(None),
             open_turns: signal(Default::default()),

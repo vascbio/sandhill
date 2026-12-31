@@ -21,6 +21,7 @@ mod agent_edit_results;
 mod agent_kokonut;
 mod agent_notes;
 mod agent_open_end;
+mod agent_pictures;
 mod agent_row_order;
 mod agent_row_questions;
 mod agent_scroll;

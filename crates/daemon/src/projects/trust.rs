@@ -23,7 +23,7 @@ pub const TRUSTED_FOLDER: &str = "SANDHILL_TRUSTED_FOLDER";
 
 /// The form paths are compared in: with links resolved, so `/tmp/p` and
 /// `/private/tmp/p` are one folder. A missing folder keeps its given path.
-fn real(path: &str) -> PathBuf {
+pub(super) fn real(path: &str) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path))
 }
 

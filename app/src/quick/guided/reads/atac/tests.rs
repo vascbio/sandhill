@@ -293,6 +293,7 @@ fn Quality() -> impl IntoElement {
     let project = "/data/gm12878-k562";
     wb.project.set(Some(ProjectInfo {
         path: project.into(),
+        real_path: None,
         name: "gm12878-k562".into(),
         opened_ms: 0,
         exists: true,

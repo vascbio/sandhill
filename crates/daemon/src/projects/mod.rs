@@ -57,6 +57,8 @@ pub fn open(journal: &Journal, path: &str) -> Result<ProjectInfo> {
     let mut info = info(&path, crate::journal::now_ms());
     info.state = state;
     info.trusted = trust::is_trusted(journal, &path)?;
+    let real = trust::real(&path).to_string_lossy().into_owned();
+    info.real_path = (real != path).then_some(real);
     Ok(info)
 }
 
@@ -133,6 +135,7 @@ fn info(path: &str, opened_ms: i64) -> ProjectInfo {
     let p = Path::new(path);
     ProjectInfo {
         path: path.to_string(),
+        real_path: None,
         name: p
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -154,5 +157,21 @@ mod tests {
         assert_eq!(normalize("/data/./proj").unwrap(), "/data/proj");
         assert_eq!(normalize("/").unwrap(), "/");
         assert!(normalize("proj").is_err());
+    }
+
+    #[test]
+    fn a_folder_opened_through_a_link_says_where_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let (folder, link) = (root.join("disk/project"), root.join("project"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::os::unix::fs::symlink(&folder, &link).unwrap();
+        let blobs = crate::blobs::BlobStore::new(root.join("blobs"));
+        let journal = Journal::open(&root.join("j.sqlite"), blobs).unwrap();
+        let open = |path: &Path| open(&journal, path.to_str().unwrap()).unwrap();
+        let linked = open(&link);
+        assert_eq!(Path::new(&linked.path), link);
+        assert_eq!(linked.real_path.as_deref(), folder.to_str());
+        assert_eq!(open(folder.parent().unwrap()).real_path, None);
     }
 }

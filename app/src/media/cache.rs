@@ -48,7 +48,7 @@ impl MediaFile {
 }
 
 impl MediaFile {
-    pub(super) fn create() -> Result<(Self, File)> {
+    pub(crate) fn create() -> Result<(Self, File)> {
         let mut current = SESSION
             .lock()
             .map_err(|_| anyhow::anyhow!("preview cache lock poisoned"))?;

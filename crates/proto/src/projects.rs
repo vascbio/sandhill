@@ -149,6 +149,10 @@ pub struct FoundEnvironment {
 pub struct ProjectInfo {
     /// Absolute path, without a trailing slash.
     pub path: String,
+    /// Where the folder really is, when `path` leads there through a link:
+    /// what a program started in it calls it. Only `open_project` says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub real_path: Option<String>,
     /// The folder's name.
     pub name: String,
     pub opened_ms: i64,

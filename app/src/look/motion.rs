@@ -735,6 +735,7 @@ impl Moves for View {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use nsh_core::animation::{AnimationOp, Composite};
     use proptest::prelude::*;
 
     proptest! {
@@ -817,29 +818,40 @@ pub(crate) mod tests {
         assert_eq!(said, ["9.0s", "10s", "11s", "12s"]);
     }
 
+    fn forever(c: &Composite) -> bool {
+        match c {
+            Composite::Loop {
+                iterations: None, ..
+            } => true,
+            Composite::Loop { child, .. } => forever(child),
+            Composite::Sequence(all) | Composite::Parallel { children: all, .. } => {
+                all.iter().any(forever)
+            }
+            _ => false,
+        }
+    }
+
     /// Whether `batch` starts a motion that never ends (a loop with no
     /// end): what made the window draw at the screen's rate for as long as
     /// a spinner or a travelling dot showed.
     pub(crate) fn starts_a_loop(batch: &nsh_core::MountBatch) -> bool {
-        use nsh_core::animation::{AnimationOp, Composite};
-        fn forever(c: &Composite) -> bool {
-            match c {
-                Composite::Loop {
-                    iterations: None, ..
-                } => true,
-                Composite::Loop { child, .. } => forever(child),
-                Composite::Sequence(all) | Composite::Parallel { children: all, .. } => {
-                    all.iter().any(forever)
-                }
-                _ => false,
-            }
-        }
         batch.items.iter().any(|item| {
             matches!(
                 item,
                 nsh_core::MountItem::Animation(AnimationOp::StartComposite { spec, .. })
                     if forever(spec)
             )
+        })
+    }
+
+    /// Whether `batch` starts a motion with an end: something comes in.
+    pub(crate) fn starts_an_entrance(batch: &nsh_core::MountBatch) -> bool {
+        batch.items.iter().any(|item| match item {
+            nsh_core::MountItem::Animation(AnimationOp::Start { .. }) => true,
+            nsh_core::MountItem::Animation(AnimationOp::StartComposite { spec, .. }) => {
+                !forever(spec)
+            }
+            _ => false,
         })
     }
 

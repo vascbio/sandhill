@@ -379,6 +379,31 @@ differs, this wins.
   about this notebook). Opening a conversation, from
   History or a new one, shows its end, as before. Before, every piece of
   a reply took the conversation back to its end.
+- Pictures in answers (Juanjose, 2026-12-31): an answer shows the project's
+  pictures, fetched and drawn as those of notebooks and Markdown files are
+  (`files.md`), at their own size up to the text's width. Their address counts
+  from the project's folder, or is the whole path of a file in it (with
+  `file://` too, and by the folder's real path when the project was opened
+  through a link); names may have spaces and Chinese characters. A picture
+  that can't be had is its name. So are a PDF and a picture outside the
+  project, whose file isn't read; before, any picture of this Mac was shown by
+  its whole path. While an answer is written, no file is asked for by half of
+  its address. One drawn again, or made only after the answer named it, shows
+  as its file is now, within about a second while the conversation shows; in
+  an old answer too, which so shows the file of today, not of its day. One
+  whose file is gone stays as last seen until the project closes. Where a
+  picture comes, or changes its size, above what is read, the conversation
+  moves with it: the line read stays where it is, and Latest as it was. (Not
+  where the view's top edge cuts a paragraph that has words around its
+  picture.) It stays too as a turn ends, and its steps fold above it or,
+  without steps, its "Working for …" goes; until then it jumped up by as much,
+  and a reader near the end was taken to it. At its end, the conversation
+  stays at its end; but what the reader opens there, such as a finished turn's
+  steps, stays under their pointer as its pictures come. A picture in what the
+  agent says between its steps stands still as the next step comes; until then
+  the whole list of steps faded in again at each one. Pictures from the web
+  load as they did, by themselves as soon as their address is written, and as
+  often; they no longer blink as the next words of their paragraph come.
 - The conversation (and a new conversation's page) and its message box
   sit 20 points from the AI pane's sides (`look::AI_PAD_X`; Juanjose,
   2026-12-15, Q1382 "A 20 点": long answers ran almost to the pane's

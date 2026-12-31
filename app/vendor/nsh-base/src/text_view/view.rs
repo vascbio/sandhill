@@ -7,7 +7,8 @@ use nsh_core::{
     color::Hsla,
     desktop::MenuRole,
     element::{
-        InContext, Reactive, Renderer, StyleRefinement,
+        InContext, JsHost, JsIn, JsOwned, JsValue, PropError, Reactive, Renderer, StyleRefinement,
+        TsTypes,
         desktop::{MenuItem, popup_menu_at},
     },
     geometry::{DefiniteLength, Edges, Length},
@@ -172,6 +173,77 @@ pub struct TextViewProps {
     /// looks the text's size).
     #[prop(skip_none)]
     pub code_under: Prop<Option<f32>>,
+    /// Hears of each block that holds an image, each time the block is
+    /// made (Sandhill: an image that comes, or changes, above what is read
+    /// must not move it).
+    pub image_blocks: Prop<Option<TextViewImageBlocks>>,
+}
+
+/// A block of a [`TextView`]'s document that holds an image, for its
+/// `image_blocks` (Sandhill).
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct TextViewImageBlock {
+    /// Its place among the document's blocks (`3`; `3.1.0` in another
+    /// block), the same when it is made again.
+    pub key: SharedString,
+    /// The view around it.
+    pub view: ElementRef,
+    /// It is the image alone, without words.
+    pub alone: bool,
+}
+
+/// What hears of a [`TextView`]'s blocks that hold an image
+/// (`image_blocks`; Sandhill).
+#[derive(Clone)]
+pub struct TextViewImageBlocks {
+    made: Rc<dyn Fn(TextViewImageBlock)>,
+    asks: Rc<dyn Fn() -> bool>,
+}
+
+impl TextViewImageBlocks {
+    /// Wraps the app's handler. It runs as the block is made, in the scope
+    /// that ends with it.
+    pub fn new(handler: impl Fn(TextViewImageBlock) + 'static) -> Self {
+        Self {
+            made: Rc::new(handler),
+            asks: Rc::new(|| true),
+        }
+    }
+
+    /// Whether an image that is made again is asked for again, as nsh does:
+    /// not when only other images of its block changed.
+    pub fn asks(mut self, asks: impl Fn() -> bool + 'static) -> Self {
+        self.asks = Rc::new(asks);
+        self
+    }
+}
+
+impl std::fmt::Debug for TextViewImageBlocks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TextViewImageBlocks")
+    }
+}
+
+impl PartialEq for TextViewImageBlocks {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.made, &other.made) && Rc::ptr_eq(&self.asks, &other.asks)
+    }
+}
+
+/// Only Rust gives one: a prop has to say how it crosses to JS.
+impl JsValue for TextViewImageBlocks {
+    fn ts_type(_types: &mut TsTypes) -> String {
+        "never".into()
+    }
+
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        Err(value.expected("nothing: only Rust sets it"))
+    }
+
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        Ok(JsOwned::new(host, host.null()))
+    }
 }
 
 /// What surrounds an image of a [`TextView`]'s document, beside the image
@@ -416,6 +488,13 @@ impl TextViewApi {
 /// what `revealRange` brings into view.
 type Found = Rc<std::cell::RefCell<std::collections::HashMap<u32, ElementRef>>>;
 
+/// Sandhill: what a view knows of its images, by address: the size of each,
+/// or none when it failed to load. An image is made again with the text
+/// around it, at each word of a reply being written. It had no room until its
+/// size was told again, and blinked; and one that failed, which is told so
+/// once, stood empty, without its alt text.
+type Known = Rc<std::cell::RefCell<std::collections::HashMap<String, Option<Size<Points>>>>>;
+
 /// The rows a view shows, by their block's place: what `revealRange`
 /// brings into view for a range outside the search matches.
 type Rows = Rc<std::cell::RefCell<std::collections::HashMap<usize, ElementRef>>>;
@@ -625,6 +704,8 @@ pub fn TextView(props: TextViewProps, cx: Scope<TextViewEvent>) -> impl IntoElem
     });
     let found: Found = Rc::default();
     let row_found = found.clone();
+    let known: Known = Rc::default();
+    let row_known = known.clone();
     let blocks: Rows = Rc::default();
     let row_blocks = blocks.clone();
     let rows = computed(move || {
@@ -750,7 +831,7 @@ pub fn TextView(props: TextViewProps, cx: Scope<TextViewEvent>) -> impl IntoElem
             |row: &Row| BlockKey::of(row.index, &row.block),
             move |row, _| {
                 let plugins = row_plugins.clone();
-                let found = row_found.clone();
+                let (found, known) = (row_found.clone(), row_known.clone());
                 // The row's root, kept for `revealRange` by its block's place.
                 let root = element_ref();
                 let index = row.with_untracked(|r| r.index);
@@ -824,7 +905,8 @@ pub fn TextView(props: TextViewProps, cx: Scope<TextViewEvent>) -> impl IntoElem
                     .__pass_position(true)
                     .element_ref(&root)
                     .child(dynamic(move || {
-                        let cx = Cx::read(&props, cx, plugins.clone(), math_loaded, found.clone());
+                        let (found, known) = (found.clone(), known.clone());
+                        let cx = Cx::read(&props, cx, plugins.clone(), math_loaded, found, known);
                         if !is_terminal()
                             && props.options.get().streaming
                             && cx.render_table_actions.is_none()
@@ -856,7 +938,8 @@ pub fn TextView(props: TextViewProps, cx: Scope<TextViewEvent>) -> impl IntoElem
             if notes.is_empty() {
                 return None;
             }
-            let cx = Cx::read(&props, cx, plugins.clone(), math_loaded, found.clone());
+            let (found, known) = (found.clone(), known.clone());
+            let cx = Cx::read(&props, cx, plugins.clone(), math_loaded, found, known);
             cx.task.set(tasks.get());
             // A terminal's blank row before them, as before a block.
             let footnotes = view()
@@ -1004,6 +1087,11 @@ struct Cx {
     scope: Scope<TextViewEvent>,
     /// The texts holding search matches (`revealRange`).
     found: Found,
+    /// Its images' sizes, and those that failed to load.
+    known: Known,
+    image_blocks: Option<TextViewImageBlocks>,
+    /// The block being made holds an image itself.
+    has_image: std::cell::Cell<bool>,
 }
 
 impl Cx {
@@ -1013,6 +1101,7 @@ impl Cx {
         plugins: Rc<MarkdownPlugins>,
         math_loaded: Signal<bool>,
         found: Found,
+        known: Known,
     ) -> Self {
         let body_size = props.body_size.get();
         let spacing = props.line_spacing.get().unwrap_or(BODY_LINE);
@@ -1051,6 +1140,9 @@ impl Cx {
             context_menu: props.context_menu.get(),
             scope,
             found,
+            known,
+            image_blocks: props.image_blocks.get(),
+            has_image: std::cell::Cell::new(false),
         }
     }
 
@@ -1253,7 +1345,32 @@ impl Cx {
         if is_terminal() && blank_in_terminal(block) {
             return view().into_element();
         }
+        let outer = self.has_image.replace(false);
         let el = self.block_content(block, key, tail, before);
+        // Sandhill: the app hears of a block that holds an image (of blocks
+        // in one another, the inner one).
+        let el = match &self.image_blocks {
+            Some(blocks) if self.has_image.get() => {
+                let root = element_ref();
+                let alone = match block {
+                    Block::Paragraph { content, .. } => lone_image(content).is_some(),
+                    _ => false,
+                };
+                (blocks.made)(TextViewImageBlock {
+                    key: SharedString::from(key.to_owned()),
+                    view: root,
+                    alone,
+                });
+                view()
+                    .flex_col()
+                    .__pass_position(true)
+                    .element_ref(&root)
+                    .child(el)
+                    .into_element()
+            }
+            _ => el,
+        };
+        self.has_image.set(outer);
         // A terminal's blocks carry no margins: a block after another, a
         // heading's included, takes one blank row before it, as a Markdown
         // source has. Not in a list (its items' blocks stay together).
@@ -3051,6 +3168,7 @@ impl Cx {
     /// one (a press on it is the link's, and so is its hint), sized as
     /// `flow` says.
     fn image(&self, image: &Image, link: Option<LinkTo>, flow: ImageFlow, key: &str) -> AnyElement {
+        self.has_image.set(true);
         let scope = self.scope;
         let pressed = image.clone();
         let is_link = link.is_some();
@@ -3129,8 +3247,16 @@ impl Cx {
         // in brackets in its box instead.
         let (width, height) = (image.width, image.height);
         let in_line = matches!(flow, ImageFlow::Inline(_));
+        // Sandhill: when only another image of its block changed, what is
+        // known of this one holds, and it isn't asked for again. One that
+        // failed is its alt text alone: the view it had is kept as its block
+        // is made again, and never loads it once more. When its size is told
+        // after all, it is made anew with the next words.
+        let known = self.known.borrow().get(&image.src).copied();
+        let asks = known.is_none() || self.image_blocks.as_ref().is_none_or(|b| (b.asks)());
+        let shown = known != Some(None);
         // It failed to load: it takes no room, and its alt text shows.
-        let failed = signal(false);
+        let failed = signal(!shown);
         let says_both = match (width, height) {
             (Some(ImageLength::Points(_)), Some(ImageLength::Points(_))) => true,
             // On its own, its height follows from its share of the text's width.
@@ -3140,15 +3266,18 @@ impl Cx {
         // Its natural size (a pixel a point, as a browser takes it), once
         // known, for what it does not say itself.
         let natural = (!says_both).then(|| {
-            let (natural, src) = (signal(None::<Size<Points>>), image.src.clone());
-            spawn(async move {
-                if let Ok(size) = image_size(src).await {
-                    natural.set(Some(Size::new(
-                        px(size.width.0 as f32),
-                        px(size.height.0 as f32),
-                    )));
-                }
-            });
+            let (natural, src) = (signal(known.flatten()), image.src.clone());
+            let sizes = self.known.clone();
+            if asks {
+                spawn(async move {
+                    if let Ok(size) = image_size(src.clone()).await {
+                        let size =
+                            Size::new(px(size.width.0 as f32), px(size.height.0 as f32));
+                        sizes.borrow_mut().insert(src, Some(size));
+                        natural.set(Some(size));
+                    }
+                });
+            }
             natural
         });
         let natural = move || natural.and_then(|size| size.get());
@@ -3174,8 +3303,12 @@ impl Cx {
                 (None, _) => natural().map_or(blank, |s| s.width).into(),
             }
         };
+        let (known, src) = (self.known.clone(), image.src.clone());
         let el = nsh_core::element::image(image.src.clone())
-            .on_error(move |_: &str| failed.set(true))
+            .on_error(move |_: &str| {
+                known.borrow_mut().insert(src.clone(), None);
+                failed.set(true);
+            })
             .object_fit(ResizeMode::Contain)
             .label(SharedString::from(image.alt.clone()))
             .when_some(image.title.clone(), |el, title| el.hint(title));
@@ -3268,7 +3401,7 @@ impl Cx {
         };
         let alt = image.alt.clone();
         around
-            .child(self.part(el, Part::Image))
+            .child(shown.then(|| self.part(el, Part::Image)))
             .child(when(failed, move || alt_text(alt.clone())))
             .into_element()
     }
