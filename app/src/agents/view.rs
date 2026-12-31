@@ -779,8 +779,8 @@ fn transcript_row(
         return dynamic(move || saved_message(item.get())).into_element();
     }
     let wb = wb.clone();
-    if matches!(item.get_untracked(), Item::Reply { .. }) {
-        return reply_text(&wb, move || {
+    if let Item::Reply { key, .. } = item.get_untracked() {
+        return reply_text(&wb, key, move || {
             item.with(|item| match item {
                 Item::Reply { text, .. } => text.clone(),
                 _ => String::new(),
@@ -1407,7 +1407,7 @@ fn message(wb: &Workbench, item: Item, marks: Memo<super::versions::view::Marks>
                 .child(under)
                 .into_element()
         }
-        Item::Reply { text, .. } => reply_text(wb, move || text.clone()),
+        Item::Reply { key, text } => reply_text(wb, key, move || text.clone()),
         // Steps show inside their turn's work; one on its own reads alike.
         Item::Step { key, step } => {
             let part = chat::WorkPart::Step { key, step };
@@ -2028,8 +2028,8 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>, thread:
     let p = palette();
     let ai = p.ai;
     let (keys, steps, mark, words, changes, ms) = match line {
-        Line::Reply { text, .. } => {
-            return view().child(reply_text(wb, move || text.clone()));
+        Line::Reply { key, text } => {
+            return view().child(reply_text(wb, key, move || text.clone()));
         }
         Line::Step {
             keys,
@@ -2470,7 +2470,12 @@ fn selectable_message(wb: &Workbench, text: impl Fn() -> String + 'static) -> Vi
         })
 }
 
-fn reply_text(wb: &Workbench, body: impl Fn() -> String + Clone + 'static) -> AnyElement {
+/// An agent's words, `key` in the open conversation, which shows them.
+fn reply_text(
+    wb: &Workbench,
+    key: String,
+    body: impl Fn() -> String + Clone + 'static,
+) -> AnyElement {
     let state = wb.agents.clone();
     let options = move || MarkdownOptions {
         streaming: state.current().is_some_and(|c| c.active()),
@@ -2479,6 +2484,7 @@ fn reply_text(wb: &Workbench, body: impl Fn() -> String + Clone + 'static) -> An
     let text = look::document_text()
         // KokonutUI's 28 points on 15 (Juanjose, 2026-12-18, Q1477).
         .line_spacing(|| Some(look::AI_REPLY_SPACING))
+        .image_blocks(Some(wb.agents.follow.pictures(key)))
         .test_id("agent-reply");
     selectable_message(wb, body.clone())
         .child(with_reply_actions(
@@ -2590,7 +2596,7 @@ fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
         });
     }
     if let Some(plan) = caption.plan {
-        contents = contents.child(reply_text(wb, move || plan.clone()));
+        contents = contents.child(reply_text(wb, ask.id.clone(), move || plan.clone()));
     }
     let send = {
         let wb = wb.clone();

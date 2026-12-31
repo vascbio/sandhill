@@ -6,7 +6,16 @@
 //! read while the reply grows and shows Latest; Latest, End, scrolling
 //! back down to the end, the user's own message and opening a
 //! conversation follow the end again.
+//!
+//! A picture in an answer takes its place only once it is here (or drawn
+//! again, `pictures`): the end stays in view while it follows, and what is
+//! read stays where it is while the reader reads back (Juanjose,
+//! 2026-12-31).
 
+use std::collections::HashMap;
+
+use nsh_base::text_view::{TextViewImageBlock, TextViewImageBlocks};
+use nsh_core::element::watch_measure;
 use nsh_core::prelude::*;
 
 /// The open conversation's scroll view and whether it follows its end.
@@ -28,6 +37,14 @@ pub(crate) struct Follow {
     /// its way (`end_asked`): when it lands it must not take them back
     /// down. Until then, or until they go toward the end themselves.
     held: Signal<bool>,
+    /// Where it starts in the window, and how wide it is.
+    view: Signal<Option<(f32, f32)>>,
+    /// Its blocks with a picture as they were last laid out, by their
+    /// answer and their place in it: rows are made again as a turn runs.
+    blocks: Signal<HashMap<String, Laid>>,
+    /// How far it was moved to keep what is read in its place, each move
+    /// until the view reports it.
+    moves: Signal<Vec<f32>>,
     /// The window's owner, which the scroll to the end waits for its frame
     /// under (`scroll_to_end`).
     owner: Owner,
@@ -42,6 +59,9 @@ impl Default for Follow {
             dragging: signal(false),
             end_asked: signal(false),
             held: signal(false),
+            view: signal(None),
+            blocks: signal(HashMap::new()),
+            moves: signal(Vec::new()),
             // Made with the workbench, under the window's owner.
             owner: Owner::current(),
         }
@@ -55,6 +75,11 @@ impl Follow {
     pub(crate) fn attach(&self, s: Scroll) -> Scroll {
         self.scroll_view_made();
         let f = *self;
+        // Heard before the blocks in it are (`block_laid_out`).
+        watch_measure(
+            move || f.scroll.node(),
+            move |m, _| f.view.set(Some((m.page.y.0, m.frame.size.width.0))),
+        );
         s.element_ref(&self.scroll)
             .on_scroll(move |e: &ScrollEvent| f.scrolled(e))
             .on_wheel(move |e: &WheelEvent| f.wheeled(e))
@@ -90,8 +115,51 @@ impl Follow {
     /// the user's own message, opening a conversation.
     pub(crate) fn follow_end(&self) {
         self.held.set(false);
+        self.moves.set(Vec::new());
         self.following.set(true);
         self.scroll_to_end();
+    }
+
+    /// For the text of the answer `key`: its pictures come, or change, with
+    /// the end or what is read staying in view.
+    pub(crate) fn pictures(&self, key: String) -> TextViewImageBlocks {
+        let f = *self;
+        TextViewImageBlocks::new(move |block| {
+            let TextViewImageBlock {
+                key: place,
+                view,
+                alone,
+                ..
+            } = block;
+            let key = format!("{key} {place}");
+            watch_measure(
+                move || view.node(),
+                move |m, _| f.block_laid_out(&key, m.page.y.0, m.frame.size.height.0, alone),
+            );
+        })
+    }
+
+    /// A block with a picture is `height` tall at `top` in the window;
+    /// `alone`: it is the picture and nothing else.
+    fn block_laid_out(&self, key: &str, top: f32, height: f32, alone: bool) {
+        let Some((view, width)) = self.view.get_untracked() else {
+            return;
+        };
+        let now = Laid { top, height, width };
+        let mut before = None;
+        self.blocks
+            .update(|blocks| before = blocks.insert(key.to_string(), now));
+        let Some(before) = before.filter(|b| b.width == width && b.height != height) else {
+            return;
+        };
+        if self.following.get_untracked() {
+            self.scroll.scroll_to_end(false);
+            self.end_asked.set(true);
+        } else if before.is_above(view, alone) {
+            let by = height - before.height;
+            self.moves.update(|moves| moves.push(by));
+            self.scroll.scroll_by(point(px(0.0), px(by)));
+        }
     }
 
     /// A wheel or touchpad turned over the open conversation: toward its
@@ -147,7 +215,10 @@ impl Follow {
             e.offset.y.0,
             (e.content_size.height.0 - e.size.height.0).max(0.0),
         );
-        let last = self.scrolled_to.get_untracked().map(|(y, _)| y);
+        let mut last = self.scrolled_to.get_untracked().map(|(y, _)| y);
+        if let Some(last) = &mut last {
+            self.moves.update(|moves| *last = moved(*last, y, moves));
+        }
         self.scrolled_to.set(Some((y, end)));
         let dragged = self.dragging.get_untracked();
         let was = self.following.get_untracked();
@@ -194,7 +265,45 @@ impl Follow {
         self.dragging.set(false);
         self.end_asked.set(false);
         self.held.set(false);
+        self.view.set(None);
+        self.blocks.set(HashMap::new());
+        self.moves.set(Vec::new());
     }
+}
+
+/// Where a block with a picture was in the window, how tall, and how wide
+/// the conversation was: at another width all of it is laid out anew.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Laid {
+    top: f32,
+    height: f32,
+    width: f32,
+}
+
+impl Laid {
+    /// Whether what is read is under it: it was above the view, which
+    /// starts at `view`, or it is a picture `alone` that the view's edge
+    /// cuts. With words around the picture, which of its lines is read
+    /// isn't known: they stay as they are.
+    fn is_above(&self, view: f32, alone: bool) -> bool {
+        self.top + self.height <= view || alone && self.top < view
+    }
+}
+
+/// Where the open conversation was before it got to `y`: `last`, moved by
+/// those of its own `moves` that `y` has in it, from the first as many as
+/// bring it nearest. They are done with; the view may tell of what it holds
+/// before it tells of the move.
+fn moved(last: f32, y: f32, moves: &mut Vec<f32>) -> f32 {
+    let (mut at, mut nearest, mut done) = (last, last, 0);
+    for (n, by) in moves.iter().enumerate() {
+        at += by;
+        if (y - at).abs() < (y - nearest).abs() {
+            (nearest, done) = (at, n + 1);
+        }
+    }
+    moves.drain(..done);
+    nearest
 }
 
 /// Whether the open conversation is at its end (`y` of `end`, from
@@ -279,7 +388,7 @@ fn follows(was: bool, last: Option<f32>, y: f32, end: f32, dragged: bool) -> boo
 
 #[cfg(test)]
 mod follow_tests {
-    use super::{KeyScroll, follows, landed_late, scroll_key};
+    use super::{KeyScroll, Laid, follows, landed_late, moved, scroll_key};
     use nsh_core::keymap::Modifiers;
     use proptest::prelude::*;
 
@@ -323,6 +432,55 @@ mod follow_tests {
         assert!(!landed_late(true, false, None, 760.0, 760.0));
         // The first step of the notch that read back, before it lands.
         assert!(!landed_late(true, false, Some(760.0), 759.86, 760.0));
+    }
+
+    #[test]
+    fn what_is_read_is_under_a_picture_above_it() {
+        let laid = |top, height| Laid {
+            top,
+            height,
+            width: 400.0,
+        };
+        // The view starts at 100: above it, up to its edge, cut by it, in it.
+        for (block, words, alone) in [
+            (laid(-300.0, 200.0), true, true),
+            (laid(80.0, 20.0), true, true),
+            (laid(80.0, 21.0), false, true),
+            (laid(100.0, 20.0), false, false),
+            (laid(300.0, 20.0), false, false),
+        ] {
+            assert_eq!(block.is_above(100.0, false), words, "{block:?}");
+            assert_eq!(block.is_above(100.0, true), alone, "{block:?}, alone");
+        }
+    }
+
+    #[test]
+    fn the_views_own_moves_are_not_the_readers() {
+        // (at, moves on their way, reported, from, moves still on their way)
+        for (last, moves, y, from, left) in [
+            // A picture of 200 came above: told at once.
+            (700.0, vec![200.0], 900.0, 900.0, vec![]),
+            // What the view holds is told first, then the move.
+            (700.0, vec![200.0], 700.0, 700.0, vec![200.0]),
+            // Two pictures told as one, or one after the other.
+            (700.0, vec![200.0, 50.0], 950.0, 950.0, vec![]),
+            (700.0, vec![200.0, 50.0], 900.0, 900.0, vec![50.0]),
+            // One that got smaller.
+            (700.0, vec![-150.0], 550.0, 550.0, vec![]),
+            // The reader went up 12 as it came, or before it is told.
+            (700.0, vec![200.0], 888.0, 900.0, vec![]),
+            (700.0, vec![200.0], 688.0, 700.0, vec![200.0]),
+            // The reader's own moves.
+            (700.0, vec![], 740.0, 700.0, vec![]),
+        ] {
+            let mut on = moves.clone();
+            assert_eq!(moved(last, y, &mut on), from, "{moves:?} to {y}");
+            assert_eq!(on, left, "{moves:?} to {y}");
+        }
+        // Near the end, such a move down doesn't follow the end again: the
+        // reader's own does.
+        assert!(!follows(false, Some(900.0), 900.0, 950.0, false));
+        assert!(follows(false, Some(700.0), 900.0, 950.0, false));
     }
 
     #[test]

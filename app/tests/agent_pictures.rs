@@ -19,7 +19,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use nsh_core::ViewKind;
-use nsh_core::geometry::{Bounds, Points, px, size};
+use nsh_core::geometry::{Bounds, Points, point, px, size};
 use nsh_testing::{Headless, Screen};
 
 use crate::{common, support};
@@ -27,6 +27,7 @@ use crate::{common, support};
 /// The conversation's scroll view and the column it scrolls.
 const VIEW: &str = "id:agent-transcript";
 const ITEMS: &str = "id:agent-transcript-items";
+const LATEST: &str = "id:agent-latest";
 const ASKED: &str = "Describe the figures";
 const WAIT: Duration = Duration::from_secs(45);
 
@@ -60,6 +61,38 @@ fn bounds(s: &Screen, selector: &str) -> Bounds<Points> {
 fn below_end(s: &Screen) -> f32 {
     let (view, items) = (bounds(s, VIEW), bounds(s, ITEMS));
     (items.origin.y.0 + items.size.height.0) - (view.origin.y.0 + view.size.height.0)
+}
+
+/// The reader scrolls `up` points from the end, and reads there: the line in
+/// the middle, and where it is.
+fn read_back(app: &mut Headless, up: f32) -> (u32, f32) {
+    app.wait_until("the end in view", WAIT, |s| below_end(s).abs() < 1.0)
+        .unwrap();
+    app.wheel(VIEW, point(px(0.0), px(-up))).unwrap();
+    app.wait_for_within(LATEST, WAIT).unwrap();
+    app.wait(Duration::from_millis(500)).unwrap();
+    let view = bounds(app.screen(), VIEW);
+    let middle = view.origin.y.0 + view.size.height.0 / 2.0;
+    let mut lines = (1..=60).map(|line| (line, line_top(app.screen(), line)));
+    let read = lines.find(|(_, at)| *at > middle);
+    read.unwrap_or_else(|| panic!("no line under {middle}"))
+}
+
+/// Draws the picture `file` again, `own` large, or for the first time, and
+/// waits until it shows: the line the reader reads stays where it is, but for
+/// a pixel of rounding, and so does Latest.
+fn draw_above(app: &mut Headless, file: &Path, own: (u32, u32), (line, read): (u32, f32)) {
+    draw(file, own);
+    wait_for_picture(app, "a picture above", own);
+    app.wait(Duration::from_millis(300)).unwrap();
+    let now = line_top(app.screen(), line);
+    assert!((now - read).abs() <= 1.0, "{own:?}: {read} to {now}");
+    assert!(app.screen().matches(LATEST).unwrap(), "{own:?}: no Latest");
+}
+
+fn line_top(s: &Screen, line: u32) -> f32 {
+    let line = format!("text:/Line {line} of the answer/");
+    bounds(s, &line).origin.y.0
 }
 
 /// Lets the stand-in write on.
@@ -173,6 +206,9 @@ fn an_answer_shows_the_projects_pictures_and_the_names_of_the_others() {
     let mut app = Headless::start(support::app_config(1650.0, 962.0)).unwrap();
     support::open_project(&mut app, &project, WAIT);
     support::trust_project(&mut app, WAIT);
+    app.set_viewport(size(px(1650.0), px(962.0))).unwrap();
+    // What holds a picture's place until its copy is here isn't the picture.
+    app.fail_images("data:image/gif*").unwrap();
     app.wait_for_within("id:agent-composer", WAIT).unwrap();
     app.type_text("id:agent-composer", ASKED).unwrap();
     app.press_key("enter").unwrap();
@@ -204,6 +240,7 @@ fn an_answer_shows_the_projects_pictures_and_the_names_of_the_others() {
     }
     answer.write("\n![Twelve][twelve] by reference.\n\n[twelve]: figures/twelve.png");
     app.wait(Duration::from_millis(500)).unwrap();
+    assert!(!shows(app.screen(), half), "half a reference was fetched");
     answer.write(".png\n\n");
     wait_for_picture(&mut app, "a picture by reference", (52, 30));
 
@@ -239,27 +276,51 @@ fn an_answer_shows_the_projects_pictures_and_the_names_of_the_others() {
     assert!(!shows(app.screen(), half), "half an address was fetched");
     assert!(!shows(app.screen(), outside), "a file outside was shown");
 
-    // Text enough to scroll, and the end of the turn: all as it was.
+    // Text enough to scroll. The reader reads back while the agent writes:
+    // a picture drawn again, in other sizes, and one that wasn't made yet when
+    // the answer named it show, and the line read stays where it is.
     for n in 1..=60 {
         answer.write(&format!("Line {n} of the answer.\n\n"));
     }
+    app.wait_for_within("text:/Line 60 of the answer/", WAIT)
+        .unwrap();
+    let read = read_back(&mut app, 400.0);
+    for (n, (file, own)) in [
+        ("groups.png.png", (41, 230)),
+        ("gone.png", (53, 130)),
+        ("groups.png.png", (41, 80)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        answer.write(&format!("Line {} of the answer.\n\n", 61 + n));
+        draw_above(&mut app, &figures.join(file), own, read);
+    }
+    // The turn ends: all as it was.
     answer.write("");
     app.wait_for_within("label:Send", Duration::from_secs(90))
-        .unwrap();
-    app.wait_until("the end in view", WAIT, |s| below_end(s).abs() < 1.0)
         .unwrap();
     for (_, _, own) in &forms[..9] {
         assert!(shows(app.screen(), *own), "{own:?} went with the turn");
     }
 
-    // One drawn again, in another size, and one that wasn't made yet when the
-    // answer named it.
-    for (what, file, own) in [
-        ("a picture drawn again", "groups.png.png", (41, 80)),
-        ("a picture made later", "gone.png", (53, 130)),
-    ] {
-        draw(&figures.join(file), own);
-        wait_for_picture(&mut app, what, own);
+    // At the end, the end stays in view.
+    let at_the_end = |app: &mut Headless, what: &str| {
+        app.wait_until(what, WAIT, |s| below_end(s).abs() < 1.0)
+            .unwrap_or_else(|err| panic!("{err}: {} below", below_end(app.screen())));
+        assert!(!app.screen().matches(LATEST).unwrap(), "{what}: Latest");
+    };
+    app.press(LATEST).unwrap();
+    app.wait_for_gone(LATEST, WAIT).unwrap();
+    at_the_end(&mut app, "the end after Latest");
+    draw(&figures.join("groups.png.png"), (41, 180));
+    wait_for_picture(&mut app, "drawn again at the end", (41, 180));
+    at_the_end(&mut app, "the end after a picture");
+    // Two lines short of it the reader stays there, and Latest too: the end
+    // doesn't take them along.
+    let read = read_back(&mut app, 50.0);
+    for own in [(41, 120), (41, 220)] {
+        draw_above(&mut app, &figures.join("groups.png.png"), own, read);
     }
 
     // Another conversation, then this one again from History.
@@ -269,12 +330,12 @@ fn an_answer_shows_the_projects_pictures_and_the_names_of_the_others() {
     app.press_key("enter").unwrap();
     app.wait_for_within("text:Local agent reply.", WAIT)
         .unwrap();
-    assert!(!shows(app.screen(), (41, 80)), "the other conversation");
+    assert!(!shows(app.screen(), (41, 220)), "the other conversation");
     app.press("id:agent-history").unwrap();
     let row = format!("id:agent-history-item >> text:{ASKED}");
     app.wait_for_within(&row, WAIT).unwrap();
     app.press(&row).unwrap();
-    wait_for_picture(&mut app, "opened from History", (41, 80));
+    wait_for_picture(&mut app, "opened from History", (41, 220));
     wait_for_picture(&mut app, "opened from History", (53, 130));
     app.wait_for_within("text:/See Outside here/", WAIT)
         .unwrap();

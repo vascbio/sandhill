@@ -7,7 +7,8 @@ use nsh_core::{
     color::Hsla,
     desktop::MenuRole,
     element::{
-        InContext, Reactive, Renderer, StyleRefinement,
+        InContext, JsHost, JsIn, JsOwned, JsValue, PropError, Reactive, Renderer, StyleRefinement,
+        TsTypes,
         desktop::{MenuItem, popup_menu_at},
     },
     geometry::{DefiniteLength, Edges, Length},
@@ -172,6 +173,64 @@ pub struct TextViewProps {
     /// looks the text's size).
     #[prop(skip_none)]
     pub code_under: Prop<Option<f32>>,
+    /// Hears of each block that holds an image, each time the block is
+    /// made (Sandhill: an image that comes, or changes, above what is read
+    /// must not move it).
+    pub image_blocks: Prop<Option<TextViewImageBlocks>>,
+}
+
+/// A block of a [`TextView`]'s document that holds an image, for its
+/// `image_blocks` (Sandhill).
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct TextViewImageBlock {
+    /// Its place among the document's blocks (`3`; `3.1.0` in another
+    /// block), the same when it is made again.
+    pub key: SharedString,
+    /// The view around it.
+    pub view: ElementRef,
+    /// It is the image alone, without words.
+    pub alone: bool,
+}
+
+/// What hears of a [`TextView`]'s blocks that hold an image
+/// (`image_blocks`; Sandhill).
+#[derive(Clone)]
+pub struct TextViewImageBlocks(Rc<dyn Fn(TextViewImageBlock)>);
+
+impl TextViewImageBlocks {
+    /// Wraps the app's handler. It runs as the block is made, in the scope
+    /// that ends with it.
+    pub fn new(handler: impl Fn(TextViewImageBlock) + 'static) -> Self {
+        Self(Rc::new(handler))
+    }
+}
+
+impl std::fmt::Debug for TextViewImageBlocks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TextViewImageBlocks")
+    }
+}
+
+impl PartialEq for TextViewImageBlocks {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// Only Rust gives one: a prop has to say how it crosses to JS.
+impl JsValue for TextViewImageBlocks {
+    fn ts_type(_types: &mut TsTypes) -> String {
+        "never".into()
+    }
+
+    fn from_js(value: JsIn<'_>) -> Result<Self, PropError> {
+        Err(value.expected("nothing: only Rust sets it"))
+    }
+
+    fn to_js<'a>(&self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        Ok(JsOwned::new(host, host.null()))
+    }
 }
 
 /// What surrounds an image of a [`TextView`]'s document, beside the image
@@ -1015,6 +1074,9 @@ struct Cx {
     found: Found,
     /// The images that failed to load.
     failed: Failed,
+    image_blocks: Option<TextViewImageBlocks>,
+    /// The block being made holds an image itself.
+    has_image: std::cell::Cell<bool>,
 }
 
 impl Cx {
@@ -1064,6 +1126,8 @@ impl Cx {
             scope,
             found,
             failed,
+            image_blocks: props.image_blocks.get(),
+            has_image: std::cell::Cell::new(false),
         }
     }
 
@@ -1266,7 +1330,32 @@ impl Cx {
         if is_terminal() && blank_in_terminal(block) {
             return view().into_element();
         }
+        let outer = self.has_image.replace(false);
         let el = self.block_content(block, key, tail, before);
+        // Sandhill: the app hears of a block that holds an image (of blocks
+        // in one another, the inner one).
+        let el = match &self.image_blocks {
+            Some(blocks) if self.has_image.get() => {
+                let root = element_ref();
+                let alone = match block {
+                    Block::Paragraph { content, .. } => lone_image(content).is_some(),
+                    _ => false,
+                };
+                (blocks.0)(TextViewImageBlock {
+                    key: SharedString::from(key.to_owned()),
+                    view: root,
+                    alone,
+                });
+                view()
+                    .flex_col()
+                    .__pass_position(true)
+                    .element_ref(&root)
+                    .child(el)
+                    .into_element()
+            }
+            _ => el,
+        };
+        self.has_image.set(outer);
         // A terminal's blocks carry no margins: a block after another, a
         // heading's included, takes one blank row before it, as a Markdown
         // source has. Not in a list (its items' blocks stay together).
@@ -3064,6 +3153,7 @@ impl Cx {
     /// one (a press on it is the link's, and so is its hint), sized as
     /// `flow` says.
     fn image(&self, image: &Image, link: Option<LinkTo>, flow: ImageFlow, key: &str) -> AnyElement {
+        self.has_image.set(true);
         let scope = self.scope;
         let pressed = image.clone();
         let is_link = link.is_some();

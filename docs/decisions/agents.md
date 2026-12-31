@@ -392,6 +392,10 @@ differs, this wins.
   shows as its file is now, within about a second while the conversation
   shows; in an old answer too, which so shows the file of today, not of its
   day. One whose file is gone stays as last seen until the project closes.
+  Where a picture comes, or changes its size, above what is read, the
+  conversation moves with it: the line read stays where it is, and Latest
+  as it was. (Not where the view's top edge cuts a paragraph that has words
+  around its picture.) At its end, the conversation stays at its end.
   Pictures from the web load as they did, by themselves as soon as their
   address is written.
 - The conversation (and a new conversation's page) and its message box

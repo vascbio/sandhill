@@ -112,6 +112,11 @@ it: the walk puts the first choice in, as before.
   tells an image so once; when the paragraph around it was made again, by the
   next words of a reply being written, the image stood empty, without its
   name (`app/tests/agent_pictures.rs`). It asks for nothing more or less.
+  `image_blocks` (2026-12-31) tells the app of each block that holds an
+  image, with a ref to a view around the block: the AI pane measures it, to
+  keep in place what is read under a picture that comes or changes
+  (`app/src/agents/follow.rs`). Without it a block is made as nsh makes it,
+  with no view around it.
 - `src/editor/controller.rs`, `src/editor/view.rs` and
   `src/editor/mod.rs`: an `EditorReadOnlyTyping` an app gives the editors
   below it with `provide_context`. A read-only editor hands it what is

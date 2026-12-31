@@ -39,8 +39,9 @@ pub use self::{
     selection::{TextSelectionFormat, TextSelectionOptions},
     view::{
         CodeHighlighter, TextView, TextViewApi, TextViewCodeAction, TextViewCodeActionEvent,
-        TextViewContextMenuSelectEvent, TextViewElement, TextViewEvent, TextViewImageContext,
-        TextViewImageLink, TextViewLinkPressEvent, TextViewLinks, TextViewMath, TextViewMenuItem,
-        TextViewProps, TextViewSelectionEvent, TextViewTaskPressEvent, text_view,
+        TextViewContextMenuSelectEvent, TextViewElement, TextViewEvent, TextViewImageBlock,
+        TextViewImageBlocks, TextViewImageContext, TextViewImageLink, TextViewLinkPressEvent,
+        TextViewLinks, TextViewMath, TextViewMenuItem, TextViewProps, TextViewSelectionEvent,
+        TextViewTaskPressEvent, text_view,
     },
 };
