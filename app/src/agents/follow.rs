@@ -8,9 +8,10 @@
 //! conversation follow the end again.
 //!
 //! A picture in an answer takes its place only once it is here (or drawn
-//! again, `pictures`): the end stays in view while it follows, and what is
-//! read stays where it is while the reader reads back (Juanjose,
-//! 2026-12-31).
+//! again, `pictures`), and as a turn ends its steps fold, or the row of its
+//! work goes: the end stays in view while it follows, and what is read stays
+//! where it is while the reader reads back, or looks into what they opened at
+//! the end (Juanjose, 2026-12-31).
 
 use std::collections::HashMap;
 
@@ -37,10 +38,14 @@ pub(crate) struct Follow {
     /// its way (`end_asked`): when it lands it must not take them back
     /// down. Until then, or until they go toward the end themselves.
     held: Signal<bool>,
+    /// The reader opened or closed something in it since it last went to its
+    /// end: they look at that, and a picture that comes doesn't take them to
+    /// the end, though it follows what the agent writes next.
+    opened: Signal<bool>,
     /// Where it starts in the window, and how wide it is.
     view: Signal<Option<(f32, f32)>>,
-    /// Its blocks with a picture as they were last laid out, by their
-    /// answer and their place in it: rows are made again as a turn runs.
+    /// What keeps its place (`keep_place`), as it was last laid out: rows are
+    /// made again as a turn runs.
     blocks: Signal<HashMap<String, Laid>>,
     /// How far it was moved to keep what is read in its place, each move
     /// until the view reports it.
@@ -59,6 +64,7 @@ impl Default for Follow {
             dragging: signal(false),
             end_asked: signal(false),
             held: signal(false),
+            opened: signal(false),
             view: signal(None),
             blocks: signal(HashMap::new()),
             moves: signal(Vec::new()),
@@ -100,15 +106,20 @@ impl Follow {
     /// first message (Juanjose, 2026-12-21: "打开之前关闭的对话先显示最近一条消息
     /// 的输出，目前是从第一条开始").
     pub(crate) fn scroll_to_end(&self) {
-        let (scroll, following, asked) = (self.scroll, self.following, self.end_asked);
+        let f = *self;
         self.owner.run(|| {
             request_animation_frame(move |_| {
-                if following.get_untracked() {
-                    scroll.scroll_to_end(false);
-                    asked.set(true);
+                if f.following.get_untracked() {
+                    f.to_end();
                 }
             })
         });
+    }
+
+    fn to_end(self) {
+        self.scroll.scroll_to_end(false);
+        self.end_asked.set(true);
+        self.opened.set(false);
     }
 
     /// The open conversation goes to its end and follows it again: Latest,
@@ -131,32 +142,80 @@ impl Follow {
                 alone,
                 ..
             } = block;
-            let key = format!("{key} {place}");
-            watch_measure(
-                move || view.node(),
-                move |m, _| f.block_laid_out(&key, m.page.y.0, m.frame.size.height.0, alone),
-            );
+            f.keep_place(format!("{key} {place}"), view, Kept::Picture { alone });
         })
     }
 
-    /// A block with a picture is `height` tall at `top` in the window;
-    /// `alone`: it is the picture and nothing else.
-    fn block_laid_out(&self, key: &str, top: f32, height: f32, alone: bool) {
-        let Some((view, width)) = self.view.get_untracked() else {
-            return;
-        };
-        let now = Laid { top, height, width };
-        let mut before = None;
+    /// Keeps the end in view, or what is read in its place, as the height of
+    /// `view` changes, which is made in this scope and stands for `key`.
+    pub(crate) fn keep_place(&self, key: String, view: ElementRef, kept: Kept) {
+        let (f, gone) = (*self, key.clone());
+        cleanup(move || {
+            f.blocks.update(|blocks| {
+                if let Some(laid) = blocks.get_mut(&gone) {
+                    laid.gone = true;
+                }
+            })
+        });
+        watch_measure(
+            move || view.node(),
+            move |m, _| f.block_laid_out(&key, m.page.y.0, m.frame.size.height.0, kept),
+        );
+    }
+
+    /// The reader opens something in the open conversation, or closes it.
+    /// What went before now, and wasn't made again, comes at a place that
+    /// has nothing to do with where it was.
+    pub(crate) fn reader_opens(&self) {
+        self.opened.set(true);
         self.blocks
-            .update(|blocks| before = blocks.insert(key.to_string(), now));
-        let Some(before) = before.filter(|b| b.width == width && b.height != height) else {
+            .update(|blocks| blocks.retain(|_, laid| !laid.gone));
+    }
+
+    /// The row of a turn's work, which stands for `key`, goes, and with it the
+    /// `gap` to the next row: a turn without steps has none once it ends. It
+    /// may come back, to say that the turn was stopped.
+    pub(crate) fn work_goes(&self, key: &str, gap: f32) {
+        let row = self.blocks.with_untracked(|b| b.get(key).copied());
+        if let Some(row) = row.filter(|row| row.kept == Kept::Work { ended: false }) {
+            let no_row = Laid {
+                kept: Kept::NoRow,
+                height: -gap,
+                gone: true,
+                ..row
+            };
+            self.laid_out(key, no_row);
+        }
+    }
+
+    /// What stands for `key` is `height` tall at `top` in the window
+    /// (`keep_place`).
+    fn block_laid_out(&self, key: &str, top: f32, height: f32, kept: Kept) {
+        if let Some((_, width)) = self.view.get_untracked() {
+            let laid = Laid {
+                kept,
+                top,
+                height,
+                width,
+                gone: false,
+            };
+            self.laid_out(key, laid);
+        }
+    }
+
+    fn laid_out(&self, key: &str, mut now: Laid) {
+        let before = self.blocks.with_untracked(|b| b.get(key).copied());
+        let by = before.and_then(|before| now.grown(&before));
+        self.blocks.update(|blocks| {
+            blocks.insert(key.to_string(), now);
+        });
+        let (Some(before), Some(by), Some((view, _))) = (before, by, self.view.get_untracked())
+        else {
             return;
         };
-        if self.following.get_untracked() {
-            self.scroll.scroll_to_end(false);
-            self.end_asked.set(true);
-        } else if before.is_above(view, alone) {
-            let by = height - before.height;
+        if self.following.get_untracked() && !self.opened.get_untracked() {
+            self.to_end();
+        } else if before.is_above(view) {
             self.moves.update(|moves| moves.push(by));
             self.scroll.scroll_by(point(px(0.0), px(by)));
         }
@@ -231,6 +290,7 @@ impl Follow {
         let late = landed_late(held, was, last, y, end);
         if end - y <= AT_END {
             self.end_asked.set(false);
+            self.opened.set(false);
         }
         if let (true, Some(last)) = (late, last) {
             self.held.set(false);
@@ -265,27 +325,63 @@ impl Follow {
         self.dragging.set(false);
         self.end_asked.set(false);
         self.held.set(false);
+        self.opened.set(false);
         self.view.set(None);
         self.blocks.set(HashMap::new());
         self.moves.set(Vec::new());
     }
 }
 
-/// Where a block with a picture was in the window, how tall, and how wide
-/// the conversation was: at another width all of it is laid out anew.
+/// What changes its height in the open conversation (`Follow::keep_place`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Kept {
+    /// A block with a picture, `alone` if it is that and nothing else.
+    Picture { alone: bool },
+    /// A turn's work: only its end counts, when the steps fold. A picture
+    /// among them is a block of its own.
+    Work { ended: bool },
+    /// Where the work of a turn without steps had its row (`work_goes`).
+    NoRow,
+}
+
+/// Where what keeps its place was in the window, how tall, and how wide the
+/// conversation was: at another width all of it is laid out anew.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Laid {
+    kept: Kept,
     top: f32,
     height: f32,
     width: f32,
+    /// It went, to be made again at once or not at all.
+    gone: bool,
 }
 
 impl Laid {
+    /// How much taller it is than `before`, or less tall. A point is only its
+    /// edges, rounded anew as what is above it moves: it counts as tall as
+    /// before, or each of an answer's pictures took what is read a point along.
+    fn grown(&mut self, before: &Self) -> Option<f32> {
+        let by = self.height - before.height;
+        let counts = match (before.kept, self.kept) {
+            (Kept::Work { ended: before }, Kept::Work { ended }) => ended && !before,
+            _ => true,
+        };
+        if !counts || self.width != before.width {
+            None
+        } else if by.abs() > 1.0 {
+            Some(by)
+        } else {
+            self.height = before.height;
+            None
+        }
+    }
+
     /// Whether what is read is under it: it was above the view, which
-    /// starts at `view`, or it is a picture `alone` that the view's edge
-    /// cuts. With words around the picture, which of its lines is read
-    /// isn't known: they stay as they are.
-    fn is_above(&self, view: f32, alone: bool) -> bool {
+    /// starts at `view`, or it is a picture alone that the view's edge cuts.
+    /// With words around the picture, which of its lines is read isn't
+    /// known: they stay as they are.
+    fn is_above(&self, view: f32) -> bool {
+        let alone = self.kept == Kept::Picture { alone: true };
         self.top + self.height <= view || alone && self.top < view
     }
 }
@@ -388,7 +484,7 @@ fn follows(was: bool, last: Option<f32>, y: f32, end: f32, dragged: bool) -> boo
 
 #[cfg(test)]
 mod follow_tests {
-    use super::{KeyScroll, Laid, follows, landed_late, moved, scroll_key};
+    use super::{Kept, KeyScroll, Laid, follows, landed_late, moved, scroll_key};
     use nsh_core::keymap::Modifiers;
     use proptest::prelude::*;
 
@@ -411,6 +507,78 @@ mod follow_tests {
                 prop_assert!(!landed_late(held, false, Some(last), y, 900.0), "{y} from {last}");
                 last = y;
             }
+        }
+
+        /// A block that stays as tall as it is moves nothing, wherever its
+        /// edges are and whichever whole points they are rounded to.
+        #[test]
+        fn a_block_that_only_moves_is_as_tall_as_it_was(
+            height in 1.0f64..900.0,
+            tops in prop::collection::vec(-9000.0f64..900.0, 2..40),
+        ) {
+            let mut before = None;
+            for top in tops {
+                let (from, to) = (top.round(), (top + height).round());
+                let mut now = laid(from as f32, (to - from) as f32);
+                if let Some(before) = &before {
+                    prop_assert_eq!(now.grown(before), None, "at {}", top);
+                }
+                before = Some(now);
+            }
+        }
+    }
+
+    fn laid(top: f32, height: f32) -> Laid {
+        Laid {
+            kept: Kept::Picture { alone: false },
+            top,
+            height,
+            width: 400.0,
+            gone: false,
+        }
+    }
+
+    #[test]
+    fn a_block_grows_by_what_its_picture_takes() {
+        let (mut at, mut read) = (laid(0.0, 20.0), 0.0);
+        // Its picture comes, and is drawn again smaller; little by little, it
+        // is as much in the end.
+        for (height, sum) in [(340.0, 320.0), (90.0, 70.0), (91.0, 70.0), (92.0, 72.0)] {
+            let mut now = laid(0.0, height);
+            read += now.grown(&at).unwrap_or(0.0);
+            assert_eq!(read, sum, "{height}");
+            at = now;
+        }
+        // The column is another width: all of it is laid out anew.
+        let mut narrower = laid(0.0, 500.0);
+        narrower.width = 300.0;
+        assert_eq!(narrower.grown(&at), None);
+    }
+
+    #[test]
+    fn a_turns_work_counts_only_as_it_ends() {
+        let work = |ended, height| Laid {
+            kept: Kept::Work { ended },
+            ..laid(0.0, height)
+        };
+        let no_row = Laid {
+            kept: Kept::NoRow,
+            ..laid(0.0, -8.0)
+        };
+        for (before, mut now, by) in [
+            // Its next step, or a picture among them, which counts by itself.
+            (work(false, 100.0), work(false, 400.0), None),
+            (work(false, 400.0), work(true, 24.0), Some(-376.0)),
+            // The reader opens its steps, and a picture among them comes.
+            (work(true, 24.0), work(true, 400.0), None),
+            (work(true, 400.0), work(true, 700.0), None),
+            // Its row goes with a gap of 8, and comes back: the turn was
+            // stopped, or goes on after all.
+            (work(false, 24.0), no_row, Some(-32.0)),
+            (no_row, work(true, 24.0), Some(32.0)),
+            (no_row, work(false, 24.0), Some(32.0)),
+        ] {
+            assert_eq!(now.grown(&before), by, "{before:?} to {now:?}");
         }
     }
 
@@ -436,11 +604,6 @@ mod follow_tests {
 
     #[test]
     fn what_is_read_is_under_a_picture_above_it() {
-        let laid = |top, height| Laid {
-            top,
-            height,
-            width: 400.0,
-        };
         // The view starts at 100: above it, up to its edge, cut by it, in it.
         for (block, words, alone) in [
             (laid(-300.0, 200.0), true, true),
@@ -449,8 +612,12 @@ mod follow_tests {
             (laid(100.0, 20.0), false, false),
             (laid(300.0, 20.0), false, false),
         ] {
-            assert_eq!(block.is_above(100.0, false), words, "{block:?}");
-            assert_eq!(block.is_above(100.0, true), alone, "{block:?}, alone");
+            assert_eq!(block.is_above(100.0), words, "{block:?}");
+            let picture = Laid {
+                kept: Kept::Picture { alone: true },
+                ..block
+            };
+            assert_eq!(picture.is_above(100.0), alone, "{picture:?}");
         }
     }
 
@@ -598,7 +765,7 @@ mod screen_tests {
     use nsh_engine::EngineConfig;
     use nsh_testing::{Headless, Screen};
 
-    use super::Follow;
+    use super::{Follow, Kept};
 
     #[component]
     fn Lines() -> impl IntoElement {
@@ -628,6 +795,140 @@ mod screen_tests {
                     },
                 )),
             ))
+    }
+
+    /// A conversation whose last turn's steps hold a picture: 20 points of
+    /// its name until it comes, each `comes` in another size. The turn `ends`
+    /// and its steps fold; the reader opens them with `fold`.
+    #[component]
+    fn Steps() -> impl IntoElement {
+        let follow = Follow::default();
+        let (ended, open, tall) = (signal(false), signal(false), signal(20.0f32));
+        let button = |id: &'static str| text(id).h(px(20.0)).test_id(id);
+        let work = move || {
+            let (ended, place) = (ended.get(), element_ref());
+            follow.keep_place("work".into(), place, Kept::Work { ended });
+            view()
+                .element_ref(&place)
+                .child(button("fold").on_press(move || {
+                    follow.reader_opens();
+                    open.update(|o| *o = !*o);
+                }))
+                .child(when(
+                    move || !ended || open.get(),
+                    move || {
+                        let block = element_ref();
+                        let kept = Kept::Picture { alone: true };
+                        follow.keep_place("picture".into(), block, kept);
+                        view().element_ref(&block).h(move || px(tall.get()))
+                    },
+                ))
+        };
+        follow.scroll_to_end();
+        view()
+            .size_full()
+            .child(button("comes").on_press(move || tall.update(|t| *t += 100.0)))
+            .child(button("ends").on_press(move || ended.set(true)))
+            .child(button("latest").on_press(move || follow.follow_end()))
+            .child(
+                follow.attach(scroll()).h(px(300.0)).test_id("lines").child(
+                    view()
+                        .test_id("items")
+                        .child(view().h(px(800.0)))
+                        .child(dynamic(work))
+                        .child(text("Done").h(px(20.0))),
+                ),
+            )
+    }
+
+    /// A turn without steps: the row of its work, which goes as it ends, and
+    /// comes back with the `next` press to say that it was stopped.
+    #[component]
+    fn NoSteps() -> impl IntoElement {
+        const GAP: f32 = 8.0;
+        let follow = Follow::default();
+        let now = signal(0);
+        let rows = move || match now.get() {
+            0 => vec!["asked", "work", "answer"],
+            1 => vec!["asked", "answer", "footer"],
+            _ => vec!["asked", "work", "answer", "footer"],
+        };
+        let row = move |name: ReadSignal<&'static str>, _| {
+            let name = name.get_untracked();
+            let place = element_ref();
+            if name == "work" {
+                let ended = now.get_untracked() > 0;
+                cleanup(move || follow.work_goes(name, GAP));
+                follow.keep_place(name.into(), place, Kept::Work { ended });
+            }
+            let height = if name == "answer" { 900.0 } else { 28.0 };
+            view().element_ref(&place).test_id(name).h(px(height))
+        };
+        follow.scroll_to_end();
+        let next = move || now.update(|n| *n += 1);
+        view()
+            .size_full()
+            .child(text("next").h(px(20.0)).test_id("next").on_press(next))
+            .child(
+                follow.attach(scroll()).h(px(300.0)).test_id("lines").child(
+                    view().test_id("items").gap(px(GAP)).child(each(
+                        rows,
+                        |name: &&str| *name,
+                        row,
+                    )),
+                ),
+            )
+    }
+
+    /// Until 2026-12-31 what was read went up by the row and its gap.
+    #[test]
+    fn what_is_read_stays_as_the_row_of_the_work_goes_and_comes_back() {
+        let mut config = EngineConfig::new(nsh_testing::windowed_root::<NoSteps>());
+        config.viewport = size(px(400.0), px(500.0));
+        let mut app = Headless::start(config).unwrap();
+        let wait = Duration::from_secs(10);
+        app.wait_for_within("id:answer", wait).unwrap();
+        app.wait_until("the end", wait, at_end).unwrap();
+        app.scroll("id:lines", px(-200.0)).unwrap();
+        let read = |app: &Headless| bottom(app.screen(), "id:answer");
+        let at = read(&app);
+        for (what, stands) in [("goes", false), ("comes back", true)] {
+            app.press("id:next").unwrap();
+            assert_eq!(app.screen().matches("id:work").unwrap(), stands, "{what}");
+            assert_eq!(read(&app), at, "as the row {what}");
+        }
+    }
+
+    /// What the reader opens stays under their pointer: a picture in it that
+    /// comes later took the conversation to its end (2026-12-31). Until then,
+    /// and after Latest, the end stays in view.
+    #[test]
+    fn what_the_reader_opens_stays_in_its_place_as_its_picture_comes() {
+        let mut config = EngineConfig::new(nsh_testing::windowed_root::<Steps>());
+        config.viewport = size(px(400.0), px(500.0));
+        let mut app = Headless::start(config).unwrap();
+        let wait = Duration::from_secs(10);
+        app.wait_for_within("text:Done", wait).unwrap();
+        // The turn runs, and its picture is taller than the view when it ends.
+        for press in ["comes", "comes", "comes", "ends"] {
+            app.press(&format!("id:{press}")).unwrap();
+            app.wait_until(&format!("the end: {press}"), wait, at_end)
+                .unwrap();
+        }
+        // Its file is drawn again in another size: where it was says nothing
+        // any more.
+        app.press("id:comes").unwrap();
+        let fold = |app: &Headless| bottom(app.screen(), "id:fold");
+        let at = fold(&app);
+        app.press("id:fold").unwrap();
+        assert_eq!(fold(&app), at, "as it opens, taller than it was");
+        app.press("id:comes").unwrap();
+        assert_eq!(fold(&app), at, "as its picture comes");
+        for press in ["latest", "comes"] {
+            app.press(&format!("id:{press}")).unwrap();
+            app.wait_until(&format!("the end: {press}"), wait, at_end)
+                .unwrap();
+        }
     }
 
     fn bottom(s: &Screen, id: &str) -> f32 {

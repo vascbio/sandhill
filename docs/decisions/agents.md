@@ -395,11 +395,14 @@ differs, this wins.
   Where a picture comes, or changes its size, above what is read, the
   conversation moves with it: the line read stays where it is, and Latest
   as it was. (Not where the view's top edge cuts a paragraph that has words
-  around its picture.) At its end, the conversation stays at its end. A
-  picture in what the agent says between its steps stands still as the next
-  step comes; until then the whole list of steps faded in again at each one.
-  Pictures from the web load as they did, by themselves as soon as their
-  address is written.
+  around its picture.) It stays too as a turn ends, and its steps fold above
+  it or, without steps, its "Working for …" goes; until then it jumped up by
+  as much. At its end, the conversation stays at its end; but what the reader
+  opens there, such as a finished turn's steps, stays under their pointer as
+  its pictures come. A picture in what the agent says between its steps stands
+  still as the next step comes; until then the whole list of steps faded in
+  again at each one. Pictures from the web load as they did, by themselves as
+  soon as their address is written.
 - The conversation (and a new conversation's page) and its message box
   sit 20 points from the AI pane's sides (`look::AI_PAD_X`; Juanjose,
   2026-12-15, Q1382 "A 20 点": long answers ran almost to the pane's

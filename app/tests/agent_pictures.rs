@@ -288,8 +288,9 @@ fn an_answer_shows_the_projects_pictures_and_the_names_of_the_others() {
     assert!(!shows(app.screen(), outside), "a file outside was shown");
 
     // Text enough to scroll. The reader reads back while the agent writes:
-    // a picture drawn again, in other sizes, and one that wasn't made yet when
-    // the answer named it show, and the line read stays where it is.
+    // a picture drawn again, in other sizes, one that wasn't made yet when the
+    // answer named it, and one between the steps show, and the line read stays
+    // where it is.
     for n in 1..=60 {
         answer.write(&format!("Line {n} of the answer.\n\n"));
     }
@@ -299,6 +300,7 @@ fn an_answer_shows_the_projects_pictures_and_the_names_of_the_others() {
     for (n, (file, own)) in [
         ("groups.png.png", (41, 230)),
         ("gone.png", (53, 130)),
+        ("first.png", (40, 130)),
         ("groups.png.png", (41, 80)),
     ]
     .into_iter()
@@ -307,10 +309,14 @@ fn an_answer_shows_the_projects_pictures_and_the_names_of_the_others() {
         answer.write(&format!("Line {} of the answer.\n\n", 61 + n));
         draw_above(&mut app, &figures.join(file), own, read);
     }
-    // The turn ends: all as it was.
+    // The turn ends: all as it was, but for its steps, which fold.
     answer.write("");
     app.wait_for_within("label:Send", Duration::from_secs(90))
         .unwrap();
+    app.wait_for_gone("id:agent-steps", WAIT).unwrap();
+    let (line, at) = read;
+    let now = line_top(app.screen(), line);
+    assert!((now - at).abs() <= 1.0, "the turn's end: {at} to {now}");
     for (_, _, own) in &forms[..9] {
         assert!(shows(app.screen(), *own), "{own:?} went with the turn");
     }
