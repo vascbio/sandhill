@@ -252,6 +252,16 @@ fn an_answer_shows_the_projects_pictures_and_the_names_of_the_others() {
         assert!(shows(app.screen(), *own), "{own:?} went with the turn");
     }
 
+    // One drawn again, in another size, and one that wasn't made yet when the
+    // answer named it.
+    for (what, file, own) in [
+        ("a picture drawn again", "groups.png.png", (41, 80)),
+        ("a picture made later", "gone.png", (53, 130)),
+    ] {
+        draw(&figures.join(file), own);
+        wait_for_picture(&mut app, what, own);
+    }
+
     // Another conversation, then this one again from History.
     app.press("id:agent-new").unwrap();
     app.wait_for_within("id:agent-composer", WAIT).unwrap();
@@ -259,12 +269,13 @@ fn an_answer_shows_the_projects_pictures_and_the_names_of_the_others() {
     app.press_key("enter").unwrap();
     app.wait_for_within("text:Local agent reply.", WAIT)
         .unwrap();
-    assert!(!shows(app.screen(), (41, 30)), "the other conversation");
+    assert!(!shows(app.screen(), (41, 80)), "the other conversation");
     app.press("id:agent-history").unwrap();
     let row = format!("id:agent-history-item >> text:{ASKED}");
     app.wait_for_within(&row, WAIT).unwrap();
     app.press(&row).unwrap();
-    wait_for_picture(&mut app, "opened from History", (41, 30));
+    wait_for_picture(&mut app, "opened from History", (41, 80));
+    wait_for_picture(&mut app, "opened from History", (53, 130));
     app.wait_for_within("text:/See Outside here/", WAIT)
         .unwrap();
     app.wait_until("its end", WAIT, |s| below_end(s).abs() < 1.0)

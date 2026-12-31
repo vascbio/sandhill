@@ -388,8 +388,12 @@ differs, this wins.
   picture that can't be had is its name. So is one outside the project,
   whose file isn't read; before, any picture of this Mac was shown by its
   whole path. While an answer is written, no file is asked for by half of
-  its address. Pictures from the web load as they did, by themselves as
-  soon as their address is written.
+  its address. One drawn again, or made only after the answer named it,
+  shows as its file is now, within about a second while the conversation
+  shows; in an old answer too, which so shows the file of today, not of its
+  day. One whose file is gone stays as last seen until the project closes.
+  Pictures from the web load as they did, by themselves as soon as their
+  address is written.
 - The conversation (and a new conversation's page) and its message box
   sit 20 points from the AI pane's sides (`look::AI_PAD_X`; Juanjose,
   2026-12-15, Q1382 "A 20 点": long answers ran almost to the pane's

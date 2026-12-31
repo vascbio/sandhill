@@ -32,13 +32,15 @@ pub(super) fn show(
     let read = computed(move || {
         project.with(|p| (reader.borrow_mut()).read(body(), options.get(), p.as_ref()))
     });
-    let (pictures, here) = (wb.agents.pictures.clone(), wb.clone());
-    let drawn = computed(move || {
+    let files = computed(move || {
         read.with(|read| match read {
             Read::Text(_) => Vec::new(),
-            Read::Pictured(_, files) => pictures.drawn_now(&here, files),
+            Read::Pictured(_, files) => files.clone(),
         })
     });
+    let (pictures, here) = (wb.agents.pictures.clone(), wb.clone());
+    pictures.follow(wb, move || files.get());
+    let drawn = computed(move || files.with(|files| pictures.drawn_now(&here, files)));
     let markdown = move || {
         read.with(|read| match read {
             Read::Text(text) => Some(text.clone()),
