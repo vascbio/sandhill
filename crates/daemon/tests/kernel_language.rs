@@ -753,21 +753,26 @@ async fn completion_uses_runtime_without_execution(name: &str, setup: &str, pref
         .complete(prefix.into(), prefix.chars().count())
         .await;
     // The kernel is busy with it until its idle status, which comes on
-    // another channel than its reply.
-    let mut tries = 0;
-    let reply = loop {
-        match test
-            .session
-            .complete(prefix.into(), prefix.chars().count())
-            .await
-        {
-            Err(err) if err.to_string().starts_with("kernel_busy") && tries < 40 => {
-                tries += 1;
-                tokio::time::sleep(Duration::from_millis(50)).await;
+    // another channel than its reply. The load took 7 s on a slowed Mac, and
+    // longer than the 2 s once allowed here on GitHub's (2026-12-30).
+    let asked = async {
+        loop {
+            match test
+                .session
+                .complete(prefix.into(), prefix.chars().count())
+                .await
+            {
+                Err(err) if err.to_string().starts_with("kernel_busy") => {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                reply => break reply.unwrap(),
             }
-            reply => break reply.unwrap(),
         }
     };
+    let reply = tokio::time::timeout(TIMEOUT, asked).await.expect(
+        "the session stayed busy after the kernel's first completion: \
+         its completer is still loading, or its idle status never came",
+    );
     assert!(
         reply
             .matches
