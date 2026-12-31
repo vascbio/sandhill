@@ -34,19 +34,20 @@ fn bounds(app: &Headless, selector: &str) -> Bounds<Points> {
         .bounds
 }
 
-/// How far the column's end is below the view's: 0 at the end.
+/// How far the column's end is below the top of the pane's foot, the message
+/// box, which floats over the view on Liquid Glass: 0 at the end.
+fn gap(s: &nsh_testing::Screen) -> Option<f32> {
+    let of = |id| s.layout(id).ok().flatten().map(|l| l.bounds);
+    let (items, foot) = (of(ITEMS)?, of("id:agent-foot")?);
+    Some(items.origin.y.0 + items.size.height.0 - foot.origin.y.0)
+}
+
 fn below_end(app: &Headless) -> f32 {
-    let (view, items) = (bounds(app, VIEW), bounds(app, ITEMS));
-    (items.origin.y.0 + items.size.height.0) - (view.origin.y.0 + view.size.height.0)
+    gap(app.screen()).expect("the conversation and its foot")
 }
 
 fn at_end(s: &nsh_testing::Screen) -> bool {
-    let (Ok(Some(view)), Ok(Some(items))) = (s.layout(VIEW), s.layout(ITEMS)) else {
-        return false;
-    };
-    let gap = (items.bounds.origin.y.0 + items.bounds.size.height.0)
-        - (view.bounds.origin.y.0 + view.bounds.size.height.0);
-    gap.abs() < 1.0
+    gap(s).is_some_and(|gap| gap.abs() < 1.0)
 }
 
 fn items_height(s: &nsh_testing::Screen) -> f32 {
@@ -144,6 +145,9 @@ fn the_conversation_follows_its_end_only_while_the_reader_is_there() {
         std::env::set_var("HOME", &home);
         support::set_daemon(&temp, &exe, &state, false);
         std::env::set_var("SANDHILL_GLASS", "1");
+        // The conversation passes under its bars and the message box, and
+        // its end is the box's top; `agent_open_end` has them apart.
+        std::env::set_var("SANDHILL_LIQUID", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
     }
     support::settings_already_asked(&home, &project);

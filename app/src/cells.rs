@@ -86,6 +86,7 @@ pub fn editor_pane(wb: &Workbench) -> View {
     // code editors and previews keep a stacked one (look.md), and so does a
     // notebook while the bar shows, as today's, or the line saying it is
     // from the Guide or changed on disk, which the strip would cover.
+    // On Liquid Glass it has no ground, and the cells pass under it.
     let bar_wb = wb.clone();
     let floating = computed(move || {
         history.with(Option::is_none)
@@ -98,6 +99,7 @@ pub fn editor_pane(wb: &Workbench) -> View {
             && !crate::quick::guided::ai_work::notebook_is_open(&bar_wb)
     });
     let bar_wb = wb.clone();
+    let title_wb = wb.clone();
     let pane_height = signal(px(0.0));
     view()
         .flex_1()
@@ -113,7 +115,12 @@ pub fn editor_pane(wb: &Workbench) -> View {
                     move || floating.get(),
                     |s| s.absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)),
                 )
-                .child(crate::editor::jump::bar(wb))
+                .pt(move || px(title_inset(&title_wb)))
+                .child(look::liquid::scroll_edge(
+                    move || floating.get(),
+                    look::liquid::Edge::Middle,
+                ))
+                .child(crate::editor::jump::bar(wb, move || floating.get()))
                 .child(crate::editor::find::find_bar(&wb.find))
                 .child(when(
                     move || barred.get(),
@@ -169,6 +176,17 @@ pub fn editor_pane(wb: &Workbench) -> View {
                     Some(crate::editor::history::history_view(&history_wb))
                 })),
         )
+}
+
+/// How far the document's bar stands under the title bar on Liquid Glass,
+/// where the column reaches up behind it (tracked): nothing while the data
+/// explorer's tabs stand over the document, which keep that room themselves.
+fn title_inset(wb: &Workbench) -> f32 {
+    if wb.side.data.any_open() {
+        0.0
+    } else {
+        look::liquid::title_over()
+    }
 }
 
 /// The document's editor gives the keyboard up while the document is out of
@@ -397,29 +415,62 @@ fn bind_run_key(wb: &Workbench) {
     });
 }
 
+/// How much of the cells the floating strip and the find bar cover
+/// (tracked); with the missing-packages bar, the Guide's line or that of a
+/// change on disk the strip stacks above the cells instead.
+pub(crate) fn strip_over(wb: &Workbench) -> f32 {
+    if crate::missing_packages::bar_shown(wb)
+        || crate::on_disk::says(wb)
+        || crate::quick::guided::ai_work::notebook_is_open(wb)
+    {
+        0.0
+    } else {
+        title_inset(wb) + look::side_bar() + wb.find.height()
+    }
+}
+
+/// Scrolls the open document so that `at`, a cell, stands at its top, then
+/// does `then`. In a notebook that is under the strip that floats over its
+/// cells: nsh's own way there ([`nsh_core::ScrollAlignment::Start`]) goes to
+/// the scroll view's edge, behind the strip.
+pub(crate) fn to_the_top(wb: &Workbench, at: ElementRef, then: impl FnOnce() + 'static) {
+    let (cells, page) = (wb.cells_scroll, wb.cells_page);
+    if cells.node().is_none() {
+        at.reveal(nsh_core::RevealOptions::default());
+        then();
+        return;
+    }
+    let (place, page, bar_wb) = (at.measure(), page.measure(), wb.clone());
+    // The window's task: what asked for it (the outline's list) may close.
+    wb.task(async move {
+        if let (Some(place), Some(page)) = (place.await, page.await) {
+            let down = place.page.y - page.page.y;
+            let over = px(untracked(|| strip_over(&bar_wb)));
+            cells.scroll_to(point(px(0.0), down - over), false);
+        }
+        then();
+    });
+}
+
 fn cell_list(wb: &Workbench) -> impl IntoElement {
     bind_run_key(wb);
     let nb = wb.notebook.get_untracked().expect("a notebook is open");
     crate::editor::language::notebook_shown(wb, nb.path.clone());
     let language = nb.language.clone().unwrap_or_else(|| "r".into());
-    let find = wb.find.clone();
+    // As the scroll view's own inset, so that what is brought into view (a
+    // match, the caret) stops under the strip and not behind it.
     let bar_wb = wb.clone();
+    let under_strip = computed(move || strip_over(&bar_wb));
+    let over = move || under_strip.get();
+    let insets = move || EdgeInsets {
+        top: px(over()),
+        ..EdgeInsets::default()
+    };
     let mut list = view()
+        .element_ref(&wb.cells_page)
         .pl(px(6.0))
         .pr(px(24.0))
-        // Under the floating strip; with the missing-packages bar, the
-        // Guide's line or that of a change on disk the strip stacks above
-        // the cells instead.
-        .pt(move || {
-            if crate::missing_packages::bar_shown(&bar_wb)
-                || crate::on_disk::says(&bar_wb)
-                || crate::quick::guided::ai_work::notebook_is_open(&bar_wb)
-            {
-                px(10.0)
-            } else {
-                px(look::side_bar() + 10.0 + find.height())
-            }
-        })
+        .pt(px(10.0))
         .pb(px(200.0))
         .gap(px(28.0));
     for (i, cell) in nb.cells.iter().enumerate() {
@@ -446,9 +497,11 @@ fn cell_list(wb: &Workbench) -> impl IntoElement {
     });
     let cells = wb
         .page_scroll
-        .follow(scroll(), wb.cells_scroll)
+        .follow(scroll(), wb.cells_scroll, over)
         .flex_1()
         .min_h(px(0.0))
+        .content_inset(insets)
+        .scrollbar_inset(insets)
         .test_id("cells")
         .child(list);
     view().flex_1().min_h(px(0.0)).child(on_disk).child(cells)
@@ -1241,7 +1294,7 @@ pub fn follow_agent(wb: &Workbench, id: &str) {
     let Some(cell) = wb.cell_refs.borrow().get(id).copied() else {
         return;
     };
-    cell.reveal(nsh_core::RevealOptions::default());
+    to_the_top(wb, cell, || {});
     light(wb, id);
 }
 

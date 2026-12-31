@@ -180,13 +180,17 @@ genome browser and the plot window too, as their colours are read against
 that ground. Only the panels beside them, code, tables, the Console and the
 terminal go on glass.
 
-**Content slides under the bars** in notebooks, Quarto pages, the Console,
-the AI conversation and the left column's lists: it fades and blurs under
-the tabs, with no line. It can't yet in a script, Quarto source, the
-terminal and the Viewer, which draw themselves in views of their own; they
-begin under their bar, as today. Everything that scrolls to a place (find,
-jump to a line, the caret, an answer's start) counts the bar's height, so
-that nothing stops behind it.
+**Content slides under the bars** in notebooks, the Console, the AI
+conversation, Help and the left column's lists: it fades and blurs under the
+tabs, with no line. The conversation also passes under the message box, and
+fades there. It can't yet in a script, a Quarto document (its page as well
+as its source; this plan first said its page could), the terminal, a job's
+log and the Viewer, which draw themselves in views of their own; they begin
+under their bar, with its line, as today. Everything that scrolls to a place
+(find, jump to a line, the caret, an answer's start) counts the bar's
+height, so that nothing stops behind it. In a notebook that was a fault of
+today's look too: a heading picked in the outline, and a match further up,
+stopped behind its strip.
 
 **A window that isn't in use.** macOS takes the tint off glass there, and
 words in Dark were lost. The tint is then laid on as a colour. The trial
@@ -261,6 +265,7 @@ works by itself.
 3. **What floats:** menus, popups, dialogs, buttons, tooltips, notices, the
    AI's message box and cards. Built 2026-12-31.
 4. **Content under the bars**, and everything that scrolls to a place.
+   Built 2026-12-31.
 5. **Welcome.**
 6. **A look at it all together** in real windows, the measurements below,
    the decisions written down, then the full tests and the merge question.

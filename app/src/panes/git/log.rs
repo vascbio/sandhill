@@ -264,60 +264,54 @@ fn badge(s: String, color: AdaptiveColor) -> Text {
 /// strip, the branch row and the column names.
 pub(super) fn history(wb: &Workbench, notices: View) -> View {
     let p = palette();
-    let top = bar_over() + super::head_height();
+    // The branch row and the column names.
+    let own = || super::head_height() + look::dense_row();
     let rows_wb = wb.clone();
     let older_wb = wb.clone();
     let more = wb.git.log.more;
     view()
         .relative()
         .flex_none()
-        .h(px(HEIGHT + top))
+        .h(move || px(HEIGHT + crate::panes::bar_over(TAB) + super::head_height()))
         .border_b(px(0.5))
         .border_b_color(p.line)
         // The commits start below the strip, the branch row and the column
-        // names rather than under them (pane bars are solid; Juanjose after
-        // stage 3, question 380).
+        // names.
         .child(
-            scroll()
-                .flex_1()
-                .mt(move || px(top + look::dense_row()))
-                .child(
-                    view()
-                        .test_id("git-log")
-                        .child(notices)
-                        .child(dynamic(move || rows(&rows_wb)))
-                        .child(when(
-                            move || more.get(),
-                            move || {
-                                let wb = older_wb.clone();
-                                view()
-                                    .flex_row()
-                                    .items_center()
-                                    .mx(px(look::GAP_4))
-                                    .px(px(look::GAP_8))
-                                    .h(move || px(look::row()))
-                                    .rounded(px(look::CONTROL_RADIUS))
-                                    .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
-                                    .test_id("git-older")
-                                    .on_press(move || {
-                                        let refs = wb.git.log.refs.borrow().clone();
-                                        read(&wb, refs, true)
-                                    })
-                                    .child(look::link(
-                                        text("Older commits").text_size(move || px(look::small())),
-                                    ))
-                            },
-                        )),
-                ),
+            crate::panes::under_bars(TAB, scroll().flex_1(), own).child(
+                view()
+                    .test_id("git-log")
+                    .child(notices)
+                    .child(dynamic(move || rows(&rows_wb)))
+                    .child(when(
+                        move || more.get(),
+                        move || {
+                            let wb = older_wb.clone();
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .mx(px(look::GAP_4))
+                                .px(px(look::GAP_8))
+                                .h(move || px(look::row()))
+                                .rounded(px(look::CONTROL_RADIUS))
+                                .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+                                .test_id("git-older")
+                                .on_press(move || {
+                                    let refs = wb.git.log.refs.borrow().clone();
+                                    read(&wb, refs, true)
+                                })
+                                .child(look::link(
+                                    text("Older commits").text_size(move || px(look::small())),
+                                ))
+                        },
+                    )),
+            ),
         )
-        .child(
-            columns(wb)
-                .absolute()
-                .top(px(top))
-                .left(px(0.0))
-                .right(px(0.0))
-                .bg(look::bar_bg(false)),
-        )
+        // The branch row stands over the room above them (`repo_body`).
+        .child(crate::panes::own_row(
+            TAB,
+            view().pt(px(super::head_height())).child(columns(wb)),
+        ))
 }
 
 fn graph_width(wb: &Workbench) -> f32 {
@@ -737,8 +731,5 @@ pub(super) fn commit_detail(wb: &Workbench) -> View {
         }))
 }
 
-/// What floats over this pane: its column's icon tabs (and the row naming
-/// it, when it has tools).
-fn bar_over() -> f32 {
-    crate::panes::bar_over(crate::panes::Tab::Left(crate::layout::LeftTab::Git))
-}
+/// This pane's tab.
+const TAB: crate::panes::Tab = crate::panes::Tab::Left(crate::layout::LeftTab::Git);

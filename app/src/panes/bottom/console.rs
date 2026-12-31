@@ -1058,7 +1058,8 @@ impl Console {
     /// The check aid's `console-scroll`: the transcript at `y` points from
     /// its top.
     pub(super) fn check_scroll(&self, y: f32) {
-        self.scroll.scroll_to(point(px(0.0), px(y)), false);
+        let over = untracked(head_over);
+        self.scroll.scroll_to(point(px(0.0), px(y - over)), false);
     }
 
     /// The check aid's `console-draft`: the draft, and whether the prompt
@@ -1823,6 +1824,14 @@ pub(super) fn pane(wb: &Workbench) -> View {
             told.scroll_to_end();
         }
     });
+    // The strip's room over the transcript, which passes under it on Liquid
+    // Glass; minimized, the prompt line stands under the strip.
+    let over = move || if minimized.get() { 0.0 } else { head_over() };
+    let insets = move || EdgeInsets {
+        top: px(over()),
+        ..EdgeInsets::default()
+    };
+    let height = signal(0.0);
     // At its end, it stays there as the pane gets lower.
     let place = Rc::new(Cell::new(Place::default()));
     let (moved, laid) = (place.clone(), c.clone());
@@ -1864,20 +1873,25 @@ pub(super) fn pane(wb: &Workbench) -> View {
                 .test_id("console-transcript")
                 .style_when(move || empty.get() && !minimized.get(), |s| s.hidden())
                 .element_ref(&scroll_ref)
+                .content_inset(insets)
+                .scrollbar_inset(insets)
                 // The prompt's signature hint moves with its line.
                 .on_scroll({
                     let wb = wb.clone();
                     move |e: &ScrollEvent| {
-                        let end = (e.content_size.height - e.size.height).0;
-                        moved.set(moved.get().scrolled(e.offset.y.0, end));
+                        // From its top, which nsh counts from under the strip.
+                        let over = untracked(over);
+                        let end = (e.content_size.height - e.size.height).0 + over;
+                        moved.set(moved.get().scrolled(e.offset.y.0 + over, end));
                         wb.bottom.console.place_hint(&wb);
                     }
                 })
                 .on_layout(move |at: &Bounds<Points>| {
-                    let height = at.size.height.0;
+                    let now = at.size.height.0;
+                    height.set(now);
                     let was = place.get();
-                    place.set(Place { height, ..was });
-                    if was.at_end && height != was.height {
+                    place.set(Place { height: now, ..was });
+                    if was.at_end && now != was.height {
                         laid.scroll_to_end();
                     }
                 })
@@ -1894,8 +1908,15 @@ pub(super) fn pane(wb: &Workbench) -> View {
                         .flex_col_reverse()
                         .justify_end()
                         .capture_keys(KeyCapture::Text)
-                        .min_h(relative(1.0))
-                        .pt(px(head_over() + look::PANE_PAD_Y))
+                        // As high as the room under the strip.
+                        .min_h(move || {
+                            if over() > 0.0 {
+                                Length::from(px((height.get() - over()).max(0.0)))
+                            } else {
+                                Length::from(relative(1.0))
+                            }
+                        })
+                        .pt(px(look::PANE_PAD_Y))
                         .px(px(look::PANE_PAD_X))
                         .pb(px(look::GAP_6))
                         .style_when(move || minimized.get(), |s| s.pt(px(0.0)).pb(px(0.0)))

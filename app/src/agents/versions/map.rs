@@ -11,6 +11,7 @@ use nsh_core::canvas::{LineCap, LineJoin};
 use nsh_core::prelude::*;
 
 use super::super::chat::Item;
+use super::super::view::AI_TAB;
 use super::super::{Agents, Menu, surfaces};
 use super::view::{BUSY, now, shown_untracked, switch_to, turns_of, versions_of};
 use super::{Map, Member, counted, map, own_part, pick};
@@ -338,7 +339,8 @@ pub(crate) fn with_rail(wb: &Workbench, body: View) -> View {
 }
 
 /// The column: a hairline at its left and the tray's faint wash (the
-/// plan's option C), scrolling down with a long conversation.
+/// plan's option C), scrolling down with a long conversation. It stands
+/// between the pane's bars where the conversation passes under them.
 fn rail(wb: &Workbench, m: &Model) -> View {
     let v = wb.agents.versions;
     let p = palette();
@@ -355,6 +357,11 @@ fn rail(wb: &Workbench, m: &Model) -> View {
         .border_l(px(look::HAIRLINE))
         .border_color(p.line)
         .bg(p.ai.tray)
+        .mt(|| px(crate::panes::bar_over(AI_TAB)))
+        .mb({
+            let a = wb.agents.clone();
+            move || px(a.foot_over())
+        })
         .test_id("agent-versions-map")
         .child(
             scroll()
@@ -389,7 +396,7 @@ fn card(wb: &Workbench, model: Memo<Option<Model>>) -> AnyElement {
         reply_words(&wb.agents, &m.members[d.versions[0]].id, &d.turn).unwrap_or_default()
     };
     let (_, width) = m.widths();
-    let top = (y(d.row) - 18.0 - v.map_y.get()).max(look::GAP_4);
+    let top = crate::panes::bar_over(AI_TAB) + (y(d.row) - 18.0 - v.map_y.get()).max(look::GAP_4);
     let p = palette();
     surfaces::popup()
         .absolute()

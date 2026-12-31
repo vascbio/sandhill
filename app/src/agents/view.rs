@@ -52,8 +52,25 @@ pub fn pane(wb: &Workbench) -> AnyElement {
     view()
         .flex_1()
         .min_h(px(0.0))
+        .relative()
         .test_id("agents-pane")
-        .child(header(wb))
+        // On Liquid Glass the conversation passes under its own row, which
+        // stands under the tabs.
+        .child(
+            view()
+                .flex_none()
+                .z_index(2)
+                .child(header(wb))
+                .style_with(|s| {
+                    if !crate::panes::floats(AI_TAB) {
+                        return s;
+                    }
+                    s.absolute()
+                        .left(px(0.0))
+                        .right(px(0.0))
+                        .top(px(crate::panes::bar_over(AI_TAB) - look::pane_head()))
+                }),
+        )
         .child(crate::window::restricted_or(
             wb,
             "start a conversation",
@@ -82,6 +99,22 @@ pub fn pane(wb: &Workbench) -> AnyElement {
                     .child(
                         view()
                             .flex_none()
+                            // On Liquid Glass the message box floats over
+                            // the conversation.
+                            .style_with(|s| {
+                                if !crate::panes::floats(AI_TAB) {
+                                    return s;
+                                }
+                                s.absolute()
+                                    .left(px(0.0))
+                                    .right(px(0.0))
+                                    .bottom(px(0.0))
+                                    .z_index(2)
+                            })
+                            .child(look::liquid::scroll_edge(
+                                || crate::panes::floats(AI_TAB),
+                                look::liquid::Edge::Foot,
+                            ))
                             .test_id("agent-foot")
                             .on_layout(move |frame: &Bounds<Points>| {
                                 foot.set(frame.size.height.0);
@@ -154,8 +187,20 @@ fn over_the_box(card: View) -> View {
         .child(card)
 }
 
+/// A page of the pane that doesn't pass under its bars: it stands between
+/// them.
+fn between_bars(wb: &Workbench, page: impl IntoElement) -> View {
+    let a = wb.agents.clone();
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .pt(|| px(crate::panes::bar_over(AI_TAB)))
+        .pb(move || px(a.foot_over()))
+        .child(page)
+}
+
 /// The AI's tab of the right column: its own header stacks over its body.
-const AI_TAB: crate::panes::Tab = crate::panes::Tab::Right(crate::layout::RightTab::Ai);
+pub(super) const AI_TAB: crate::panes::Tab = crate::panes::Tab::Right(crate::layout::RightTab::Ai);
 
 /// What the header draws of the open conversation.
 #[derive(Clone, PartialEq)]
@@ -268,6 +313,10 @@ fn header(wb: &Workbench) -> AnyElement {
             .relative()
             .flex_none()
             .z_index(2)
+            .child(look::liquid::scroll_edge(
+                || crate::panes::floats(AI_TAB),
+                look::liquid::Edge::SideRow,
+            ))
             .child(strip)
             .child((open == Some(Menu::Actions)).then(|| {
                 // Its own scope: Remove… asking in it doesn't open it again.
@@ -633,7 +682,10 @@ fn latest(wb: &Workbench) -> AnyElement {
                 .absolute()
                 .left(px(0.0))
                 .right(px(0.0))
-                .bottom(px(look::GAP_12))
+                .bottom({
+                    let a = wb.agents.clone();
+                    move || px(look::GAP_12 + a.foot_over())
+                })
                 .items_center()
                 .z_index(2)
                 .pointer_events(nsh_core::PointerEvents::BoxNone)
@@ -670,9 +722,7 @@ fn latest(wb: &Workbench) -> AnyElement {
 fn transcript(wb: &Workbench) -> AnyElement {
     let state = wb.agents.clone();
     if state.menu.get() == Some(Menu::History) {
-        return scroll()
-            .flex_1()
-            .min_h(px(0.0))
+        return crate::panes::under_bars(AI_TAB, scroll().flex_1().min_h(px(0.0)), || 0.0)
             .child(view().p(px(look::PANE_PAD_X)).child(history_list(wb)))
             .into_element();
     }
@@ -689,7 +739,7 @@ fn transcript(wb: &Workbench) -> AnyElement {
         if terminal {
             return state.current().and_then(|c| c.screen).map_or_else(
                 || crate::panes::empty_note("No terminal output.", AI_TAB),
-                |screen| screen.view("agent-terminal").into_element(),
+                |screen| between_bars(wb, screen.view("agent-terminal")).into_element(),
             );
         }
         let read_only = untracked(|| state.current_read_only());
@@ -703,9 +753,18 @@ fn transcript(wb: &Workbench) -> AnyElement {
         let row_wb = wb.clone();
         // What the agent writes is followed only at the end; the reader's
         // own scrolling up keeps its place (Juanjose, 2026-12-15; `follow`).
+        let foot = state.clone();
+        let over = {
+            let foot = computed(move || foot.foot_over());
+            move || EdgeInsets {
+                top: px(crate::panes::bar_over(AI_TAB)),
+                bottom: px(foot.get()),
+                ..EdgeInsets::default()
+            }
+        };
         let conversation = state
             .follow
-            .attach(scroll())
+            .attach(scroll(), over)
             .flex_1()
             .min_h(px(0.0))
             .test_id("agent-transcript")
@@ -754,7 +813,7 @@ fn transcript(wb: &Workbench) -> AnyElement {
             .child(latest(wb));
         super::versions::map::with_rail(wb, body).into_element()
     } else {
-        start(wb)
+        between_bars(wb, start(wb)).into_element()
     }
 }
 

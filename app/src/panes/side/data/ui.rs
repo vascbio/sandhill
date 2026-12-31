@@ -21,14 +21,21 @@ pub fn editor(wb: &Workbench, document: View) -> View {
     let file = wb.open_file;
     let bar = explorer.clone();
     let maps = explorer.maps.clone();
-    let any_maps = maps.clone();
     let layout = wb.layout;
     let wb = wb.clone();
+    let (over, any) = (wb.side.data.clone(), wb.side.data.clone());
     view()
         .flex_1()
         .min_h(px(0.0))
+        .pt(move || {
+            px(if over.any_open() {
+                look::liquid::title_over()
+            } else {
+                0.0
+            })
+        })
         .child(when(
-            move || tabs.with(|tabs| !tabs.is_empty()) || !any_maps.is_empty(),
+            move || any.any_open(),
             move || {
                 let explorer = bar.clone();
                 let map_row = crate::panes::side::cellmap::map_tabs(&explorer.maps);

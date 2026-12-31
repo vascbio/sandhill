@@ -452,6 +452,8 @@ pub struct Workbench {
     pub history: crate::editor::history::History,
     /// The cells' scroll view.
     pub cells_scroll: ElementRef,
+    /// The notebook's cells in it, one under another.
+    pub cells_page: ElementRef,
     /// How far it, or a rendered Markdown page, is scrolled.
     pub page_scroll: crate::editor::page_scroll::PageScroll,
     /// Each code cell's view, by cell id, for following the AI's edits.
@@ -660,6 +662,7 @@ impl Workbench {
             outline: crate::editor::outline::Outline::default(),
             history: crate::editor::history::History::default(),
             cells_scroll: element_ref(),
+            cells_page: element_ref(),
             page_scroll: crate::editor::page_scroll::PageScroll::default(),
             cell_refs: Rc::default(),
             lit_cell: signal(None),

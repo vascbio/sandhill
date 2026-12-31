@@ -237,7 +237,9 @@ fn needs(parts: &Parts, kernel: &str, length: &str) -> Needs {
 }
 
 /// The editor's bar, over the open file.
-pub fn bar(wb: &Workbench) -> View {
+///
+/// `floating`: the document passes under it (tracked).
+pub fn bar(wb: &Workbench, floating: impl Fn() -> bool + 'static) -> View {
     let p = palette();
     let (nb, media, h5ad, open) = (wb.notebook, wb.media, wb.h5ad, wb.open_file);
     let image = wb.images.doc;
@@ -302,6 +304,7 @@ pub fn bar(wb: &Workbench) -> View {
         .overflow_hidden()
         .border_b(px(look::HAIRLINE))
         .border_b_color(p.line)
+        .style_when(floating, look::liquid::no_line)
         .test_id("jump-bar")
         .on_layout(move |bounds: &Bounds<Points>| {
             let w = bounds.size.width.0;

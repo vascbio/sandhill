@@ -350,16 +350,15 @@ pub fn items(wb: &Workbench) -> Vec<Item> {
 /// Goes to `item`: the caret at its line's start in its editor, shown; a
 /// heading of a text cell, its cell shown.
 pub fn jump(wb: &Workbench, item: &Item) {
-    let mut options = nsh_core::RevealOptions::default();
-    options.vertical = nsh_core::ScrollAlignment::Start;
     if let Some((api, view)) = wb.find.editor(item.cell) {
         let at = nsh_base::EditorPosition::new(item.line as u32, 0);
-        view.reveal(options);
-        api.focus();
-        api.set_selections(vec![nsh_base::EditorSelection::caret(at)]);
-        api.reveal_position(at, true);
+        crate::cells::to_the_top(wb, view, move || {
+            api.focus();
+            api.set_selections(vec![nsh_base::EditorSelection::caret(at)]);
+            api.reveal_position(at, true);
+        });
     } else if let Some(r) = wb.outline.texts.borrow().get(&item.cell) {
-        r.reveal(options);
+        crate::cells::to_the_top(wb, *r, || {});
     }
 }
 

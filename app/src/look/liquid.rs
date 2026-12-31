@@ -20,6 +20,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use nsh_core::GlassEffect;
+use nsh_core::element::StyleRefinement;
 use nsh_core::prelude::*;
 
 use super::{both, both_a, clear, palette};
@@ -251,6 +252,109 @@ pub fn washed(usual: AdaptiveColor) -> impl Fn() -> AdaptiveColor + Copy + 'stat
         let step = 1.0 - super::over(usual.light, palette().content.light).l;
         both_a(0x000000, step, 0xFFFFFF, 0.05)
     }
+}
+
+// ---- What slides under the bars --------------------------------------------
+
+/// How far the columns reach up behind the title bar: its height on Liquid
+/// Glass, none otherwise, where they begin under it (tracked).
+pub fn title_over() -> f32 {
+    if on() { super::TITLE_AREA } else { 0.0 }
+}
+
+/// What stands first in a column keeps clear of the title bar the column
+/// reaches up behind ([`title_over`]).
+pub fn below_title(s: StyleRefinement) -> StyleRefinement {
+    if on() { s.pt(px(super::TITLE_AREA)) } else { s }
+}
+
+/// No line under a bar on Liquid Glass: what passes under it fades instead
+/// ([`scroll_edge`]).
+pub fn no_line(s: StyleRefinement) -> StyleRefinement {
+    if on() { s.border_b_color(clear()) } else { s }
+}
+
+/// How far a bar's edge reaches past it as it fades out.
+const EDGE_FADE: f32 = 14.0;
+
+/// How much of the middle column's colour lies under a bar there: what
+/// passes under it stays a hint, and the bar's words read over it.
+const EDGE_SHADE: f32 = 0.74;
+
+/// Where a [`scroll_edge`] lies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    /// Under a bar of the left column: it only blurs. A colour would lie on
+    /// the column's glass as a pale band.
+    Side,
+    /// Under a side pane's own row, which the bar's own edge meets.
+    SideRow,
+    /// Under a bar of the middle column, whose colour it has too.
+    Middle,
+    /// Under what stands at a pane's foot, the AI's message box, with the
+    /// same colour: words would show again below the box.
+    Foot,
+}
+
+/// What lies between a bar and the content that slides under it while
+/// `shown`, as macOS's own scroll edge: a blur that fades out past it. It is
+/// no glass: the capsules on the bar are, and no glass lies on glass. The
+/// bar's first child, in a view that clips nothing; nothing without Liquid
+/// Glass (tracked).
+pub fn scroll_edge(shown: impl Fn() -> bool + 'static, edge: Edge) -> View {
+    let shown = std::rc::Rc::new(shown);
+    let shaded = shown.clone();
+    let (above, below) = match edge {
+        Edge::Side | Edge::Middle => (0.0, EDGE_FADE),
+        Edge::SideRow => (EDGE_FADE, EDGE_FADE),
+        Edge::Foot => (EDGE_FADE, 0.0),
+    };
+    let strip = move || {
+        view()
+            .absolute()
+            .top(px(-above))
+            .left(px(0.0))
+            .right(px(0.0))
+            .bottom(px(-below))
+            .pointer_events(PointerEvents::None)
+    };
+    let stop = |a: f32, at: f32| nsh_core::ColorStop {
+        color: super::hex(0x000000).alpha(a).into(),
+        position: Some(percentage(at).into()),
+    };
+    // Which way it fades out, and how far from there it is whole.
+    let (toward, whole) = match edge {
+        Edge::Foot => (deg(0.0), 0.8),
+        _ => (deg(180.0), 0.7),
+    };
+    view()
+        .absolute()
+        .inset_0()
+        .pointer_events(PointerEvents::None)
+        .child(strip().style_with(move |s| {
+            if !on() || !shown() {
+                return s;
+            }
+            s.backdrop_blur(px(10.0)).mask_linear(
+                toward,
+                vec![stop(1.0, 0.0), stop(1.0, whole), stop(0.0, 1.0)],
+            )
+        }))
+        .child(strip().style_with(move |s| {
+            if !on() || !shaded() || !matches!(edge, Edge::Middle | Edge::Foot) {
+                return s;
+            }
+            let ground = palette().content;
+            let at = |a: f32| ground.map(|c| c.alpha(EDGE_SHADE * a));
+            let s = if edge == Edge::Foot {
+                s.bg_linear_to_t()
+            } else {
+                s.bg_linear_to_b()
+            };
+            s.gradient_from(at(1.0))
+                .gradient_via(at(0.8))
+                .gradient_to(at(0.0))
+        }))
 }
 
 /// The grey of secondary words on Liquid Glass. Light's is a step darker than

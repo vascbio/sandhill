@@ -484,6 +484,16 @@ impl Default for Agents {
 }
 
 impl Agents {
+    /// How much of the pane's foot floats over the conversation (tracked):
+    /// the message box on Liquid Glass; 0 where it stands under it.
+    pub(crate) fn foot_over(&self) -> f32 {
+        if crate::panes::floats(crate::panes::Tab::Right(crate::layout::RightTab::Ai)) {
+            self.foot.get()
+        } else {
+            0.0
+        }
+    }
+
     /// An agent waits for the user (tracked): its conversation is running
     /// and it says it waits, or it asks whether to trust the folder
     /// (today's `Agents::any_waiting`). The device capsule marks it.

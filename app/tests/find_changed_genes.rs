@@ -17,6 +17,7 @@
 
 use std::{path::Path, time::Duration};
 
+use nsh_core::geometry::{px, size};
 use sandhill_proto::{GuidedStepId, QuickLowExpression, QuickRequest, skips};
 
 use crate::{common, support};
@@ -54,6 +55,8 @@ fn the_choices_show_before_a_run_and_wait_while_it_runs() {
     let wait = Duration::from_secs(120);
     let shows = |app: &nsh_testing::Headless, query: &str| app.screen().matches(query).unwrap();
     app.wait_for_within("id:guide-header", wait).unwrap();
+    // Wide enough for the notes beside the step with the AI open.
+    app.set_viewport(size(px(1650.0), px(962.0))).unwrap();
     let rail = changed_rail(&project);
     app.wait_for_within(&rail, wait).unwrap();
     app.press(&rail).unwrap();

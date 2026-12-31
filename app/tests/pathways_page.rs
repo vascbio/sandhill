@@ -17,6 +17,7 @@
 
 use std::time::Duration;
 
+use nsh_core::geometry::{px, size};
 use sandhill_proto::GuidedStepId;
 use sandhill_proto::skips;
 
@@ -62,6 +63,8 @@ fn the_pathways_choices_are_menus_with_their_help_beside() {
     let wait = Duration::from_secs(120);
     let shows = |app: &nsh_testing::Headless, query: &str| app.screen().matches(query).unwrap();
     app.wait_for_within("id:guide-header", wait).unwrap();
+    // Wide enough for the notes beside the step with the AI open.
+    app.set_viewport(size(px(1650.0), px(962.0))).unwrap();
     // Find changed genes first: Pathways runs on its results.
     let rail = changed_rail(&project);
     app.wait_for_within(&rail, wait).unwrap();

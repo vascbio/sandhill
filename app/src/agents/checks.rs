@@ -369,6 +369,9 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
         }
         "scroll-to" => {
             let y: f32 = value.parse().map_err(|_| "scroll-to Y")?;
+            // From its top, which stands under the pane's bars.
+            let y =
+                y - nsh_core::prelude::untracked(|| crate::panes::bar_over(super::view::AI_TAB));
             // The reader's own scrolling: no longer following (a locked
             // screen's window may not have reported where it is); Y at the
             // end follows again once its offset is reported.

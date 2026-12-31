@@ -386,16 +386,13 @@ pub fn pane(wb: &Workbench) -> View {
     let page = help.page;
     let error = help.page_error;
     let loading = help.loading;
-    // Below the tool row, not under it: the row has no colour of its own,
-    // so the right column's sidebar shows (Juanjose, 2026-11-29), and
-    // pane bars stand above their content (question 380).
-    let text_content = scroll()
-        .flex_1()
-        .min_h(px(0.0))
-        .mt(move || px(look::control_card() + 2.0 * look::GAP_4))
+    // The page starts below the tool row, which has no colour of its own:
+    // the column's shows (Juanjose, 2026-11-29).
+    let tools = || look::control_card() + 2.0 * look::GAP_4;
+    let text_content = crate::panes::under_bars(TAB, scroll().flex_1().min_h(px(0.0)), tools)
         .child(
             view()
-                .pt(px(bar_over() + look::GAP_4))
+                .pt(px(look::GAP_4))
                 .px(px(look::PANE_PAD_X))
                 .pb(px(look::PANE_PAD_Y))
                 .gap(px(look::GAP_6))
@@ -444,12 +441,7 @@ pub fn pane(wb: &Workbench) -> View {
                     enter.clone(),
                     packages.clone(),
                 );
-                tool_row()
-                    .absolute()
-                    .left(px(0.0))
-                    .right(px(0.0))
-                    .top(move || px(bar_over()))
-                    .bg(look::bar_bg(false))
+                let row = tool_row()
                     .child(
                         icon_action("previous", "Back")
                             .test_id("help-back")
@@ -481,7 +473,8 @@ pub fn pane(wb: &Workbench) -> View {
                             .value(move || package.get())
                             .on_change(move |s: &str| packages.1.edit(&packages.0, s, true))
                             .on_submit(move |_: &str| find.1.search(&find.0)),
-                    )
+                    );
+                crate::panes::own_row(TAB, row)
             },
         ))
 }
@@ -730,8 +723,5 @@ pub(crate) fn bind_editor(
     });
 }
 
-/// What floats over this pane: its column's icon tabs (and the row naming
-/// it, when it has tools).
-fn bar_over() -> f32 {
-    crate::panes::bar_over(crate::panes::Tab::Right(crate::layout::RightTab::Help))
-}
+/// This pane's tab.
+const TAB: crate::panes::Tab = crate::panes::Tab::Right(crate::layout::RightTab::Help);

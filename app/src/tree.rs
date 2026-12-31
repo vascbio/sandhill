@@ -305,10 +305,10 @@ pub fn files_pane(wb: &Workbench) -> View {
     let root = wb.folders;
     let error = wb.files.error;
     view().flex_1().relative().child(
-        scroll().test_id("files-scroll").flex_1().child(
+        crate::panes::under_bars(TAB, scroll().test_id("files-scroll").flex_1(), || 0.0).child(
             view()
                 .px(px(look::GAP_4))
-                .pt(px(bar_over() + look::PANE_PAD_Y))
+                .pt(px(look::PANE_PAD_Y))
                 .pb(px(look::PANE_PAD_Y))
                 // Why the typed name can't be used, under the strip.
                 .child(when(
@@ -745,11 +745,8 @@ fn file_icon_beside(path: &str, beside: impl Fn(&str) -> bool) -> String {
     file_icon(path)
 }
 
-/// What floats over this pane: its column's icon tabs (and the row naming
-/// it, when it has tools).
-fn bar_over() -> f32 {
-    crate::panes::bar_over(crate::panes::Tab::Left(crate::layout::LeftTab::Files))
-}
+/// This pane's tab.
+const TAB: crate::panes::Tab = crate::panes::Tab::Left(crate::layout::LeftTab::Files);
 
 #[cfg(test)]
 mod tests {

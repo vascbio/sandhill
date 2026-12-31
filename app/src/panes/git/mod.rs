@@ -928,7 +928,7 @@ pub fn pane(wb: &Workbench) -> AnyElement {
                 .gap(px(look::GAP_8))
                 .px(px(look::PANE_PAD_X))
                 .pb(px(look::PANE_PAD_Y))
-                .pt(px(bar_over() + look::PANE_PAD_Y))
+                .pt(move || px(bar_over() + look::PANE_PAD_Y))
                 .child(text("This project isn't a Git repository yet.").text_color(p.muted))
                 .child(view().flex_row().child(dynamic(move || {
                     let init = init.clone();
@@ -980,7 +980,8 @@ fn repo_body(wb: &Workbench) -> View {
                 .right(px(0.0))
                 .bg(look::bar_bg(false))
                 .border_b(px(0.5))
-                .border_b_color(p.line),
+                .border_b_color(p.line)
+                .style_with(look::liquid::no_line),
         )
         .child(rewrite::dialog(wb))
 }
@@ -1302,5 +1303,8 @@ pub(crate) fn checks(
 /// What floats over this pane: its column's icon tabs (and the row naming
 /// it, when it has tools).
 fn bar_over() -> f32 {
-    crate::panes::bar_over(crate::panes::Tab::Left(crate::layout::LeftTab::Git))
+    crate::panes::bar_over(TAB)
 }
+
+/// This pane's tab.
+const TAB: crate::panes::Tab = crate::panes::Tab::Left(crate::layout::LeftTab::Git);

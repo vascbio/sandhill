@@ -51,12 +51,29 @@ impl Default for Follow {
 impl Follow {
     /// `s`, the open conversation's scroll view, made again: what moves
     /// it is heard here. A click in it gives it the keyboard (as the
-    /// Console's output takes it), so its scrolling keys reach it.
-    pub(crate) fn attach(&self, s: Scroll) -> Scroll {
+    /// Console's output takes it), so its scrolling keys reach it. `over` is
+    /// what floats over its top and its foot: a message box that grows over
+    /// the end the reader is at takes the end up with it.
+    pub(crate) fn attach(
+        &self,
+        s: Scroll,
+        over: impl Fn() -> EdgeInsets + Copy + 'static,
+    ) -> Scroll {
         self.scroll_view_made();
         let f = *self;
+        let was = std::cell::Cell::new(None);
+        effect(move || {
+            let now = over();
+            if was.replace(Some(now)).is_some_and(|was| was != now) {
+                f.scroll_to_end();
+            }
+        });
         s.element_ref(&self.scroll)
-            .on_scroll(move |e: &ScrollEvent| f.scrolled(e))
+            .content_inset(over)
+            .scrollbar_inset(over)
+            .on_scroll(move |e: &ScrollEvent| {
+                f.scrolled(e, untracked(over));
+            })
             .on_wheel(move |e: &WheelEvent| f.wheeled(e))
             .on_scroll_drag_start(move |_: &Point<Points>| f.dragged(true))
             .on_scroll_drag_end(move |_: &Point<Points>| f.dragged(false))
@@ -141,11 +158,14 @@ impl Follow {
         }
     }
 
-    /// The open conversation moved (its `on_scroll`).
-    fn scrolled(&self, e: &ScrollEvent) {
+    /// The open conversation moved (its `on_scroll`), with `over` floating
+    /// over its top and its foot: it scrolls that much further, and nsh
+    /// counts from under what floats over its top.
+    fn scrolled(&self, e: &ScrollEvent, over: EdgeInsets) {
+        let (top, foot) = (over.top.0, over.bottom.0);
         let (y, end) = (
-            e.offset.y.0,
-            (e.content_size.height.0 - e.size.height.0).max(0.0),
+            e.offset.y.0 + top,
+            (e.content_size.height.0 + top + foot - e.size.height.0).max(0.0),
         );
         let last = self.scrolled_to.get_untracked().map(|(y, _)| y);
         self.scrolled_to.set(Some((y, end)));
@@ -165,7 +185,8 @@ impl Follow {
             self.held.set(false);
             self.following.set(false);
             if y > last + 0.5 {
-                self.scroll.scroll_to(point(e.offset.x, px(last)), false);
+                self.scroll
+                    .scroll_to(point(e.offset.x, px(last - top)), false);
             }
             return;
         }
@@ -459,17 +480,21 @@ mod screen_tests {
                     "reading back"
                 })
             }))
-            .child(follow.attach(scroll()).h(px(300.0)).test_id("lines").child(
-                view().test_id("items").child(each(
-                    move || (0..count.get()).collect::<Vec<_>>(),
-                    |n: &usize| *n,
-                    |n, _| {
-                        text(format!("Line {}", n.get_untracked()))
-                            .h(px(20.0))
-                            .into_element()
-                    },
-                )),
-            ))
+            .child(
+                follow
+                    .attach(scroll(), EdgeInsets::default)
+                    .h(px(300.0))
+                    .test_id("lines")
+                    .child(view().test_id("items").child(each(
+                        move || (0..count.get()).collect::<Vec<_>>(),
+                        |n: &usize| *n,
+                        |n, _| {
+                            text(format!("Line {}", n.get_untracked()))
+                                .h(px(20.0))
+                                .into_element()
+                        },
+                    ))),
+            )
     }
 
     fn bottom(s: &Screen, id: &str) -> f32 {

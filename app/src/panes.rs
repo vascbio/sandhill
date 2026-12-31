@@ -4,7 +4,8 @@
 //! Each body fills its pane. A side column's icon tabs (and, for a pane
 //! with tools, the row naming it under them) float over its body, so the
 //! body starts [`bar_over`] lower; the Console's strip floats the same way
-//! over most of its tabs ([`floats`]).
+//! over its transcript ([`floats`]). They do on Liquid Glass; elsewhere every
+//! bar stands above its pane.
 
 pub mod bottom;
 pub mod files;
@@ -31,12 +32,52 @@ pub enum Tab {
     Console(ConsoleTab),
 }
 
-/// Whether a tab's bar floats over its content. None does since pane bars
-/// became solid (Juanjose after stage 3, question 380): every column's
-/// bars stand above their pane, whose content starts below them, so
-/// nothing scrolls under a bar ([`bar_over`] is then 0).
-pub fn floats(_tab: Tab) -> bool {
-    false
+/// Whether a tab's bar floats over its content (tracked). On Liquid Glass
+/// the content slides under it (Juanjose, 2026-12-31, Q1730), but for what
+/// can't: the Terminal's and a job's log, whose grid begins at its first
+/// line, and the Viewer, whose page is a web page of its own. Elsewhere none
+/// does since pane bars became solid (Juanjose after stage 3, question 380):
+/// every bar stands above its pane, and [`bar_over`] is 0.
+pub fn floats(tab: Tab) -> bool {
+    look::liquid::on()
+        && !matches!(
+            tab,
+            Tab::Console(ConsoleTab::Terminal | ConsoleTab::Jobs) | Tab::Right(RightTab::Viewer)
+        )
+}
+
+/// `list`, the scroll view that fills `tab`'s pane, under what floats over
+/// it: it begins that much lower and its scroll bar keeps clear, and a row
+/// brought into view stops under the bars, not behind them. `own` is the
+/// height of the pane's own row over the list (a filter), which stands above
+/// the list where no bar floats.
+pub fn under_bars(tab: Tab, list: Scroll, own: impl Fn() -> f32 + Copy + 'static) -> Scroll {
+    let over = move || EdgeInsets {
+        top: px(if floats(tab) {
+            bar_over(tab) + own()
+        } else {
+            0.0
+        }),
+        ..EdgeInsets::default()
+    };
+    list.mt(move || px(if floats(tab) { 0.0 } else { own() }))
+        .content_inset(over)
+        .scrollbar_inset(over)
+}
+
+/// `row`, a side pane's own row over its list (a filter), under the
+/// column's bars.
+pub fn own_row(tab: Tab, row: impl IntoElement) -> View {
+    view()
+        .absolute()
+        .top(move || px(bar_over(tab)))
+        .left(px(0.0))
+        .right(px(0.0))
+        .child(look::liquid::scroll_edge(
+            move || floats(tab),
+            look::liquid::Edge::SideRow,
+        ))
+        .child(row)
 }
 
 /// Whether a side pane has tools, shown in a row under the icon tabs
@@ -51,17 +92,20 @@ pub fn has_head(tab: Tab) -> bool {
     )
 }
 
-/// What floats over a pane's body, so it starts this much lower: a side
-/// column's icon tabs, and the row naming the pane when it has tools; the
-/// Console's strip; nothing over a pane whose bar stacks.
+/// What floats over a pane's body, so it starts this much lower: the title
+/// bar and a side column's icon tabs, and the row naming the pane when it has
+/// tools or the open conversation's; the Console's strip; nothing over a pane
+/// whose bar stacks (tracked).
 pub fn bar_over(tab: Tab) -> f32 {
     if !floats(tab) {
         return 0.0;
     }
     match tab {
         Tab::Console(_) => look::pane_head(),
-        _ if has_head(tab) => look::side_bar() + look::pane_head(),
-        _ => look::side_bar(),
+        _ if has_head(tab) || tab == Tab::Right(RightTab::Ai) => {
+            look::liquid::title_over() + look::side_bar() + look::pane_head()
+        }
+        _ => look::liquid::title_over() + look::side_bar(),
     }
 }
 

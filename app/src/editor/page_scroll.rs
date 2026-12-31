@@ -36,8 +36,15 @@ impl PageScroll {
         self.0.left.set(None);
     }
 
-    /// `page`, followed as it scrolls, and put back where it was left.
-    pub fn follow(&self, page: Scroll, holder: ElementRef) -> Scroll {
+    /// `page`, followed as it scrolls, and put back where it was left. `over`
+    /// is how much of its top something floats over, its content's inset: nsh
+    /// counts offsets from under it, so its top is at less than nothing.
+    pub fn follow(
+        &self,
+        page: Scroll,
+        holder: ElementRef,
+        over: impl Fn() -> f32 + Copy + 'static,
+    ) -> Scroll {
         let (put, scrolled, gone) = (self.0.clone(), self.0.clone(), self.0.clone());
         cleanup(move || gone.at.set(0.0));
         after_render(move || {
@@ -45,10 +52,10 @@ impl PageScroll {
                 && let Some(y) = put.left.take()
             {
                 put.at.set(y);
-                holder.scroll_to(point(px(0.0), px(y)), false);
+                holder.scroll_to(point(px(0.0), px(y - untracked(over))), false);
             }
         });
         page.element_ref(&holder)
-            .on_scroll(move |e: &ScrollEvent| scrolled.at.set(e.offset.y.0))
+            .on_scroll(move |e: &ScrollEvent| scrolled.at.set(e.offset.y.0 + untracked(over)))
     }
 }

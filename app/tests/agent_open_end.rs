@@ -32,10 +32,11 @@ fn bounds(s: &Screen, selector: &str) -> Option<Bounds<Points>> {
     s.layout(selector).ok().flatten().map(|l| l.bounds)
 }
 
-/// How far the column's end is below the view's: 0 at the end.
+/// How far the column's end is below the top of the pane's foot, the message
+/// box: 0 at the end.
 fn below_end(s: &Screen) -> Option<f32> {
-    let (view, items) = (bounds(s, VIEW)?, bounds(s, ITEMS)?);
-    Some((items.origin.y.0 + items.size.height.0) - (view.origin.y.0 + view.size.height.0))
+    let (foot, items) = (bounds(s, "id:agent-foot")?, bounds(s, ITEMS)?);
+    Some(items.origin.y.0 + items.size.height.0 - foot.origin.y.0)
 }
 
 /// At its end, following it (no Latest), and outgrowing the view: a

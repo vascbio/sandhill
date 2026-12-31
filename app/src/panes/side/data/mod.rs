@@ -69,6 +69,13 @@ pub fn follow_window_focus(root: ElementRef) {
     provide_context(WindowFocus(within));
 }
 
+impl Explorer {
+    /// Whether any table or cell map has a tab over the document (tracked).
+    pub(crate) fn any_open(&self) -> bool {
+        self.tabs.with(|tabs| !tabs.is_empty()) || !self.maps.is_empty()
+    }
+}
+
 impl Default for Explorer {
     fn default() -> Self {
         let menu = signal(None::<(u64, Table)>);

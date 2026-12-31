@@ -871,7 +871,10 @@ async fn run(dir: &std::path::Path, line: &str) {
         }
         "scroll" => {
             let y: f32 = arg.parse().unwrap_or(0.0);
-            wb().cells_scroll.scroll_to(point(px(0.0), px(y)), false);
+            // From its top, which stands under the strip.
+            let over = untracked(|| crate::cells::strip_over(&wb()));
+            wb().cells_scroll
+                .scroll_to(point(px(0.0), px(y - over)), false);
         }
         "window" => crate::menus::new_window(),
         // Closes window N's project (its capsule's ×).

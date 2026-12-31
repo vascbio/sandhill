@@ -15,6 +15,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use nsh_core::geometry::{px, size};
 use sandhill_proto::{
     Call, GuidedAnalysis, GuidedCheck, GuidedFigure, GuidedKind, GuidedLanguage, GuidedOutcome,
     GuidedStatus, GuidedStepId, Known, QuickCard, QuickCardTable, QuickComparison,
@@ -222,6 +223,8 @@ fn a_finished_step_folds_what_can_wait_and_says_each_thing_once() {
     let mut app = recovery::open(&dir.app_daemon(&exe).unwrap(), &home, &state, &project);
     let wait = Duration::from_secs(120);
     app.wait_for_within("id:guide-header", wait).unwrap();
+    // Wide enough for the notes beside the results with the AI open.
+    app.set_viewport(size(px(1650.0), px(962.0))).unwrap();
     let changed = step_index(&record(&folder), GuidedStepId::Changed);
     let rail = format!("id:guided-step-{changed}");
     app.wait_for_within(&rail, wait).unwrap();

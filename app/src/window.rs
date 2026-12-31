@@ -81,6 +81,8 @@ fn grounds(wb: &Workbench) -> View {
         .inset_0()
         .flex_row()
         .pointer_events(PointerEvents::None)
+        // Behind the columns, which stand behind the title bar.
+        .z_index(-2)
         .test_id("grounds")
         .style_when(|| !liquid::on(), |s| s.hidden())
         .child(
@@ -1355,6 +1357,18 @@ fn columns(wb: &Workbench) -> View {
         // The panes' top line, under the title bar's room.
         .border_t(px(look::HAIRLINE))
         .border_t_color(palette().line)
+        // On Liquid Glass they reach the window's top, behind the title bar,
+        // and what scrolls passes under its capsules; their first rows stand
+        // where they do elsewhere.
+        .style_with(|s| {
+            if liquid::on() {
+                s.mt(px(-look::TITLE_AREA))
+                    .z_index(-1)
+                    .border_t_color(look::clear())
+            } else {
+                s
+            }
+        })
         .child(left_column(wb, widths))
         // A line stays while it is dragged, even after the drag has hidden
         // its column, so dragging back shows the column again.
@@ -1585,16 +1599,29 @@ fn middle_column(wb: &Workbench) -> View {
                 .child(panes::side::data::editor(wb, crate::cells::editor_pane(wb))),
         )
         // The Guide takes the document's place while it is active.
-        .child(crate::guide::view_in_editor(wb).on_mouse_up(in_use(l, Panel::Editor)))
+        .child(
+            crate::guide::view_in_editor(wb)
+                .on_mouse_up(in_use(l, Panel::Editor))
+                .style_with(liquid::below_title),
+        )
         // The Signal takes the document's place while its tab is picked.
-        .child(crate::panes::signal::view_in_editor(wb).on_mouse_up(in_use(l, Panel::Editor)))
+        .child(
+            crate::panes::signal::view_in_editor(wb)
+                .on_mouse_up(in_use(l, Panel::Editor))
+                .style_with(liquid::below_title),
+        )
         // The pipeline's map, and the popups of its stations.
-        .child(crate::panes::pipeline_map::view_in_editor(wb).on_mouse_up(in_use(l, Panel::Editor)))
+        .child(
+            crate::panes::pipeline_map::view_in_editor(wb)
+                .on_mouse_up(in_use(l, Panel::Editor))
+                .style_with(liquid::below_title),
+        )
         .child(crate::panes::pipeline_map::popups(wb))
         // A Git diff takes the document's place while its tab is picked.
         .child(
             crate::panes::git::diff::view_in_editor(wb)
                 .on_mouse_up(in_use(l, Panel::Editor))
+                .style_with(liquid::below_title)
                 .style_when(move || !l.visible(Panel::Editor), |s| s.hidden()),
         )
         // Folded, the Console's line stays: dragged up, it opens again.
@@ -1612,7 +1639,7 @@ fn middle_column(wb: &Workbench) -> View {
                     if !l.visible(Panel::Console) {
                         s.hidden()
                     } else if !l.visible(Panel::Editor) {
-                        s.flex_1()
+                        liquid::below_title(s.flex_1())
                     } else {
                         s.h(px(l.console_height(l.window.get().1))).flex_none()
                     }
@@ -1774,6 +1801,7 @@ fn icon_frame(
         .overflow_hidden()
         .border_b(px(look::HAIRLINE))
         .border_b_color(p.line)
+        .style_when(move || floating.get(), liquid::no_line)
         .child(track);
     // The pane's name shows once: on its picked tab, not again in the row
     // of its tools, unless the column is too narrow for the tab to show it,
@@ -1805,10 +1833,15 @@ fn icon_frame(
         .flex_none()
         .z_index(1)
         .bg(look::bar_bg(false))
+        .style_with(liquid::below_title)
         .style_when(
             move || floating.get(),
             |s| s.absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)),
         )
+        .child(liquid::scroll_edge(
+            move || floating.get(),
+            liquid::Edge::Side,
+        ))
         .child(tabs_row)
         .child(head);
     let all: Vec<Tab> = tabs.iter().map(|t| t.2).collect();
@@ -2060,7 +2093,13 @@ fn console_frame(
         .on_press(fills_on_double_click(l, Panel::Console))
         .style_when(
             move || floating.get(),
-            |s| s.absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)),
+            |s| {
+                liquid::no_line(s)
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .right(px(0.0))
+            },
         )
         // Crowded, what the tab in front put in the bar gives way first:
         // the Console kernel picker's name (`console::tools`), the
@@ -2087,6 +2126,22 @@ fn console_frame(
     view()
         .flex_1()
         .min_h(px(0.0))
+        // What the transcript passes under, a view of its own: the strip
+        // clips what is in it.
+        .child(
+            view()
+                .absolute()
+                .top(px(0.0))
+                .left(px(0.0))
+                .right(px(0.0))
+                .h(move || px(look::pane_head()))
+                .z_index(1)
+                .pointer_events(PointerEvents::None)
+                .child(liquid::scroll_edge(
+                    move || floating.get(),
+                    liquid::Edge::Middle,
+                )),
+        )
         .child(head)
         // Minimized, the Console shows its prompt line alone
         // (`console::pane`); the Terminal and Jobs have no such line.
@@ -2130,6 +2185,7 @@ pub fn pane_head_row() -> View {
         .overflow_hidden()
         .border_b(px(look::HAIRLINE))
         .border_b_color(palette().line)
+        .style_with(liquid::no_line)
 }
 
 /// A bar that takes the editor's bar's place (the Guide's header, a Git
@@ -2223,7 +2279,7 @@ pub fn restricted_or(
         view()
             .flex_1()
             .px(px(look::PANE_PAD_X))
-            .pt(px(panes::bar_over(tab) + look::PANE_PAD_Y))
+            .pt(move || px(panes::bar_over(tab) + look::PANE_PAD_Y))
             .pb(px(look::PANE_PAD_Y))
             .gap(px(look::GAP_8))
             .child(

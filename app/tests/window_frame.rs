@@ -293,6 +293,107 @@ fn lefts(app: &Headless, ids: &[&str]) -> Vec<f32> {
         .collect()
 }
 
+/// A notebook of 20 parts, each a heading and a code cell, for
+/// [`nothing_behind_the_strip`].
+fn long_notebook() -> String {
+    let cells: Vec<serde_json::Value> = (0..20)
+        .flat_map(|n| {
+            [
+                serde_json::json!({"cell_type": "markdown", "id": format!("h{n}"),
+                    "metadata": {}, "source": format!("# Part {n}")}),
+                serde_json::json!({"cell_type": "code", "id": format!("c{n}"),
+                    "metadata": {}, "outputs": [], "execution_count": null,
+                    "source": format!("part_{n} = {n}\nneedle = part_{n}")}),
+            ]
+        })
+        .collect();
+    serde_json::json!({
+        "cells": cells,
+        "metadata": {"kernelspec": {"name": "python3", "language": "python"}},
+        "nbformat": 4, "nbformat_minor": 5
+    })
+    .to_string()
+}
+
+/// A notebook's cells pass under its strip, and on Liquid Glass under the
+/// title bar too (Juanjose, 2026-12-31, Q1730). What is gone to stops under
+/// the strip, not behind it: a heading picked in the outline, and a match
+/// found further up. The first cell begins under it.
+fn nothing_behind_the_strip(app: &mut Headless, look: &str) {
+    let long = Duration::from_secs(60);
+    app.press("id:file-notebooks/02_long.ipynb").unwrap();
+    app.wait_for_within("id:text-cell-0", long).unwrap();
+    // Without the right column the bar has room for the outline's button.
+    app.press("id:toggle-right").unwrap();
+    app.wait_for_within("id:outline-button", long).unwrap();
+    let foot = |s: &nsh_testing::Screen, id: &str| {
+        let at = s.layout(&format!("id:{id}")).ok().flatten()?.bounds;
+        Some(at.origin.y.0 + at.size.height.0)
+    };
+    let top = |s: &nsh_testing::Screen, id: &str| {
+        let at = s.layout(&format!("id:{id}")).ok().flatten()?;
+        Some(at.bounds.origin.y.0)
+    };
+    // Under the strip, by no more than a cell's own margins.
+    let just_under = move |s: &nsh_testing::Screen, id: &str, bar: &str| {
+        top(s, id)
+            .zip(foot(s, bar))
+            .is_some_and(|(top, foot)| (0.0..24.0).contains(&(top - foot)))
+    };
+    // Also when its tab comes back from another, never scrolled.
+    for came in ["opened", "back"] {
+        app.wait_until(&format!("the first cell, {came}, {look}"), long, |s| {
+            just_under(s, "text-cell-0", "jump-bar")
+        })
+        .unwrap();
+        app.press("id:file-README.md").unwrap();
+        app.wait_for_gone("id:text-cell-0", long).unwrap();
+        app.press("id:file-notebooks/02_long.ipynb").unwrap();
+        app.wait_for_within("id:text-cell-0", long).unwrap();
+    }
+    let go = |app: &mut Headless, title: &str, cell: &str| {
+        app.press("id:outline-button").unwrap();
+        app.wait_for_within(&format!("id:outline-{title}"), long)
+            .unwrap();
+        app.press(&format!("id:outline-{title}")).unwrap();
+        app.wait_until(&format!("{title} under the strip, {look}"), long, |s| {
+            just_under(s, cell, "jump-bar")
+        })
+        .unwrap();
+    };
+    go(app, "Part 12", "text-cell-24");
+    go(app, "Part 3", "text-cell-6");
+    // Back up from match to match, each comes into view at the top.
+    app.press_key("mod+f").unwrap();
+    app.wait_for_within("id:find-query", long).unwrap();
+    // It keeps what was looked for last.
+    if app.screen().input_text("id:find-query").unwrap() != Some("needle") {
+        app.type_text("id:find-query", "needle").unwrap();
+    }
+    app.wait_for_within("text:/ of 20$/", long).unwrap();
+    for _ in 0..40 {
+        app.press("id:find-previous").unwrap();
+        if app.screen().shows("8 of 20") {
+            break;
+        }
+    }
+    app.wait_for_within("text:8 of 20", long).unwrap();
+    app.wait_until(
+        &format!("the match under the find bar, {look}"),
+        long,
+        |s| {
+            let line = s.layout("text:needle = part_7").ok().flatten();
+            line.zip(foot(s, "find-close"))
+                .is_some_and(|(line, foot)| line.bounds.origin.y.0 >= foot)
+        },
+    )
+    .unwrap();
+    app.press("id:find-close").unwrap();
+    app.wait_for_gone("id:find-query", long).unwrap();
+    go(app, "Part 0", "text-cell-0");
+    app.press("id:toggle-right").unwrap();
+}
+
 /// General's rows for Liquid Glass, with the project's window behind
 /// Welcome: a column switched off is solid at once, Restore Defaults puts it
 /// back on glass, and Glass off takes the sheets, the line and the capsules'
@@ -371,6 +472,7 @@ fn a_project_window_opens_in_flat_columns_with_icon_tabs() {
         .to_string(),
     )
     .unwrap();
+    std::fs::write(project.join("notebooks/02_long.ipynb"), long_notebook()).unwrap();
     // Claude Code installed and never signed in here, whatever this
     // computer has: a stand-in that only says its version.
     let bin = dir.path().join("bin");
@@ -459,7 +561,10 @@ fn a_project_window_opens_in_flat_columns_with_icon_tabs() {
     // panes below"; 2026-11-29: "reduce the 8-point gap to 5").
     let capsule = bounds(&app, "id:device-capsule");
     let capsule_foot = capsule.origin.y.0 + capsule.size.height.0;
-    let line = left.origin.y.0 - 1.0;
+    // On Liquid Glass the columns reach up behind the title bar, and their
+    // first rows stand where the panes' top line is elsewhere.
+    assert!(left.origin.y.0 <= 1.0, "{left:?}");
+    let line = bounds(&app, "id:left-tabs").origin.y.0 - 1.0;
     assert_eq!(line - capsule_foot, 5.0, "{capsule:?} {left:?}");
     // As much room above them as below (after stage 1: "move all elements
     // on title bar down to keep up/down pading same hight"), so the title
@@ -1095,6 +1200,8 @@ fn a_project_window_opens_in_flat_columns_with_icon_tabs() {
     app.press("id:toggle-left").unwrap();
     app.wait_for_within("id:device-capsule", long).unwrap();
 
+    nothing_behind_the_strip(&mut app, "on Liquid Glass");
+
     // The ☰ menu's Welcome, with the house, brings Welcome up, as the
     // title bar's house button did (stage 4 of
     // `docs/design/done/welcome-back-plan.md`).
@@ -1114,6 +1221,7 @@ fn a_project_window_opens_in_flat_columns_with_icon_tabs() {
         .expect("Welcome is open");
     assert!(welcome.visible, "{welcome:?}");
     glass_in_general(&mut app);
+    nothing_behind_the_strip(&mut app, "with Glass off");
 
     drop(app);
     let _ = serve.kill();

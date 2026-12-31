@@ -76,8 +76,10 @@ fn both_measures_figures_show_whole_within_the_page() {
         &w.state,
         &w.project,
     );
-    app.set_viewport(size(px(1650.0), px(962.0))).unwrap();
     wait_for(&mut app, "id:guide-header");
+    // The project's window, once it is open: wide enough for the notes
+    // beside the figures with the AI open.
+    app.set_viewport(size(px(1650.0), px(962.0))).unwrap();
     open_step(&mut app, &w.project, COMPARE, "id:compare-run");
     app.wait_until("the measures", Duration::from_secs(60), |screen| {
         screen.enabled("id:compare-run").unwrap_or(false)
