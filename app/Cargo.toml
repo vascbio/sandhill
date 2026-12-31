@@ -120,7 +120,7 @@ opt-level = 3
 # - nsh-base 0.12.0: a hook for the completion list's kind badges and
 #   documentation panel, the snippet blanks, the conversation composer's
 #   keys, the caret, the TextView's sizes, typing in read-only code, what an
-#   editor and its blocks keep, and the table's focus and columns.
+#   editor and its blocks keep, and the table's focus, columns and wheel.
 # - nsh-platform-macos 0.12.0: wheel and glide handoff at nested scroll
 #   edges, ligatures turned off in code (General's Ligatures), the app's
 #   accent colour, open dialogs for files and folders, three clicks on a long

@@ -428,6 +428,14 @@ fn hit_layer(dt: Dt, lead: Lead) -> impl IntoElement {
     let (leave, focus, blur) = (dt.clone(), dt.clone(), dt.clone());
     // Sandhill: both start where the cells do.
     let start = props.start_offset.get_untracked();
+    // Sandhill: a line of a mouse's wheel is a row, both ways, as up to
+    // 0.11.1, where the table took the wheel itself. The scroll views take it
+    // now, and a line of theirs is AppKit's 10 points.
+    let line = {
+        let dt = dt.clone();
+        move || px(dt.row_height())
+    };
+    let line_x = line.clone();
     scroll()
         .element_ref(&dt.vscroll)
         .when(start.y != Points::ZERO, |v| {
@@ -451,6 +459,7 @@ fn hit_layer(dt: Dt, lead: Lead) -> impl IntoElement {
                 .unwrap_or(props.scrollbar.get())
         })
         .bounces(move || props.bounces.get())
+        .wheel_line_height(line)
         .on_scroll(move |e: &ScrollEvent| {
             if scroll_dt
                 .wheel_y
@@ -504,6 +513,7 @@ fn hit_layer(dt: Dt, lead: Lead) -> impl IntoElement {
                         .flex_1()
                         .scrollbar(false)
                         .bounces(move || props.bounces.get())
+                        .wheel_line_height(line_x)
                         .on_scroll_drag_start({
                             let dt = dt.clone();
                             move |offset: &Point<Points>| dt.drag_started(true, *offset)

@@ -159,6 +159,10 @@ it: the walk puts the first choice in, as before.
   `reveal_row` is the table's own keys' way to a row: one that shows stays
   where it is, where `scroll_to_row` brings it to the top. 0.12.0 has none
   of the four (checked 2026-12-30).
+- `src/data_table/view.rs`: a line of a mouse's wheel moves a table by a row,
+  both ways, as up to 0.11.1 (2026-12-31, `wheel_line_height` on its two scroll
+  views). The table took the wheel itself then. 0.12.0's scroll views take it
+  (#7881), and a line of theirs is AppKit's 10 points, half a row.
 - `src/data_table/mod.rs`, `src/data_table/controller.rs` and
   `src/data_table/view.rs`: a `DataTable` prop, `start_offset`, where its
   body starts, as `contentOffset` is a scroll view's (2026-12-25,
