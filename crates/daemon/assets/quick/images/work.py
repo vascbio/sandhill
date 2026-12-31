@@ -266,10 +266,10 @@ def detect(path, display_stem=None):
     return native
 
 
-def detect_with_reader(path, display_stem, fallback=False):
+def detect_with_reader(path, display_stem, fallback=False, dab=False):
     result = []
     with ExitStack() as stack:
-        version, entries = open_reader(path, stack, fallback)
+        version, entries = ("DAB-1", dab_photo(path)) if dab else open_reader(path, stack, fallback)
         index = 0
         while True:
             try:
@@ -301,7 +301,7 @@ def get_entries(planes, stack):
         fallback = plane.get("bioformats", False)
         key = path, fallback
         if key not in readers:
-            _, entries = open_reader(path, stack, fallback)
+            _, entries = ("DAB-1", dab_photo(path)) if plane.get("dab") else open_reader(path, stack, fallback)
             readers[key] = (entries, [])
         reader, opened = readers[key]
         while len(opened) <= plane["series"]:
@@ -524,7 +524,7 @@ if __name__ == "__main__":
     params = json.load(sys.stdin)
     task = params.pop("task")
     actions = {
-        "probe": lambda _: probe(), "inspect": lambda p: detect(p["path"], p.get("display_stem")),
+        "probe": lambda _: probe(), "inspect": lambda p: detect_with_reader(p["path"],p.get("display_stem"),dab=True) if p.get("dab") else detect(p["path"], p.get("display_stem")),
         "quality": quality, "tile": tile, "pixel": pixel, "display_request":display_request,
         "image_calibration": image_calibration, "calibration_tile": calibration_tile, "area_suggestions": area_suggestions,
         "measure_areas": measure_field, "vessel_hand_counts":vessel_hand_counts, "vessel_square_counts":vessel_square_counts, "area_tables": area_tables, "area_overlay": area_overlay,

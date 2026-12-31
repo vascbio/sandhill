@@ -244,6 +244,17 @@ pub(super) fn can_run(analysis: &GuidedAnalysis, work: &Work) -> Result<()> {
     match work {
         Work::Find(expected, settings, trial, replace_fixes) => {
             revision(analysis, *expected)?;
+            if analysis.kind == GuidedKind::Brightfield {
+                ensure!(
+                    !*trial
+                        && !*replace_fixes
+                        && finding(analysis)?.full.is_none()
+                        && settings.finder == CellFinder::Classical
+                        && settings.growth_um == 0.
+                        && matches!(settings.background, CellBackground::PerField),
+                    "Prepare empty fields once for manual DAB scoring."
+                );
+            }
             ensure!(
                 *trial || *replace_fixes || cell_fixes(analysis).is_empty(),
                 "Confirm Find Again before dropping the saved cell fixes."
@@ -370,9 +381,10 @@ fn field_job(
     let choices = chosen_markers(analysis)?;
     for (i, marker) in state.channel_map.iter().enumerate() {
         let candidate = source(i, marker);
-        let auto = marker.use_as == ImageChannelUse::Marker
-            || (marker.use_as == ImageChannelUse::NotUsed
-                && marker.marker.to_ascii_lowercase().contains("unstained"));
+        let auto = !field.dab()
+            && (marker.use_as == ImageChannelUse::Marker
+                || (marker.use_as == ImageChannelUse::NotUsed
+                    && marker.marker.to_ascii_lowercase().contains("unstained")));
         match marker.use_as {
             ImageChannelUse::Nuclei => nuclei = candidate,
             ImageChannelUse::CellEdge
@@ -394,7 +406,11 @@ fn field_job(
             );
         }
     }
-    let spacing = state.settings.pixel_um(field);
+    let spacing = if field.dab() {
+        [Some(1.), Some(1.)]
+    } else {
+        state.settings.pixel_um(field)
+    };
     ensure!(
         spacing.iter().all(Option::is_some),
         "Enter a pixel size for {}.",
@@ -410,7 +426,7 @@ fn field_job(
         .map(|plane| source_channel(project, analysis, plane))
         .collect::<Result<Vec<_>>>()?;
     Ok(
-        json!({"id":field.id,"planes":planes,"width":field.width,"height":field.height,"slices":field.slices,
+        json!({"id":field.id,"dab":field.dab(),"pixels":field.dab() && state.settings.manual_pixel_um.is_none(),"planes":planes,"width":field.width,"height":field.height,"slices":field.slices,
         "nuclei":nuclei,"edges":edges,"measurements":measurements,"spacing":spacing,
         "sharpest":field.sharpest,"sum_first":field.sum_first,"sum_count":field.sum_count,
         "projection":state.settings.projection,"display_only":field.display_only,
@@ -711,7 +727,8 @@ fn find_run(
         let folder = outputs.path().join(format!("field-{}", index + 1));
         temp_files(&folder)?;
         let mut parameters = settings.clone();
-        if parameters.nucleus_diameter_um.is_none()
+        if analysis.kind != sandhill_proto::GuidedKind::Brightfield
+            && parameters.nucleus_diameter_um.is_none()
             && let Some(estimate) = found_diameter(&found)
         {
             parameters.nucleus_diameter_um = Some(estimate);
@@ -731,12 +748,12 @@ fn find_run(
         result["field"] = json!(field.id);
         result["folder"] = json!(relative(project, &folder)?);
         progress["fields"][index]["cells"] = result["cells"].clone();
-        progress["fields"][index]["state"] = json!(if result["cells"] == 0 {
+        progress["fields"][index]["state"] = json!(if result["cells"] == 0 && !field.dab() {
             "empty"
         } else {
             "done"
         });
-        if result["cells"] == 0 {
+        if result["cells"] == 0 && !field.dab() {
             skipped.push(format!("No cells were found in {}.", field.name));
         } else if field.role == ImageRole::Sample {
             found_in_sample = true;
@@ -852,6 +869,9 @@ fn found_diameter(found: &[FoundField]) -> Option<f64> {
 }
 
 fn find_methods(analysis: &GuidedAnalysis, run: &CellRun) -> String {
+    if analysis.kind == sandhill_proto::GuidedKind::Brightfield {
+        return "Sandhill estimated white from the 99.9th percentile of each colour, separated haematoxylin and DAB in optical density and used a distance watershed on both stains. Nuclear mean DAB is in thousandths of optical density. Review detections manually. Sizes without calibration are in pixels.".into();
+    }
     let state = imaging(analysis);
     let finder = match run.settings.finder {
         CellFinder::InstanSeg => "InstanSeg",
@@ -967,7 +987,7 @@ fn table_inputs(project: &Path, analysis: &GuidedAnalysis, found: &CellRun) -> R
             let selected: Vec<_> = regions.iter().filter(|r| r.field == field.id && !r.exclude).collect();
             let exclusions: Vec<_> = regions.iter().filter(|r| r.field == field.id && r.exclude).collect();
             Ok(
-                json!({"field":field.id,"folder":folder,"sample":field.sample,"role":field.role,
+                json!({"field":field.id,"folder":folder,"sample":field.sample,"role":field.role,"pixels":field.dab() && state.settings.manual_pixel_um.is_none(),
             "auto":state.settings.exclude_autofluorescence,
             "regions":selected,"exclusions":exclusions, "group":super::quality::group(state, field),"blind":codes.get(&field.sample)}),
             )
@@ -1207,7 +1227,9 @@ pub(crate) fn cell_details(
                 .collect();
             return Ok(Some(ImageCellDetails {
                 cell,
-                area_um2: number("area_um2").context("The measured cell area is missing.")?,
+                area_um2: number("area_um2")
+                    .or_else(|| number("area_px2"))
+                    .context("The measured cell area is missing.")?,
                 nucleus_area_um2: number("nucleus_area_um2"),
                 mean,
                 excluded,
@@ -1321,6 +1343,7 @@ pub(crate) fn outlines(
         y,
         level,
         &thresholds,
+        image.dab(),
         auto,
         nucleus,
     ))?);
@@ -1333,7 +1356,7 @@ pub(crate) fn outlines(
         run::<()>(
             record,
             project,
-            &json!({"task":"outlines","source":source,
+            &json!({"task":"outlines","source":source,"dab":image.dab(),
             "output":temporary.path(),"x":x,"y":y,"width":width,"height":height,"scale":scale,"threshold":thresholds[0],
             "second_threshold":thresholds[1],"auto":auto,"nucleus":nucleus}),
         )?;
@@ -1524,6 +1547,11 @@ fn suggestions(
         "Confirm Check the cells before setting thresholds."
     );
     let found = full_run(analysis)?.full.context("Find the cells first.")?;
+    if analysis.kind == GuidedKind::Brightfield {
+        return Ok(vec![
+            json!({"channel":1,"label":"Human grade","histogram":{"cells":1},"method":"manual","weak":false}),
+        ]);
+    }
     let markers = marker_rows(analysis)?;
     let mut seen = HashSet::new();
     ensure!(
@@ -1563,6 +1591,7 @@ pub(crate) fn save_thresholds(
     groups_hidden: bool,
     thresholds: &[CellThreshold],
     double_positive: Option<DoublePositive>,
+    dab_bands: Option<[f64; 2]>,
 ) -> Result<GuidedImaging> {
     let _worker = worker_lock(project)?;
     let mut analysis = read(project)?;
@@ -1620,14 +1649,28 @@ pub(crate) fn save_thresholds(
             "A double-positive share needs two different measured markers."
         );
     }
+    let dab = analysis.kind == GuidedKind::Brightfield;
+    ensure!(
+        dab == dab_bands.is_some(),
+        "Confirm the DAB strength lines."
+    );
+    if let Some([medium, strong]) = dab_bands {
+        ensure!(
+            matches!(saved.as_slice(),[line] if line.channel==1 && line.value==1. && medium==2. && strong==3.),
+            "Enter increasing DAB lines. Positive must be above zero, then moderate, then strong."
+        );
+    }
     let output = bundle(project, "tables", "image-cells-")?;
     let mut summary: Value = run(
         record,
         project,
-        &json!({"task":"write_cell_tables","output":output.path(),
+        &json!({"task":"write_cell_tables","dab_bands":dab_bands,"output":output.path(),
         "thresholds":saved,"marker_names":saved.iter().map(|line| (line.channel, &imaging(&analysis).channel_map[line.channel as usize].marker)).collect::<BTreeMap<_,_>>(),"double_positive":double_positive,"fields":table_inputs(project, &analysis, &found)?,
             "channels": (0..imaging(&analysis).channel_map.len()).collect::<Vec<_>>() }),
     )?;
+    if dab {
+        summary["dab_bands"] = json!(dab_bands);
+    }
     summary["thresholds"] = json!(facts);
     summary["groups_hidden"] = json!(groups_hidden);
     summary["double_positive"] = json!(double_positive);
@@ -1685,6 +1728,9 @@ pub(crate) fn save_thresholds(
         "One threshold on background-corrected mean brightness was applied across the experiment for each marker. Group names were {} while thresholds were set. {methods}.",
         if groups_hidden { "hidden" } else { "visible" }
     ));
+    if dab {
+        step.methods=Some("Nuclei graded by hand (0 negative, 1 weak, 2 moderate, 3 strong). Positive share = 100 × (weak + moderate + strong) / eligible nuclei. H-score = 100 × (weak + 2 × moderate + 3 × strong) / eligible nuclei. Counts pooled by donor. No automated stain grading.".into());
+    }
     invalidate(&mut analysis, COMPARE);
     let _guard = record_lock(project)?;
     revision(&read(project)?, expected)?;

@@ -229,6 +229,11 @@ def find_cells(params):
     folder = Path(params['output'])
     shape = field['height'], field['width']
     finding = {'kind': 'finding'}
+    if field.get('dab'):
+        with ExitStack() as stack:
+            masks = start_masks(folder, shape, stack)
+            result = publish_cells(folder, field, {}, masks, spacing, settings, params['regions'])
+        return dict(result, diameter_um=None, runtime_version='Manual nuclear grades')
     channels = [field['nuclei'], *field['edges']]
     with ExitStack() as stack:
         entries = get_entries(field['planes'], stack)
@@ -303,9 +308,10 @@ def background(field, entries, cells, settings, removed):
     return values
 
 
-def publish_cells(folder, field, entries, masks, spacing, settings, regions, removed=()):
+def publish_cells(folder, field, entries, masks, spacing, settings, regions, removed=(), grades=None):
     nuclei, cells = masks
-    values = background(field, entries, cells, settings, removed) if not field['display_only'] else {}
+    values = ({m['channel']:0 for m in field['measurements']} if field.get('dab') else
+              background(field, entries, cells, settings, removed) if not field['display_only'] else {})
     ball = settings['background']
     rolling = ball['kind'] == 'rolling_ball'
     if rolling:
@@ -335,8 +341,9 @@ def publish_cells(folder, field, entries, masks, spacing, settings, regions, rem
     marks = field['measurements']
     mnames = [k for m in marks for k in (f"mean_{m['channel']}", f"median_{m['channel']}")]
     with (folder / 'cells.csv').open('w', newline='') as stream:
-        writer = csv.DictWriter(stream, ['cell', 'x', 'y', 'nucleus_area_um2', 'area_um2', 'roundness',
-                                         'edge', 'excluded', 'autofluorescent', 'display_only', *mnames])
+        areas = ['nucleus_area_px2', 'area_px2'] if field.get('pixels') else ['nucleus_area_um2','area_um2']
+        writer = csv.DictWriter(stream, ['cell', 'x', 'y', *areas, 'roundness',
+                                         'edge', 'excluded', 'autofluorescent', 'display_only', *(['manual_grade'] if field.get('dab') else []), *mnames])
         writer.writeheader()
         # A tile read is reused by neighbouring cells. Read the planes in
         # windows, so even a large field needn't load all its channels.
@@ -376,8 +383,13 @@ def publish_cells(folder, field, entries, masks, spacing, settings, regions, rem
                        float(nucleus.sum()*np.prod(spacing)), area_um2=area,
                        roundness=min(1., 4*np.pi*area/perimeter**2), edge=int(edge),
                        display_only=int(field['display_only']))
+            if field.get('pixels'):
+                row['area_px2'] = row.pop('area_um2')
+                row['nucleus_area_px2'] = row.pop('nucleus_area_um2')
             auto_high = []
-            for mark in marks:
+            if field.get('dab'):
+                row['manual_grade'] = (grades or {}).get(i, '')
+            for mark in ([] if field.get('dab') else marks):
                 channel, source = mark['channel'], mark['source']
                 if source is None or field['display_only']:
                     continue
@@ -431,7 +443,7 @@ def edit_cells(params):
     field = params['field']
     shape = field['height'], field['width']
     spacing = np.asarray(field['spacing'][::-1])
-    removed, effects = set(), []
+    removed, effects, grades = set(), [], {}
     stored = read_qupath_cells(source)
     with ExitStack() as stack:
         masks = start_masks(folder, shape, stack)
@@ -449,7 +461,11 @@ def edit_cells(params):
             targets = edit.get('cells', [edit['cell']] if 'cell' in edit else [])
             if any(cell not in bounds or cell in removed for cell in targets):
                 raise ValueError("A selected cell is unavailable or was already removed.")
-            if kind == 'remove':
+            if field.get('dab') and kind == 'grade':
+                cell = grade_nucleus(edit, masks, bounds, removed, grades, next_id)
+                next_id = max(next_id, cell+1)
+                effects.append([cell])
+            elif kind == 'remove':
                 removed.add(edit['cell'])
                 effects.append([])
             elif kind in ('qupath', 'qupath_group'):
@@ -471,7 +487,14 @@ def edit_cells(params):
                     if not known and cell in bounds:
                         raise ValueError('This QuPath cell ID is already in use.')
                     if change['change'] != 'measurements':
-                        bounds[cell] = apply_qupath_geometry(masks, bounds, change['feature'], cell, removed)
+                        feature = change['feature']
+                        if field.get('dab'):
+                            nucleus = feature.get('nucleusGeometry')
+                            if not nucleus or nucleus['type'] != 'Polygon':
+                                raise ValueError("Export individual nuclear outlines from QuPath. A cell boundary cannot substitute for a nucleus.")
+                            feature = dict(feature, geometry=nucleus)
+                            grades.pop(cell, None)
+                        bounds[cell] = apply_qupath_geometry(masks, bounds, feature, cell, removed)
                     stored[str(cell)] = dict(feature=change['feature'], values=change['values'])
                     written.append(cell)
                     next_id = max(next_id, cell+1)
@@ -496,6 +519,8 @@ def edit_cells(params):
                     split_cell(masks, roi, cell, new_id, edit['line'])
                     effects.append([cell, new_id])
                 elif kind == 'draw':
+                    if field.get('dab'):
+                        edit = dict(edit, nucleus=edit['outline'])
                     roi = draw_cell(nuclei, cells, edit, new_id)
                     effects.append([new_id])
                 else:
@@ -504,7 +529,7 @@ def edit_cells(params):
                 next_id = max(next_id, new_id + 1)
         entries = get_entries(field['planes'], stack)
         measured = publish_cells(folder, field, entries, masks, spacing, params['settings'],
-                                 params['regions'], removed)
+                                 params['regions'], removed, grades)
         if stored:
             (folder/'qupath_cells.json').write_text(json.dumps(stored))
         return dict(measured, fix_results=effects)
@@ -585,9 +610,11 @@ def outlines(params):
     marks = {int(row['cell']): row for row in cell_rows(path / 'cells.csv', params['auto'])}
     for i, row in marks.items():
         flag = 4 if row['excluded'] else 1
-        if flag == 1 and thresholds:
+        if flag == 1 and params.get('dab'):
+            flag = {'0':1,'1':2,'2':3,'3':5}.get(row.get('manual_grade'),6)
+        elif flag == 1 and thresholds:
             readings = [row.get('mean_'+str(line['channel']), '') for line in thresholds]
-            positive = [bool(value and float(value) > line['value']) for value, line in zip(readings, thresholds)]
+            positive = [bool(value and (float(value) >= line['value'] if params.get('dab') else float(value) > line['value'])) for value, line in zip(readings, thresholds)]
             if len(thresholds) == 1:
                 flag = 2 if positive[0] else (1 if readings[0] else 0)
             else:
@@ -631,7 +658,7 @@ def hand_score(params):
             nuclei = cell_labels(source / 'nuclei.tif', stack)
             hits = [int(nuclei[int(py), int(px)]) for px, py in points]
         kept = {int(row['cell']) for row in cell_rows(source/'cells.csv', params['auto']) if not row['excluded']
-                and x <= float(row['x']) < x2 and y <= float(row['y']) < y2 and row['nucleus_area_um2']}
+                and x <= float(row['x']) < x2 and y <= float(row['y']) < y2 and (row.get('nucleus_area_um2') or row.get('nucleus_area_px2'))}
         matched = len(kept.intersection(hits))
         counts = dict(hand_marked=len(points), found=len(kept), matched=matched,
                       missed=len(points)-matched, extra=len(kept)-matched,
@@ -723,8 +750,10 @@ def cell_thresholds(params):
     return answers
 
 
-def cell_columns(channels):
+def cell_columns(channels, fields):
+    pixels = any(f.get('pixels') for f in fields)
     return ['field', 'sample', 'role', 'cell', 'x', 'y', 'nucleus_area_um2', 'area_um2',
+            *(['nucleus_area_px2','area_px2'] if pixels else []),
             'roundness', 'edge', 'excluded', 'autofluorescent', 'display_only',
             *(f'{metric}_{c}' for c in channels for metric in ('mean', 'median'))]
 
@@ -732,13 +761,13 @@ def cell_columns(channels):
 def found_cells(params):
     summaries = []
     with (Path(params['output'])/'cells.csv').open('w', newline='') as stream:
-        writer = csv.DictWriter(stream, cell_columns(params['channels']), extrasaction='ignore')
+        writer = csv.DictWriter(stream, cell_columns(params['channels'],params['fields']), extrasaction='ignore')
         writer.writeheader()
         for f in params['fields']:
             sizes = []
             for row in cell_rows(Path(f['folder'])/'cells.csv', f['auto']):
                 writer.writerow(dict(row, field=f['field'], sample=f['sample'], role=f['role']))
-                if not row['excluded'] and row['edge'] == '0' and row['nucleus_area_um2']:
+                if not row['excluded'] and row['edge'] == '0' and row.get('nucleus_area_um2'):
                     sizes.append(float(row['nucleus_area_um2']))
             upper = max(1., params['min_nucleus_um2'] * 1.1, max(sizes, default=0.))
             counts, edges = np.histogram(sizes, bins=56, range=(0., upper))
@@ -787,7 +816,21 @@ def record_qupath_numeric(row, prior, pairs, markers):
                 pairs[name].append((a,b))
 
 
+def dab_grade(value, limit, bands):
+    return sum(value >= line for line in [limit, *bands])
+
+
+def dab_summary(counts):
+    n = sum(counts)
+    points = sum(i*k for i,k in enumerate(counts))
+    return dict(counts=counts, total=n, percent=100*(n-counts[0])/n if n else None,
+                h_score=100*points/n if n else None)
+
+
 def write_cell_tables(params):
+    bands = params.get('dab_bands')
+    donors = defaultdict(lambda:[0]*4)
+    scores = []
     folder = Path(params['output'])
     extrema = []
     cutoffs = {item['channel']:item['value'] for item in params['thresholds']}
@@ -802,7 +845,7 @@ def write_cell_tables(params):
     agreement = [0, 0]
     numeric = defaultdict(list)
     with (folder/'cells.csv').open('w', newline='') as cell_file, (folder/'fields.csv').open('w', newline='') as field_file:
-        fields = [*cell_columns(params['channels']),
+        fields = [*cell_columns(params['channels'],params['fields']), *(['strength'] if bands else []),
                   *(f'positive_{c}' for c in channels), 'region', 'region_name', 'qupath_object_id', 'qupath_class',
                   *('QuPath: '+name for name in extra_columns)]
         cells_csv = csv.DictWriter(cell_file, fields, extrasaction='ignore')
@@ -813,6 +856,7 @@ def write_cell_tables(params):
         for f, region in scopes:
             identity = [region['id'], region['name']] if region else ['', '']
             kept = 0
+            counts = [0]*4
             sizes, rounds = [], []
             measures = defaultdict(list)
             positives = defaultdict(int)
@@ -827,13 +871,24 @@ def write_cell_tables(params):
                 if not row['excluded']:
                     kept += 1
                     if not int(row['edge']):
-                        sizes.append(float(row['area_um2']))
+                        if row.get('area_um2'):
+                            sizes.append(float(row['area_um2']))
                         rounds.append(float(row['roundness']))
                     for c, limit in cutoffs.items():
                         value = row.get(f'mean_{c}', '')
+                        if bands:
+                            value = row.get('manual_grade')
+                            if value not in ('0','1','2','3'):
+                                raise ValueError(f"Grade nucleus {row['cell']} in {f['field']} before scoring.")
                         if value:
                             value = float(value)
-                            positive = int(value > limit)
+                            if bands:
+                                grade = int(value)
+                                counts[grade] += 1
+                                row['strength'] = ['Negative','Weak','Moderate','Strong'][grade]
+                                positive = int(grade > 0)
+                            else:
+                                positive = int(value > limit)
                             row[f'positive_{c}'] = positive
                             if positive:
                                 measures[c].append(value)
@@ -885,6 +940,14 @@ def write_cell_tables(params):
                 continue
             def field_row(name, value, n='', d=''):
                 fields_csv.writerow([f['field'], f['sample'], name, n, d, value, kept, *identity])
+            if bands:
+                stat = dab_summary(counts)
+                scores.append(dict(sample=f['sample'],field=f['field'],region=identity[1],**stat))
+                pooled = donors[f['sample'],identity[1]]
+                for i, count in enumerate(counts):
+                    pooled[i] += count
+                    field_row(['negative','weak','moderate','strong'][i],count,count,1)
+                field_row('h_score',stat['h_score'],100*sum(i*k for i,k in enumerate(counts)),stat['total'])
             field_row('cell_count', kept, kept, 1)
             field_row('cell_area', float(np.median(sizes)) if sizes else '')
             field_row('cell_roundness', float(np.median(rounds)) if rounds else '')
@@ -901,7 +964,12 @@ def write_cell_tables(params):
                 extrema.append(dict(field=f['field'], cells=kept, sample=f['sample']))
     def share(n):
         return quadrants[3]/n if n else None
-    return dict(fields=extrema, qupath_agreement=dict(matched=agreement[0], compared=agreement[1], numeric=numeric_qupath_agreement(numeric),
+    extra = {}
+    if bands:
+        pooled = [dict(sample=s, field='', region=r, **dab_summary(counts))
+                  for (s,r),counts in sorted(donors.items())]
+        extra['dab_scores'] = pooled + scores
+    return dict(**extra,fields=extrema, qupath_agreement=dict(matched=agreement[0], compared=agreement[1], numeric=numeric_qupath_agreement(numeric),
                 disagreement=1-agreement[0]/agreement[1] if agreement[1] else None), sample_shares=sample_shares(folder/'fields.csv'), quadrants=quadrants if double else None,
                 scatter=scatter if double else None, double_shares=dict(
                     all=share(sum(quadrants)), first=share(quadrants[1]+quadrants[3]),

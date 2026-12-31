@@ -110,6 +110,17 @@ fn comparison_options(analysis: &GuidedAnalysis) -> Result<Vec<Value>> {
         &empty
     };
     let option = |id: String, label: String, selected: bool, reason: Option<String>| json!({"id":id,"label":label,"selected":selected,"requires_confirmation":reason.is_some(),"reason":reason});
+    if analysis.kind == GuidedKind::Brightfield {
+        return Ok(vec![
+            option(
+                "positive_1".into(),
+                "DAB-positive nuclei".into(),
+                true,
+                None,
+            ),
+            option("h_score".into(), "H-score".into(), true, None),
+        ]);
+    }
     let mut options = Vec::new();
     for threshold in thresholds {
         let channel = threshold["channel"]

@@ -2778,6 +2778,7 @@ for sample in range(7):
         .unwrap();
     let measured: GuidedImaging = client
         .call(Call::SaveImageThresholds {
+            dab_bands: None,
             project: project.clone(),
             revision: checked.revision,
             groups_hidden: true,
@@ -5558,6 +5559,7 @@ tifffile.imwrite(sys.argv[1], np.full((2,40,40), 100, dtype=np.uint16),
         .unwrap();
     let _: GuidedImaging = client
         .call(Call::SaveImageThresholds {
+            dab_bands: None,
             project: project.clone(),
             revision: state.revision,
             groups_hidden: true,
@@ -5667,6 +5669,7 @@ tifffile.imwrite(sys.argv[1], np.full((2,40,40), 100, dtype=np.uint16),
         .unwrap();
     let _: GuidedImaging = client
         .call(Call::SaveImageThresholds {
+            dab_bands: None,
             project: project.clone(),
             revision: state.revision,
             groups_hidden: true,
@@ -5837,4 +5840,246 @@ Path(sys.argv[1]).write_bytes(stack.getvalue())
         .await
         .unwrap();
     assert_eq!(pixels, [964.]);
+}
+
+/// Point this at the RGB fields from the public human DeepLIIF test set.
+/// Leave the originals alone. Use only the isolated imaging test interpreter.
+#[tokio::test]
+async fn brightfield_donor_counts_and_grades() {
+    let Some(input) = std::env::var_os("SANDHILL_TEST_HUMAN_DAB") else {
+        skips::test(skips::asked(
+            "public human DAB photos",
+            "SANDHILL_TEST_HUMAN_DAB",
+        ));
+        return;
+    };
+    let Some(_) = common::python() else { return };
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let photos = root.join("photos");
+    fs::create_dir(&photos).unwrap();
+    for entry in fs::read_dir(input).unwrap() {
+        let file = entry.unwrap();
+        if file.file_type().unwrap().is_file() {
+            fs::copy(file.path(), photos.join(file.file_name())).unwrap();
+        }
+    }
+    let (client, _daemon) = daemon(&root, true).await;
+    let project: String = client
+        .call(Call::GuidedCreate {
+            kind: GuidedKind::Brightfield,
+            language: GuidedLanguage::R,
+            parent: root.to_str().unwrap().into(),
+            name: "Brightfield".into(),
+            inputs: vec![photos.to_str().unwrap().into()],
+            sheet: None,
+        })
+        .await
+        .unwrap();
+    finished(
+        &client,
+        client
+            .call(Call::ReadImages {
+                project: project.clone(),
+                allow_scheduler_node: false,
+                channel_endings: None,
+            })
+            .await
+            .unwrap(),
+    )
+    .await;
+    let guide = read(&client, &project).await;
+    assert_eq!(guide.kind, GuidedKind::Brightfield);
+    let image = guide.imaging.unwrap();
+    assert!(
+        !image.fields.is_empty() && image.aside.is_empty(),
+        "{:?}",
+        image.aside
+    );
+    assert!(
+        image
+            .fields
+            .iter()
+            .all(|f| f.dab() && f.channels.len() == 5 && !f.display_only)
+    );
+    let img: GuidedImaging = client
+        .call(Call::SaveImages {
+            project: project.clone(),
+            revision: image.revision,
+            assignments: image
+                .fields
+                .iter()
+                .map(|f| ImageAssignment {
+                    field: f.id.clone(),
+                    sample: "Donor".into(),
+                    role: ImageRole::Sample,
+                })
+                .collect(),
+            projection: ImageProjection::Projection,
+            field_choice: FieldChoice::NotRecorded,
+            manual_pixel_um: None,
+            pixel_for_all: false,
+            without_brightness: None,
+        })
+        .await
+        .unwrap();
+    let markers = img.fields[0]
+        .channels
+        .iter()
+        .enumerate()
+        .map(|(i, ch)| ImageMarker {
+            marker: ch.name.clone().unwrap(),
+            use_as: match i {
+                0 => ImageChannelUse::Nuclei,
+                1 => ImageChannelUse::Marker,
+                _ => ImageChannelUse::NotUsed,
+            },
+            colour: ch.colour.clone(),
+            source_channels: Default::default(),
+        })
+        .collect();
+    let img: GuidedImaging = client
+        .call(Call::SaveImageChannels {
+            project: project.clone(),
+            revision: img.revision,
+            markers,
+        })
+        .await
+        .unwrap();
+    let img: GuidedImaging = client
+        .call(Call::SetImageCellMarkers {
+            project: project.clone(),
+            revision: img.revision,
+            markers: vec![CellMarkerUse {
+                channel: 1,
+                compartment: CellCompartment::Nucleus,
+            }],
+        })
+        .await
+        .unwrap();
+    let mut samples = img.samples;
+    samples.unit = Some(ImageSampleUnit::Person);
+    samples.group_factor = Some("Group".into());
+    for row in &mut samples.rows {
+        row.factors.insert("Group".into(), "Tissue".into());
+    }
+    let _: GuidedImaging = client
+        .call(Call::SaveImageSamples {
+            project: project.clone(),
+            revision: img.revision,
+            samples,
+        })
+        .await
+        .unwrap();
+    finished(
+        &client,
+        client
+            .call(Call::CheckImages {
+                project: project.clone(),
+                allow_scheduler_node: false,
+            })
+            .await
+            .unwrap(),
+    )
+    .await;
+    let rev = |a: GuidedAnalysis| a.imaging.unwrap().revision;
+    finished(
+        &client,
+        client
+            .call(Call::FindImageCells {
+                project: project.clone(),
+                revision: rev(read(&client, &project).await),
+                settings: FindCellSettings {
+                    finder: CellFinder::Classical,
+                    growth_um: 0.,
+                    ..Default::default()
+                },
+                trial: false,
+                replace_fixes: false,
+                allow_scheduler_node: false,
+            })
+            .await
+            .unwrap(),
+    )
+    .await;
+    let prepared = read(&client, &project).await;
+    let fields = &prepared.imaging.as_ref().unwrap().fields;
+    for field in fields {
+        let _: GuidedImaging = client
+            .call(Call::EditImageCells {
+                project: project.clone(),
+                revision: rev(read(&client, &project).await),
+                field: field.id.clone(),
+                corrections: [0, 0, 0, 0, 1, 1, 1, 2, 2, 3]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, grade)| CellCorrection::Grade {
+                        point: [20. + i as f64 * 22., 80.],
+                        cell: None,
+                        grade,
+                    })
+                    .collect(),
+            })
+            .await
+            .unwrap();
+    }
+    let img: GuidedImaging = client
+        .call(Call::ConfirmImageCells {
+            project: project.clone(),
+            revision: rev(read(&client, &project).await),
+            hand_counts: vec![],
+        })
+        .await
+        .unwrap();
+    let _: GuidedImaging = client
+        .call(Call::SaveImageThresholds {
+            project: project.clone(),
+            revision: img.revision,
+            groups_hidden: true,
+            thresholds: vec![CellThreshold {
+                channel: 1,
+                value: 1.,
+                method: CellThresholdMethod::Manual,
+            }],
+            double_positive: None,
+            dab_bands: Some([2., 3.]),
+        })
+        .await
+        .unwrap();
+    let result = read(&client, &project).await;
+    let facts = &result.steps[6].facts;
+    let scores = facts["dab_scores"].as_array().unwrap();
+    let total = &scores[0];
+    let n = total["total"].as_u64().unwrap();
+    assert_eq!(n, fields.len() as u64 * 10);
+    assert_eq!(total["percent"], 60.);
+    assert_eq!(total["h_score"], 100.);
+    let mut bins = [0; 4];
+    for score in &scores[1..] {
+        for (i, v) in bins.iter_mut().enumerate() {
+            *v += score["counts"][i].as_u64().unwrap();
+        }
+    }
+    assert_eq!(bins.iter().sum::<u64>(), n);
+    assert_eq!(total["counts"], serde_json::json!(bins));
+    assert!(
+        (total["h_score"].as_f64().unwrap()
+            - 100. * (bins[1] + 2 * bins[2] + 3 * bins[3]) as f64 / n as f64)
+            .abs()
+            < 1e-8
+    );
+    assert!(
+        (total["percent"].as_f64().unwrap() - 100. * (n - bins[0]) as f64 / n as f64).abs() < 1e-8
+    );
+    let planned: Value = client
+        .call(Call::PlanImageComparison {
+            project,
+            revision: result.imaging.as_ref().unwrap().revision,
+        })
+        .await
+        .unwrap();
+    assert_eq!(planned["measures"][0]["id"], "positive_1");
+    assert_eq!(planned["measures"][1]["id"], "h_score");
+    let report = sandhill_daemon::quick::guided::report_text(&result, "2026-12-22");
+    assert!(report.contains("| Donor | All | All |") && report.contains("H-score"));
 }

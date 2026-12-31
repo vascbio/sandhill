@@ -366,6 +366,13 @@ pub struct CellPatch {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CellCorrection {
+    /// Explicit human grade. An empty target adds a point at full resolution.
+    Grade {
+        point: [f64; 2],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cell: Option<u32>,
+        grade: u8,
+    },
     Remove {
         cell: u32,
     },
@@ -859,6 +866,11 @@ pub enum PixelFrom {
 const PRINT_UM: f64 = 10.0;
 
 impl ImageField {
+    pub fn dab(&self) -> bool {
+        self.planes
+            .first()
+            .is_some_and(|p| p.reader_version == "DAB-1")
+    }
     /// Before 2026-12-26 Sandhill took a TIFF's print resolution for its
     /// pixel size. Only reading the file again can tell it from ImageJ's.
     pub fn pixel_doubtful(&self) -> bool {

@@ -2219,6 +2219,8 @@ pub enum Call {
         thresholds: Vec<CellThreshold>,
     },
     SaveImageThresholds {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dab_bands: Option<[f64; 2]>,
         project: String,
         revision: u64,
         groups_hidden: bool,

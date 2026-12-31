@@ -464,6 +464,7 @@ impl Daemon {
                 .await
             }
             Call::SaveImageThresholds {
+                dab_bands,
                 project,
                 revision,
                 groups_hidden,
@@ -481,6 +482,7 @@ impl Daemon {
                         groups_hidden,
                         &thresholds,
                         double_positive,
+                        dab_bands,
                     )?)?)
                 })
                 .await

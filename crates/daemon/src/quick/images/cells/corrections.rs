@@ -370,6 +370,9 @@ fn validate(field: &ImageField, corrections: &[CellCorrection]) -> Result<()> {
     };
     for correction in corrections {
         let valid = match correction {
+            CellCorrection::Grade { point, cell, grade } => {
+                field.dab() && *grade <= 3 && in_field(*point) && cell != &Some(0)
+            }
             CellCorrection::Remove { cell } => *cell > 0,
             CellCorrection::Merge { cells: [a, b] } => *a > 0 && *b > 0 && a != b,
             CellCorrection::Split { cell, line } => {

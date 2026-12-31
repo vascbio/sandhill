@@ -174,7 +174,7 @@ fn standalone(record: &Path, state: &Path, path: &Path, series: u32) -> Result<S
     {
         entries
     } else {
-        match analysis::inspect(record, &path, Some(&stem)) {
+        match analysis::inspect(record, &path, Some(&stem), false) {
             Ok(entries) => {
                 crate::files::write_atomic(&descriptor, &serde_json::to_vec(&entries)?)?;
                 entries

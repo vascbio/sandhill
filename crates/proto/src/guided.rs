@@ -557,6 +557,7 @@ pub enum GuidedKind {
     /// Juanjose, 2026-12-08, Q973). The method, the antibody and what it is
     /// against are in Your reads' groups.
     ChipCut,
+    Brightfield,
     Immunofluorescence,
     /// Single-cell RNA-seq with Seurat from Cell Ranger output (phase 3,
     /// Juanjose, 2026-11-21; `docs/design/guided-analysis-plan.md`, section 4).
@@ -688,6 +689,9 @@ pub enum GuidedOmicverseCompatibility {
 }
 
 impl GuidedKind {
+    pub fn imaging(self) -> bool {
+        matches!(self, Self::Brightfield | Self::Immunofluorescence)
+    }
     /// Peaks from FASTQ files on a connected server through the shared
     /// nf-core runner, the steps after them in R: Bulk ATAC-seq, and
     /// ChIP-seq, CUT&RUN or CUT&Tag, which shares its Guide
@@ -713,7 +717,7 @@ impl GuidedKind {
             // well, lane, band or cell is what, and what each cluster of
             // single-cell's is called (Juanjose, 2026-12-22).
             Self::Immunofluorescence => &[ImageQuality, FindCells, CompareGroups],
-            Self::SampleSize => &[],
+            Self::Brightfield | Self::SampleSize => &[],
             Self::Rtqpcr | Self::WesternBlot => &[CompareGroups],
             Self::SingleCell => &[Quality, Normalise, Clusters, Markers, Compare, Pathways],
         }
@@ -769,7 +773,7 @@ impl GuidedKind {
                 GuidedStepId::Pathways,
                 GuidedStepId::Report,
             ],
-            Self::Immunofluorescence => &[
+            Self::Brightfield | Self::Immunofluorescence => &[
                 GuidedStepId::Images,
                 GuidedStepId::Channels,
                 GuidedStepId::Samples,
@@ -832,6 +836,7 @@ impl GuidedKind {
             Self::BulkRnaseq => "Bulk RNA-seq",
             Self::BulkAtacseq => "Bulk ATAC-seq",
             Self::ChipCut => "ChIP-seq, CUT&RUN or CUT&Tag",
+            Self::Brightfield => "Brightfield tissue · DAB",
             Self::Immunofluorescence => "Immunofluorescence images",
             Self::SingleCell => "Single-cell RNA-seq",
             Self::SampleSize => "Plan sample size",

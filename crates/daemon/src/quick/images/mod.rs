@@ -54,6 +54,8 @@ const PYTHON: &str = concat!(
     "\n",
     include_str!("../../../assets/quick/images/readers.py"),
     "\n",
+    include_str!("../../../assets/quick/images/brightfield.py"),
+    "\n",
     include_str!("../../../assets/quick/images/cells.py"),
     "\n",
     include_str!("../../../assets/quick/images/area_blocks.py"),

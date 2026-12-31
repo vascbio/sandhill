@@ -121,7 +121,7 @@ impl GuidedKind {
             Self::Rtqpcr | Self::WesternBlot => id == CompareGroups,
             Self::Immunofluorescence => id == FindCells,
             // No agent asks for its one step.
-            Self::SampleSize => false,
+            Self::Brightfield | Self::SampleSize => false,
         }
     }
 }

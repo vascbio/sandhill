@@ -57,10 +57,18 @@ pub fn create(
             Vec::new()
         }
         (GuidedKind::BulkRnaseq, _) => bail!("Choose exactly one count table for bulk RNA-seq."),
-        (GuidedKind::Immunofluorescence, [folder]) => {
-            return super::images::create(parent, name, &crate::files::resolve(folder)?, sheet);
+        (GuidedKind::Brightfield | GuidedKind::Immunofluorescence, [folder]) => {
+            return super::images::create(
+                kind,
+                parent,
+                name,
+                &crate::files::resolve(folder)?,
+                sheet,
+            );
         }
-        (GuidedKind::Immunofluorescence, _) => bail!("Choose a folder of microscope images."),
+        (GuidedKind::Brightfield | GuidedKind::Immunofluorescence, _) => {
+            bail!("Choose a folder of microscope images.")
+        }
         (GuidedKind::Rtqpcr, [folder]) => {
             return super::qpcr::create(parent, name, &crate::files::resolve(folder)?);
         }
@@ -308,13 +316,14 @@ pub fn plan_continued(
 }
 
 pub(super) fn create_imaging(
+    kind: GuidedKind,
     parent: &str,
     name: &str,
     imaging: sandhill_proto::GuidedImaging,
     prepare: impl FnOnce(&Path) -> Result<(Vec<GuidedInput>, QuickCard)>,
 ) -> Result<PathBuf> {
     create_project(
-        GuidedKind::Immunofluorescence,
+        kind,
         GuidedLanguage::R,
         parent,
         name,
@@ -742,7 +751,7 @@ pub fn read(project: &Path) -> Result<GuidedAnalysis> {
     super::images::control_before(&mut analysis);
     super::images::pixel_before(&mut analysis);
     super::qpcr::out_of_date(project, &mut analysis);
-    if analysis.kind == GuidedKind::Immunofluorescence
+    if analysis.kind.imaging()
         && let Some(step) = analysis
             .steps
             .iter_mut()
@@ -943,7 +952,7 @@ pub fn save(project: &Path, mut analysis: GuidedAnalysis) -> Result<()> {
         );
     }
     settle_steps(project, &mut analysis.steps)?;
-    if stored.kind == GuidedKind::Immunofluorescence {
+    if stored.kind.imaging() {
         bail!("Use the imaging requests to save this analysis.");
     }
     if stored.reads.is_some() {
@@ -1187,7 +1196,7 @@ pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
         .find(|step| step.id == GuidedStepId::Report)
     {
         step.status = GuidedStatus::Done;
-        if analysis.kind == GuidedKind::Immunofluorescence {
+        if analysis.kind.imaging() {
             step.outputs
                 .retain(|old| earlier.as_ref() != Some(old) && !old.ends_with(".html"));
             step.outputs.push(file.clone());
@@ -1654,13 +1663,41 @@ pub(crate) fn report_text_in(
                 }
             }
         }
-        if analysis.kind == GuidedKind::Immunofluorescence {
+        if analysis.kind.imaging() {
             if step.id != GuidedStepId::Report {
                 for figure in &step.figures {
                     if run::figure_file(&figure.file) {
                         out.push_str(&format!("![{}]({})\n\n", figure.label, figure.file));
                     }
                 }
+            }
+            if let Some(scores) = step.facts["dab_scores"].as_array() {
+                out.push_str("Review the suggested nuclei before interpreting these scores. Counts are negative, weak, moderate and strong.\n\n");
+                out.push_str("| Donor | Field | Region | Counts | Positive (%) | H-score |\n|---|---|---|---|---:|---:|\n");
+                for row in scores {
+                    let name = |key: &str| {
+                        row[key]
+                            .as_str()
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or("All")
+                            .replace(['|', '\n', '\r'], " ")
+                    };
+                    let value = |key: &str| {
+                        row[key]
+                            .as_f64()
+                            .map_or_else(|| "—".into(), |v| format!("{v:.2}"))
+                    };
+                    out.push_str(&format!(
+                        "| {} | {} | {} | {} | {} | {} |\n",
+                        name("sample"),
+                        name("field"),
+                        name("region"),
+                        row["counts"],
+                        value("percent"),
+                        value("h_score")
+                    ));
+                }
+                out.push('\n');
             }
             if step.id == GuidedStepId::PositiveAreas {
                 super::images::areas::vessel_count::report(&mut out, &step.facts);
@@ -1714,7 +1751,7 @@ pub(crate) fn report_text_in(
         ));
     }
 
-    if analysis.kind == GuidedKind::Immunofluorescence
+    if analysis.kind.imaging()
         && let Some(report) = analysis
             .steps
             .iter()
@@ -2222,7 +2259,7 @@ pub(super) fn references(analysis: &GuidedAnalysis, methods: &[String]) -> Vec<S
     if analysis.kind == GuidedKind::Rtqpcr {
         cited.push("Bustin SA et al. (2025). MIQE 2.0: revision of the Minimum Information for Publication of Quantitative Real-Time PCR Experiments guidelines. *Clinical Chemistry*. <https://doi.org/10.1093/clinchem/hvaf043>.");
     }
-    if analysis.kind == GuidedKind::Immunofluorescence {
+    if analysis.kind.imaging() {
         if methods.iter().any(|m| m.contains("InstanSeg")) {
             cited.push("Goldsborough et al. (2024). Channel-invariant segmentation of cells and nuclei with InstanSeg. <https://doi.org/10.1101/2024.09.04.611150>.");
             cited.push("Aleynick et al. (2023). CPDMI training data, CC BY 4.0. <https://doi.org/10.1038/s41597-023-02108-z>.");

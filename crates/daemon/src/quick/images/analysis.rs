@@ -19,12 +19,16 @@ use super::files::{export, find, original, parts, sample_guess};
 use super::reread;
 
 pub(crate) fn create(
+    kind: GuidedKind,
     parent: &str,
     name: &str,
     root: &Path,
     sheet: Option<&str>,
 ) -> Result<PathBuf> {
-    let sources = find(root)?;
+    let mut sources = find(root)?;
+    if kind == GuidedKind::Brightfield {
+        sources.retain(|f| matches!(f.format.as_str(), "tiff" | "png" | "jpeg"));
+    }
     ensure!(
         !sources.is_empty(),
         "No microscope images were found in this folder."
@@ -41,7 +45,7 @@ pub(crate) fn create(
         sources: sources.clone(),
         ..Default::default()
     };
-    guided::create_imaging(parent, name, state, |data| {
+    guided::create_imaging(kind, parent, name, state, |data| {
         let mut inputs = Vec::new();
         for image in &sources {
             let relative = Path::new(&image.relative);
@@ -113,7 +117,7 @@ pub(super) fn read(project: &Path) -> Result<GuidedAnalysis> {
     still_there(project)?;
     let mut analysis = guided::read(project)?;
     ensure!(
-        analysis.kind == GuidedKind::Immunofluorescence && analysis.imaging.is_some(),
+        analysis.kind.imaging() && analysis.imaging.is_some(),
         "This isn't an immunofluorescence analysis."
     );
     // An analysis from before answers were kept with their images: they
@@ -501,11 +505,12 @@ pub(super) fn inspect(
     record: &Path,
     path: &Path,
     prepared: Option<&Path>,
+    dab: bool,
 ) -> Result<Vec<ScanEntry>> {
     super::run(
         record,
         path.parent().context("The image folder is missing.")?,
-        &json!({"task":"inspect","path":path,"display_stem":prepared}),
+        &json!({"task":"inspect","dab":dab,"path":path,"display_stem":prepared}),
     )
 }
 
@@ -588,7 +593,12 @@ pub(super) fn read_inputs(record: &Path, project: &Path) -> Result<()> {
                 return Ok(Vec::new());
             }
             let stem = display.join(&input.sha256);
-            let entries = inspect(record, &path, Some(&stem))?;
+            let entries = inspect(
+                record,
+                &path,
+                Some(&stem),
+                analysis.kind == GuidedKind::Brightfield,
+            )?;
             let current = path.metadata()?;
             ensure!(
                 modified == Some([current.mtime(), current.mtime_nsec()])
@@ -1171,7 +1181,7 @@ pub(crate) fn save_images(
         state
             .fields
             .iter()
-            .all(|f| f.exclusion.is_some() || sized(f)),
+            .all(|f| f.dab() || f.exclusion.is_some() || sized(f)),
         "Enter the pixel size in µm for images that don't record it."
     );
     // The typed size stands in its place from here on.
@@ -1546,7 +1556,7 @@ pub(super) fn source_channel(
     }
     let display_stem = super::view::display_stem(project, plane);
     Ok(
-        json!({"path":path,"series":plane.series,"channel":plane.channel,"display_stem":display_stem,"bioformats":plane.reader_version.starts_with("Bio-Formats ")}),
+        json!({"path":path,"series":plane.series,"channel":plane.channel,"display_stem":display_stem,"dab":analysis.kind==GuidedKind::Brightfield,"bioformats":plane.reader_version.starts_with("Bio-Formats ")}),
     )
 }
 
