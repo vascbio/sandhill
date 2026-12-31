@@ -309,11 +309,13 @@ works by itself.
   | ... with the middle and right columns' glass off | 60 (55 once) | 48–56% |
   | General's Glass off, old look or new | 60 | 37–49% |
 
-  At rest it is 4 to 6 points more than today's. Sandhill's
-  own share is the same. A laptop's battery may feel the scrolling. The
-  switch for the middle and right columns saves little; Glass off gives all
-  of it back. Taking away the old blur under the sheets, or the blur where
-  content slides under a bar, saved nothing that could be measured, so both
+  At rest it is 4 to 6 points more than today's. Sandhill's own share is the
+  same. Only the processor was measured, not the graphics card or the
+  battery, which may feel the scrolling. The switch for the middle and right
+  columns saves little, not most of it as this plan said before. Glass off
+  comes back to what Glass off costs today, which is above today's look with
+  its glass, but for a table. Without the old blur under the sheets, or the
+  blur where content slides under a bar, the share stayed the same, so both
   stay. nsh's guide saw about 55 frames a second on a 120 Hz screen with
   glass as large as a column. No such screen was tried.
 - **Grey words**, measured in pictures of the real window over a white and a
