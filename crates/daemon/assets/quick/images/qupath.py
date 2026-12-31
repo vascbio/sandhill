@@ -79,9 +79,46 @@ def import_ids(folder):
         return {feature['id'] for feature in geo_features(json.load(stream))}
 
 
+def check_dab_source(source, params):
+    """Only check declarations that exist. Ordinary GeoJSON still needs visual review."""
+    if not isinstance(source, dict):
+        raise ValueError('Unknown original image metadata. Export the original photo again.')
+    for key, expected in [('width',params['width']), ('height',params['height']),
+                          ('sha256',params['field_sha256']), ('scale',1), ('downsample',1),
+                          ('orientation',1), ('rotation',0), ('mirrored',False),
+                          ('units','px'), ('offset',[0,0]), ('cropped',False)]:
+        if key in source and source[key] != expected:
+            raise ValueError(f'Original photo mismatch ({key}). Export from the same full image without resizing, flipping or cropping.')
+    if source.get('crop') not in (None, [0,0,params['width'],params['height']]):
+        raise ValueError('These coordinates refer to a crop. Export on the full original photo.')
+
+
+def check_dab_object(feature, params):
+    from shapely.geometry import shape
+    props = feature['properties']
+    measures = props.get('measurements') or {}
+    if isinstance(measures,dict):
+        check_dab_source({k:measures['Source '+k] for k in ('width','height')
+                          if 'Source '+k in measures},params)
+    if feature.get('id') in (None,'','PathAnnotationObject','PathCellObject'):
+        raise ValueError('Every object needs a stable QuPath Object ID for review and reimport.')
+    if qupath_type(feature) == 'annotation':
+        return
+    nucleus = feature.get('nucleusGeometry')
+    if not nucleus or nucleus.get('type') != 'Polygon':
+        raise ValueError('Export one nuclear polygon per cell. A cell boundary alone cannot be scored.')
+    polygon_geometry(nucleus, (params['height'],params['width']))
+    outer, inner = shape(feature['geometry']), shape(nucleus)
+    if not inner.is_valid or inner.is_empty or not outer.is_valid or not outer.covers(inner):
+        raise ValueError('The nuclear outline must be valid and inside its own cell.')
+
+
 def qupath_import(params):
     with open(params['geojson'], encoding='utf-8-sig') as stream:
-        features = geo_features(json.load(stream))
+        document = json.load(stream)
+        features = geo_features(document)
+    if params.get('dab') and isinstance(document,dict):
+        check_dab_source(document.get('source',{}), params)
     regions, cells, seen, classes = [], {}, set(), defaultdict(lambda: {'annotations':0, 'cells':0})
     annotations = {}
     for feature in features:
@@ -92,6 +129,8 @@ def qupath_import(params):
         kind = qupath_type(feature)
         shape = params['height'], params['width']
         polygons = polygon_geometry(feature['geometry'], shape)
+        if params.get('dab'):
+            check_dab_object(feature,params)
         id = feature.get('id')
         if not id or id in ('PathAnnotationObject', 'PathCellObject'):
             id = str(uuid.uuid4())
@@ -477,6 +516,10 @@ def match_qupath_changes(params):
     folder = Path(params['imported'])
     with (folder/'objects.geojson').open() as stream:
         imported = {f['id']:f for f in geo_features(json.load(stream)) if qupath_type(f) != 'annotation'}
+    if params.get('dab'):
+        # Compare like with like. The saved mask represents the nucleus alone.
+        for obj in imported.values():
+            obj['geometry'] = obj['nucleusGeometry']
     table = load_qupath_table(folder/'measurements.tsv', imported)
     imported_ids = set(imported)
     outputs = []
@@ -485,8 +528,8 @@ def match_qupath_changes(params):
         source = Path(params['source'])
         saved = read_qupath_cells(source)
         with ExitStack() as stack:
-            labels = cell_labels(source/'cells.tif', stack)
-            nuclei = cell_labels(source/'nuclei.tif', stack)
+            labels = cell_labels(source/'cells.tif', stack, params.get('dab'))
+            nuclei = cell_labels(source/'nuclei.tif', stack, params.get('dab'))
             boxes = source_boxes(labels)
             for row in cell_rows(source/'cells.csv'):
                 if row['excluded'] == 'removed':
@@ -516,6 +559,10 @@ def match_qupath_changes(params):
         cell = known.get(id)
         outputs.append(dict(kind='qupath', change='reshape' if cell else 'draw',
                             **({'cell':cell} if cell else {}), feature=feature, values=table.get(id, {})))
+    if params.get('dab') and outputs:
+        if any(edit['change'] != 'draw' for edit in outputs):
+            raise ValueError('A previously reviewed QuPath object changed. Undo its import or use a separate analysis to preserve the original grades.')
+        return [dict(kind='qupath_group', change='draw', cells=[], changes=outputs)]
     return linked_qupath_changes(outputs, overlaps)
 
 

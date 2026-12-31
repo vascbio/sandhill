@@ -196,7 +196,7 @@ pub(crate) fn import(
         record,
         project,
         &json!({
-            "task":"qupath_import","field":field_id,"name":field.name,"width":field.width,
+            "task":"qupath_import","dab":field.dab(),"field_sha256":field.planes[0].sha256,"field":field_id,"name":field.name,"width":field.width,
             "height":field.height,"geojson":geojson,"measurements":table,"previous":previous,"exclude":request.exclude,"class_regions":request.class_regions,"output":output.as_ref().map(|dir| dir.path())
         }),
     )?;

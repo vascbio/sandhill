@@ -89,6 +89,14 @@ pub fn import_card(page: &Page, a: &Actions) -> Option<View> {
         "qupath-in-close",
     ));
 
+    let manual = page.g.cells.dab_bands.is_some();
+    if manual {
+        let confirm = a
+            .cells
+            .with(|wb, value: bool| wb.images_original_checked(value));
+        v=v.child(mark_line(Mark::Warn,"A file name cannot prove alignment. Choose one export. Check the original in QuPath. After import, check the centre and outermost outlines before grading. Undo if they drift.",false))
+            .child(row().child(checkbox(q.original_checked,"I checked the original photo, full size, orientation and crop in QuPath.",move|on|confirm(on))));
+    }
     // The files: each one's field and what it holds.
     let mut b = Fitted::new(vec![
         col("File", 230.0),
@@ -275,8 +283,15 @@ pub fn import_card(page: &Page, a: &Actions) -> Option<View> {
             vec![
                 small_button("Cancel", Kind::Plain, true, move || cancel())
                     .test_id("qupath-in-cancel"),
-                small_button("Bring In", Kind::Primary, !page.sending(), move || bring())
-                    .test_id("qupath-in-bring"),
+                small_button(
+                    "Bring In",
+                    Kind::Primary,
+                    !page.sending()
+                        && (!manual
+                            || (q.original_checked && q.files.len() == 1 && left_out.is_empty())),
+                    move || bring(),
+                )
+                .test_id("qupath-in-bring"),
             ],
         ));
     }
@@ -305,7 +320,15 @@ fn cells_choice(page: &Page, a: &Actions, detections: u64) -> View {
     }
     let found = super::super::facts::find(page.analysis).full.is_some();
     let busy = q.is_some_and(|q| q.busy) || page.sending();
-    let (words_, label, id, use_detections) = if found {
+    let (words_, label, id, use_detections) = if page.g.cells.dab_bands.is_some() {
+        (
+            "Review each imported nucleus and assign a grade. QuPath classes do not set grades."
+                .to_owned(),
+            "Add outlines for review",
+            "qupath-in-apply",
+            false,
+        )
+    } else if found {
         (
             "Cells changed in QuPath come back as fixes, matched by Object ID.".to_string(),
             "Bring Back the Changes",

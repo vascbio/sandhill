@@ -72,6 +72,12 @@ pub(crate) fn apply_qupath(
             .context("Missing QuPath objects.")?,
     )?;
     let current = super::qupath_source(project, &analysis, field_id)?;
+    if field.dab() {
+        ensure!(
+            current.is_some() && !use_detections && !complete,
+            "Prepare manual marking first. Bring outlines in for review without replacing other marks."
+        );
+    }
     ensure!(
         !use_detections || current.is_none(),
         "Use QuPath fixes for a field that already has cells."
@@ -83,7 +89,7 @@ pub(crate) fn apply_qupath(
     let mut changes: Vec<Value> = run(
         record,
         project,
-        &json!({"task":"qupath_changes","imported":imported,
+        &json!({"task":"qupath_changes","dab":field.dab(),"imported":imported,
         "source":current,"thresholds":super::super::qupath::thresholds(&analysis),"identity":format!("{identity}:{field_id}"),"complete":complete}),
     )?;
     if changes.is_empty() {

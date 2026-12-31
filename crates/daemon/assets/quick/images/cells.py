@@ -207,10 +207,14 @@ def label_file(path, image):
                      compression='deflate', bigtiff=image.size > 500_000_000, metadata=None)
 
 
-def cell_labels(path, stack):
+def cell_labels(path, stack, manual=False):
     import tifffile
     import zarr
     source = stack.enter_context(tifffile.TiffFile(path))
+    if manual:
+        # Editing needs the whole label plane. Decode once instead of issuing
+        # one Zarr range request per scanline of a microscope photograph.
+        return source.asarray(out='memmap' if source.pages[0].size > 4096**2 else None)
     store = source.series[0].aszarr()
     stack.callback(store.close)
     return zarr.open(store, mode='r')
@@ -451,7 +455,7 @@ def edit_cells(params):
         masks = start_masks(folder, shape, stack)
         if (source/'cells.tif').is_file():
             for mask, filename in zip(masks, ('nuclei.tif', 'cells.tif')):
-                original = cell_labels(source / filename, stack)
+                original = cell_labels(source / filename, stack, field.get('dab'))
                 for y, y2, x, x2 in cell_windows(*shape, 256):
                     mask[y:y2, x:x2] = original[y:y2, x:x2]
         nuclei, cells = masks
@@ -628,7 +632,7 @@ def outlines(params):
     # Each pixel is id << 4 | flags. Interior and outline pixels both
     # have IDs for hit testing. Bit 0x8 denotes an outline.
     with ExitStack() as stack:
-        data = cell_labels(path / ('nuclei.tif' if params.get('nucleus') else 'cells.tif'), stack)
+        data = cell_labels(path / ('nuclei.tif' if params.get('nucleus') else 'cells.tif'), stack, params.get('dab'))
         left, top = start_x-scale, start_y-scale
         right = start_x + width*scale
         bottom = start_y + height*scale

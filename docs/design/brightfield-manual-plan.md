@@ -251,3 +251,24 @@ and H-score 1300/11. The empty field had no score.
 
 These checks do not establish agreement with a human reader. The full
 checks in section 4 and the window walkthrough remain separate steps.
+
+### QuPath import checkpoint
+
+Used QuPath 0.4.3's PathIO exporter on the public human PNG above.
+Four hand-entered example ellipses used original pixel centres (34,100),
+(225,326), (410,218) and (226,44), with larger outer cell outlines. This
+checks file handling only. The original four IDs and coordinates survived
+import unchanged. All four raster centres differed by less than 0.001 pixel.
+A conflicting point blocked import. With points outside the four ellipses,
+import added four ungraded nuclei, repeating the same objects changed
+nothing, and one undo restored the ten manual grades in that field.
+
+A duplicate ID was rejected. For negative cases we added explicit source
+metadata to copies of that export. Wrong width, mirror, half scale, cropped
+bounds and the hash of the other 512 × 512 photo all blocked import. Those
+declarations are optional, not standard evidence that QuPath supplies.
+Without them even a transformed file can fit. The Guide asks the reader
+to confirm one original at a time and review the overlay before scoring.
+A changed existing object stops for review instead of overwriting grades.
+The current path requires cell objects with a separate nuclear polygon.
+Standalone detections without one cannot supply grades.

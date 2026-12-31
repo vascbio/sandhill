@@ -795,6 +795,14 @@ impl Workbench {
     }
 
     /// Bring from QuPath's card put away.
+    pub fn images_original_checked(&self, on: bool) {
+        self.areas_update(|a| {
+            if let Some(q) = a.qupath_in.as_mut() {
+                q.original_checked = on;
+            }
+        });
+    }
+
     pub fn images_qupath_close(&self) {
         self.areas_update(|a| a.qupath_in = None);
     }
@@ -826,6 +834,20 @@ impl Workbench {
     /// Bring In: each matched file read into its field, one after another
     /// (`import_image_qupath`, with the classes mapped).
     pub fn images_qupath_import(&self) {
+        if self
+            .guided_analysis()
+            .is_some_and(|g| g.kind == sandhill_proto::GuidedKind::Brightfield)
+            && !self.areas_with(|a| {
+                a.qupath_in.as_ref().is_some_and(|q| {
+                    q.original_checked
+                        && !q.previewing
+                        && q.files.len() == 1
+                        && q.files[0].preview.as_ref().is_some_and(Result::is_ok)
+                })
+            })
+        {
+            return;
+        }
         let (Some(daemon), Some((project, _, _))) = (self.daemon(), self.areas_send_target())
         else {
             return;

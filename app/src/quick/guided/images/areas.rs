@@ -101,6 +101,7 @@ pub enum Pyramid {
 /// found in each, and what QuPath's classes become.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct QuPathIn {
+    pub original_checked: bool,
     pub files: Vec<QuPathFile>,
     /// A measurement table picked, if any.
     pub table: Option<String>,

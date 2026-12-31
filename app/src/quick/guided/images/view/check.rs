@@ -180,6 +180,16 @@ pub fn check_body(page: &Page, a: &Actions) -> View {
     }
     let (cells, fields, median) = found_counts(page, run);
     if c.dab_bands.is_some() {
+        let pick = a.cells.act(|wb| wb.images_qupath_pick());
+        body = body.child(row().child(small_button(
+            "Bring nuclear outlines from QuPath…",
+            Kind::Plain,
+            !page.sending(),
+            move || pick(),
+        )));
+        if let Some(card) = super::qupath::import_card(page, a) {
+            body = body.child(card);
+        }
         for (index, field) in run.fields.iter().enumerate() {
             let open = a.open_field.clone();
             let id = field.field.clone();

@@ -6048,7 +6048,7 @@ async fn brightfield_donor_counts_and_grades() {
                     .into_iter()
                     .enumerate()
                     .map(|(i, grade)| CellCorrection::Grade {
-                        point: [20. + i as f64 * 22., 80.],
+                        point: [20. + i as f64 * 22., 480.],
                         cell: None,
                         grade,
                     })
@@ -6107,7 +6107,7 @@ async fn brightfield_donor_counts_and_grades() {
     );
     let planned: Value = client
         .call(Call::PlanImageComparison {
-            project,
+            project: project.clone(),
             revision: result.imaging.as_ref().unwrap().revision,
         })
         .await
@@ -6116,4 +6116,75 @@ async fn brightfield_donor_counts_and_grades() {
     assert_eq!(planned["measures"][1]["id"], "h_score");
     let report = sandhill_daemon::quick::guided::report_text(&result, "2026-12-22");
     assert!(report.contains("| Donor | All | All |") && report.contains("H-score"));
+    // Optional real QuPath cell export paired with the first photo, away from the points.
+    let Ok(geojson) = std::env::var("SANDHILL_TEST_HUMAN_QUPATH") else {
+        skips::part(
+            "the QuPath outline import",
+            skips::asked("human nuclear outlines", "SANDHILL_TEST_HUMAN_QUPATH"),
+        );
+        return;
+    };
+    let preview: Value = client
+        .call(Call::PlanImageQuPathImport {
+            project: project.clone(),
+            revision: rev(result.clone()),
+            field: String::new(),
+            geojson: geojson.clone(),
+            measurements: None,
+            exclude: false,
+            class_regions: Default::default(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(preview["cells"], 4);
+    let imported: Value = client
+        .call(Call::ImportImageQuPath {
+            project: project.clone(),
+            revision: rev(result),
+            field: String::new(),
+            geojson,
+            measurements: None,
+            exclude: false,
+            class_regions: Default::default(),
+        })
+        .await
+        .unwrap();
+    let apply = |revision| Call::ApplyImageQuPath {
+        project: project.clone(),
+        revision,
+        field: imported["field"].as_str().unwrap().into(),
+        use_detections: false,
+        complete: false,
+        settings: Default::default(),
+    };
+    let first: GuidedImaging = client
+        .call(apply(imported["revision"].as_u64().unwrap()))
+        .await
+        .unwrap();
+    let after = read(&client, &project).await;
+    let updated = after.steps[4].facts["full"]["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["field"] == imported["field"])
+        .unwrap();
+    assert_eq!(updated["ungraded"], 4);
+    assert_eq!(updated["cells"], 14);
+    let same: GuidedImaging = client.call(apply(first.revision)).await.unwrap();
+    assert_eq!(same.revision, first.revision);
+    let _: GuidedImaging = client
+        .call(Call::UndoImageCellFix {
+            project: project.clone(),
+            revision: same.revision,
+        })
+        .await
+        .unwrap();
+    let restored = read(&client, &project).await;
+    assert!(
+        restored.steps[4].facts["full"]["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| f["cells"] == 10 && f["ungraded"] == 0)
+    );
 }
