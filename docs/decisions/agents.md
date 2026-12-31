@@ -402,7 +402,8 @@ differs, this wins.
   its pictures come. A picture in what the agent says between its steps stands
   still as the next step comes; until then the whole list of steps faded in
   again at each one. Pictures from the web load as they did, by themselves as
-  soon as their address is written.
+  soon as their address is written, and as often; they no longer blink as the
+  next words of their paragraph come.
 - The conversation (and a new conversation's page) and its message box
   sit 20 points from the AI pane's sides (`look::AI_PAD_X`; Juanjose,
   2026-12-15, Q1382 "A 20 点": long answers ran almost to the pane's

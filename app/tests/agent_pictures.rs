@@ -16,10 +16,11 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::Duration;
 
-use nsh_core::ViewKind;
 use nsh_core::geometry::{Bounds, Points, point, px, size};
+use nsh_core::{Command, MountBatch, MountItem, ViewKind};
 use nsh_testing::{Headless, Screen};
 
 use crate::{common, support};
@@ -93,6 +94,15 @@ fn draw_above(app: &mut Headless, file: &Path, own: (u32, u32), (line, read): (u
 fn line_top(s: &Screen, line: u32) -> f32 {
     let line = format!("text:/Line {line} of the answer/");
     bounds(s, &line).origin.y.0
+}
+
+/// How often the picture `WEB` was asked for.
+static ASKS: AtomicUsize = AtomicUsize::new(0);
+const WEB: &str = "https://figures.invalid/x.png";
+
+fn count_asks(batch: &MountBatch) {
+    let of_web = |item: &&MountItem| matches!(item, MountItem::Command { command: Command::ImageInfo { uri, .. }, .. } if uri == WEB);
+    ASKS.fetch_add(batch.items.iter().filter(of_web).count(), SeqCst);
 }
 
 /// Lets the stand-in write on.
@@ -274,13 +284,27 @@ fn an_answer_shows_the_projects_pictures_and_the_names_of_the_others() {
             .unwrap_or_else(|err| panic!("{address}: {err}"));
     }
     // One of the web too, though it is told only once and its words go on.
+    // It is asked for again with its words, as it was before 2026-12-31, and
+    // not as the project's picture beside it comes.
     app.fail_images("https://figures.invalid/*").unwrap();
-    answer.write("See ![Web](https://figures.invalid/x.png) here");
+    app.observe(|_, batch| count_asks(batch));
+    answer.write(&format!(
+        "See ![Web]({WEB}) beside ![Later](figures/later.png) here"
+    ));
     app.wait_for_within("text:Web", WAIT).unwrap();
+    app.wait_for_within("text:/beside Later here/", WAIT)
+        .unwrap();
+    let asked = ASKS.load(SeqCst);
     answer.write(" and after it.\n\n");
     app.wait_for_within("text:/here and after it/", WAIT)
         .unwrap();
     assert!(app.screen().matches("text:Web").unwrap(), "its name went");
+    let again = ASKS.load(SeqCst);
+    assert!(again > asked, "not asked for again with its words");
+    draw(&figures.join("later.png"), (54, 30));
+    wait_for_picture(&mut app, "made later, beside the web's", (54, 30));
+    assert!(app.screen().matches("text:Web").unwrap(), "its name went");
+    assert_eq!(ASKS.load(SeqCst), again, "the web was asked once more");
     answer.write("Write `![Two](figures/two.png)` for it.\n\n");
     app.wait_for_within("text:/!.Two..figures.two.png. for it/", WAIT)
         .unwrap();

@@ -8,11 +8,14 @@
 //! by its name and isn't read; the web's pictures are left to nsh, as they
 //! were.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ops::Range;
+use std::rc::Rc;
 
 use nsh_base::TextViewElement;
-use nsh_base::text_view::{Document, Image, Inline, MarkdownOptions, MarkdownStream, Parser};
+use nsh_base::text_view::{
+    Document, Image, Inline, MarkdownOptions, MarkdownStream, Parser, TextViewImageBlocks,
+};
 use nsh_core::prelude::*;
 use sandhill_proto::ProjectInfo;
 
@@ -20,10 +23,12 @@ use crate::md_images::{self, MAX_IMAGES, NUMBERED, project_path};
 use crate::media;
 use crate::workbench::Workbench;
 
-/// `view` showing the answer that `body` gives, read with `options`.
+/// `view` showing the answer that `body` gives, read with `options`; `blocks`
+/// hears of its paragraphs with a picture.
 pub(super) fn show(
     wb: &Workbench,
     view: TextViewElement,
+    blocks: TextViewImageBlocks,
     body: impl Fn() -> String + 'static,
     options: impl Fn() -> MarkdownOptions + 'static,
 ) -> TextViewElement {
@@ -47,7 +52,21 @@ pub(super) fn show(
             Read::Pictured(..) => None,
         })
     };
+    // The words are other ones, or only a file's picture came or changed: the
+    // web's pictures beside it aren't fetched again for that.
+    let (count, last) = (Cell::new(0), Cell::new(0));
+    let words = computed(move || {
+        read.with(|_| options.get());
+        count.set(count.get() + 1);
+        count.get()
+    });
+    let worded = Rc::new(Cell::new(true));
+    let blocks = blocks.asks({
+        let worded = worded.clone();
+        move || worded.get()
+    });
     let document = move || {
+        worded.set(last.replace(words.get()) != words.get());
         read.with(|read| match read {
             Read::Text(_) => None,
             Read::Pictured(document, _) => {
@@ -58,6 +77,7 @@ pub(super) fn show(
         })
     };
     view.options(move || options.get())
+        .image_blocks(Some(blocks))
         .markdown(markdown)
         .document(document)
 }
@@ -330,6 +350,9 @@ mod tests {
             ("file:///etc/a.png", "a.png"),
             ("../a.png", "a.png"),
             ("figures/../../a.png", "a.png"),
+            ("%2e%2e/a.png", "a.png"),
+            ("figures/%2E%2E/%2E./a.png", "a.png"),
+            ("..%2Fa.png", "../a.png"),
             ("~/a.png", "a.png"),
             ("//host/a.png", "a.png"),
             ("sandbox:/mnt/data/a.png", "a.png"),

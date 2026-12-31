@@ -2520,12 +2520,12 @@ fn reply_text(
     let text = look::document_text()
         // KokonutUI's 28 points on 15 (Juanjose, 2026-12-18, Q1477).
         .line_spacing(|| Some(look::AI_REPLY_SPACING))
-        .image_blocks(Some(wb.agents.follow.pictures(key)))
         .test_id("agent-reply");
+    let blocks = wb.agents.follow.pictures(key);
     selectable_message(wb, body.clone())
         .child(with_reply_actions(
             wb,
-            super::pictures::show(wb, text, body, options)
+            super::pictures::show(wb, text, blocks, body, options)
                 .text_color(palette().text)
                 .links(TextViewLinks::Report)
                 .on_link_press({
