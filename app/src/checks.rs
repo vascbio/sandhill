@@ -95,7 +95,8 @@
 //!   Copy would take now (its length, lines, a sum and its first and last
 //!   lines) without putting it on the clipboard, which is the user's;
 //!   `compose TEXT`: text an input method has not ended yet, in the view
-//!   with the keyboard, and `compose-end TEXT`, what it ends as;
+//!   with the keyboard, logged with where its list of characters opens, and
+//!   `compose-end TEXT`, what it ends as;
 //! - `press KEYS`: a key pressed in the project window (`mod+z`: a letter,
 //!   a digit, `space`, `tab`, `enter`, `escape`, `up`, `down`, `left`, `right`,
 //!   `pageup`, `pagedown`, `home`, `end`, `plus` or `minus`, alone or with
@@ -114,10 +115,11 @@
 //!   go there, alone (a press held for a picture of its pressed look,
 //!   then let go away from what was pressed, so it does nothing);
 //! - `wheel X Y DX DY N`: a mouse's wheel turned N notches of DX and DY
-//!   lines each at (X, Y), 80 ms apart (down and right positive); `fingers
-//!   X Y DX DY N [flick]`: two fingers moving N times by DX and DY points on
-//!   a trackpad there, 8 ms apart, then lifted, or lifted as they move, so
-//!   that the view glides on. As the system sends them, to the window alone;
+//!   lines each at (X, Y), 80 ms apart (down and right positive; a slow
+//!   turn's notch is 0.1); `fingers X Y DX DY N [flick]`: two fingers
+//!   moving N times by DX and DY points on a trackpad there, 8 ms apart,
+//!   then lifted, or lifted as they move, so that the view glides on. As the
+//!   system sends them, to the window alone;
 //! - `appearance`: log the theme used to draw and each visible window's
 //!   AppKit appearance alongside the application's inherited appearance;
 //! - `data-pop-out`: open the active Data Explorer table in its own window;
@@ -1016,9 +1018,15 @@ async fn run(dir: &std::path::Path, line: &str) {
         }
         "compose" | "compose-end" => {
             let (text, end) = (arg.clone(), cmd == "compose-end");
-            if let Ok(Err(err)) = run_on_main_thread(move || compose(&text, end)).await {
-                log(dir, &err);
-                return;
+            match run_on_main_thread(move || compose(&text, end)).await {
+                Ok(Err(err)) => {
+                    log(dir, &err);
+                    return;
+                }
+                Ok(Ok(Some((x, y)))) => {
+                    log(dir, &format!("compose: the list opens at {x:.0},{y:.0}"));
+                }
+                _ => {}
             }
         }
         "mouse-move" | "mouse-down" | "mouse-up" => {
@@ -1133,7 +1141,7 @@ async fn run(dir: &std::path::Path, line: &str) {
                 log(dir, &format!("{cmd} needs X Y DX DY N"));
                 return;
             };
-            let (dx, dy, times) = (dx as i32, dy as i32, times as usize);
+            let times = times as usize;
             // Each event's phase, the system's momentum after it, and how
             // long the next one waits.
             let mut events = vec![(None, 0, 80); times];
@@ -1150,7 +1158,7 @@ async fn run(dir: &std::path::Path, line: &str) {
             for (phase, momentum, ms) in events {
                 // Lifted fingers move nothing.
                 let still = phase == Some(4) || momentum == 3;
-                let (dx, dy) = if still { (0, 0) } else { (dx, dy) };
+                let (dx, dy) = if still { (0.0, 0.0) } else { (dx, dy) };
                 let sent = run_on_main_thread(move || scroll((x, y), (dx, dy), phase, momentum));
                 if let Ok(Err(err)) = sent.await {
                     log(dir, &err);
@@ -1495,17 +1503,21 @@ fn press(keys: &str, direct: bool) -> Result<(), String> {
 }
 
 /// Text an input method composes in the view with the keyboard, not ended
-/// yet, or with `end` the text it ends as.
-fn compose(text: &str, end: bool) -> Result<(), String> {
+/// yet, or with `end` the text it ends as. Gives where the input method's
+/// list of characters opens then: the bottom left of the text not ended yet,
+/// in points from the top left of the window's content.
+fn compose(text: &str, end: bool) -> Result<Option<(f64, f64)>, String> {
     use nsh_platform_macos::objc2::{MainThreadMarker, msg_send};
     use nsh_platform_macos::objc2_app_kit::NSApplication;
-    use nsh_platform_macos::objc2_foundation::{NSNotFound, NSRange, NSString};
+    use nsh_platform_macos::objc2_foundation::{NSNotFound, NSRange, NSRect, NSString};
     let mtm = MainThreadMarker::new().ok_or("Not on the main thread")?;
     let app = NSApplication::sharedApplication(mtm);
-    let view = app
+    let window = app
         .mainWindow()
         .or_else(|| app.windows().iter().find(|w| w.isVisible()))
-        .and_then(|w| w.firstResponder())
+        .ok_or("compose: no window is shown")?;
+    let view = window
+        .firstResponder()
         .ok_or("compose: no view has the keyboard")?;
     let (text, all) = (
         NSString::from_str(text),
@@ -1524,16 +1536,24 @@ fn compose(text: &str, end: bool) -> Result<(), String> {
         }
         if end {
             let _: () = msg_send![&*view, insertText: &*text, replacementRange: all];
-        } else {
-            let _: () = msg_send![
-                &*view,
-                setMarkedText: &*text,
-                selectedRange: caret,
-                replacementRange: all
-            ];
+            return Ok(None);
         }
+        let _: () = msg_send![
+            &*view,
+            setMarkedText: &*text,
+            selectedRange: caret,
+            replacementRange: all
+        ];
+        let marked: NSRange = msg_send![&*view, markedRange];
+        let place: NSRect = msg_send![
+            &*view,
+            firstRectForCharacterRange: marked,
+            actualRange: std::ptr::null_mut::<NSRange>()
+        ];
+        let height = window.contentView().map_or(0.0, |v| v.frame().size.height);
+        let place = window.convertRectFromScreen(place).origin;
+        Ok(Some((place.x, height - place.y)))
     }
-    Ok(())
 }
 
 /// A mouse event `mouse-drag`, `mouse-move`, `mouse-down` and `mouse-up`
@@ -1611,18 +1631,19 @@ fn mouse_click(kind: Mouse, x: f64, y: f64, clicks: isize) -> Result<(), String>
 }
 
 /// A scroll by `delta` (down and right positive) at `at`, points from the
-/// top left of the project window's content: lines of a mouse's wheel, or
-/// with a `phase` (a `CGScrollPhase`) or a `momentum` (a
-/// `CGMomentumScrollPhase`) points of a trackpad.
+/// top left of the project window's content: lines of a mouse's wheel (a
+/// slow turn's notch is a tenth of one), or with a `phase` (a
+/// `CGScrollPhase`) or a `momentum` (a `CGMomentumScrollPhase`) points of a
+/// trackpad.
 fn scroll(
     at: (f64, f64),
-    delta: (i32, i32),
+    delta: (f64, f64),
     phase: Option<i64>,
     momentum: i64,
 ) -> Result<(), String> {
     use nsh_platform_macos::objc2::MainThreadMarker;
     use nsh_platform_macos::objc2_app_kit::{NSApplication, NSEvent, NSScreen};
-    use nsh_platform_macos::objc2_foundation::NSPoint;
+    use nsh_platform_macos::objc2_foundation::{NSObjectProtocol, NSPoint};
     use objc2_core_graphics::{CGEvent, CGEventField, CGScrollEventUnit};
     let mtm = MainThreadMarker::new().ok_or("Not on the main thread")?;
     let app = NSApplication::sharedApplication(mtm);
@@ -1639,10 +1660,20 @@ fn scroll(
     } else {
         CGScrollEventUnit::Line
     };
-    // What is shown follows the fingers: down is a negative delta.
-    let event = CGEvent::new_scroll_wheel_event2(None, unit, 2, -delta.1, -delta.0, 0)
+    // What is shown follows the fingers: down is a negative delta. Whole
+    // lines here, a part of one counted as one, as the system sends it.
+    let whole = |v: f64| -v.signum() as i32 * v.abs().ceil() as i32;
+    let event = CGEvent::new_scroll_wheel_event2(None, unit, 2, whole(delta.1), whole(delta.0), 0)
         .ok_or("The system made no scroll event")?;
     let event = Some(&*event);
+    if !trackpad {
+        for (field, lines) in [
+            (CGEventField::ScrollWheelEventFixedPtDeltaAxis1, delta.1),
+            (CGEventField::ScrollWheelEventFixedPtDeltaAxis2, delta.0),
+        ] {
+            CGEvent::set_double_value_field(event, field, -lines);
+        }
+    }
     // An event with no window has a place on the screen, which the window
     // reads as a place in itself.
     let place = NSPoint::new(at.0, content.frame().size.height - at.1);
@@ -1665,16 +1696,29 @@ fn scroll(
     let event = event
         .and_then(NSEvent::eventWithCGEvent)
         .ok_or("AppKit made no scroll event")?;
+    // The views under the pointer look at the app's current event: a web
+    // result lets a scroll go by that the notebook has already. Sending one
+    // doesn't make it current; WebKit's own tests do it this way.
+    let current = |event: Option<&NSEvent>| {
+        // SAFETY: NSApplication's own message, on the main thread, asked for
+        // first below.
+        let _: () = unsafe { nsh_platform_macos::objc2::msg_send![&*app, _setCurrentEvent: event] };
+    };
+    if !app.respondsToSelector(nsh_platform_macos::objc2::sel!(_setCurrentEvent:)) {
+        return Err("AppKit has no way to make a scroll the current event".into());
+    }
+    current(Some(&event));
     if momentum == 0 {
         window.sendEvent(&event);
-        return Ok(());
+    } else {
+        // A window drops momentum it did not see begin: straight to the view
+        // under the pointer.
+        let origin = content.frame().origin;
+        let point = NSPoint::new(origin.x + place.x, origin.y + place.y);
+        let view = content.hitTest(point).unwrap_or(content);
+        view.scrollWheel(&event);
     }
-    // A window drops momentum it did not see begin: straight to the view
-    // under the pointer.
-    let origin = content.frame().origin;
-    let point = NSPoint::new(origin.x + place.x, origin.y + place.y);
-    let view = content.hitTest(point).unwrap_or(content);
-    view.scrollWheel(&event);
+    current(None);
     Ok(())
 }
 
