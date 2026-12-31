@@ -102,9 +102,14 @@ pub fn step_width(editor: f32) -> f32 {
 /// as the guided layout opens (the left column hidden).
 #[cfg(test)]
 pub fn step_beside_ai(window: f32) -> f32 {
-    use crate::layout::{LEFT_SHARE, RIGHT_SHARE, column_widths};
-    step_width(column_widths(window, false, true, true, LEFT_SHARE, RIGHT_SHARE).1)
+    use crate::layout::{LEFT_WIDTH, RIGHT_PART, column_widths};
+    step_width(column_widths(window, false, true, true, LEFT_WIDTH, RIGHT_PART).1)
 }
+
+/// A window where the notes only just stand beside a step's results with
+/// the AI open: its results have the least room there.
+#[cfg(test)]
+pub const NOTES_BESIDE_AI: f32 = 1530.0;
 
 /// A finished step's notes sit beside its results in a step `step` wide,
 /// and go under them in a narrower one (Juanjose, 2026-12-07, Q919).

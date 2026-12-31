@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::layout::{
-    CONSOLE_SHARE, ConsoleTab, LEFT_SHARE, Layout, LeftTab, RIGHT_SHARE, RightTab, Vertical,
+    CONSOLE_SHARE, ConsoleTab, LEFT_WIDTH, Layout, LeftTab, OldShares, RIGHT_PART, RightTab,
+    Vertical,
 };
 use crate::quick::GuideRecord;
 use crate::workbench::Workbench;
@@ -28,7 +29,15 @@ const DESIGN_VERSION: u32 = 2;
 /// agent signed in (Juanjose, 2026-11-29, question 390). Guided records
 /// from before it with the column hidden open once on the AI
 /// ([`Panes::ai_once`]; on Plots until 2026-12-07).
-pub const PANES_VERSION: u32 = 3;
+const AI_VERSION: u32 = 3;
+
+/// The panes' record since the left column has a width in points and the
+/// right one a part of what it leaves (Juanjose, 2026-12-31, Q1728). The
+/// shares of the window in records from before it are turned into those
+/// once, when the window's size is known ([`Layout::carry_over`]). The new
+/// widths have names of their own, so an older Sandhill reading this record
+/// opens at its own first widths.
+pub const PANES_VERSION: u32 = 4;
 
 /// A project's panes as remembered: the layout, what is open and how wide.
 /// Maximizing a pane and hiding the middle column stay session-only.
@@ -53,8 +62,14 @@ pub struct Panes {
     pub left_tab: LeftTab,
     pub right_tab: RightTab,
     pub console_tab: ConsoleTab,
-    pub left_share: f32,
-    pub right_share: f32,
+    /// The left column's points.
+    pub left_width: f32,
+    /// The right column's part of what the left one leaves.
+    pub right_part: f32,
+    /// Shares of the window that a record from before
+    /// [`PANES_VERSION`] holds, one of them dragged.
+    #[serde(skip)]
+    pub old_shares: Option<OldShares>,
     pub console_share: f32,
 }
 
@@ -76,8 +91,9 @@ impl Default for Panes {
             left_tab: LeftTab::Files,
             right_tab: RightTab::Ai,
             console_tab: ConsoleTab::Console,
-            left_share: LEFT_SHARE,
-            right_share: RIGHT_SHARE,
+            left_width: LEFT_WIDTH,
+            right_part: RIGHT_PART,
+            old_shares: None,
             console_share: CONSOLE_SHARE,
         }
     }
@@ -130,8 +146,8 @@ impl Panes {
     /// Variables or Packages from its upper pane, else the files (Kernels
     /// too, since they moved to the device menu on 2026-11-29);
     /// Help, Plots and the Viewer moved right, where the AI, always on
-    /// screen before, keeps the tab. The widths start again at 2 : 5 : 3;
-    /// the rest (what was hidden, the Console's height) is kept.
+    /// screen before, keeps the tab. The widths start again at the first
+    /// ones; the rest (what was hidden, the Console's height) is kept.
     pub fn read_once(self, old: &Value) -> Self {
         let text = |key: &str| old.get(key).and_then(Value::as_str).unwrap_or_default();
         let left_tab = match (text("bottom"), text("top")) {
@@ -145,8 +161,8 @@ impl Panes {
             version: DESIGN_VERSION,
             left_tab,
             right_tab: RightTab::Ai,
-            left_share: LEFT_SHARE,
-            right_share: RIGHT_SHARE,
+            left_width: LEFT_WIDTH,
+            right_part: RIGHT_PART,
             ..self
         }
     }
@@ -159,7 +175,7 @@ impl Panes {
     /// the user's choice is kept. The rest stays as it was.
     pub fn ai_once(self) -> Self {
         let panes = Self {
-            version: PANES_VERSION,
+            version: AI_VERSION,
             ..self
         };
         if self.guided && !self.show_right {
@@ -170,6 +186,27 @@ impl Panes {
             }
         } else {
             panes
+        }
+    }
+
+    /// A record that holds shares of the window (`old` is the record as
+    /// written): a dragged one is kept for when the window's size is known,
+    /// and one never dragged takes the new first widths.
+    pub fn in_points(self, old: &Value) -> Self {
+        let share = |key: &str, first: f32| {
+            let saved = old.get(key).and_then(Value::as_f64);
+            saved.map_or(first, |share| share as f32)
+        };
+        let shares = OldShares {
+            left: share("leftShare", OldShares::FIRST.left),
+            right: share("rightShare", OldShares::FIRST.right),
+        };
+        Self {
+            version: PANES_VERSION,
+            left_width: LEFT_WIDTH,
+            right_part: RIGHT_PART,
+            old_shares: shares.any_dragged().then_some(shares),
+            ..self
         }
     }
 
@@ -186,8 +223,9 @@ impl Panes {
             left_tab: l.left_tab.get(),
             right_tab: l.right_tab.get(),
             console_tab: l.console_tab.get(),
-            left_share: l.left_share.get(),
-            right_share: l.right_share.get(),
+            left_width: l.left_width.get(),
+            right_part: l.right_part.get(),
+            old_shares: l.old_shares.get(),
             console_share: l.console_share.get(),
         }
     }
@@ -204,24 +242,37 @@ impl Panes {
             l.left_tab.set(self.left_tab);
             l.right_tab.set(self.right_tab);
             l.console_tab.set(self.console_tab);
-            l.left_share.set(self.left_share);
-            l.right_share.set(self.right_share);
+            l.left_width.set(self.left_width);
+            l.right_part.set(self.right_part);
+            l.old_shares.set(self.old_shares);
             l.console_share.set(self.console_share);
         });
     }
 }
 
 /// A record as saved, read into today's panes: as it is, or once into the
-/// new places when it was written before them, and a guided one hidden by
-/// the old rule once on the AI. A right tab saved as Plots reads as the AI
+/// new places when it was written before them, a guided one hidden by the
+/// old rule once on the AI, and widths saved as shares of the window once
+/// into today's. A right tab saved as Plots reads as the AI
 /// ([`RightTab`]).
 fn read(saved: Value) -> Option<Panes> {
     let mut panes: Panes = serde_json::from_value(saved.clone()).ok()?;
-    if panes.version < DESIGN_VERSION {
+    let before_design = panes.version < DESIGN_VERSION;
+    if before_design {
         panes = panes.read_once(&saved);
     }
-    if panes.version < PANES_VERSION {
+    if panes.version < AI_VERSION {
         panes = panes.ai_once();
+    }
+    if panes.version < PANES_VERSION {
+        panes = if before_design {
+            Panes {
+                version: PANES_VERSION,
+                ..panes
+            }
+        } else {
+            panes.in_points(&saved)
+        };
     }
     // The editor folded came from the old size buttons, which went with
     // the design: the split, with the Console's fold button to fold it.
@@ -281,7 +332,8 @@ impl Workbench {
         effect(move || {
             let l = wb.layout;
             let panes = Panes::of(&l, &wb.guide);
-            if l.dragging.get().is_some() {
+            // Nor before widths saved as shares are today's.
+            if l.dragging.get().is_some() || panes.old_shares.is_some() {
                 return;
             }
             let Some(path) = wb.project.with(|p| p.as_ref().map(|p| p.path.clone())) else {
@@ -366,8 +418,8 @@ mod tests {
         );
         assert_eq!(panes.middle, Vertical::Top);
         assert!(panes.console, "collapsed to its title row, not hidden");
-        assert_eq!(panes.left_share, LEFT_SHARE);
-        assert_eq!(panes.right_share, RIGHT_SHARE);
+        assert_eq!(panes.left_width, LEFT_WIDTH);
+        assert_eq!(panes.right_part, RIGHT_PART);
         assert_eq!(Panes::first(false), Panes::default());
     }
 
@@ -392,8 +444,8 @@ mod tests {
     #[test]
     fn switching_layouts_changes_panes_never_widths() {
         let dragged = Panes {
-            left_share: 0.25,
-            right_share: 0.27,
+            left_width: 320.,
+            right_part: 0.37,
             console_share: 0.3,
             ..Panes::first(true)
         };
@@ -405,8 +457,8 @@ mod tests {
         assert!(!back.show_left);
         for panes in [full, back] {
             assert_eq!(
-                (panes.left_share, panes.right_share, panes.console_share),
-                (0.25, 0.27, 0.3)
+                (panes.left_width, panes.right_part, panes.console_share),
+                (320., 0.37, 0.3)
             );
         }
         assert_eq!(back.middle, Vertical::Top);
@@ -452,32 +504,24 @@ mod tests {
         let panes = old("help", "plots");
         assert_eq!(panes.right_tab, RightTab::Ai);
         assert_eq!(panes.version, PANES_VERSION);
-        // The widths start again at 2 : 5 : 3; the rest is kept.
+        // The widths start again at the first ones; the rest is kept.
         assert_eq!(
-            (panes.left_share, panes.right_share),
-            (LEFT_SHARE, RIGHT_SHARE)
+            (panes.left_width, panes.right_part),
+            (LEFT_WIDTH, RIGHT_PART)
         );
+        assert_eq!(panes.old_shares, None);
         assert_eq!(panes.console_share, 0.42);
         assert!(panes.show_left && !panes.show_right && panes.console);
         // The editor folded by the old size buttons reads as the split.
         assert_eq!(panes.middle, Vertical::Split);
         assert_eq!(panes.console_tab, ConsoleTab::Jobs);
-        // Read once: written again, it reads as it is, the shares kept.
-        let again = read(
-            serde_json::to_value(Panes {
-                left_share: 0.25,
-                ..panes
-            })
-            .unwrap(),
-        )
-        .unwrap();
-        assert_eq!(
-            again,
-            Panes {
-                left_share: 0.25,
-                ..panes
-            }
-        );
+        // Read once: written again, it reads as it is, the widths kept.
+        let dragged = Panes {
+            left_width: 320.,
+            ..panes
+        };
+        let again = read(serde_json::to_value(dragged).unwrap()).unwrap();
+        assert_eq!(again, dragged);
     }
 
     #[test]
@@ -486,8 +530,8 @@ mod tests {
         // written while it was the left column's tab still reads, on Files,
         // its widths and the rest as they were.
         let mut saved = serde_json::to_value(Panes {
-            left_share: 0.26,
-            right_share: 0.24,
+            left_width: 340.,
+            right_part: 0.34,
             console_share: 0.4,
             right_tab: RightTab::Help,
             ..Panes::default()
@@ -498,8 +542,8 @@ mod tests {
         assert_eq!(panes.left_tab, LeftTab::Files);
         assert_eq!(panes.right_tab, RightTab::Help);
         assert_eq!(
-            (panes.left_share, panes.right_share, panes.console_share),
-            (0.26, 0.24, 0.4)
+            (panes.left_width, panes.right_part, panes.console_share),
+            (340., 0.34, 0.4)
         );
         // Written again, it says Files.
         assert_eq!(
@@ -518,8 +562,8 @@ mod tests {
             console: false,
             left_tab: LeftTab::Git,
             console_tab: ConsoleTab::Jobs,
-            left_share: 0.26,
-            right_share: 0.24,
+            left_width: 340.,
+            right_part: 0.34,
             console_share: 0.4,
             ..Panes::default()
         };
@@ -530,7 +574,7 @@ mod tests {
         for show_right in [true, false] {
             let guided = Panes {
                 show_right,
-                right_share: 0.33,
+                right_part: 0.33,
                 ..Panes::first(true)
             };
             let mut saved = serde_json::to_value(guided).unwrap();
@@ -542,6 +586,54 @@ mod tests {
             serde_json::to_value(kept).unwrap()["rightTab"],
             serde_json::json!("ai")
         );
+    }
+
+    /// `panes` as a Sandhill from before 2026-12-31 wrote them: the widths
+    /// as shares of the window.
+    fn with_shares(panes: Panes, shares: OldShares) -> Value {
+        let mut saved = serde_json::to_value(panes).unwrap();
+        let record = saved.as_object_mut().unwrap();
+        record.remove("leftWidth");
+        record.remove("rightPart");
+        record.insert("leftShare".into(), serde_json::json!(shares.left));
+        record.insert("rightShare".into(), serde_json::json!(shares.right));
+        saved
+    }
+
+    #[test]
+    fn widths_saved_as_shares_wait_for_the_windows_size() {
+        let old = Panes {
+            version: AI_VERSION,
+            left_tab: LeftTab::Git,
+            console_share: 0.4,
+            ..Panes::default()
+        };
+        let today = Panes {
+            version: PANES_VERSION,
+            ..old
+        };
+        // Never dragged: today's first widths, with nothing to wait for.
+        assert_eq!(read(with_shares(old, OldShares::FIRST)).unwrap(), today);
+        // One dragged: both are kept until the window's size is known
+        // (`Layout::carry_over`), the rest as it was.
+        let shares = OldShares {
+            left: 0.2,
+            right: 0.41,
+        };
+        let panes = read(with_shares(old, shares)).unwrap();
+        assert_eq!(
+            panes,
+            Panes {
+                old_shares: Some(shares),
+                ..today
+            }
+        );
+        // They are never written again: an older Sandhill opens a new
+        // record at its own first widths.
+        let saved = serde_json::to_value(panes).unwrap();
+        for gone in ["leftShare", "rightShare", "oldShares"] {
+            assert!(saved.get(gone).is_none(), "{gone}");
+        }
     }
 
     #[test]
@@ -566,23 +658,27 @@ mod tests {
             show_right: false,
             left_tab: LeftTab::Git,
             right_tab: RightTab::Help,
-            left_share: 0.22,
-            right_share: 0.27,
             ..Panes::first(true)
         };
-        let opened = read(serde_json::to_value(design).unwrap()).unwrap();
+        let shares = OldShares {
+            left: 0.22,
+            right: 0.27,
+        };
+        let opened = read(with_shares(design, shares)).unwrap();
         assert_eq!(
             opened,
             Panes {
                 version: PANES_VERSION,
                 show_right: true,
                 right_tab: RightTab::Ai,
+                old_shares: Some(shares),
                 ..design
             }
         );
         // Once: hidden again by the user, it stays hidden.
         let hidden = Panes {
             show_right: false,
+            old_shares: None,
             ..opened
         };
         assert_eq!(read(serde_json::to_value(hidden).unwrap()).unwrap(), hidden);
@@ -657,7 +753,8 @@ mod tests {
         assert_eq!(saved["consoleTab"], "console");
         assert_eq!(saved["files"], false);
         assert_eq!(saved["agents"], true);
-        assert_eq!(saved["rightShare"], serde_json::json!(RIGHT_SHARE));
+        assert_eq!(saved["leftWidth"], serde_json::json!(LEFT_WIDTH));
+        assert_eq!(saved["rightPart"], serde_json::json!(RIGHT_PART));
         for gone in ["top", "bottom", "left", "variablesShare", "agentsShare"] {
             assert!(saved.get(gone).is_none(), "{gone}");
         }
@@ -678,9 +775,13 @@ mod tests {
         assert!(panes.show_right);
         assert_eq!(panes.right_tab, RightTab::Ai);
         assert_eq!(
-            (panes.left_share, panes.right_share, panes.console_share),
-            (0.05, 0.05, 0.05)
+            panes.old_shares,
+            Some(OldShares {
+                left: 0.05,
+                right: 0.05
+            })
         );
+        assert_eq!(panes.console_share, 0.05);
     }
 
     /// Saved layouts are a format Sandhill reads (CLAUDE.md, property
@@ -695,13 +796,14 @@ mod tests {
         proptest! {
             #[test]
             fn any_record_reads_into_a_tab_that_exists_keeping_its_columns(
-                version in 1u32..=4,
+                version in 1u32..=5,
                 flags in proptest::array::uniform5(any::<bool>()),
                 middle in prop::sample::select(vec!["split", "top", "bottom"]),
                 left in prop::sample::select(vec!["files", "variables", "git", "packages", "kernels"]),
                 right in prop::sample::select(vec!["ai", "plots", "viewer", "help"]),
                 console_tab in prop::sample::select(vec!["console", "terminal", "jobs"]),
                 shares in proptest::array::uniform3(0.05f32..0.9),
+                left_width in 100f32..2000.,
             ) {
                 let [guided, hidden_by_user, show_left, show_right, console] = flags;
                 let saved = serde_json::json!({
@@ -710,10 +812,11 @@ mod tests {
                     "middle": middle, "leftTab": left, "rightTab": right,
                     "consoleTab": console_tab, "leftShare": shares[0],
                     "rightShare": shares[1], "consoleShare": shares[2],
+                    "leftWidth": left_width, "rightPart": shares[1],
                 });
                 let panes = read(saved).expect("every record reads");
                 // A guided record the old rule hid opens once, on the AI.
-                let reopened = version < PANES_VERSION && guided && !show_right;
+                let reopened = version < AI_VERSION && guided && !show_right;
                 // A right tab that exists: Plots reads as the AI; a record
                 // from before the design keeps the AI in front.
                 let tab = match (version, right) {
@@ -731,10 +834,24 @@ mod tests {
                 prop_assert_eq!(panes.middle, want_middle);
                 prop_assert_eq!(panes.show_left, show_left);
                 prop_assert_eq!(panes.guided, guided);
+                let first = (LEFT_WIDTH, RIGHT_PART);
+                let widths = (panes.left_width, panes.right_part);
+                let old = OldShares { left: shares[0], right: shares[1] };
+                if version >= PANES_VERSION {
+                    // Today's widths as saved, whatever shares are beside them.
+                    prop_assert_eq!(widths, (left_width, shares[1]));
+                    prop_assert_eq!(panes.old_shares, None);
+                } else {
+                    // Shares of the window since the design wait for its
+                    // size, when one was dragged; from before it the widths
+                    // start again.
+                    let waits = version >= DESIGN_VERSION && old.any_dragged();
+                    prop_assert_eq!(widths, first);
+                    prop_assert_eq!(panes.old_shares, waits.then_some(old));
+                }
                 if version >= DESIGN_VERSION {
-                    // Since the design the widths and the left tab are kept
-                    // (Kernels reads as Files).
-                    prop_assert_eq!((panes.left_share, panes.right_share), (shares[0], shares[1]));
+                    // Since the design the left tab is kept (Kernels reads
+                    // as Files).
                     let left_tab = match left {
                         "variables" => LeftTab::Variables,
                         "git" => LeftTab::Git,
@@ -742,9 +859,6 @@ mod tests {
                         _ => LeftTab::Files,
                     };
                     prop_assert_eq!(panes.left_tab, left_tab);
-                } else {
-                    // Read once into the design's places at 2 : 5 : 3.
-                    prop_assert_eq!((panes.left_share, panes.right_share), (LEFT_SHARE, RIGHT_SHARE));
                 }
                 // The right column stays as saved, but for a guided one
                 // the old rule hid, which opens once, on the AI.
@@ -753,7 +867,8 @@ mod tests {
                 } else {
                     prop_assert_eq!(panes.show_right, show_right);
                 }
-                // Written again, it reads as it is.
+                // Written again (once no shares wait), it reads as it is.
+                let panes = Panes { old_shares: None, ..panes };
                 let again = read(serde_json::to_value(panes).unwrap()).unwrap();
                 prop_assert_eq!(again, Panes { version: again.version, ..panes });
             }

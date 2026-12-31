@@ -257,8 +257,8 @@ pub fn title_left(l: Layout, widths: Memo<(f32, f32, f32)>) -> Memo<Option<f32>>
             crate::layout::column_widths_least(
                 width,
                 (true, true, l.show_right.get()),
-                l.left_share.get(),
-                l.right_share.get(),
+                l.left_width.get(),
+                l.right_part.get(),
                 crate::layout::left_min(),
             )
             .0,
@@ -1262,6 +1262,13 @@ pub(crate) fn keep_window_size(wb: &Workbench) {
     effect(move || {
         let w = own_size(&this);
         l.window.set((w.width.0, w.height.0));
+    });
+    // Widths saved as shares of the window: its size is known here, also
+    // for a project that opened behind another.
+    effect(move || {
+        if l.old_shares.get().is_some() {
+            l.carry_over(l.window.get_untracked().0);
+        }
     });
 }
 

@@ -1193,7 +1193,7 @@ fn tab_close_circle() -> View {
 #[cfg(test)]
 mod tests {
     use super::{Entry, device_fits, device_mark, device_name_fits};
-    use crate::layout::{LEFT_MIN, LEFT_SHARE, RIGHT_SHARE, column_widths};
+    use crate::layout::{LEFT_MIN, LEFT_WIDTH, RIGHT_PART, column_widths};
 
     #[test]
     fn the_device_capsule_fits_before_the_divider_or_steps_aside() {
@@ -1210,13 +1210,13 @@ mod tests {
             fitted = device_fits(x);
         }
         assert!(device_fits(LEFT_MIN));
-        let (first, _, _) = column_widths(1470.0, true, true, true, LEFT_SHARE, RIGHT_SHARE);
+        let (first, _, _) = column_widths(1470.0, true, true, true, LEFT_WIDTH, RIGHT_PART);
         assert!(device_name_fits(first));
         // A window at its narrowest, 720 points, with both side columns:
         // the sides give way together, the left column below its
         // narrowest (154 points), where at the default size even the logo
         // and dot don't fit (`tests/window_frame.rs`).
-        let (narrow, _, _) = column_widths(720.0, true, true, true, LEFT_SHARE, RIGHT_SHARE);
+        let (narrow, _, _) = column_widths(720.0, true, true, true, LEFT_WIDTH, RIGHT_PART);
         assert_eq!(narrow, 154.0);
         assert!(narrow < LEFT_MIN);
     }

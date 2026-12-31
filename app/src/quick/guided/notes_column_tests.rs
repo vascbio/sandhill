@@ -13,11 +13,11 @@ use nsh_testing::Headless;
 use super::images::view::{Do, card, explore_this_table};
 use super::reads::view::{ok_line, samples_bar, top};
 use super::view::{
-    GUIDE_NOTES_SHARE, GUIDE_RESULT_SPLIT, beside_notes, column, figure_cell, notes_beside,
-    plot_grid, prose, row, step_width,
+    GUIDE_NOTES_SHARE, GUIDE_RESULT_SPLIT, NOTES_BESIDE_AI, beside_notes, column, figure_cell,
+    notes_beside, plot_grid, prose, row, step_width,
 };
 use crate::guide::figures;
-use crate::layout::{LEFT_SHARE, RIGHT_SHARE, column_widths};
+use crate::layout::{LEFT_WIDTH, RIGHT_PART, column_widths};
 use crate::look;
 use crate::quick::view::{gp, line, small_button};
 use crate::welcome::widgets::Kind;
@@ -38,7 +38,7 @@ struct Case {
 /// The step's width in a guided project's window `window` wide, the AI
 /// shown or hidden (the left column hidden, as the guided layout opens).
 fn step_in(window: f32, ai: bool) -> f32 {
-    let (_, editor, _) = column_widths(window, false, true, ai, LEFT_SHARE, RIGHT_SHARE);
+    let (_, editor, _) = column_widths(window, false, true, ai, LEFT_WIDTH, RIGHT_PART);
     step_width(editor)
 }
 
@@ -267,11 +267,14 @@ fn near(got: f32, want: f32, what: &str) {
 #[test]
 fn the_steps_of_the_three_windows() {
     // A guided project opens with the left column hidden; the AI is the
-    // right column, 30% of the window.
-    assert_eq!(step_in(1512.0, true), 802.0);
+    // right column, two fifths of what the left one would leave (Q1728).
+    // On a laptop the notes go under the results beside it.
+    assert_eq!(step_in(1512.0, true), 755.0);
     assert_eq!(step_in(1512.0, false), 1256.0);
-    assert_eq!(step_in(2560.0, true), 1536.0);
-    assert_eq!(step_in(1470.0, true), 773.0);
+    assert_eq!(step_in(2560.0, true), 1384.0);
+    assert_eq!(step_in(1470.0, true), 730.0);
+    assert!(notes_beside(step_in(NOTES_BESIDE_AI, true)));
+    assert!(!notes_beside(step_in(NOTES_BESIDE_AI - 12.0, true)));
     assert!(notes_beside(GUIDE_RESULT_SPLIT));
     assert!(!notes_beside(GUIDE_RESULT_SPLIT - 1.0));
     assert_eq!(GUIDE_NOTES_SHARE, 0.3);
@@ -293,11 +296,11 @@ fn notes_take_30_percent_from_the_title_and_nothing_crosses_into_them() {
     // each 49% of the middle column less its cell's padding, at most 560
     // in a row of at most 1126 (so at most about 544).
     let figure_width = |name: &str| match name {
-        "1470-ai" => 251.3,
-        "1512-ai" => 261.2,
-        "1650-ai" => 293.9,
+        "1470-ai" => 349.7,
+        "1512-ai" => 362.0,
+        "1650-ai" => 273.6,
         "1512" => 416.9,
-        "2560-ai" => 513.0,
+        "2560-ai" => 460.8,
         "2560" => 543.7,
         "759" => 363.9,
         "760" => 246.8,

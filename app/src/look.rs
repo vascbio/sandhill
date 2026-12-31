@@ -1266,7 +1266,7 @@ mod reading_measure_tests {
 
     /// GitHub's 980 at the default reading size 15 (Interface 14), moving
     /// with the size: 849⅓ at Interface 12, 1241⅓ at 18. At a 13-inch
-    /// MacBook Air's 1470 points, the middle column's 735 holds 687 of
+    /// MacBook Air's 1470 points, the middle column's 726 holds 678 of
     /// text, under the cap, so lines fill it (Juanjose, 2026-11-29).
     #[test]
     fn reading_lines_stop_at_githubs_width_scaled_by_the_size() {
@@ -1275,7 +1275,7 @@ mod reading_measure_tests {
             let got = reading_measure_at(reading);
             assert!((got - cap).abs() < 0.01, "{got} at {reading}");
         }
-        assert!(735.0 - 48.0 < reading_measure_at(15.0));
+        assert!(726.0 - 48.0 < reading_measure_at(15.0));
     }
 }
 
@@ -3480,8 +3480,8 @@ mod icon_tab_name_tests {
     #[test]
     fn the_name_shows_whole_then_cut_then_not_at_all() {
         let w = |inner, name, short| named_tab_w(inner, 4, 32.0, 6.0, name, short);
-        // The left column at its default 294: room for the whole name.
-        assert_eq!(w(278.0, 56.0, 30.0), Some(94.0));
+        // The left column at its default 260: room for the whole name.
+        assert_eq!(w(244.0, 56.0, 30.0), Some(94.0));
         // Less room: all the other tabs leave, the name cut short.
         assert_eq!(w(180.0, 56.0, 30.0), Some(84.0));
         assert_eq!(w(165.0, 56.0, 30.0), Some(69.0));

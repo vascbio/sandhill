@@ -10,7 +10,9 @@ differs, this wins.
   picture: `docs/design/xcode-layout-plan.md`, drawings in
   `docs/design/ui/xcode-layout/layout-page.html`; it replaces the three
   columns 1:2:1 and two pane groups of 2026-11-02): three flat columns,
-  2 : 5 : 3 of the window's width (question 326), meeting edge to edge
+  the left one 260 points wide and the rest 3 : 2 between the middle and
+  the right (Juanjose, 2026-12-31, Q1728, "Column widths" below; 2 : 5 : 3
+  of the window's width until then, question 326), meeting edge to edge
   with no line between them (Juanjose, 2026-11-29: "remove the grey
   vertical grey lines between column panes"; split by thin lines until
   then): their backgrounds set them apart, and their edges still drag,
@@ -136,6 +138,22 @@ differs, this wins.
   as plain text, then its buttons, as drawn (2026-11-28); AI replies
   colour code blocks in Python, R, shell, JSON, YAML, TOML, Markdown, SQL,
   diff, HTML, CSS and JavaScript.
+- Column widths (Juanjose, 2026-12-31, Q1728, "左栏需要固定宽度吗？";
+  `docs/design/liquid-glass-plan.md`):
+  - The left column is 260 points, whatever the window's size. Dragged, it
+    keeps the points it was dragged to, and the right one stays as wide;
+    only the middle gives or takes.
+  - The middle and the right share the rest 3 : 2. Dragged, the right one
+    keeps its part of what the left one leaves, so it grows with the
+    window. A hidden left column's room goes to the middle.
+  - In a window too narrow for all three the right column gives way first,
+    down to its narrowest, then the left. Not dragged, the left keeps its
+    260 points down to a window of 860.
+  - Widths dragged before then are kept: each opens once as wide as it was,
+    then follows these rules. A column never dragged takes its new width.
+  - Beside the AI, a Guide's notes stand next to its results from a window
+    of about 1,520 points. In a smaller one they go under the results until
+    the right column is dragged narrower or hidden.
 
 ## Title bar, windows and Welcome
 - Title bar (Juanjose, 2026-11-06): one capsule per project, including multiple
@@ -480,9 +498,8 @@ differs, this wins.
   question 821, when Plots went; its words in `agents.md`, question 392).
   A sign-in not yet checked counts as signed out (question 395). The
   switch from Plots to the AI when an agent signed in (question 394) went
-  with Plots. The columns are the usual 2 : 5 : 3 (Juanjose's design for the window,
-  2026-11-28). The Guide's tab leads the project's file tabs in the title
-  bar, and its header row takes the editor bar's place. Explored tables' Guide (What
+  with Plots. The columns are as wide as in every window (Q1728). The
+  Guide's tab leads the project's file tabs in the title bar, and its header row takes the editor bar's place. Explored tables' Guide (What
   we know) is a tab there too. "Your samples" starts with a summary line,
   its table grows with its samples and the page scrolls past it, as the
   Guide's other tables do (Juanjose, 2026-12-14, "页面没有充分利用，当样品
@@ -855,7 +872,7 @@ differs, this wins.
   Guide's × could close it too (2026-11-23).
   Which layout, the open panes and the column widths are this Mac's, per
   project; panes saved before Juanjose's design for the window are read
-  once into its places, the widths starting again at 2 : 5 : 3
+  once into its places, the widths starting again at the first ones
   (2026-11-28). Guided analyses saved under the old rule, with the right
   column hidden, open once on the AI (on Plots until 2026-12-07); after
   that the user's own choice is kept (Juanjose, 2026-11-29, question 396).

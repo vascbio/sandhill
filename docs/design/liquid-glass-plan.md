@@ -1,6 +1,9 @@
 # Liquid Glass for the whole app, and the three columns
 
-A plan, written on 2026-12-31. **Not approved yet; nothing of it is built.**
+A plan, written on 2026-12-31 and **approved the same day**: choice 3 for
+the widths (Q1728), B for the right column (Q1729), and all six steps at once
+(Q1730), on the branch `ghostex/liquid-glass-build`, with a question before
+the merge. What is built is said in section 5.
 Juanjose asked to see everything in Liquid Glass ("全部都改成liquid
 glass我看下效果，先不考虑性能"), tried it in a window of its own, and picked
 **every part, in Sandhill's own colours** (Q1727): the title bar and tabs,
@@ -83,15 +86,16 @@ shares of the window (`left_share`, `right_share` in the project's panes,
 version and is changed once, when the project next opens and the window's
 size is known:
 
-- A share that is still exactly 0.2 or 0.3 was never dragged: it takes the
-  new default.
+- A share that is still 0.2 or 0.3 was never dragged: it takes the new
+  default. So does one off by less than half a point, as hiding the middle
+  column saved a width rounded to a point.
 - Any other left share becomes the points it comes to in that window
   (share × width), never under 180. Any other right share becomes the same
   points as a part of what the left column leaves. So the first time a
   project opens, a dragged column is exactly as wide as before, and from
   then on it follows the new rules.
-- An older Sandhill reading the new record falls back to 2 : 5 : 3; the new
-  widths have names of their own, so neither overwrites the other.
+- An older Sandhill reading the new record falls back to 2 : 5 : 3, as the
+  new widths have names of their own.
 
 ## 2. The right column beside the middle (a question)
 
@@ -232,7 +236,7 @@ On a new branch from main, not from the trial. Each step is a commit that
 works by itself.
 
 1. **The columns' widths**, with the old widths carried over. It has nothing
-   to do with glass and can go to main first, on its own.
+   to do with glass and can go to main first, on its own. Built 2026-12-31.
 2. **The ground:** the table, macOS 14 and 15, Glass off, a window not in
    use, the settings; the three columns and the title bar.
 3. **What floats:** menus, popups, dialogs, buttons, tooltips, notices, the

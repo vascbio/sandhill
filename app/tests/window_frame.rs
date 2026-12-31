@@ -1,6 +1,7 @@
 //! The project window's frame (Juanjose's design, 2026-11-28,
-//! `docs/design/xcode-layout-plan.md`): three flat columns at 2 : 5 : 3,
-//! icon tabs in one track across the top of each side column, as Xcode's
+//! `docs/design/xcode-layout-plan.md`): three flat columns, the left one 260
+//! points and the rest 3 : 2 (Q1728), icon tabs in one track across the top
+//! of each side column, as Xcode's
 //! (Files, Variables, Git and Packages on the left; the AI, Plots, the
 //! Viewer and Help on the right), the title bar's capsules standing clear
 //! of the panes with This Mac against the left column's line and no
@@ -262,7 +263,7 @@ fn lefts(app: &Headless, ids: &[&str]) -> Vec<f32> {
 }
 
 #[test]
-fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
+fn a_project_window_opens_in_flat_columns_with_icon_tabs() {
     let Some(exe) = support::sandhilld() else {
         return;
     };
@@ -348,21 +349,22 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
         (225.0, 62.0)
     );
 
-    // Columns 2 : 5 : 3, edge to edge: 294, 735 and 441.
+    // The left column 260 points and the rest 3 : 2, edge to edge: 260, 726
+    // and 484 (Juanjose, 2026-12-31, Q1728).
     let left = bounds(&app, "id:left-column");
     let right = bounds(&app, "id:right-column");
     assert_eq!(
         (left.origin.x.0, left.size.width.0),
-        (0.0, 294.0),
+        (0.0, 260.0),
         "{left:?}"
     );
     assert_eq!(
         (right.origin.x.0, right.size.width.0),
-        (1029.0, 441.0),
+        (986.0, 484.0),
         "{right:?}"
     );
-    assert_eq!(line_x(&app, "split-left"), 294.0);
-    assert_eq!(line_x(&app, "split-right"), 1029.0);
+    assert_eq!(line_x(&app, "split-left"), 260.0);
+    assert_eq!(line_x(&app, "split-right"), 986.0);
     title_follows_columns(&app);
     splitter_lines(&app);
 
@@ -523,7 +525,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     app.set_viewport(size(px(1470.0), px(956.0))).unwrap();
     app.wait_for_within("id:device-capsule >> text:This Mac", long)
         .unwrap();
-    assert_eq!(bounds(&app, "id:left-column").size.width.0, 294.0);
+    assert_eq!(bounds(&app, "id:left-column").size.width.0, 260.0);
     mac_against_the_line(&app);
 
     // One pane shows at a time in each column: Files and the AI at first.
@@ -575,13 +577,13 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     // and the right column keeps its width.
     app.press("id:toggle-left").unwrap();
     app.wait_for_gone("id:left-tabs", long).unwrap();
-    assert_eq!(line_x(&app, "split-right"), 1029.0);
-    assert_eq!(bounds(&app, "id:right-column").size.width.0, 441.0);
+    assert_eq!(line_x(&app, "split-right"), 986.0);
+    assert_eq!(bounds(&app, "id:right-column").size.width.0, 484.0);
     title_follows_columns(&app);
     device_hidden_with_the_left_column(&mut app);
     app.press("id:toggle-left").unwrap();
     app.wait_for_within("id:left-tabs", long).unwrap();
-    assert_eq!(bounds(&app, "id:left-column").size.width.0, 294.0);
+    assert_eq!(bounds(&app, "id:left-column").size.width.0, 260.0);
     mac_against_the_line(&app);
 
     // Dragged narrower than its narrowest, the left column stops there.
@@ -613,7 +615,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     )
     .unwrap();
     app.wait_for_gone("id:left-tabs", long).unwrap();
-    assert_eq!(line_x(&app, "split-right"), 1029.0);
+    assert_eq!(line_x(&app, "split-right"), 986.0);
     device_hidden_with_the_left_column(&mut app);
     app.press("id:toggle-left").unwrap();
     app.wait_for_within("id:left-tabs", long).unwrap();
@@ -626,14 +628,14 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     // back as wide as it was.
     app.drag(
         "label:Right panes' width",
-        point(px(330.0), px(0.0)),
+        point(px(400.0), px(0.0)),
         nsh_testing::DragOptions::default(),
     )
     .unwrap();
     app.wait_for_gone("id:right-tabs", long).unwrap();
     app.press("id:toggle-right").unwrap();
     app.wait_for_within("id:right-tabs", long).unwrap();
-    assert_eq!(bounds(&app, "id:right-column").size.width.0, 441.0);
+    assert_eq!(bounds(&app, "id:right-column").size.width.0, 484.0);
     // The capsule's Console button hides the Console, Terminal and Jobs,
     // and brings them back.
     app.press("id:toggle-console").unwrap();
@@ -809,7 +811,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     device_hidden_with_the_left_column(&mut app);
     app.press_key("escape").unwrap();
     app.wait_for_within("id:left-tabs", long).unwrap();
-    assert_eq!(bounds(&app, "id:right-column").size.width.0, 441.0);
+    assert_eq!(bounds(&app, "id:right-column").size.width.0, 484.0);
     mac_against_the_line(&app);
     app.press("id:tab-ai").unwrap();
     // An ordinary project's AI tab doesn't say how to sign in, Claude Code
@@ -959,7 +961,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     app.wait_until("the panes saved", long, |_| {
         std::fs::read_to_string(home.join(".sandhill/app/gpui.json")).is_ok_and(|t| {
             t.contains("\"leftTab\":\"files\"")
-                && t.contains("\"version\":3")
+                && t.contains("\"version\":4")
                 && t.contains("\"middle\":\"top\"")
         })
     })

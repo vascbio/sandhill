@@ -178,10 +178,12 @@ pub enum ConsoleTab {
     Jobs,
 }
 
-/// The left column's share of the window's width (2 of 10).
-pub const LEFT_SHARE: f32 = 0.2;
-/// The right column's share (3 of 10); the middle has the rest (5).
-pub const RIGHT_SHARE: f32 = 0.3;
+/// The left column's width in points until it is dragged: a larger or
+/// smaller window doesn't change it (Juanjose, 2026-12-31, Q1728).
+pub const LEFT_WIDTH: f32 = 260.0;
+/// The right column's part of what the left one leaves until it is dragged;
+/// the middle has the rest, 3 : 2 (Juanjose, 2026-12-31, Q1728).
+pub const RIGHT_PART: f32 = 0.4;
 /// The Console's share of the middle column's height.
 pub const CONSOLE_SHARE: f32 = 0.35;
 /// The narrowest the left column is dragged (question 358): room for its
@@ -234,25 +236,28 @@ pub fn column_height(height: f32) -> f32 {
 }
 
 /// The three columns' widths (left, middle, right) for a window `width`
-/// wide with the columns shown, edge to edge: each side column its share of
-/// the width, rounded to a point, the middle the rest (no line between
-/// them, Juanjose, 2026-11-29: their backgrounds set them apart). Shares refer to the whole width,
-/// so a hidden column's room goes to the middle. Each side is at least its
-/// narrowest; in a window too narrow for that, the sides give way together
-/// and the middle keeps its narrowest.
+/// wide with the columns shown, edge to edge: the left column its own
+/// `left_width` in points, the right one its part of what that leaves,
+/// rounded to a point, the middle the rest (no line between them, Juanjose,
+/// 2026-11-29: their backgrounds set them apart). The right column's part is
+/// counted with the left column there or not, so a hidden column's room goes
+/// to the middle. In a window too narrow for all three the right column gives
+/// way first, down to its narrowest, then the left, down to its own; in one
+/// too narrow for that too, both give way together and the middle keeps its
+/// narrowest (Juanjose, 2026-12-31, Q1728).
 pub fn column_widths(
     width: f32,
     left: bool,
     middle: bool,
     right: bool,
-    left_share: f32,
-    right_share: f32,
+    left_width: f32,
+    right_part: f32,
 ) -> (f32, f32, f32) {
     column_widths_least(
         width,
         (left, middle, right),
-        left_share,
-        right_share,
+        left_width,
+        right_part,
         LEFT_MIN,
     )
 }
@@ -262,12 +267,12 @@ pub fn column_widths(
 pub fn column_widths_least(
     width: f32,
     shown: (bool, bool, bool),
-    left_share: f32,
-    right_share: f32,
+    left_width: f32,
+    right_part: f32,
     left_least: f32,
 ) -> (f32, f32, f32) {
     let width = width.max(0.);
-    let side = |share: f32, least: f32| (width * share).round().max(least);
+    let wanted = left_width.round().max(left_least);
     let (left, _, right) = shown;
     match shown {
         (false, false, false) => (0., 0., 0.),
@@ -277,21 +282,25 @@ pub fn column_widths_least(
         // The middle's room goes to the right column; the left keeps its
         // width.
         (true, false, true) => {
-            let l = side(left_share, left_least).min((width - RIGHT_MIN).max(0.));
+            let l = wanted.min((width - RIGHT_MIN).max(0.));
             (l, 0., width - l)
         }
         _ => {
-            let mut l = if left {
-                side(left_share, left_least)
-            } else {
-                0.
-            };
+            let mut l = if left { wanted } else { 0. };
             let mut r = if right {
-                side(right_share, RIGHT_MIN)
+                (beside_left(width, left_width, left_least) * right_part)
+                    .round()
+                    .max(RIGHT_MIN)
             } else {
                 0.
             };
             let room = (width - MIDDLE_MIN).max(0.);
+            if right && l + r > room {
+                r = (room - l).floor().max(RIGHT_MIN);
+            }
+            if left && l + r > room {
+                l = (room - r).floor().max(left_least);
+            }
             if l + r > room {
                 let scale = room / (l + r);
                 l = (l * scale).floor();
@@ -299,6 +308,69 @@ pub fn column_widths_least(
             }
             (l, width - l - r, r)
         }
+    }
+}
+
+/// What the left column leaves of a window `width` wide, which the right
+/// one's part is of: with the left at its own width, or, in a window too
+/// narrow for it, as narrow as it gets there.
+fn beside_left(width: f32, left_width: f32, left_least: f32) -> f32 {
+    let left = left_width
+        .round()
+        .min(width - MIDDLE_MIN - RIGHT_MIN)
+        .max(left_least);
+    (width - left).max(0.)
+}
+
+/// The part of what the left column leaves that a right column `right`
+/// points wide takes.
+fn right_part_of(right: f32, width: f32, left_width: f32, left_least: f32) -> f32 {
+    right / beside_left(width, left_width, left_least).max(1.)
+}
+
+/// The side columns' widths as saved until 2026-12-31: shares of the
+/// window's width, which grew and shrank with it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OldShares {
+    pub left: f32,
+    pub right: f32,
+}
+
+impl OldShares {
+    /// What the columns had until they were dragged: 2 : 5 : 3.
+    pub const FIRST: Self = Self {
+        left: 0.2,
+        right: 0.3,
+    };
+
+    /// Whether a share was dragged: further from the first one than half a
+    /// point of the narrowest window, which a width rounded to a point can
+    /// be off by.
+    fn dragged(share: f32, first: f32) -> bool {
+        (share - first).abs() > 0.5 / 720.
+    }
+
+    /// Whether either column was dragged.
+    pub fn any_dragged(self) -> bool {
+        Self::dragged(self.left, Self::FIRST.left) || Self::dragged(self.right, Self::FIRST.right)
+    }
+
+    /// The left column's points and the right one's part for these shares in
+    /// a window `width` wide: a dragged column as wide as it was there, one
+    /// never dragged at its new first width.
+    pub fn carried(self, width: f32, left_least: f32) -> (f32, f32) {
+        let points = |share: f32, least: f32| (width * share).round().max(least);
+        let left = if Self::dragged(self.left, Self::FIRST.left) {
+            points(self.left, left_least)
+        } else {
+            LEFT_WIDTH
+        };
+        let right = if Self::dragged(self.right, Self::FIRST.right) {
+            right_part_of(points(self.right, RIGHT_MIN), width, left, left_least)
+        } else {
+            RIGHT_PART
+        };
+        (left, right)
     }
 }
 
@@ -325,8 +397,14 @@ pub struct Layout {
     pub show_right: Signal<bool>,
     pub show_console: Signal<bool>,
     pub middle_vertical: Signal<Vertical>,
-    pub left_share: Signal<f32>,
-    pub right_share: Signal<f32>,
+    /// The left column's width in points ([`LEFT_WIDTH`]).
+    pub left_width: Signal<f32>,
+    /// The right column's part of what the left one leaves
+    /// ([`RIGHT_PART`]).
+    pub right_part: Signal<f32>,
+    /// Widths saved as shares of the window, until its size is known
+    /// ([`Self::carry_over`]).
+    pub old_shares: Signal<Option<OldShares>>,
     pub console_share: Signal<f32>,
     pub left_tab: Signal<LeftTab>,
     pub right_tab: Signal<RightTab>,
@@ -343,9 +421,13 @@ pub struct Layout {
     /// The line being dragged, and what it started from.
     pub dragging: Signal<Option<Split>>,
     drag_from: Signal<f32>,
-    /// The dragged column's share when the drag began, which it keeps when
-    /// the drag hides it, so showing it again gives its width back.
-    drag_share: Signal<f32>,
+    /// The dragged line's size when the drag began (`left_width`,
+    /// `right_part` or `console_share`), which it keeps when the drag hides
+    /// its pane, so showing it again gives its size back.
+    drag_kept: Signal<f32>,
+    /// The right column's part and its width beside the middle when the drag
+    /// began: it stays as wide while the left column is dragged.
+    drag_right: Signal<(f32, f32)>,
 }
 
 impl Default for Layout {
@@ -365,8 +447,9 @@ impl Layout {
             // (Juanjose, 2026-11-29: "Default to minimize the console pane
             // when starting sandhill."; `Workbench::open_panes`).
             middle_vertical: signal(Vertical::Top),
-            left_share: signal(LEFT_SHARE),
-            right_share: signal(RIGHT_SHARE),
+            left_width: signal(LEFT_WIDTH),
+            right_part: signal(RIGHT_PART),
+            old_shares: signal(None),
             console_share: signal(CONSOLE_SHARE),
             left_tab: signal(LeftTab::default()),
             right_tab: signal(RightTab::default()),
@@ -376,7 +459,8 @@ impl Layout {
             in_use: signal(Panel::Editor),
             dragging: signal(None),
             drag_from: signal(0.),
-            drag_share: signal(0.),
+            drag_kept: signal(0.),
+            drag_right: signal((0., 0.)),
         }
     }
 
@@ -487,7 +571,6 @@ impl Layout {
     pub fn toggle_column(&self, panel: Panel) {
         let on = untracked(|| self.visible(panel));
         self.unfill();
-        let window_width = self.window.get_untracked().0;
         let (left, middle, right) = (
             self.show_left.get_untracked(),
             self.show_middle.get_untracked(),
@@ -501,12 +584,6 @@ impl Layout {
         };
         if on && !can_hide {
             return;
-        }
-        // The left keeps its width when the middle hands its room to the
-        // right column.
-        if panel == Panel::Editor && on && middle && left {
-            let (l, _, _) = untracked(|| self.widths(window_width));
-            self.left_share.set(l / window_width.max(1.));
         }
         shown.set(!on);
         self.dragging.set(None);
@@ -567,10 +644,25 @@ impl Layout {
                 self.show_middle.get(),
                 self.show_right.get(),
             ),
-            self.left_share.get(),
-            self.right_share.get(),
+            self.left_width.get(),
+            self.right_part.get(),
             left_min(),
         )
+    }
+
+    /// Turns widths saved as shares of the window into today's, once, now
+    /// that the window is `width` wide: a dragged column opens as wide as it
+    /// was (Juanjose, 2026-12-31, Q1728).
+    pub fn carry_over(&self, width: f32) {
+        let Some(old) = self.old_shares.get_untracked() else {
+            return;
+        };
+        let (left, right) = old.carried(width, left_min());
+        batch(|| {
+            self.old_shares.set(None);
+            self.left_width.set(left);
+            self.right_part.set(right);
+        });
     }
 
     /// The Console's height in a window `height` high (tracked).
@@ -589,28 +681,38 @@ impl Layout {
             Split::Right => self.widths(width).2,
             Split::Console => self.console_height(height),
         });
-        let share = match split {
-            Split::Left => self.left_share.get_untracked(),
-            Split::Right => self.right_share.get_untracked(),
+        let kept = match split {
+            Split::Left => self.left_width.get_untracked(),
+            Split::Right => self.right_part.get_untracked(),
             Split::Console => self.console_share.get_untracked(),
         };
+        let part = self.right_part.get_untracked();
+        let (_, _, right) = column_widths_least(
+            width,
+            (self.show_left.get_untracked(), true, true),
+            self.left_width.get_untracked(),
+            part,
+            left_min(),
+        );
         batch(|| {
             self.drag_from.set(from);
-            self.drag_share.set(share);
+            self.drag_kept.set(kept);
+            self.drag_right.set((part, right));
             self.dragging.set(Some(split));
         });
     }
 
     /// The drag of `split` has moved `by` points (right and down positive)
     /// since it started: the panes beside it resize to the pointer, each
-    /// column no narrower than its narrowest. Past half of that, the
+    /// column no narrower than its narrowest. The left column's line moves
+    /// only the left column and the middle; the right one stays as wide. Past half of that, the
     /// column hides (the Console folds to its header), keeping the size it
     /// had for when it shows again; dragged back, it shows again
     /// (Juanjose, 2026-11-28, question 327).
     pub fn drag_move(&self, split: Split, by: f32) {
         let (width, height) = self.window.get_untracked();
         let from = self.drag_from.get_untracked();
-        let kept = self.drag_share.get_untracked();
+        let kept = self.drag_kept.get_untracked();
         let shown = (
             self.show_left.get_untracked(),
             self.show_middle.get_untracked(),
@@ -621,24 +723,30 @@ impl Layout {
         batch(|| match split {
             Split::Left => {
                 let want = from + by;
+                let (part, right) = self.drag_right.get_untracked();
                 if drags_out(want, left_least) {
-                    self.left_share.set(kept);
+                    self.left_width.set(kept);
+                    self.right_part.set(part);
                     self.show_left.set(false);
                 } else {
+                    let left = left_width_for(want, width, shown, right_w, left_least);
                     self.show_left.set(true);
-                    self.left_share
-                        .set(left_share_for(want, width, shown, right_w, left_least));
+                    self.left_width.set(left);
+                    self.right_part
+                        .set(right_part_of(right, width, left, left_least));
                 }
             }
             Split::Right => {
                 let want = from - by;
                 if drags_out(want, RIGHT_MIN) {
-                    self.right_share.set(kept);
+                    self.right_part.set(kept);
                     self.show_right.set(false);
                 } else {
+                    let right = right_width_for(want, width, shown, left_w);
+                    let left_width = self.left_width.get_untracked();
                     self.show_right.set(true);
-                    self.right_share
-                        .set(right_share_for(want, width, shown, left_w));
+                    self.right_part
+                        .set(right_part_of(right, width, left_width, left_least));
                 }
             }
             Split::Console => {
@@ -662,10 +770,10 @@ impl Layout {
     }
 }
 
-/// The left column's share for a wanted width: at least its narrowest
+/// The left column's points for a wanted width: at least its narrowest
 /// (`least`), and leaving the middle its narrowest and the right column its
 /// width.
-fn left_share_for(
+fn left_width_for(
     want: f32,
     width: f32,
     shown: (bool, bool, bool),
@@ -680,46 +788,43 @@ fn left_share_for(
     };
     let middle_min = if middle { MIDDLE_MIN } else { 0. };
     let most = (width - other - middle_min).max(0.);
-    want.round().clamp(least.min(most), most) / width.max(1.)
+    want.round().clamp(least.min(most), most)
 }
 
-/// The right column's share for a wanted width: at least its narrowest,
+/// The right column's points for a wanted width: at least its narrowest,
 /// and leaving the middle its narrowest and the left column its width.
-fn right_share_for(want: f32, width: f32, shown: (bool, bool, bool), left_w: f32) -> f32 {
+fn right_width_for(want: f32, width: f32, shown: (bool, bool, bool), left_w: f32) -> f32 {
     let (left, middle, _) = shown;
     let other = if left { left_w } else { 0. };
     let middle_min = if middle { MIDDLE_MIN } else { 0. };
     let most = (width - other - middle_min).max(0.);
-    want.round().clamp(RIGHT_MIN.min(most), most) / width.max(1.)
+    want.round().clamp(RIGHT_MIN.min(most), most)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A screen's size, the new window's, and its columns.
-    type Screen = ((f32, f32), (f32, f32), (f32, f32, f32));
+    /// A window's width and its columns until one is dragged.
+    type Window = (f32, (f32, f32, f32));
 
-    /// The plan's table: two thirds of four common screens, in columns
-    /// 2 : 5 : 3 (`docs/design/xcode-layout-plan.md`).
-    const SCREENS: [Screen; 4] = [
-        ((1470., 956.), (980., 637.), (196., 490., 294.)),
-        ((1512., 982.), (1008., 655.), (202., 504., 302.)),
-        ((1728., 1117.), (1152., 745.), (230., 576., 346.)),
-        ((2560., 1440.), (1707., 960.), (341., 854., 512.)),
+    /// The plan's table (`docs/design/liquid-glass-plan.md`, Q1728): the
+    /// left column 260 points, the rest 3 : 2.
+    const WINDOWS: [Window; 6] = [
+        (980., (260., 432., 288.)),
+        (1152., (260., 535., 357.)),
+        (1470., (260., 726., 484.)),
+        (1707., (260., 868., 579.)),
+        (1920., (260., 996., 664.)),
+        (2560., (260., 1380., 920.)),
     ];
 
     #[test]
-    fn the_columns_are_2_5_3_on_the_plans_screens() {
-        for (_, window, columns) in SCREENS {
-            let widths = column_widths(window.0, true, true, true, LEFT_SHARE, RIGHT_SHARE);
+    fn the_left_column_is_260_points_and_the_rest_3_to_2() {
+        for (window, columns) in WINDOWS {
+            let widths = column_widths(window, true, true, true, LEFT_WIDTH, RIGHT_PART);
             assert_eq!(widths, columns, "{window:?}");
         }
-        // The first window, a 13-inch MacBook Air's screen.
-        assert_eq!(
-            column_widths(1470., true, true, true, LEFT_SHARE, RIGHT_SHARE),
-            (294., 735., 441.)
-        );
     }
 
     #[test]
@@ -738,7 +843,7 @@ mod tests {
         for width in [720., 1008., 1440., 1920.] {
             for mask in 1u8..8 {
                 let (left, middle, right) = (mask & 1 != 0, mask & 2 != 0, mask & 4 != 0);
-                let (l, m, r) = column_widths(width, left, middle, right, LEFT_SHARE, RIGHT_SHARE);
+                let (l, m, r) = column_widths(width, left, middle, right, LEFT_WIDTH, RIGHT_PART);
                 assert!((l + m + r - width).abs() < 0.01, "{width} {mask}");
                 assert_eq!(l > 0., left);
                 assert_eq!(m > 0., middle);
@@ -752,35 +857,242 @@ mod tests {
 
     #[test]
     fn a_hidden_columns_room_goes_to_the_editor() {
-        // The guided layout's left column hidden: the editor takes its room
-        // (706 points in the drawings).
+        // The guided layout's left column hidden: the editor takes its room,
+        // and the right column stays as wide as beside it.
         assert_eq!(
-            column_widths(1008., false, true, true, LEFT_SHARE, RIGHT_SHARE),
-            (0., 706., 302.)
+            column_widths(1470., false, true, true, LEFT_WIDTH, RIGHT_PART),
+            (0., 986., 484.)
         );
         assert_eq!(
-            column_widths(1008., true, true, false, LEFT_SHARE, RIGHT_SHARE),
-            (202., 806., 0.)
+            column_widths(1470., true, true, false, LEFT_WIDTH, RIGHT_PART),
+            (260., 1210., 0.)
         );
         // With the middle hidden, the left keeps its width.
         assert_eq!(
-            column_widths(1008., true, false, true, LEFT_SHARE, RIGHT_SHARE),
-            (202., 0., 806.)
+            column_widths(1470., true, false, true, LEFT_WIDTH, RIGHT_PART),
+            (260., 0., 1210.)
         );
     }
 
     #[test]
-    fn a_narrow_window_keeps_each_side_at_its_narrowest_and_the_middle_too() {
-        let (l, m, r) = column_widths(1000., true, true, true, 0.05, 0.05);
+    fn a_narrow_window_takes_from_the_right_column_first_then_from_the_left() {
+        let widths = |width| column_widths(width, true, true, true, LEFT_WIDTH, RIGHT_PART);
+        // The left column keeps its 260 points down to a window of 860, where
+        // the other two are at their narrowest.
+        assert_eq!(widths(860.), (260., 360., 240.));
+        assert_eq!(widths(859.), (259., 360., 240.));
+        assert_eq!(widths(780.), (LEFT_MIN, MIDDLE_MIN, RIGHT_MIN));
+        // A wide right column gives way before the left does.
+        let wide = |width| column_widths(width, true, true, true, 300., 0.6);
+        assert_eq!(wide(1300.), (300., 400., 600.));
+        assert_eq!(wide(1000.), (300., 360., 340.));
+        assert_eq!(wide(880.), (280., 360., 240.));
+        // A window too narrow for all three: the sides give way together,
+        // never hide.
+        let (l, m, r) = widths(720.);
+        assert!(m >= MIDDLE_MIN, "{m}");
+        assert!(l > 0. && r > 0., "{l} {r}");
+        assert!(l < LEFT_MIN && r < RIGHT_MIN, "{l} {r}");
+        assert_eq!(widths(0.), (0., 0., 0.));
+        // A window on part of a point (the property's shrunk case below): the
+        // left column was a part of a point under its narrowest.
+        let (l, m, r) = column_widths_least(3840.299, (true, true, true), 0., 1.35, 181.70007);
+        assert_eq!((l, r), (181.70007, 3298.));
+        assert!(m >= MIDDLE_MIN, "{m}");
+        // Widths under the narrowest show at it.
+        let (l, m, r) = column_widths(1000., true, true, true, 50., 0.05);
         assert_eq!((l, r), (LEFT_MIN, RIGHT_MIN));
         assert_eq!(m, 1000. - LEFT_MIN - RIGHT_MIN);
-        let (l, m, r) = column_widths(720., true, true, true, LEFT_SHARE, RIGHT_SHARE);
-        assert!(m >= MIDDLE_MIN, "{m}");
-        assert!(l > 0. && r > 0., "the sides give way, never hide: {l} {r}");
-        assert_eq!(
-            column_widths(0., true, true, true, LEFT_SHARE, RIGHT_SHARE),
-            (0., 0., 0.)
-        );
+    }
+
+    /// A layout in a window `width` wide, outside a screen.
+    fn in_a_window(width: f32, check: impl FnOnce(Layout)) {
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        nsh_core::prelude::Owner::detached().run(|| {
+            let l = Layout::new();
+            l.window.set((width, 956.));
+            check(l);
+        });
+    }
+
+    #[test]
+    fn a_dragged_left_column_keeps_its_points_and_the_right_one_its_width() {
+        in_a_window(1470., |l| {
+            let widths = |width| untracked(|| l.widths(width));
+            l.drag_start(Split::Left);
+            l.drag_move(Split::Left, 40.);
+            l.drag_end();
+            assert_eq!(widths(1470.), (300., 686., 484.));
+            // A larger window: the left column as it was dragged, the other
+            // two larger.
+            let (left, middle, right) = widths(2560.);
+            assert_eq!(left, 300.);
+            assert!(middle > 686. && right > 484., "{middle} {right}");
+            // Back in the first one, all as before.
+            assert_eq!(widths(1470.), (300., 686., 484.));
+            // Hiding the middle and showing it again changes nothing.
+            l.toggle_column(Panel::Editor);
+            assert_eq!(widths(1470.), (300., 0., 1170.));
+            l.toggle_column(Panel::Editor);
+            assert_eq!(widths(1470.), (300., 686., 484.));
+        });
+    }
+
+    #[test]
+    fn a_dragged_right_column_keeps_its_part_of_what_the_left_one_leaves() {
+        in_a_window(1470., |l| {
+            let widths = |width| untracked(|| l.widths(width));
+            l.drag_start(Split::Right);
+            l.drag_move(Split::Right, -121.);
+            l.drag_end();
+            // Half of 1210 points, and half of 2300 in a larger window.
+            assert_eq!(widths(1470.), (260., 605., 605.));
+            assert_eq!(widths(2560.), (260., 1150., 1150.));
+            // With the left column hidden the right one stays, and a drag
+            // lands under the pointer.
+            l.toggle_column(Panel::Left);
+            assert_eq!(widths(1470.), (0., 865., 605.));
+            l.drag_start(Split::Right);
+            l.drag_move(Split::Right, 100.);
+            l.drag_end();
+            assert_eq!(widths(1470.), (0., 965., 505.));
+        });
+    }
+
+    #[test]
+    fn a_column_dragged_out_comes_back_with_the_widths_from_before() {
+        in_a_window(1470., |l| {
+            let widths = || untracked(|| l.widths(1470.));
+            for (split, by, column) in [
+                (Split::Left, -240., Panel::Left),
+                (Split::Right, 440., Panel::Right),
+            ] {
+                l.drag_start(split);
+                l.drag_move(split, by / 2.);
+                l.drag_move(split, by);
+                l.drag_end();
+                assert!(!untracked(|| l.visible(column)), "{split:?}");
+                l.toggle_column(column);
+                assert_eq!(widths(), (260., 726., 484.), "{split:?}");
+            }
+        });
+    }
+
+    #[test]
+    fn widths_saved_as_shares_open_as_wide_as_they_were() {
+        let carried = |left, right, width| {
+            let (left, right) = OldShares { left, right }.carried(width, LEFT_MIN);
+            column_widths(width, true, true, true, left, right)
+        };
+        // Never dragged, also where a width rounded to a point was saved
+        // (341 of 1707): the new first widths.
+        assert_eq!(carried(0.2, 0.3, 1470.), (260., 726., 484.));
+        assert_eq!(carried(341. / 1707., 0.3, 1470.), (260., 726., 484.));
+        assert!(!OldShares::FIRST.any_dragged());
+        // One dragged: as wide as it was in this window, the other new.
+        assert_eq!(carried(0.25, 0.3, 1470.), (368., 661., 441.));
+        assert_eq!(carried(0.2, 0.4, 1470.), (260., 622., 588.));
+        // Both.
+        assert_eq!(carried(0.15, 0.35, 1707.), (256., 854., 597.));
+        // Under the left column's narrowest, at it, as before.
+        assert_eq!(carried(0.05, 0.3, 1470.).0, LEFT_MIN);
+        // Once: later windows follow the new rules.
+        in_a_window(1470., |l| {
+            l.old_shares.set(Some(OldShares {
+                left: 0.25,
+                right: 0.4,
+            }));
+            l.carry_over(1470.);
+            assert_eq!(l.old_shares.get_untracked(), None);
+            assert_eq!(untracked(|| l.widths(1470.)), (368., 514., 588.));
+            l.carry_over(2560.);
+            assert_eq!(untracked(|| l.widths(2560.)).0, 368.);
+        });
+    }
+
+    mod properties {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            /// Whatever was dragged or saved and however wide the window:
+            /// the columns fill it, only shown ones take room, and none is
+            /// under its narrowest while there is room for all.
+            #[test]
+            fn the_columns_fill_the_window_and_keep_their_narrowest(
+                width in 0f32..4000.,
+                mask in 1u8..8,
+                left_width in -50f32..3000.,
+                right_part in -0.5f32..3.,
+                left_least in 180f32..260.,
+            ) {
+                let shown = (mask & 1 != 0, mask & 2 != 0, mask & 4 != 0);
+                let (l, m, r) =
+                    column_widths_least(width, shown, left_width, right_part, left_least);
+                prop_assert!((l + m + r - width).abs() < 0.01, "{l} {m} {r}");
+                prop_assert!(l >= 0. && m >= 0. && r >= 0., "{l} {m} {r}");
+                let mut least = 0.;
+                for (shown, w, narrowest) in [
+                    (shown.0, l, left_least),
+                    (shown.1, m, MIDDLE_MIN),
+                    (shown.2, r, RIGHT_MIN),
+                ] {
+                    prop_assert!(shown || w == 0., "{l} {m} {r}");
+                    least += if shown { narrowest } else { 0. };
+                }
+                if width >= least {
+                    prop_assert!(!shown.0 || l >= left_least - 0.01, "{l} {m} {r}");
+                    prop_assert!(!shown.1 || m >= MIDDLE_MIN - 0.01, "{l} {m} {r}");
+                    prop_assert!(!shown.2 || r >= RIGHT_MIN - 0.01, "{l} {m} {r}");
+                }
+            }
+
+            /// A dragged line lands under the pointer, and moves only the
+            /// two columns beside it, also when it was saved as a part.
+            #[test]
+            fn a_drag_moves_only_the_columns_beside_its_line(
+                width in 800f32..4000.,
+                left_width in 180f32..1500.,
+                right_part in 0.05f32..0.95,
+                hidden_left in any::<bool>(),
+                of_right in any::<bool>(),
+                by in -900f32..900.,
+            ) {
+                let width = width.round();
+                let mut outcome = Ok(());
+                in_a_window(width, |l| {
+                    l.left_width.set(left_width);
+                    l.right_part.set(right_part);
+                    l.show_left.set(!(hidden_left && of_right));
+                    let (l0, _, r0) = untracked(|| l.widths(width));
+                    let split = if of_right { Split::Right } else { Split::Left };
+                    l.drag_start(split);
+                    l.drag_move(split, by);
+                    l.drag_end();
+                    let (l1, m1, r1) = untracked(|| l.widths(width));
+                    let gone = !l.show_left.get_untracked() || !l.show_right.get_untracked();
+                    outcome = (|| {
+                        prop_assert!(m1 >= MIDDLE_MIN - 0.01, "{m1}");
+                        if of_right {
+                            prop_assert!((l1 - l0).abs() < 0.01 || gone, "{l0} {l1}");
+                            let most = width - l0 - MIDDLE_MIN;
+                            let want = (r0 - by).round().max(RIGHT_MIN).min(most);
+                            prop_assert!((r1 - want).abs() <= 1. || r1 == 0., "{r1} {want}");
+                        } else {
+                            // Hidden, the left column gives back what a
+                            // window too narrow took from the right one.
+                            prop_assert!((r1 - r0).abs() <= 1. || gone, "{r0} {r1}");
+                            let most = width - r0 - MIDDLE_MIN;
+                            let want = (l0 + by).round().max(LEFT_MIN).min(most);
+                            prop_assert!((l1 - want).abs() <= 1. || l1 == 0., "{l1} {want}");
+                        }
+                        Ok(())
+                    })();
+                });
+                outcome?;
+            }
+        }
     }
 
     #[test]
@@ -843,26 +1155,17 @@ mod tests {
     fn drags_stop_at_each_columns_narrowest() {
         let shown = (true, true, true);
         // Too narrow: the left at its narrowest, the right at its own.
-        assert_eq!(
-            left_share_for(50., 1008., shown, 302., LEFT_MIN),
-            LEFT_MIN / 1008.
-        );
-        assert_eq!(right_share_for(10., 1008., shown, 202.), RIGHT_MIN / 1008.);
+        assert_eq!(left_width_for(50., 1008., shown, 302., LEFT_MIN), LEFT_MIN);
+        assert_eq!(right_width_for(10., 1008., shown, 202.), RIGHT_MIN);
         // Too wide: the middle keeps its narrowest and the other side its
         // width.
         let most = 1008. - 302. - MIDDLE_MIN;
-        assert_eq!(
-            left_share_for(5000., 1008., shown, 302., LEFT_MIN),
-            most / 1008.
-        );
+        assert_eq!(left_width_for(5000., 1008., shown, 302., LEFT_MIN), most);
         // A drag lands on a whole point.
-        assert_eq!(
-            left_share_for(250.4, 1008., shown, 302., LEFT_MIN),
-            250. / 1008.
-        );
+        assert_eq!(left_width_for(250.4, 1008., shown, 302., LEFT_MIN), 250.);
         // A larger narrowest (as five tabs needed at interface size 18).
-        assert_eq!(left_share_for(50., 1008., shown, 302., 200.), 200. / 1008.);
-        let (l, _, _) = column_widths_least(1008., shown, 0.05, RIGHT_SHARE, 200.);
+        assert_eq!(left_width_for(50., 1008., shown, 302., 200.), 200.);
+        let (l, _, _) = column_widths_least(1008., shown, 50., RIGHT_PART, 200.);
         assert_eq!(l, 200.);
     }
 

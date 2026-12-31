@@ -1452,7 +1452,8 @@ fn at_the_last_column(
 ) -> nsh_testing::Headless {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     *SHOW.lock().unwrap() = Some((qpcr, set, |_| {}, step));
-    let room = crate::quick::guided::view::step_beside_ai(1470.0);
+    let room =
+        crate::quick::guided::view::step_beside_ai(crate::quick::guided::view::NOTES_BESIDE_AI);
     *ROOM.lock().unwrap() = Some((room, Vec::new()));
     let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
     config.environment.os = nsh_core::platform::Os::MacOs;
@@ -1482,7 +1483,9 @@ fn leaving_a_well_out_is_asked_where_the_last_column_shows() {
     let of = |view: &str| screen.layout(view).unwrap().unwrap().bounds;
     let confirm = of("id:qpcr-leave-out-confirm");
     let end = confirm.origin.x + confirm.size.width;
-    let room = px(crate::quick::guided::view::step_beside_ai(1470.0));
+    let room = px(crate::quick::guided::view::step_beside_ai(
+        crate::quick::guided::view::NOTES_BESIDE_AI,
+    ));
     assert!(end <= room, "Leave Out ends at {end:?} of {room:?}");
     for view in ["id:qpcr-leave-out-question", "id:qpcr-leave-out-reason"] {
         let start = of(view).origin.x;

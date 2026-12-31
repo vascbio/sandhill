@@ -96,14 +96,16 @@ fn fonts_switches_the_bar_without_a_name_and_the_console_minimized() {
     )
     .unwrap();
     // The project's panes as saved last time: the Console open on the
-    // Terminal. The window opens with it minimized all the same.
+    // Terminal. The window opens with it minimized all the same. The left
+    // column dragged to a quarter of the window, as it was kept until
+    // 2026-12-31 (Q1728).
     let app_dir = home.join(sandhill_proto::APP_PATH);
     std::fs::create_dir_all(&app_dir).unwrap();
     let saved = serde_json::json!({
         "version": 3, "guided": false, "files": true, "agents": true,
         "console": true, "middle": "split", "consoleTab": "terminal",
         "leftTab": "files", "rightTab": "ai",
-        "leftShare": 0.2, "rightShare": 0.3, "consoleShare": 0.35
+        "leftShare": 0.25, "rightShare": 0.3, "consoleShare": 0.35
     });
     let real = project.canonicalize().unwrap();
     std::fs::write(
@@ -167,6 +169,17 @@ fn fonts_switches_the_bar_without_a_name_and_the_console_minimized() {
     assert!(s.matches("id:console-prompt-mark").unwrap());
     assert!(!s.matches("id:console-empty").unwrap());
     assert!(!s.matches("id:console-runs").unwrap());
+
+    // The dragged left column opens as wide as it was, 368 of 1470, and the
+    // right one, never dragged, at its new width: two fifths of the rest.
+    app.wait_until("the saved widths in points", long, |s| {
+        let width = |id: &str| {
+            let node = s.layout(id).ok().flatten()?;
+            Some(node.bounds.size.width.0)
+        };
+        width("id:left-column") == Some(368.0) && width("id:right-column") == Some(441.0)
+    })
+    .unwrap();
 
     // The editor's bar names no file: Run, the kernel and Save only.
     app.press("text:scripts").unwrap();

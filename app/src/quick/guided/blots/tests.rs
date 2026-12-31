@@ -1615,7 +1615,9 @@ fn the_samples_and_the_antibodies_scroll_to_their_last_column() {
     ] {
         let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         *SHOW.lock().unwrap() = Some((record(), set, step));
-        *ROOM.lock().unwrap() = Some(crate::quick::guided::view::step_beside_ai(1470.0));
+        *ROOM.lock().unwrap() = Some(crate::quick::guided::view::step_beside_ai(
+            crate::quick::guided::view::NOTES_BESIDE_AI,
+        ));
         let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
         config.environment.os = nsh_core::platform::Os::MacOs;
         config.viewport = nsh_core::geometry::size(px(1470.), px(2000.));
