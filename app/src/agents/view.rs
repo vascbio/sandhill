@@ -2472,18 +2472,18 @@ fn selectable_message(wb: &Workbench, text: impl Fn() -> String + 'static) -> Vi
 
 fn reply_text(wb: &Workbench, body: impl Fn() -> String + Clone + 'static) -> AnyElement {
     let state = wb.agents.clone();
+    let options = move || MarkdownOptions {
+        streaming: state.current().is_some_and(|c| c.active()),
+        ..Default::default()
+    };
+    let text = look::document_text()
+        // KokonutUI's 28 points on 15 (Juanjose, 2026-12-18, Q1477).
+        .line_spacing(|| Some(look::AI_REPLY_SPACING))
+        .test_id("agent-reply");
     selectable_message(wb, body.clone())
         .child(with_reply_actions(
             wb,
-            look::document_text()
-                // KokonutUI's 28 points on 15 (Juanjose, 2026-12-18, Q1477).
-                .line_spacing(|| Some(look::AI_REPLY_SPACING))
-                .test_id("agent-reply")
-                .markdown(move || Some(SharedString::from(body())))
-                .options(move || MarkdownOptions {
-                    streaming: state.current().is_some_and(|c| c.active()),
-                    ..Default::default()
-                })
+            super::pictures::show(wb, text, body, options)
                 .text_color(palette().text)
                 .links(TextViewLinks::Report)
                 .on_link_press({

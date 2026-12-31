@@ -12,16 +12,19 @@
 //! daemon sent, or its name when there is none. In Restricted Mode nothing
 //! is asked of the web, however the picture is written (Juanjose,
 //! 2026-12-25): such a picture is the line that says so.
+//!
+//! Agents' answers fetch and draw the project's pictures with this too
+//! (`agents/pictures.rs`).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use nsh_base::TextViewElement;
-use nsh_base::text_view::{Document, Parser};
+use nsh_base::text_view::{Block, Document, Image, ImageLength, Inline, Parser};
 use nsh_core::prelude::*;
 use sandhill_proto::{Call, FileStat};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::daemon::Daemon;
 use crate::md_links::Texts;
@@ -29,12 +32,12 @@ use crate::media::{self, cache::MediaFile};
 use crate::workbench::Workbench;
 
 /// At most this many pictures are drawn in one document (today's limit).
-const MAX_IMAGES: usize = 50;
+pub const MAX_IMAGES: usize = 50;
 
 /// What stands before a project picture's number in the Markdown. nsh loads
 /// nothing from such an address (it names a part of an e-mail) and shows the
 /// picture's name, as is right for one that can't be had.
-const NUMBERED: &str = "cid:";
+pub const NUMBERED: &str = "cid:";
 
 /// Drawn until the picture comes: one clear point, as large as its room. It
 /// can't be refused, as an empty address is: the Mac says so late, when the
@@ -54,7 +57,7 @@ enum Slot {
 
 /// Where a picture of the project is drawn from, and its size when known;
 /// none when only its name shows.
-type Drawn = Option<(String, Option<Size<Points>>)>;
+pub type Drawn = Option<(String, Option<Size<Points>>)>;
 
 /// The project pictures fetched so far, one window's.
 #[derive(Clone)]
@@ -76,6 +79,13 @@ impl Default for MdImages {
     }
 }
 
+/// The same window's.
+impl PartialEq for MdImages {
+    fn eq(&self, other: &MdImages) -> bool {
+        Rc::ptr_eq(&self.files, &other.files)
+    }
+}
+
 impl MdImages {
     /// `view` showing the Markdown `source` gives, of a document in
     /// `folder`, with a notebook cell's `attachments`. `place` is the
@@ -89,18 +99,13 @@ impl MdImages {
         attachments: Option<Value>,
         source: impl Fn() -> String + 'static,
     ) -> TextViewElement {
-        let (this, here) = (self.clone(), wb.clone());
+        let here = wb.clone();
         let written = computed(move || {
             let project = here.project_path().unwrap_or_default();
-            let written = addressed(&source(), &folder, &project, attachments.as_ref());
-            this.ask(&here, &written.1);
-            written
+            addressed(&source(), &folder, &project, attachments.as_ref())
         });
-        let this = self.clone();
-        let drawn = computed(move || {
-            this.changes.get();
-            written.with(|(_, files)| files.iter().map(|f| this.drawn(f)).collect::<Vec<_>>())
-        });
+        let (this, here) = (self.clone(), wb.clone());
+        let drawn = computed(move || written.with(|(_, files)| this.drawn_now(&here, files)));
         let restricted = wb.restricted_signal();
         // nsh reads the Markdown itself, unless there is something to put in.
         let plain = move || !restricted.get() && drawn.with(Vec::is_empty);
@@ -112,6 +117,14 @@ impl MdImages {
         let shows = move || untracked(shown);
         let view = self.texts.linked(wb, place, view, shows);
         view.markdown(markdown).document(document)
+    }
+
+    /// How each of `files`, the project's, is drawn now (tracked); one that
+    /// wasn't asked for yet is asked for.
+    pub fn drawn_now(&self, wb: &Workbench, files: &[String]) -> Vec<Drawn> {
+        self.ask(wb, files);
+        self.changes.get();
+        files.iter().map(|file| self.drawn(file)).collect()
     }
 
     /// Has the daemon send the `files` that weren't asked for yet: the size
@@ -211,40 +224,132 @@ fn addressed(
 /// when `restricted`, words in place of each other picture that isn't on
 /// this Mac or written in its address.
 fn made(markdown: &str, drawn: &[Drawn], restricted: bool) -> Document {
-    fn pictures(node: &mut Value, each: &impl Fn(&mut Value)) {
-        if node["type"] == "image" {
-            each(node);
-        }
-        match node {
-            Value::Object(fields) => fields.values_mut().for_each(|node| pictures(node, each)),
-            Value::Array(items) => items.iter_mut().for_each(|node| pictures(node, each)),
-            _ => {}
-        }
-    }
-    let mut document = json!(Parser::new().markdown(markdown));
-    pictures(&mut document, &|image| {
-        let src = image["src"].as_str().unwrap_or_default();
-        let number = src.strip_prefix(NUMBERED).and_then(|n| n.parse().ok());
-        match number.and_then(|n: usize| drawn.get(n)) {
-            Some(Some((src, size))) => {
-                image["src"] = json!(src);
-                if let Some(size) = size {
-                    image["width"] = json!(size.width.0);
-                    image["height"] = json!(size.height.0);
-                }
-            }
-            None if restricted && !stays(src) => {
-                let alt = image["alt"].as_str().unwrap_or_default();
-                let alt = if alt.is_empty() { "Image" } else { alt };
+    let mut document = Parser::new().markdown(markdown);
+    put(&mut document, drawn);
+    let ours = |image: &Image| number(image).is_some_and(|n| n < drawn.len());
+    each_text(&mut document, &mut |text| {
+        for inline in text.iter_mut().filter(|_| restricted) {
+            if let Inline::Image(image) = inline
+                && !ours(image)
+                && !stays(&image.src)
+            {
+                let alt = match image.alt.as_str() {
+                    "" => "Image",
+                    alt => alt,
+                };
                 let why = crate::window::restricted_text("load pictures from the web");
-                let words = json!({"type": "text", "text": format!("{alt} ({why})")});
-                *image = json!({"type": "emphasis", "content": [words]});
+                let words = vec![Inline::text(format!("{alt} ({why})"))];
+                *inline = Inline::Emphasis { content: words };
             }
-            _ => {}
         }
     });
-    // A document reads back what it wrote.
-    serde_json::from_value(document).unwrap_or_default()
+    document
+}
+
+/// Puts the numbered pictures of `document` as they are `drawn`. One that
+/// can't be had keeps its number, of which nsh shows the name.
+pub fn put(document: &mut Document, drawn: &[Drawn]) {
+    each_text(document, &mut |text| {
+        for inline in text {
+            if let Inline::Image(image) = inline
+                && let Some(Some((src, size))) = number(image).and_then(|n| drawn.get(n))
+            {
+                draw(image, src, *size);
+            }
+        }
+    });
+}
+
+/// Has `change` go over every text of `document` but its code: each
+/// paragraph, heading, cell and so on, then what is bold, a link or the
+/// like in it.
+pub fn each_text(document: &mut Document, change: &mut dyn FnMut(&mut Vec<Inline>)) {
+    fn text(content: &mut Vec<Inline>, change: &mut dyn FnMut(&mut Vec<Inline>)) {
+        change(content);
+        for inline in content {
+            match inline {
+                Inline::Strong { content }
+                | Inline::Emphasis { content }
+                | Inline::Strikethrough { content }
+                | Inline::Underline { content }
+                | Inline::Highlight { content, .. }
+                | Inline::TextStyle { content, .. }
+                | Inline::Superscript { content }
+                | Inline::Subscript { content }
+                | Inline::Small { content }
+                | Inline::Link { content, .. } => text(content, change),
+                Inline::Custom(node) => {
+                    blocks(&mut node.children, change);
+                    text(&mut node.content, change);
+                }
+                _ => {}
+            }
+        }
+    }
+    fn blocks(these: &mut [Block], change: &mut dyn FnMut(&mut Vec<Inline>)) {
+        for block in these {
+            match block {
+                Block::Paragraph { content, .. } | Block::Heading { content, .. } => {
+                    text(content, change);
+                }
+                Block::Blockquote { children, .. } => blocks(children, change),
+                Block::List { items, .. } => {
+                    for item in items {
+                        blocks(&mut item.children, change);
+                    }
+                }
+                Block::Table(table) => {
+                    for cell in table.head.iter_mut().chain(table.rows.iter_mut().flatten()) {
+                        text(&mut cell.content, change);
+                    }
+                }
+                Block::Details {
+                    summary, children, ..
+                } => {
+                    text(summary, change);
+                    blocks(children, change);
+                }
+                Block::Custom(node) => {
+                    blocks(&mut node.children, change);
+                    text(&mut node.content, change);
+                }
+                _ => {}
+            }
+        }
+    }
+    blocks(&mut document.blocks, change);
+    for note in &mut document.footnotes {
+        blocks(&mut note.children, change);
+    }
+}
+
+/// Which of the project's pictures `image` is, by its address in the
+/// Markdown.
+fn number(image: &Image) -> Option<usize> {
+    image.src.strip_prefix(NUMBERED)?.parse().ok()
+}
+
+/// `image` drawn from `src`, `size` points large; a side its own `<img>`
+/// says stays, and the other follows it.
+fn draw(image: &mut Image, src: &str, size: Option<Size<Points>>) {
+    image.src = src.to_string();
+    let Some(size) = size.filter(|s| s.width.0 > 0.0 && s.height.0 > 0.0) else {
+        return;
+    };
+    let (width, height) = (size.width.0, size.height.0);
+    let points = |side: f32| Some(ImageLength::Points(px(side)));
+    match (image.width, image.height) {
+        (None, None) => {
+            (image.width, image.height) = (points(width), points(height));
+        }
+        (Some(ImageLength::Points(asked)), None) => {
+            image.height = points(asked.0 * height / width);
+        }
+        (None, Some(ImageLength::Points(asked))) => {
+            image.width = points(asked.0 * width / height);
+        }
+        _ => {}
+    }
 }
 
 /// Whether a picture at `src` is had without asking anyone: a path, or

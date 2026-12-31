@@ -138,6 +138,7 @@ fn state_line(wb: &Workbench, doc: &Doc) -> View {
 fn analysis_doc(wb: &Workbench) -> Doc {
     wb.project.set(Some(ProjectInfo {
         path: PROJECT.into(),
+        real_path: None,
         name: "tumour-vessels".into(),
         opened_ms: 0,
         exists: true,

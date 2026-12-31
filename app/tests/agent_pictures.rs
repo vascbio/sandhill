@@ -1,0 +1,277 @@
+//! Pictures in an agent's answers (`docs/decisions/agents.md`, Pictures in
+//! answers; Juanjose, 2026-12-31): a file of the project shows, however the
+//! agent writes its address, once that is written whole; one that can't be
+//! had, or is outside the project, is its name. A file made or drawn again
+//! later shows as it is now, and what the reader looks at stays where it is.
+//! A conversation opened from History shows them too.
+//!
+//! Before, an answer looked for no file from the project's folder: a gap
+//! stood where its picture belonged, without even the name, and a file of
+//! this Mac outside the project was shown.
+//!
+//! Against a fresh home, an isolated daemon and a Codex stand-in that writes
+//! the answer piece by piece; it never contacts a provider. The project is
+//! open through a link, as `/tmp` is one: the agent knows its folder by the
+//! other name.
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+
+use nsh_core::ViewKind;
+use nsh_core::geometry::{Bounds, Points, px, size};
+use nsh_testing::{Headless, Screen};
+
+use crate::{common, support};
+
+/// The conversation's scroll view and the column it scrolls.
+const VIEW: &str = "id:agent-transcript";
+const ITEMS: &str = "id:agent-transcript-items";
+const ASKED: &str = "Describe the figures";
+const WAIT: Duration = Duration::from_secs(45);
+
+/// Writes a picture, told from the others by its size.
+fn draw(path: &Path, (width, height): (u32, u32)) {
+    let picture = resvg::tiny_skia::Pixmap::new(width, height).unwrap();
+    // In one go, as a plot is saved: never half of it.
+    let whole = path.with_extension("part");
+    std::fs::write(&whole, picture.encode_png().unwrap()).unwrap();
+    std::fs::rename(whole, path).unwrap();
+}
+
+/// Whether a picture of this size has its place in the window.
+fn shows(s: &Screen, (width, height): (u32, u32)) -> bool {
+    let own = size(px(width as f32), px(height as f32));
+    let mut nodes = s.layout_nodes().into_iter();
+    nodes.any(|n| n.kind == ViewKind::Image && n.bounds.size == own)
+}
+
+fn wait_for_picture(app: &mut Headless, what: &str, own: (u32, u32)) {
+    // The files are looked at once a second: the window may be idle until then.
+    support::wait_outside_on(app, what, WAIT, |s| shows(s, own));
+}
+
+fn bounds(s: &Screen, selector: &str) -> Bounds<Points> {
+    let layout = s.layout(selector).unwrap();
+    layout.unwrap_or_else(|| panic!("no {selector}")).bounds
+}
+
+/// How far the column's end is below the view's: 0 at the end.
+fn below_end(s: &Screen) -> f32 {
+    let (view, items) = (bounds(s, VIEW), bounds(s, ITEMS));
+    (items.origin.y.0 + items.size.height.0) - (view.origin.y.0 + view.size.height.0)
+}
+
+/// Lets the stand-in write on.
+struct Answer {
+    steps: PathBuf,
+    next: usize,
+}
+
+impl Answer {
+    fn write(&mut self, piece: &str) {
+        let draft = self.steps.join("next");
+        std::fs::write(&draft, piece).unwrap();
+        std::fs::rename(draft, self.steps.join(self.next.to_string())).unwrap();
+        self.next += 1;
+    }
+}
+
+#[test]
+fn an_answer_shows_the_projects_pictures_and_the_names_of_the_others() {
+    let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
+        return;
+    };
+    let temp = common::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let home = root.join("home");
+    let folder = root.join("data/project");
+    let project = root.join("project");
+    let state = root.join("state");
+    let socket = state.join("sandhilld.sock");
+    let bin = root.join("bin");
+    let mut answer = Answer {
+        steps: root.join("reply-steps"),
+        next: 0,
+    };
+    let figures = folder.join("figures");
+    for folder in [
+        &home,
+        &bin,
+        &folder.join(".sandhill"),
+        &figures,
+        &answer.steps,
+    ] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    std::os::unix::fs::symlink(&folder, &project).unwrap();
+    support::fake_codex(&bin.join("codex"), &python);
+    let search = std::env::join_paths([bin.clone()].into_iter().chain(std::env::split_paths(
+        &std::env::var_os("PATH").unwrap_or_default(),
+    )))
+    .unwrap();
+    std::fs::write(
+        folder.join(".sandhill/project.toml"),
+        "[kernels]\npython = \"python3\"\n",
+    )
+    .unwrap();
+    // What each address leads to, and its size.
+    let forms = [
+        ("![Two](./figures/two.png)", "two.png", (42, 30)),
+        ("![Three](<figures/three 3.png>)", "three 3.png", (43, 30)),
+        ("![Four](figures/four%204.png)", "four 4.png", (44, 30)),
+        ("![Five](figures/five 5.png)", "five 5.png", (45, 30)),
+        ("![Six](figures/图六.png)", "图六.png", (46, 30)),
+        ("![Seven](figures/图 七.png)", "图 七.png", (47, 30)),
+        ("![Eight](figures/eight(8).png)", "eight(8).png", (48, 30)),
+        ("![Nine](FOLDER/figures/nine.png)", "nine.png", (49, 30)),
+        ("![Ten](file://FOLDER/figures/ten.png)", "ten.png", (50, 30)),
+        (
+            "<img src=\"figures/wide.png\" width=\"51\" alt=\"Eleven\">",
+            "wide.png",
+            (102, 60),
+        ),
+    ];
+    for (_, file, own) in forms {
+        draw(&figures.join(file), own);
+    }
+    draw(&figures.join("groups.png.png"), (41, 30));
+    // What half of an address leads to.
+    let half = (61, 30);
+    draw(&figures.join("groups.png"), half);
+    draw(&figures.join("twelve.png"), half);
+    draw(&figures.join("twelve.png.png"), (52, 30));
+    let outside = (62, 30);
+    draw(&root.join("outside.png"), outside);
+    draw(&home.join("outside.png"), outside);
+
+    let log = std::fs::File::create(root.join("daemon.log")).unwrap();
+    let mut serve = support::start_daemon(
+        support::daemon_command(&exe, &state)
+            .env("HOME", &home)
+            .env("PATH", search)
+            .env("CODEX_HOME", home.join("codex"))
+            .env("CLAUDE_CONFIG_DIR", home.join("claude"))
+            .env_remove("OPENAI_API_KEY")
+            .env_remove("ANTHROPIC_API_KEY")
+            .env("FAKE_CODEX_REPLY_STEPS", &answer.steps)
+            .envs(common::daemon_env(temp.path(), false))
+            .stdin(Stdio::null())
+            .stderr(log),
+        &socket,
+    );
+    // This is the only test in its process.
+    unsafe {
+        std::env::set_var("HOME", &home);
+        support::set_daemon(&temp, &exe, &state, false);
+        std::env::set_var("SANDHILL_GLASS", "1");
+        std::env::set_var("SANDHILL_APPEARANCE", "light");
+    }
+    support::settings_already_asked(&home, &project);
+    sandhill::init().unwrap();
+
+    let mut app = Headless::start(support::app_config(1650.0, 962.0)).unwrap();
+    support::open_project(&mut app, &project, WAIT);
+    support::trust_project(&mut app, WAIT);
+    app.wait_for_within("id:agent-composer", WAIT).unwrap();
+    app.type_text("id:agent-composer", ASKED).unwrap();
+    app.press_key("enter").unwrap();
+
+    // Half of an address shows nothing and asks for nothing, not even for the
+    // file that half of it names; the whole one shows its picture while the
+    // answer goes on.
+    answer.write("The cells fall into groups:\n\n![Groups](figures/groups.png");
+    app.wait_for_within("text:The cells fall into groups:", WAIT)
+        .unwrap();
+    app.wait(Duration::from_millis(500)).unwrap();
+    assert!(!shows(app.screen(), half), "half an address was fetched");
+    let texts = app.screen().texts().join("\n");
+    assert!(!texts.contains("figures/"), "half an address shows");
+    answer.write(".png) and what they are.\n\n");
+    app.wait_for_within("text:/and what they are/", WAIT)
+        .unwrap();
+    wait_for_picture(&mut app, "the first picture, as it is written", (41, 30));
+
+    // Every way an agent writes an address.
+    let folder = folder.display().to_string();
+    for (address, file, own) in forms {
+        answer.write(&format!(
+            "- {} and words after it\n",
+            address.replace("FOLDER", &folder)
+        ));
+        let shown = if file == "wide.png" { (51, 30) } else { own };
+        wait_for_picture(&mut app, address, shown);
+    }
+    answer.write("\n![Twelve][twelve] by reference.\n\n[twelve]: figures/twelve.png");
+    app.wait(Duration::from_millis(500)).unwrap();
+    answer.write(".png\n\n");
+    wait_for_picture(&mut app, "a picture by reference", (52, 30));
+
+    // What can't be had is its name, among words too; code stays code.
+    let outside_too = root.join("outside.png").display().to_string();
+    for (address, name) in [
+        ("![Gone](figures/gone.png)", "Gone"),
+        ("![](figures/unnamed.png)", "unnamed.png"),
+        (&format!("![Outside]({outside_too})"), "Outside"),
+        (
+            &format!("![A file]({outside_too})").replace("](", "](file://"),
+            "A file",
+        ),
+        ("![Above](../outside.png)", "Above"),
+        ("![Home](~/outside.png)", "Home"),
+        ("![Table](data/counts.csv)", "Table"),
+    ] {
+        answer.write(&format!("See {address} here.\n\n"));
+        app.wait_for_within(&format!("text:/See {name} here/"), WAIT)
+            .unwrap_or_else(|err| panic!("{address}: {err}"));
+    }
+    // One of the web too, though it is told only once and its words go on.
+    app.fail_images("https://figures.invalid/*").unwrap();
+    answer.write("See ![Web](https://figures.invalid/x.png) here");
+    app.wait_for_within("text:Web", WAIT).unwrap();
+    answer.write(" and after it.\n\n");
+    app.wait_for_within("text:/here and after it/", WAIT)
+        .unwrap();
+    assert!(app.screen().matches("text:Web").unwrap(), "its name went");
+    answer.write("Write `![Two](figures/two.png)` for it.\n\n");
+    app.wait_for_within("text:/!.Two..figures.two.png. for it/", WAIT)
+        .unwrap();
+    assert!(!shows(app.screen(), half), "half an address was fetched");
+    assert!(!shows(app.screen(), outside), "a file outside was shown");
+
+    // Text enough to scroll, and the end of the turn: all as it was.
+    for n in 1..=60 {
+        answer.write(&format!("Line {n} of the answer.\n\n"));
+    }
+    answer.write("");
+    app.wait_for_within("label:Send", Duration::from_secs(90))
+        .unwrap();
+    app.wait_until("the end in view", WAIT, |s| below_end(s).abs() < 1.0)
+        .unwrap();
+    for (_, _, own) in &forms[..9] {
+        assert!(shows(app.screen(), *own), "{own:?} went with the turn");
+    }
+
+    // Another conversation, then this one again from History.
+    app.press("id:agent-new").unwrap();
+    app.wait_for_within("id:agent-composer", WAIT).unwrap();
+    app.type_text("id:agent-composer", "Say hello").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("text:Local agent reply.", WAIT)
+        .unwrap();
+    assert!(!shows(app.screen(), (41, 30)), "the other conversation");
+    app.press("id:agent-history").unwrap();
+    let row = format!("id:agent-history-item >> text:{ASKED}");
+    app.wait_for_within(&row, WAIT).unwrap();
+    app.press(&row).unwrap();
+    wait_for_picture(&mut app, "opened from History", (41, 30));
+    app.wait_for_within("text:/See Outside here/", WAIT)
+        .unwrap();
+    app.wait_until("its end", WAIT, |s| below_end(s).abs() < 1.0)
+        .unwrap();
+    assert!(!shows(app.screen(), outside), "a file outside was shown");
+
+    drop(app);
+    let _ = serve.kill();
+    let _ = serve.wait();
+}

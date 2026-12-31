@@ -252,6 +252,9 @@ None of them comes from the upgrade, and none was touched:
   name should be: one of the project, which answers don't look up, or one that the
   web doesn't have (2026-12-31). nsh forgets that a picture was refused when the
   text around it is made again, as it is with each word that comes.
+  [2026-12-31: mended. Answers look up the project's pictures
+  (`docs/decisions/agents.md`, Pictures in answers), and Sandhill's copy of nsh
+  remembers which pictures were refused.]
 - A web result in a notebook that finishes loading while another window covers
   Sandhill stays blank for good when Sandhill comes to the front within about a
   second of that (0.6 to 1.2 s were tried). After 6 seconds behind, it shows.

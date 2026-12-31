@@ -416,6 +416,11 @@ impl TextViewApi {
 /// what `revealRange` brings into view.
 type Found = Rc<std::cell::RefCell<std::collections::HashMap<u32, ElementRef>>>;
 
+/// Sandhill: the addresses of a view's images that failed to load. Each is
+/// told so once: an image made again with the text around it (a reply being
+/// written) isn't, and stood empty, without its alt text.
+type Failed = Rc<std::cell::RefCell<std::collections::HashSet<String>>>;
+
 /// The rows a view shows, by their block's place: what `revealRange`
 /// brings into view for a range outside the search matches.
 type Rows = Rc<std::cell::RefCell<std::collections::HashMap<usize, ElementRef>>>;
@@ -625,6 +630,8 @@ pub fn TextView(props: TextViewProps, cx: Scope<TextViewEvent>) -> impl IntoElem
     });
     let found: Found = Rc::default();
     let row_found = found.clone();
+    let failed: Failed = Rc::default();
+    let row_failed = failed.clone();
     let blocks: Rows = Rc::default();
     let row_blocks = blocks.clone();
     let rows = computed(move || {
@@ -750,7 +757,7 @@ pub fn TextView(props: TextViewProps, cx: Scope<TextViewEvent>) -> impl IntoElem
             |row: &Row| BlockKey::of(row.index, &row.block),
             move |row, _| {
                 let plugins = row_plugins.clone();
-                let found = row_found.clone();
+                let (found, failed) = (row_found.clone(), row_failed.clone());
                 // The row's root, kept for `revealRange` by its block's place.
                 let root = element_ref();
                 let index = row.with_untracked(|r| r.index);
@@ -824,7 +831,8 @@ pub fn TextView(props: TextViewProps, cx: Scope<TextViewEvent>) -> impl IntoElem
                     .__pass_position(true)
                     .element_ref(&root)
                     .child(dynamic(move || {
-                        let cx = Cx::read(&props, cx, plugins.clone(), math_loaded, found.clone());
+                        let (found, failed) = (found.clone(), failed.clone());
+                        let cx = Cx::read(&props, cx, plugins.clone(), math_loaded, found, failed);
                         if !is_terminal()
                             && props.options.get().streaming
                             && cx.render_table_actions.is_none()
@@ -856,7 +864,8 @@ pub fn TextView(props: TextViewProps, cx: Scope<TextViewEvent>) -> impl IntoElem
             if notes.is_empty() {
                 return None;
             }
-            let cx = Cx::read(&props, cx, plugins.clone(), math_loaded, found.clone());
+            let (found, failed) = (found.clone(), failed.clone());
+            let cx = Cx::read(&props, cx, plugins.clone(), math_loaded, found, failed);
             cx.task.set(tasks.get());
             // A terminal's blank row before them, as before a block.
             let footnotes = view()
@@ -1004,6 +1013,8 @@ struct Cx {
     scope: Scope<TextViewEvent>,
     /// The texts holding search matches (`revealRange`).
     found: Found,
+    /// The images that failed to load.
+    failed: Failed,
 }
 
 impl Cx {
@@ -1013,6 +1024,7 @@ impl Cx {
         plugins: Rc<MarkdownPlugins>,
         math_loaded: Signal<bool>,
         found: Found,
+        failed: Failed,
     ) -> Self {
         let body_size = props.body_size.get();
         let spacing = props.line_spacing.get().unwrap_or(BODY_LINE);
@@ -1051,6 +1063,7 @@ impl Cx {
             context_menu: props.context_menu.get(),
             scope,
             found,
+            failed,
         }
     }
 
@@ -3130,7 +3143,7 @@ impl Cx {
         let (width, height) = (image.width, image.height);
         let in_line = matches!(flow, ImageFlow::Inline(_));
         // It failed to load: it takes no room, and its alt text shows.
-        let failed = signal(false);
+        let failed = signal(self.failed.borrow().contains(&image.src));
         let says_both = match (width, height) {
             (Some(ImageLength::Points(_)), Some(ImageLength::Points(_))) => true,
             // On its own, its height follows from its share of the text's width.
@@ -3174,8 +3187,12 @@ impl Cx {
                 (None, _) => natural().map_or(blank, |s| s.width).into(),
             }
         };
+        let (known, src) = (self.failed.clone(), image.src.clone());
         let el = nsh_core::element::image(image.src.clone())
-            .on_error(move |_: &str| failed.set(true))
+            .on_error(move |_: &str| {
+                known.borrow_mut().insert(src.clone());
+                failed.set(true);
+            })
             .object_fit(ResizeMode::Contain)
             .label(SharedString::from(image.alt.clone()))
             .when_some(image.title.clone(), |el, title| el.hint(title));

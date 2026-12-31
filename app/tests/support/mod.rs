@@ -318,6 +318,21 @@ pub fn wait_outside(
     }
 }
 
+/// [`wait_outside`] for something the window comes to show of what changed
+/// outside it.
+pub fn wait_outside_on(
+    app: &mut nsh_testing::Headless,
+    what: &str,
+    wait: Duration,
+    done: impl Fn(&nsh_testing::Screen) -> bool,
+) {
+    let start = Instant::now();
+    while !done(app.screen()) {
+        assert!(start.elapsed() < wait, "{what} never showed in {wait:?}");
+        app.wait(Duration::from_millis(100)).unwrap();
+    }
+}
+
 /// Opens a CSV or TSV as text from the question that asks how to open it
 /// (`id:csv-question`, "Open Text" picked): presses Open once it can be
 /// pressed, then waits for the question to go. The question first asks

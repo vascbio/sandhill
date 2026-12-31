@@ -108,6 +108,10 @@ it: the walk puts the first choice in, as before.
   line that is taller than the line has the corners of one on its own
   (2026-12-31): since 0.12.0 pictures that touch are in a line too, and in Dark
   a figure's white corners were square beside the round ones of the next.
+  A view remembers which of its pictures failed to load (2026-12-31). nsh
+  tells an image so once; when the paragraph around it was made again, by the
+  next words of a reply being written, the image stood empty, without its
+  name (`app/tests/agent_pictures.rs`). It asks for nothing more or less.
 - `src/editor/controller.rs`, `src/editor/view.rs` and
   `src/editor/mod.rs`: an `EditorReadOnlyTyping` an app gives the editors
   below it with `provide_context`. A read-only editor hands it what is
