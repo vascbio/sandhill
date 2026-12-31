@@ -18,11 +18,12 @@ only the eight nsh crates move.
 
 **Upgrade now**, and keep what can stay as it is. Juanjose asked for it, and
 Sandhill stays on nsh's newest release (`CLAUDE.md`). It builds after five
-small edits, Sandhill's own changes to nsh all fit, the app's tests that
-failed need only their own wording changed, and no known fault of 0.12.0 was
-found to reach Sandhill. The risk is its size: something that no test sees may
-look or behave differently, so the two versions are compared in windows before
-anything is merged. Nothing in it is urgent: not upgrading breaks nothing.
+small edits, Sandhill's own changes to nsh all fit, the app's 13 tests that
+failed pass with three test files changed (one of these changes is still to be
+checked in a real window), and no known fault of 0.12.0 was found to reach
+Sandhill. The risk is its size: something that no test sees may look or behave
+differently, so the two versions are compared in windows before anything is
+merged. Nothing in it is urgent: not upgrading breaks nothing.
 
 What speaks for waiting: a release of fixes usually follows within three days
 (it did after 0.6.0, 0.7.0, 0.8.0, 0.10.0 and 0.11.0, not after 0.9.0), and
@@ -70,28 +71,37 @@ snippet's blanks, which Sandhill's replaces, has grown a menu of choices.
 
 **Kept** stays as it is now. **Taken** comes with the release: it mends
 something, or it is how other Mac apps work, or keeping the old way would mean
-undoing nsh's own. The numbers are nsh's pull requests.
+undoing nsh's own. The numbers are nsh's pull requests. All of it comes from the
+release's notes, the code of both versions and small programs: no window of
+Sandhill on 0.12.0 has been opened yet.
 
 | | 0.12.0 | Plan |
 | --- | --- | --- |
 | **Look** | A text's height is no longer rounded up to a whole point (#8496). Sandhill's interface lines are 1.35 times their size, so ten labels of 12 points under one another take 162 points in place of 170, and every page would move up a little. | **Kept**, by two calls in the macOS copy. In a small program that lays out Sandhill's sizes with the Mac's own text (the `look` one in the trial), every text, row, card and paragraph is then where it was. |
-| | Several pictures in one paragraph of rendered Markdown stand side by side, not one under another, and a picture in a line of words has its own size, not about a letter's height (#8663). | **Kept** in rendered Markdown files and notebook text cells, by `app/src/md_images.rs`, which goes over each picture already: a paragraph for each, and the old height for one among words. It isn't written yet. The AI's replies and Help don't go through it: a picture there would show the new way. The new way everywhere is a choice below. |
+| | In rendered Markdown, a picture among words has its own size, and so have pictures with a space or one line break between them, side by side where they fit (#8663). In 0.11.1 all of these are three quarters of a line tall, too small to read. Only pictures that touch, `![](a)![](b)`, have their own size there, one under another; 0.12.0 puts these side by side too. A picture alone in its paragraph is the same in both. | **Kept** in rendered Markdown files and notebook text cells, by `app/src/md_images.rs`: pictures that touch get a paragraph each and the others the old height, by going over the parsed document as `without_web` does. It isn't written yet. If it proves awkward, about 60 of the release's old lines go back into the `nsh-base` copy instead. The AI's replies and Help don't go through that file: a picture there would show the new way. The new way everywhere is a choice below, and the better one. |
 | | A Latin word or a number inside Chinese text, with no space typed, had a small gap on one side only. Now it has none on either (#8856), and such a line is about 2 points narrower. | **Taken**: it mends a fault. Keeping it would mean dropping one call. |
 | | Lines are exactly as far apart as the app asks (#8946). Some fonts were looser: Monaco, if picked as the code font, loses 2 points over three lines, and Japanese letters more. SF, SF Mono, Menlo and PingFang stay. | **Taken**. |
 | | A figure that is narrower than its place leaves no blank band under it (#8525). | **Taken**. Sandhill's figures mostly have a place as wide as themselves. The ATAC-seq quality page's (`chart` in `reads/atac/figures.rs`) is looked at in a window. |
 | **Shortcuts** | None was found that changes. A menu or popup left open closes when ⌘Tab or ⌘\` goes to another app or window (#8590), as the Mac's own do. With the mouse it did already. | **Taken**. |
+| | A press on a button leaves the keyboard with what has it, such as the cell map or a conversation (#8839), so its keys go on working. A press on the page or on text to select still takes it. | **Taken**. |
 | **Typing** | The hidden field that takes the typing stays where it is while the text scrolls, and goes to the caret when the scroll ends or something is typed (#9053). It never waits while Chinese is being composed. | **Taken**: less work for each scroll. nsh says that it did not try it with a real input method, so the plan does. |
-| | Text being composed has the field's own colour (#8495). Carets stay on their text when the app changes the text around them (#8451). In the message box, dragging after a double click takes whole words, after a triple click whole paragraphs (#8432). | **Taken**. |
+| | Text being composed has the field's own colour (#8495). Carets stay on their text when the app changes the text around them (#8451). In the message box, dragging after a double click takes whole words, after a triple click whole paragraphs (#8432). Markdown beside Chinese is read there as in the replies (#8596): bold works right before a Chinese character, text between single tildes stays as typed, and a bare link ends at Chinese punctuation. | **Taken**. |
 | **Scrolling** | The tables that draw only what shows (the data explorer, Explore's numbers table, the Signal tab's list) scroll as other views do (#7881, #8396). Fingers that drift sideways a little no longer move the columns; a clearly slanted move goes both ways. At a table's end the page around it goes on, as Juanjose decided for outputs on 2026-11-23. | **Taken**. It is the difference most likely to be noticed. The old way was the table's own handling of the wheel, which is gone. |
-| | After the pointer has moved, a mouse wheel's notch scrolls what is under it (#8497). A hint no longer opens by itself when a page scrolls under a still pointer (#8615). | **Taken**. |
+| | A clearly slanted move also goes both ways over what scrolls sideways inside a page that scrolls down: a Guide's wide table, a notebook's table, Git's changes (#7881). 0.11.1 moves only one of the two. | **Taken**. |
+| | After the pointer has moved, a mouse wheel's notch scrolls what is under it (#8497). A hint no longer opens by itself when a page scrolls under a still pointer (#8615). A conversation hears all of a scroll that began on it (#8484); the image view, the pipeline's map, the cell map and the Signal tab did already. | **Taken**. |
 | **Terminal** | Nothing was found that reaches it: its grid is Sandhill's own. Its 7 tests pass on the trial. | |
-| **Web results** | They look the same. A page gets the keyboard and gives it back more reliably (#8306, #8454, #8511, #8567). Only the page itself can send messages to the app, not a frame in it (#8307); Sandhill's wheel over a result sends its from the page. | **Taken**. |
+| **Web results** | No difference in their look was found. A page gets the keyboard and gives it back more reliably (#8306, #8454, #8511, #8567). Only the page itself can send messages to the app, not a frame in it (#8307); Sandhill's wheel over a result sends its from the page. | **Taken**. |
 | **Speed** | Below. | **Taken**. |
 
 Other changes were read and touch nothing in Sandhill: right-to-left text,
 formulas, slanted gradients, borders of scroll views, nsh's own title bar,
 terminal, storage and sound, and all that is for JavaScript, Windows, Linux,
-the web, iOS or Android.
+the web, iOS or Android. Three more reach Sandhill and shouldn't show: a field
+goes back to its value whenever the app writes to it (#7538; Sandhill's fields
+store each letter as it is typed), a field that is switched off loses the
+keyboard (#7857; the sample size page's while it works, and the plot window's
+width and height), and moving by words in the message box is faster and stops
+at the same places (#9016).
 
 ## Speed
 
@@ -109,10 +119,13 @@ nsh's own measurements, on a Mac, of what Sandhill uses too:
 Views that are gone no longer pile up in memory while no window shows (#8593).
 One thing gets slower: replacing 10,000 matches at once, from 15.7 to 20.1 ms.
 
-Measured here, with nsh's plain editor and not with Sandhill: the same scroll
-through 2,000 lines takes 17% fewer processor instructions (42.0 and 34.8
-billion, not an optimised build), and the same lines show at its end. Sandhill
-itself has not been timed.
+Measured here, with nsh's plain editor and not with Sandhill, in a build that is
+not optimised: the same scroll through 2,000 lines takes 17% fewer processor
+instructions (42.0 and 34.8 billion), and the same lines show at its end. But it
+took **more** processor time, 4.2 and 12.6 seconds (13.0 and 23.7 billion
+cycles). That is probably the tests' driver waiting between its steps (next
+section), which isn't proven. Sandhill itself has not been timed; step 5 times
+real scrolling.
 
 ## The tests' driver
 
@@ -161,9 +174,11 @@ tests and a part of a fourth ran, as this run had the Ark kernel.
 
 None is part of the plan unless picked.
 
-1. **Pictures in Markdown as on GitHub**: several in a paragraph side by side,
-   one among words at its own size. A Quarto page already shows a picture at its
-   own size. It is less work than keeping the old way.
+1. **Pictures in Markdown at their own size, as on GitHub** (recommended). Today two
+   figures written on lines that follow one another, or one among words, are too
+   small to read. A Quarto page already shows a picture at its own size. It is
+   less work than keeping the old way. In return, pictures that touch in the
+   source stand side by side, no longer one under another.
 2. **A mouse wheel that glides** (`smooth_wheel`, #8418): a notch of an ordinary
    wheel moves the page smoothly, not in a jump. A trackpad stays as it is.
 3. **Buttons on notifications** (#7798), such as Open on "Codex asks to run a
@@ -179,24 +194,28 @@ and the narrowed parent in `plot_image.rs`).
 1. Look for 0.12.1. If it is out, read its notes and use it from here on.
 2. Commit the move: versions, the two copies, the five places, the tests.
 3. Commit what is kept as it was: the texts' heights, and the pictures in
-   Markdown with a test that fails on the release as it is. The tests' driver
-   measures text roughly and can't show the heights, so the `look` program runs
-   again on the finished copy.
+   Markdown, unless Juanjose picks the new way, with a small test of what becomes
+   of each kind. The tests' driver measures text roughly and can't show the
+   heights, so the `look` program runs again on the finished copy.
 4. Commit what Juanjose picked, if anything, and the notes above.
 5. Look for 0.12.1 once more, then check the final code:
    - **Windows, old beside new**, in Light and Dark: the pages of the last
      record, the ATAC-seq quality page, a Markdown file with pictures, and
      Chinese text with Latin words in it.
-   - **Keys** as last time, and the Edit menu in the message box after the
-     agents were switched off and on.
+   - **Keys** as last time, the arrow keys in the cell map and in a conversation
+     after a press on a button beside it, and the Edit menu in the message box
+     after the agents were switched off and on.
    - **Typing** in the code, a notebook's cell, a Quarto page, the message box,
      the Console, the Terminal and the numbers table. Chinese is put in as an
      input method does, also after a scroll, with a look at where the list of
      characters would open.
    - **Scrolling** the three tables with a trackpad's events, a mouse wheel's
-     notches, and the wheel over long outputs and web results.
+     notches, and the wheel over long outputs and web results; a slanted scroll
+     over a Guide's wide table in its page; a conversation while a reply comes in;
+     the image view, the pipeline's map, the cell map and the Signal tab.
    - **A web result**: a DT table's search box, its second page and the wheel.
-   - **Speed and memory**: the last record's table, three rounds by turns.
+   - **Speed and memory**: the last record's table, and a long file scrolled by a
+     trackpad's events, three rounds by turns.
    - `tools/test.sh --both --no-fail-fast` once, when no other thread runs its
      own, then the Terminal's tests by name (`-p sandhill-terminal`; the full run
      leaves them out) and clippy. The skipped tests are compared by name.
