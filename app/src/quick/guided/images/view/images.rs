@@ -60,16 +60,18 @@ pub fn phase(page: &Page) -> Phase {
     }
 }
 
-fn head() -> View {
+fn head(dab: bool) -> View {
     column()
         .child(title("Your images"))
-        .child(prose(words::IMAGES_EXPLAINED))
+        .child(prose(if dab {"Use original 8-bit RGB photos at the same exposure. Check the white background and watch for JPEG compression. Give every field from one donor the same sample name."} else {words::IMAGES_EXPLAINED}))
         .child(muted(words::LINKED))
 }
 
 /// The page above the footer.
 pub fn images_body(page: &Page, a: &Actions) -> View {
-    let mut body = column().gap(px(look::GAP_8)).child(head());
+    let mut body = column().gap(px(look::GAP_8)).child(head(
+        page.analysis.kind == sandhill_proto::GuidedKind::Brightfield,
+    ));
     let p = gp();
     if let Some(error) = &page.g.error {
         body = body.child(line(error.clone(), p.err).max_w(px(WIDE)));

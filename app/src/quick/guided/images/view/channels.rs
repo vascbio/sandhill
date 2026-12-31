@@ -87,6 +87,12 @@ pub fn channels_body(page: &Page, a: &Actions) -> View {
     let Some(template) = template(page.imaging) else {
         return body.child(muted("Your images reads the channels first."));
     };
+    if template.dab() {
+        return column().gap(px(look::GAP_8)).child(title("DAB and haematoxylin"))
+.child(prose("Blue marks nuclei. Brown shows DAB. Look for dark brown nuclei and check the stains against the original before continuing."))
+.child(muted("In the image viewer, turn off Red, Green and Blue to see the separated stains. Select Haematoxylin or DAB to inspect one at a time. The display does not change the counts."))
+.child(mini(page,a,template)).children(page.g.error.clone().map(|e|line(e,p.err)));
+    }
     body = body.child(match words::same_channels(page.imaging) {
         Some(_) => mark_line(
             Mark::Ok,

@@ -55,7 +55,11 @@ pub fn samples_body(page: &Page, a: &Actions) -> View {
             "Confirm Your images first: the samples come from the names it confirms.",
         ));
     };
-    body = body.child(unit_row(d, a));
+    body = if page.analysis.kind == sandhill_proto::GuidedKind::Brightfield {
+        body.child(muted("Each row is one donor. All fields from a donor count together. Check the names in Your images."))
+    } else {
+        body.child(unit_row(d, a))
+    };
     let names = factor_names(d);
     let rows: Vec<(String, std::collections::BTreeMap<String, String>)> = samples_of(d)
         .rows

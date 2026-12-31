@@ -45,18 +45,22 @@ mod tests;
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    FieldChoice, GuidedAnalysis, GuidedImaging, GuidedKind, GuidedStepId, ImageChannelUse,
-    ImageField, ImageProjection, ImageRole, ImageSampleUnit, ImagingReview, SystemStats,
+    FieldChoice, GuidedAnalysis, GuidedImaging, GuidedStepId, ImageChannelUse, ImageField,
+    ImageProjection, ImageRole, ImageSampleUnit, ImagingReview, SystemStats,
 };
 
 pub fn is_images(analysis: &GuidedAnalysis) -> bool {
-    analysis.kind == GuidedKind::Immunofluorescence
+    analysis.kind.imaging()
 }
 
 /// A step skipped on purpose: the cell steps of an analysis without cells
 /// (Measure counts no cells, and areas or vessels are measured), with the
 /// rail's line for it.
 pub fn skipped(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<&'static str> {
+    if analysis.kind == sandhill_proto::GuidedKind::Brightfield && id == GuidedStepId::PositiveAreas
+    {
+        return Some("Nuclei only");
+    }
     if !matches!(
         id,
         GuidedStepId::FindCells | GuidedStepId::CheckCells | GuidedStepId::PositiveCells

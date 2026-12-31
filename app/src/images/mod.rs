@@ -219,6 +219,9 @@ impl Opened {
     /// Which channels start switched on: every one but those the analysis
     /// marks Not used (a transmitted-light channel would wash the picture).
     pub fn starts_on(&self, record: Option<&GuidedImaging>) -> Vec<bool> {
+        if self.field.dab() {
+            return vec![false, false, true, true, true];
+        }
         self.uses(record)
             .into_iter()
             .map(|u| u != Some(ImageChannelUse::NotUsed))
@@ -1022,6 +1025,12 @@ fn take(doc: &Doc, opened: Rc<Opened>) {
     let same = doc.same.get_untracked();
     let ranges: Vec<ImageRange> = (0..n)
         .map(|i| {
+            if opened.field.dab() && i >= 2 {
+                return ImageRange {
+                    low: 0.,
+                    high: 255.,
+                };
+            }
             let own = opened.field.ranges.get(i).copied().unwrap_or_default();
             let shared = opened
                 .shared
@@ -1271,6 +1280,12 @@ pub fn set_same(doc: &Doc, same: bool) {
     let n = opened.field.channels.len();
     let ranges: Vec<ImageRange> = (0..n)
         .map(|i| {
+            if opened.field.dab() && i >= 2 {
+                return ImageRange {
+                    low: 0.,
+                    high: 255.,
+                };
+            }
             let own = opened.field.ranges.get(i).copied().unwrap_or_default();
             if same {
                 opened

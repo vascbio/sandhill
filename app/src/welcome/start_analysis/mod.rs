@@ -186,6 +186,7 @@ impl Setup {
             GuidedKind::SingleCell => self.samples.get_untracked(),
             GuidedKind::BulkAtacseq
             | GuidedKind::ChipCut
+            | GuidedKind::Brightfield
             | GuidedKind::Immunofluorescence
             | GuidedKind::WesternBlot
             | GuidedKind::SampleSize
@@ -199,6 +200,7 @@ impl Setup {
             GuidedKind::SingleCell => self.samples.with(|s| !s.is_empty()),
             GuidedKind::BulkAtacseq
             | GuidedKind::ChipCut
+            | GuidedKind::Brightfield
             | GuidedKind::Immunofluorescence
             | GuidedKind::WesternBlot
             | GuidedKind::SampleSize
@@ -224,6 +226,9 @@ impl Setup {
                     };
                 });
             }
+            if kind.imaging() && self.kind.get_untracked() != kind {
+                self.images.set(images::ImagesStart::default());
+            }
             self.kind.set(kind);
             if kind != GuidedKind::SingleCell {
                 self.language.set(GuidedLanguage::R);
@@ -235,7 +240,7 @@ impl Setup {
                 Stage::Method
             } else if kind.peaks() {
                 Stage::Reads
-            } else if kind == GuidedKind::Immunofluorescence {
+            } else if kind.imaging() {
                 Stage::Images
             } else if kind == GuidedKind::Rtqpcr {
                 Stage::Plates
@@ -293,7 +298,7 @@ impl Setup {
     }
 
     pub(super) fn imaging(&self) -> bool {
-        self.kind.get() == GuidedKind::Immunofluorescence
+        self.kind.get().imaging()
     }
 
     pub(super) fn qpcr(&self) -> bool {
@@ -312,6 +317,7 @@ impl Setup {
             GuidedKind::BulkRnaseq
             | GuidedKind::BulkAtacseq
             | GuidedKind::ChipCut
+            | GuidedKind::Brightfield
             | GuidedKind::Immunofluorescence
             | GuidedKind::WesternBlot
             | GuidedKind::SampleSize
@@ -326,6 +332,7 @@ impl Setup {
             GuidedKind::BulkRnaseq
             | GuidedKind::BulkAtacseq
             | GuidedKind::ChipCut
+            | GuidedKind::Brightfield
             | GuidedKind::Immunofluorescence
             | GuidedKind::WesternBlot
             | GuidedKind::SampleSize
@@ -501,6 +508,7 @@ fn place_for(kind: GuidedKind, first: &str) -> (Option<String>, String) {
         GuidedKind::BulkRnaseq
         | GuidedKind::BulkAtacseq
         | GuidedKind::ChipCut
+        | GuidedKind::Brightfield
         | GuidedKind::Immunofluorescence
         | GuidedKind::WesternBlot
         | GuidedKind::SampleSize
@@ -720,6 +728,7 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
             "single-cell" => GuidedKind::SingleCell,
             "atac" => GuidedKind::BulkAtacseq,
             "chip" => GuidedKind::ChipCut,
+            "brightfield" => GuidedKind::Brightfield,
             "imaging" => GuidedKind::Immunofluorescence,
             "rtqpcr" => GuidedKind::Rtqpcr,
             "western-blot" => GuidedKind::WesternBlot,
@@ -838,9 +847,7 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
         "analysis-name" => s.name.set(arg.to_string()),
         "analysis-parent" => s.parent.set(Some(arg.to_string())),
         "analysis-create" if s.planning.get_untracked() => plan::create(w),
-        "analysis-create" if s.kind.get_untracked() == GuidedKind::Immunofluorescence => {
-            images::create(w)
-        }
+        "analysis-create" if s.kind.get_untracked().imaging() => images::create(w),
         "analysis-create" if s.kind.get_untracked() == GuidedKind::Rtqpcr => qpcr::create(w),
         "analysis-create" if s.kind.get_untracked() == GuidedKind::WesternBlot => blots::create(w),
         "analysis-create" if s.from_fastq.get_untracked() => reads::create(w),
@@ -1062,6 +1069,7 @@ fn kinds(
                     "analysis-immunofluorescence",
                     images::KIND_LINE,
                 ),
+                (GuidedKind::Brightfield,"analysis-brightfield","TIFF, PNG or JPEG photos on This Mac. Measure the share of DAB-positive nuclei and the H-score."),
                 (
                     GuidedKind::WesternBlot,
                     "analysis-western-blot",

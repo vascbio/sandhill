@@ -1355,6 +1355,11 @@ fn frame(s: &Shown) -> AnyElement {
     let waits = s.analysis.waits_for_reads();
     let small_rna = super::design::small_rna_plan(&s.analysis);
     for (ix, step) in s.analysis.steps.iter().enumerate() {
+        if s.analysis.kind == sandhill_proto::GuidedKind::Brightfield
+            && step.id == GuidedStepId::PositiveAreas
+        {
+            continue;
+        }
         // Pathways with fewer than 10 changed (Q1232): skipped, and a
         // press opens it, as Experiment design.
         if step.id == GuidedStepId::Pathways
@@ -1480,6 +1485,11 @@ fn frame(s: &Shown) -> AnyElement {
             continue;
         }
         if imaging {
+            let ix = if s.analysis.kind == sandhill_proto::GuidedKind::Brightfield {
+                rows.len()
+            } else {
+                ix
+            };
             if let Some(summary) = images::skipped(&s.analysis, step.id) {
                 rows.push(images::guide::skipped_row(
                     ix,

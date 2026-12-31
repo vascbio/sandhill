@@ -408,6 +408,8 @@ pub struct FieldCount {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct PositiveFacts {
+    pub dab_bands: Option<[f64; 2]>,
+    pub dab_scores: Vec<serde_json::Value>,
     pub thresholds: Vec<SavedLine>,
     pub groups_hidden: bool,
     pub double_positive: Option<DoublePositive>,

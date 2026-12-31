@@ -1082,7 +1082,7 @@ pub fn nothing_readable(imaging: &GuidedImaging) -> String {
 
 /// The file of a field in use has no pixel size.
 pub fn needs_pixel(imaging: &GuidedImaging) -> bool {
-    usable(imaging).any(|f| !own_pixel(f))
+    usable(imaging).any(|f| !f.dab() && !own_pixel(f))
 }
 
 /// Its file has a pixel size. An older Sandhill's reading of a print

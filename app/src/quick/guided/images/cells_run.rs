@@ -50,6 +50,7 @@ impl Workbench {
             .as_deref()
             .map(|i| i.channel_map.len())
             .unwrap_or(0);
+        let positive = facts::positive(analysis);
         let saved = facts::channels(analysis).positive_cells;
         let find = facts::find(analysis);
         let pending = self.cells_with(|c| c.measure_pending);
@@ -60,6 +61,19 @@ impl Workbench {
             }
             if !pending && (changed || c.measure.is_none()) {
                 c.measure = Some(measure_of(saved.as_deref(), rows));
+            }
+            if analysis.kind == sandhill_proto::GuidedKind::Brightfield {
+                c.measure = Some(vec![
+                    Measure::Chosen(None),
+                    Measure::Chosen(Some(sandhill_proto::CellCompartment::Nucleus)),
+                    Measure::Chosen(None),
+                    Measure::Chosen(None),
+                    Measure::Chosen(None),
+                ]);
+                c.settings.finder = CellFinder::Classical;
+                c.settings.growth_um = 0.;
+                c.dab_bands
+                    .get_or_insert_with(|| [signal("2".into()), signal("3".into())]);
             }
             if !c.settings_set
                 && let Some(run) = find.full.as_ref().or(find.trial.as_ref())
@@ -73,7 +87,6 @@ impl Workbench {
         }
         // Positive cells: the saved lines as drafts the first time, and the
         // lines read once the cells are checked (again after a change).
-        let positive = facts::positive(analysis);
         self.cells_update(|c| {
             if c.drafts.is_empty() && c.lines.is_none() {
                 for line in &positive.thresholds {
@@ -785,6 +798,17 @@ impl Workbench {
     /// share's denominator (question 513: the first marker's positives).
     pub fn images_save_lines(&self) -> Result<(), String> {
         let (thresholds, hidden, double) = self.cells_with(|c| {
+            if c.dab_bands.is_some() {
+                return Ok((
+                    vec![CellThreshold {
+                        channel: 1,
+                        value: 1.,
+                        method: sandhill_proto::CellThresholdMethod::Manual,
+                    }],
+                    true,
+                    None,
+                ));
+            }
             let lines = match &c.lines {
                 Some(Ok(lines)) => lines,
                 _ => return Err("The lines are still being read.".to_string()),
@@ -821,9 +845,28 @@ impl Workbench {
             });
             Ok((thresholds, c.groups_hidden, double))
         })?;
+        let dab_bands = self
+            .cells_with(|c| c.dab_bands)
+            .map(|bands| {
+                let [m, s] =
+                    bands.map(|b| b.get_untracked().trim().parse::<f64>().unwrap_or(f64::NAN));
+                if !s.is_finite()
+                    || !thresholds
+                        .first()
+                        .is_some_and(|t| t.value > 0. && t.value < m && m < s)
+                {
+                    return Err(
+                        "Use increasing lines: positive above zero, then moderate, then strong."
+                            .to_string(),
+                    );
+                }
+                Ok([m, s])
+            })
+            .transpose()?;
         self.cells_update(|c| c.editing_lines = false);
         self.images_save(
             move |project, revision| Call::SaveImageThresholds {
+                dab_bands,
                 project,
                 revision,
                 groups_hidden: hidden,

@@ -183,6 +183,7 @@ pub fn images_page(w: &Welcome, page: View) -> View {
     let s = setup();
     // Drawn again as devices connect or go.
     w.machines.with(|_| ());
+    let dab = s.kind.get() == sandhill_proto::GuidedKind::Brightfield;
     let hosts = w.hosts();
     let r = s.images.get();
     let connected = w.daemon(&r.host).is_some();
@@ -211,14 +212,14 @@ pub fn images_page(w: &Welcome, page: View) -> View {
     let (folder_w, sheet_w) = (w.clone(), w.clone());
     let has_sheet = r.sheet.is_some();
     page.child(heading("Your images"))
-        .child(muted(IMAGES_LINE))
-        .child(super::reads::device_row(
+        .child(muted(if dab {"Original DAB microscope photos on This Mac. Choose one folder of colour TIFF, PNG or JPEG files. Use the same donor name for every field from that person."}else{IMAGES_LINE}))
+        .child((!dab).then(||super::reads::device_row(
             "Find cells on:",
             "analysis-images-on",
             &r.host,
             hosts,
             choose_host,
-        ))
+        )))
         .children(super::reads::connection(w, &r.host))
         .child(file_line("Images folder", r.folder.clone()))
         .child(file_line("Sample sheet", r.sheet.clone()))
@@ -318,9 +319,18 @@ pub fn take_folder(w: &Welcome, folder: String) {
         r.found = None;
     });
     super::clear_place();
+    let dab = s.kind.get_untracked() == sandhill_proto::GuidedKind::Brightfield;
     let found = daemon.call::<Vec<ImageCandidate>>(Call::FindImages { folder });
     w.task(async move {
-        let found = found.await.map_err(|err| format!("{err:#}"));
+        let found = found
+            .await
+            .map_err(|err| format!("{err:#}"))
+            .map(|mut photos| {
+                if dab {
+                    photos.retain(|p| matches!(p.format.as_str(), "jpeg" | "png" | "tiff"));
+                }
+                photos
+            });
         setup().images.update(|r| {
             if r.generation == generation {
                 r.looking = false;
@@ -443,12 +453,30 @@ pub fn create(w: &Welcome) {
     s.creating.set(true);
     s.problem.set(None);
     let host = r.host.clone();
-    let created = daemon.call::<String>(Call::CreateImaging {
-        parent,
-        name,
-        folder,
-        sheet: r.sheet.clone(),
-    });
+    let created = daemon.call::<String>(
+        if s.kind.get_untracked() == sandhill_proto::GuidedKind::Brightfield {
+            if host != LOCAL {
+                s.creating.set(false);
+                s.problem.set(Some("Choose photos on This Mac.".into()));
+                return;
+            }
+            Call::GuidedCreate {
+                kind: sandhill_proto::GuidedKind::Brightfield,
+                language: sandhill_proto::GuidedLanguage::R,
+                parent,
+                name,
+                inputs: vec![folder],
+                sheet: r.sheet.clone(),
+            }
+        } else {
+            Call::CreateImaging {
+                parent,
+                name,
+                folder,
+                sheet: r.sheet.clone(),
+            }
+        },
+    );
     let w2 = w.clone();
     w.task(async move {
         let created = created.await;

@@ -1132,6 +1132,24 @@ fn channels_draft(imaging: &GuidedImaging) -> Option<Vec<ChannelRow>> {
                 .collect(),
         );
     }
+    if template.dab() {
+        return Some(
+            template
+                .channels
+                .iter()
+                .enumerate()
+                .map(|(i, c)| ChannelRow {
+                    marker: signal(c.name.clone().unwrap_or_default()),
+                    use_as: match i {
+                        0 => ImageChannelUse::Nuclei,
+                        1 => ImageChannelUse::Marker,
+                        _ => ImageChannelUse::NotUsed,
+                    },
+                    colour: c.colour.clone(),
+                })
+                .collect(),
+        );
+    }
     let uses = words::suggested_uses(&template.channels);
     Some(
         template
@@ -1179,7 +1197,11 @@ fn samples_draft(imaging: &GuidedImaging) -> Option<SamplesDraft> {
         .as_ref()
         .and_then(|b| names.iter().position(|n| n == b));
     Some(SamplesDraft {
-        unit: s.unit,
+        unit: s.unit.or_else(|| {
+            template(imaging)
+                .filter(|f| f.dab())
+                .map(|_| sandhill_proto::ImageSampleUnit::Person)
+        }),
         factors: names.iter().map(|n| signal(n.clone())).collect(),
         rows: s
             .rows

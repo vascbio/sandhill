@@ -2292,7 +2292,8 @@ fn no_r_yet(analysis: &GuidedAnalysis) -> bool {
         return true;
     }
     match analysis.kind {
-        sandhill_proto::GuidedKind::Immunofluorescence => true,
+        sandhill_proto::GuidedKind::Brightfield
+        | sandhill_proto::GuidedKind::Immunofluorescence => true,
         // A Western blot's first four steps run on the daemon; its R
         // starts with Normalise's figures (western-qpcr-plan.md, phase 4).
         sandhill_proto::GuidedKind::WesternBlot => !analysis.steps.iter().any(|s| {

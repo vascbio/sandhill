@@ -88,7 +88,11 @@ pub fn positive_body(page: &Page, a: &Actions) -> View {
     let mut body = column()
         .gap(px(look::GAP_8))
         .test_id("positive-cells")
-        .child(title("Positive cells"));
+        .child(title(if c.dab_bands.is_some() {
+            "DAB-positive nuclei and H-score"
+        } else {
+            "Positive cells"
+        }));
     if let Some(error) = &page.g.error {
         body = body.child(line(error.clone(), p.err).max_w(px(WIDE)));
     }
@@ -102,6 +106,9 @@ pub fn positive_body(page: &Page, a: &Actions) -> View {
         && !saved.thresholds.is_empty();
     if done && !c.editing_lines {
         return saved_view(page, a, &saved, body);
+    }
+    if c.dab_bands.is_some() {
+        return body.child(prose("Use your grades across all fields. Grades 1–3 count as positive. The H-score weights weak, moderate and strong by 1, 2 and 3. No colour threshold is applied."));
     }
     body = body.child(prose(POS_PROSE));
     match &c.lines {
@@ -562,8 +569,40 @@ fn saved_view(page: &Page, a: &Actions, saved: &PositiveFacts, head: View) -> Vi
         Some(Ok(l)) => l,
         _ => &[],
     };
+    let mut head = head;
+    if saved.dab_bands.is_some() {
+        head=head.child(muted("Human grades · Counts in order: negative, weak, moderate, strong"))
+.child(muted("H-score = 100 × (weak + 2 × moderate + 3 × strong) / all eligible nuclei. No eligible nuclei gives no score."));
+        for score in &saved.dab_scores {
+            let name = |k: &str| score[k].as_str().unwrap_or("");
+            let num = |k: &str| {
+                score[k]
+                    .as_f64()
+                    .map_or_else(|| "—".into(), |v| format!("{v:.1}"))
+            };
+            let label = format!(
+                "{} {} {}   {}   ·   {}% positive   ·   H-score {}",
+                name("sample"),
+                name("field"),
+                name("region"),
+                score["counts"],
+                num("percent"),
+                num("h_score")
+            );
+            head = head.child(if name("field").is_empty() {
+                t(label).font_weight(FontWeight::SEMIBOLD)
+            } else {
+                t(label)
+            });
+        }
+    }
     let mut tiles = row().gap(px(look::GAP_8));
-    for s in &saved.thresholds {
+    // DAB already has exact counts above. A histogram bin can straddle the line.
+    for s in saved
+        .thresholds
+        .iter()
+        .filter(|_| saved.dab_bands.is_none())
+    {
         let share = lines
             .iter()
             .find(|l| l.channel == s.channel)
@@ -963,6 +1002,34 @@ pub fn positive_footer(page: &Page, a: &Actions) -> View {
     let saved = facts::positive(page.analysis);
     let done = crate::quick::guided::finished(page.status(GuidedStepId::PositiveCells))
         && !saved.thresholds.is_empty();
+    if c.dab_bands.is_some() {
+        if done {
+            let open = a.open.clone();
+            return bar(
+                Mark::Ok,
+                "Manual scores saved".into(),
+                vec![
+                    small_button("Continue", Kind::Primary, !busy, move || {
+                        open(GuidedStepId::CompareGroups)
+                    })
+                    .test_id("guided-continue"),
+                ],
+            );
+        }
+        let save = a.cells.act(|wb| {
+            if let Err(e) = wb.images_save_lines() {
+                wb.guide.images.update(|g| g.error = Some(e));
+            }
+        });
+        return bar(
+            Mark::Ok,
+            "Pool counts by donor".into(),
+            vec![
+                small_button("Calculate scores", Kind::Primary, !busy, move || save())
+                    .test_id("guided-continue"),
+            ],
+        );
+    }
     if done && !c.editing_lines {
         let (change, open) = (a.cells.act(|wb| wb.images_edit_lines(true)), a.open.clone());
         let n = saved.thresholds.len();

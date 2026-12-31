@@ -165,8 +165,8 @@ pub fn check_body(page: &Page, a: &Actions) -> View {
     let mut body = column()
         .gap(px(look::GAP_8))
         .test_id("check-cells")
-        .child(title("Check the cells"))
-        .child(prose(CHECK_PROSE));
+        .child(title(if c.dab_bands.is_some(){"Mark nuclei"}else{"Check the cells"}))
+        .child(prose(if c.dab_bands.is_some(){"Open each field. Select 0–3 and click a centre or an existing outline. Choose Draw to trace a nucleus, then grade it. Check all eligible tissue, including pale nuclei. Confirm the same original, scale and alignment across the field before accepting QuPath marks."}else{CHECK_PROSE}));
     if let Some(error) = &page.g.error {
         body = body.child(line(error.clone(), p.err).max_w(px(WIDE)));
     }
@@ -179,6 +179,10 @@ pub fn check_body(page: &Page, a: &Actions) -> View {
         return body.child(hand_count(page, a, &check));
     }
     let (cells, fields, median) = found_counts(page, run);
+    if c.dab_bands.is_some() {
+        body = body.child(rows(page, a, &check, run, (cells, fields, median)));
+        return body.child(fix_list(page, a, &check));
+    }
     let auto = &check.autofluorescence;
     let excluded_bright = if auto.exclude { auto.excluded_cells } else { 0 };
     body = body.child(
@@ -537,6 +541,10 @@ fn bleed_detail(check: &CheckFacts) -> View {
 /// What a fix did, in words: "cell 1,204 removed".
 pub fn fix_words(fix: &serde_json::Value) -> String {
     match fix["kind"].as_str() {
+        Some("grade") => format!(
+            "Nucleus {} · grade {}",
+            fix["result_cells"][0], fix["grade"]
+        ),
         Some("remove") => format!("cell {} removed", count(fix["cell"].as_u64().unwrap_or(0))),
         Some("merge") => {
             let cells: Vec<String> = fix["cells"]
@@ -796,10 +804,10 @@ fn check_sheet(page: &Page, a: &Actions, check: &CheckFacts) -> View {
             row()
                 .child(bold("Check sheet"))
                 .child(line(
-                    format!(
+                    if page.g.cells.dab_bands.is_some() { "Random patches from each donor. Open the field to check and correct the outlines.".into() } else {format!(
                         "Patches 100 µm across from each sample, chosen at random; each bar is {}. A click opens the field.",
                         crate::images::paint::scale_words(100.0).unwrap_or_else(|| "20 µm".into())
-                    ),
+                    )},
                     p.muted,
                 ))
                 .child(
@@ -909,7 +917,7 @@ fn hand_count(page: &Page, a: &Actions, check: &CheckFacts) -> View {
                             (!earlier.is_empty()).then(|| line(earlier.join(" "), p.muted)),
                         )
                         .child(line(
-                            "Patches 100 µm across, from samples chosen at random. The patch’s sample and field are shown when you finish.",
+                            if page.g.cells.dab_bands.is_some() {"Random patches. The donor and field are shown when you finish."} else {"Patches 100 µm across, from samples chosen at random. The patch’s sample and field are shown when you finish."},
                             p.muted,
                         ))
                         .child(
@@ -965,6 +973,17 @@ pub fn check_footer(page: &Page, a: &Actions) -> View {
                 hand.marks.len()
             ),
             vec![small_button("Continue", Kind::Primary, false, || {}).test_id("guided-continue")],
+        );
+    }
+    if page.g.cells.dab_bands.is_some() {
+        let go = a.cells.act(|wb| wb.images_confirm_cells());
+        return bar(
+            Mark::Ok,
+            "Confirm all fields and imported positions have been checked.".into(),
+            vec![
+                small_button("Confirm review", Kind::Primary, !busy, move || go())
+                    .test_id("guided-continue"),
+            ],
         );
     }
     let warnings = low_fields(page, run).len() + check.bleed_through.len();

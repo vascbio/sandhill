@@ -108,6 +108,7 @@ pub struct CellsUi {
     pub on: Signal<bool>,
     pub by: Signal<By>,
     pub tool: Signal<Tool>,
+    grade: Signal<Option<u8>>,
     /// Cells picked (Look, Merge, Split's cell), drawn in yellow.
     pub picked: Signal<Vec<u32>>,
     /// Split's line or Draw's points, in full-resolution pixels.
@@ -132,6 +133,7 @@ impl CellsUi {
             on: signal(true),
             by: signal(By::Found),
             tool: signal(Tool::Look),
+            grade: signal(None),
             picked: signal(Vec::new()),
             points: signal(Vec::new()),
             nucleus: signal(false),
@@ -156,6 +158,8 @@ impl CellsUi {
 /// What the analysis says about the shown field's cells (tracked).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Known {
+    pub pixels: bool,
+    pub dab_bands: Option<[f64; 2]>,
     pub project: String,
     pub field: String,
     pub revision: u64,
@@ -210,6 +214,8 @@ pub fn known(wb: &Workbench, doc: &Doc) -> Option<Known> {
         })
         .unwrap_or_default();
     Some(Known {
+        pixels: analysis.kind == sandhill_proto::GuidedKind::Brightfield,
+        dab_bands: positive.dab_bands,
         revision,
         markers,
         lines: positive
@@ -400,6 +406,23 @@ pub fn pointer_words(
     details: Option<&ImageCellDetails>,
 ) -> String {
     let cell = word >> 4;
+    if let Some([moderate, strong]) = k.dab_bands
+        && let Some((_, line)) = k.lines.first()
+        && let Some(d) = details
+        && let Some(value) = d.mean.get(&line.channel)
+    {
+        let grade = [line.value, moderate, strong]
+            .iter()
+            .filter(|limit| value >= *limit)
+            .count();
+        let label = ["Negative", "Weak", "Moderate", "Strong"][grade];
+        let status = if d.excluded.is_some() {
+            " · left out"
+        } else {
+            ""
+        };
+        return format!("Nucleus {cell} · DAB {value:.2} · {label}{status}");
+    }
     let mut parts = vec![format!(
         "Cell {}",
         crate::quick::guided::count(u64::from(cell))
@@ -408,7 +431,9 @@ pub fn pointer_words(
         if let Some(reason) = &d.excluded {
             parts.push(format!("left out, {}", left_out_words(reason)));
         }
-        let area = if nucleus {
+        let area = if k.pixels {
+            Some(format!("{} px²", d.area_um2))
+        } else if nucleus {
             d.nucleus_area_um2.map(|a| {
                 format!(
                     "nucleus {} µm²",
@@ -492,6 +517,21 @@ pub fn press(wb: &Workbench, doc: &Doc) {
     let ui = &doc.cells;
     let at = (f64::from(x) + 0.5, f64::from(y) + 0.5);
     let cell = untracked(|| cell_at(wb, doc, at));
+    if let Some(grade) = ui.grade.get_untracked()
+        && k.pixels
+    {
+        send(
+            wb,
+            doc,
+            &k,
+            CellCorrection::Grade {
+                point: [at.0, at.1],
+                cell,
+                grade,
+            },
+        );
+        return;
+    }
     match ui.tool.get_untracked() {
         Tool::Look => ui.picked.set(cell.into_iter().collect()),
         Tool::Remove => {
@@ -699,22 +739,50 @@ pub fn tools(wb: &Workbench, doc: &Doc) -> Option<View> {
         .gap(px(look::GAP_2))
         .flex_none()
         .test_id("image-tools");
+    if k.pixels {
+        for (grade, label) in ["0 Negative", "1 Weak", "2 Moderate", "3 Strong"]
+            .into_iter()
+            .enumerate()
+        {
+            let doc = doc.clone();
+            seg = seg.child(pill(
+                label,
+                doc.cells.grade.get() == Some(grade as u8),
+                move || {
+                    doc.cells.reset();
+                    doc.cells.on.set(true);
+                    doc.cells.tool.set(Tool::Look);
+                    doc.regions.tool.set(super::regions::Tool::Off);
+                    doc.hand.set(false);
+                    doc.cells.grade.set(Some(grade as u8));
+                },
+            ));
+        }
+    }
     for t in Tool::ALL {
+        if k.pixels && matches!(t, Tool::Merge | Tool::Split) {
+            continue;
+        }
         let doc = doc.clone();
         seg = seg.child(
-            pill(t.label(), t == tool, move || {
-                let ui = &doc.cells;
-                batch(|| {
-                    ui.reset();
-                    ui.tool.set(t);
-                    doc.regions.reset();
-                    doc.regions.tool.set(super::regions::Tool::Off);
-                    if t != Tool::Look {
-                        ui.on.set(true);
-                        doc.hand.set(false);
-                    }
-                });
-            })
+            pill(
+                t.label(),
+                t == tool && doc.cells.grade.get().is_none(),
+                move || {
+                    let ui = &doc.cells;
+                    batch(|| {
+                        ui.reset();
+                        ui.grade.set(None);
+                        ui.tool.set(t);
+                        doc.regions.reset();
+                        doc.regions.tool.set(super::regions::Tool::Off);
+                        if t != Tool::Look {
+                            ui.on.set(true);
+                            doc.hand.set(false);
+                        }
+                    });
+                },
+            )
             .tooltip(look::tip(t.hint()))
             .test_id(t.id()),
         );
@@ -1034,6 +1102,8 @@ mod tests {
             )
         };
         Known {
+            pixels: false,
+            dab_bands: None,
             project: "/p".into(),
             field: "f".into(),
             revision: 4,
@@ -1045,6 +1115,29 @@ mod tests {
             any_fixes: true,
             busy: false,
             counting: false,
+        }
+    }
+
+    #[test]
+    fn dab_pointer_includes_each_lower_limit_and_never_invents_a_scale() {
+        let mut k = known(1);
+        k.dab_bands = Some([300., 600.]);
+        k.pixels = true;
+        for (value, grade) in [
+            (99., "Negative"),
+            (100., "Weak"),
+            (300., "Moderate"),
+            (600., "Strong"),
+        ] {
+            let details = ImageCellDetails {
+                cell: 1,
+                area_um2: 12.,
+                nucleus_area_um2: None,
+                mean: [(1, value)].into_iter().collect(),
+                excluded: None,
+            };
+            let words = pointer_words(&k, By::First, true, 16 | 2, Some(&details));
+            assert!(words.ends_with(grade) && !words.contains("µm"));
         }
     }
 

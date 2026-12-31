@@ -114,12 +114,18 @@ pub fn find_body(page: &Page, a: &Actions, history: Option<View>) -> View {
     let mut body = column()
         .gap(px(look::GAP_8))
         .test_id("find-cells")
-        .child(title("Find the cells"));
+        .child(title(if c.dab_bands.is_some() {
+            "Prepare manual marking"
+        } else {
+            "Find the cells"
+        }));
     if let Some(error) = &page.g.error {
         body = body.child(line(error.clone(), p.err).max_w(px(WIDE)));
     }
     let settings = &c.settings;
-    body = body.child(prose(cw::find_prose(page.imaging, settings)));
+    body = body.child(if c.dab_bands.is_some() {
+        prose("Prepare blank fields for marking. You choose each nucleus and its grade. No automatic finding or stain scoring.")
+    } else {prose(cw::find_prose(page.imaging, settings))});
     if let Some(draft) = &c.change {
         body = body.child(change_form(page, a, draft));
         if draft.finder == CellFinder::Cellpose && !c.ready(CellFinder::Cellpose) {
@@ -134,6 +140,18 @@ pub fn find_body(page: &Page, a: &Actions, history: Option<View>) -> View {
     }
     if let Some((f, progress)) = failure(page) {
         body = body.child(failure_card(page, a, &f, progress));
+    }
+    if c.dab_bands.is_some() {
+        if let Some(run) = find.full.as_ref() {
+            return body.child(muted(format!(
+                "{} fields ready. Continue to mark nuclei.",
+                run.fields.len()
+            )));
+        }
+        if !c.ready(CellFinder::Classical) {
+            body = body.child(review(page, a, CellFinder::Classical));
+        }
+        return body;
     }
     if let Some(trial) = find.trial.as_ref() {
         body = body.child(trial_view(page, a, &find, trial));
@@ -762,7 +780,12 @@ fn done(page: &Page, a: &Actions, run: &CellRun, head: View, history: Option<Vie
                 .gap(px(look::GAP_12))
                 .child(cells_per_field(page, run))
                 .children(match &page.g.cells.found {
-                    Some(Ok(found)) => Some(nucleus_sizes(found)),
+                    Some(Ok(found))
+                        if page.g.cells.dab_bands.is_none()
+                            || imaging.settings.manual_pixel_um.is_some() =>
+                    {
+                        Some(nucleus_sizes(found))
+                    }
                     _ => None,
                 }),
         )
@@ -1337,7 +1360,7 @@ pub fn find_footer(page: &Page, a: &Actions) -> View {
         small_button(
             "Change…",
             Kind::Plain,
-            !busy && c.change.is_none(),
+            !busy && c.change.is_none() && c.dab_bands.is_none(),
             move || open(),
         )
         .test_id("find-change-open")
@@ -1347,7 +1370,13 @@ pub fn find_footer(page: &Page, a: &Actions) -> View {
         if r.imaging.tools.plan.state == ReadsToolsState::NeedsRepair);
     let reviewed = matches!(c.review_for(finder), Some(Ok(_)));
     let can = ready(page) && !busy && (tools_ready || reviewed);
-    let find_label = if tools_ready {
+    let find_label = if c.dab_bands.is_some() {
+        if tools_ready {
+            "Prepare fields"
+        } else {
+            "Add tools and prepare"
+        }
+    } else if tools_ready {
         "Find the Cells"
     } else if repair {
         "Repair and Find the Cells"
@@ -1378,6 +1407,24 @@ pub fn find_footer(page: &Page, a: &Actions) -> View {
                 )
                 .test_id("images-show-log"),
             ],
+        );
+    }
+    if c.dab_bands.is_some() {
+        if find.full.is_some() {
+            let open = a.open.clone();
+            return plain_bar(
+                "Ready for manual marking".into(),
+                vec![
+                    small_button("Continue", Kind::Primary, !busy, move || {
+                        open(GuidedStepId::CheckCells)
+                    })
+                    .test_id("guided-continue"),
+                ],
+            );
+        }
+        return plain_bar(
+            "Set up fields without detecting nuclei.".into(),
+            vec![find_button(Kind::Primary)],
         );
     }
     if let Some(run) = find.full.as_ref() {

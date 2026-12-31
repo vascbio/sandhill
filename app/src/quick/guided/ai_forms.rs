@@ -67,7 +67,10 @@ pub(super) fn held(
             GuidedKind::SingleCell => wb.guide.sc.with(|sc| cells(sc, step)),
             GuidedKind::Immunofluorescence => wb.guide.images.with(|g| images(&g.cells, step)),
             // RT-qPCR's and Western blot's are saved as they are made.
-            GuidedKind::Rtqpcr | GuidedKind::WesternBlot | GuidedKind::SampleSize => None,
+            GuidedKind::Rtqpcr
+            | GuidedKind::WesternBlot
+            | GuidedKind::Brightfield
+            | GuidedKind::SampleSize => None,
             GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq | GuidedKind::ChipCut => {
                 (step == GuidedStepId::Changed).then(|| changed(wb, changes))?
             }

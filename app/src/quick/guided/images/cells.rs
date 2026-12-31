@@ -89,6 +89,7 @@ pub struct LineDraft {
 /// Phase 2's part of a window's immunofluorescence Guide.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CellsGuide {
+    pub dab_bands: Option<[Signal<String>; 2]>,
     // ---- Channels' Measure (questions 501 and 502) ----
     /// Each Channels row's Measure, read from the record (its saved
     /// choices, or Guess before any).
@@ -276,6 +277,7 @@ pub struct ImageDraft {
 impl Default for CellsGuide {
     fn default() -> Self {
         CellsGuide {
+            dab_bands: None,
             measure: None,
             measure_pending: false,
             review: None,
