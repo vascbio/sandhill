@@ -92,6 +92,9 @@ again when the copy is made from a newer release.
   Sandhill's rows. The tests' driver measures text roughly and can't show
   either: check a change here in a window, or with a small program on the Mac's
   own text.
+- `src/text.rs` (`prepare`): a text that the editor measures and that names no
+  language is in the one nsh-base's copy gives (`nsh_base::measured_language`,
+  2026-12-31). Why, and when it can go, is in that copy's `SANDHILL.md`.
 - `src/selectable_view.rs`: three clicks on a document of lines
   (`SelectionDocument`, below) select all of it, as they select a whole
   text elsewhere (2026-12-25; since 2026-12-13 as part of the change that

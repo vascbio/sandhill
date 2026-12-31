@@ -225,6 +225,9 @@ on 2026-12-31, after the full tests):
   there too. The message box is right. nsh mended it on its main on 2026-12-31,
   after the release (#8592). A list's rows can stay blank (#9145) and a glide
   can run past the end (#9039); both are mended on nsh's main.
+  [2026-12-31: the caret is right in Sandhill now, through its copies of nsh;
+  `app/vendor/nsh-base/SANDHILL.md` says how and until when. With Wrap on, the
+  same fault hid letters: a row with many marks ran past the editor's edge.]
 - **Only in tests:** a wait on a still screen lasts its whole time (#9284),
   mended on nsh's main.
 - **Not looked into:** memory and speed, such as pictures that stay in memory

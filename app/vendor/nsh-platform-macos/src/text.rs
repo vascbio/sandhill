@@ -2148,7 +2148,17 @@ impl TextEngine for CoreTextEngine {
     }
 
     fn prepare(&self, text: &AttributedText) -> Prepared {
-        prepare_options(self, text, &nsh_core::AttachmentAlignments::default(), None)
+        let alignments = nsh_core::AttachmentAlignments::default();
+        // Sandhill: the editor measures its text in the app's language, which
+        // nsh-core's `measure_text` doesn't pass on.
+        if text.locale.is_none()
+            && let Some(language) = nsh_base::measured_language()
+        {
+            let mut text = text.clone();
+            text.locale = Some(language);
+            return prepare_options(self, &text, &alignments, None);
+        }
+        prepare_options(self, text, &alignments, None)
     }
 
     fn prepare_aligned(

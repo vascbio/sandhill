@@ -41,6 +41,7 @@ mod blots_control;
 mod blots_draw_errors;
 mod cell_page_backing;
 mod closing;
+mod code_caret;
 mod console;
 mod console_prompt;
 mod console_prompt_python;

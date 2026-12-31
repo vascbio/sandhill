@@ -238,6 +238,19 @@ impl DisplayMap {
         self.dirty = true;
     }
 
+    /// Drops the widths measured in the decorations' fonts too, for when
+    /// the same fonts measure otherwise (the app's language changed). Takes
+    /// effect with the next [`Self::rebuild`].
+    pub(crate) fn forget_face_widths(&mut self) {
+        for face in &mut self.fonts.faces {
+            let Metrics {
+                measure, tab_size, ..
+            } = &face.metrics;
+            face.metrics = Metrics::new(measure.clone(), *tab_size);
+        }
+        self.dirty = true;
+    }
+
     /// The height of a row in the editor's font. Takes effect with the
     /// next [`Self::rebuild`].
     pub(crate) fn set_line_height(&mut self, line_height: Points) {

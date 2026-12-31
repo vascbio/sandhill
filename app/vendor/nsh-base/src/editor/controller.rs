@@ -471,6 +471,8 @@ impl Ed {
             ed.bump_text();
         });
         let ed = self.clone();
+        // The language the widths measured so far are in.
+        let measured_in = Cell::new(untracked(nsh_core::element::locale));
         effect(move || {
             // The user's text size (`fontScale`) too: the texts grow with it.
             let font = drawn_font(
@@ -479,10 +481,15 @@ impl Ed {
                 ed.props.line_height.get(),
             );
             let scaling = font_scaling();
+            let language = nsh_core::element::locale();
+            let language_changed = measured_in.replace(language) != language;
             let mut st = ed.st.borrow_mut();
             st.display.set_cells(crate::terminal::is_terminal());
-            if st.font != font || st.font_scaling != scaling {
+            if st.font != font || st.font_scaling != scaling || language_changed {
                 st.display.set_measure(measurer(&font));
+                if language_changed {
+                    st.display.forget_face_widths();
+                }
                 st.font = font;
                 st.font_scaling = scaling;
                 st.relayout();
@@ -2509,11 +2516,28 @@ const COPIES: usize = 64;
 /// engines round a measured width up to a whole point, so a char measured
 /// alone is up to a point wider than it draws, and a row of them drifts
 /// right of the text. A short text is measured as `COPIES` copies of it.
+///
+/// Sandhill: in the app's language, as the rows are drawn, unless it is ASCII,
+/// which no language changes. A curly quote is measured between ideographs: a
+/// row of them is wider than one beside Chinese, a space or a bracket.
+///
+/// Reads the language untracked: the font effect measures again when it
+/// changes.
 pub(crate) fn text_width(css: &str, text: &str) -> Points {
-    if text.is_empty() || text.len() > 8 {
-        return measure_text(css, text);
+    let width = |text: &str| {
+        if text.is_empty() || text.len() > 8 {
+            return measure_text(css, text);
+        }
+        measure_text(css, &text.repeat(COPIES)) / COPIES as f32
+    };
+    if text.is_ascii() {
+        return width(text);
     }
-    measure_text(css, &text.repeat(COPIES)) / COPIES as f32
+    let language = untracked(nsh_core::element::locale);
+    crate::measured_language::measured_in(language, || match text {
+        "‘" | "’" | "“" | "”" => width(&format!("中{text}")) - width("中"),
+        _ => width(text),
+    })
 }
 
 /// The app's fold range as the editor's lines.

@@ -45,6 +45,7 @@ mod link_hint;
 mod listbox;
 mod mdast_parse;
 mod mdast_tree;
+mod measured_language;
 mod menu;
 mod menu_button;
 mod navigation;
@@ -116,6 +117,9 @@ use nsh_core::element::{ComponentSpec, Registry};
 /// `Input`, the native text input (UITextField / UITextView, EditText):
 /// TSX's `Input` of `nsh/base`, a host element the core makes.
 pub use nsh_core::element::{Input, input};
+
+#[doc(hidden)]
+pub use crate::measured_language::measured_language;
 
 #[cfg(feature = "emoji-picker")]
 pub use crate::emoji_picker::{

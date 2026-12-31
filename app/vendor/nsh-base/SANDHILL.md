@@ -222,6 +222,33 @@ it: the walk puts the first choice in, as before.
   (`DRAWN_CHARS`), where the release stops at 10,000 since 0.11.1
   (2026-12-30): with Wrap off, a transcript's sequence on one line or a
   count table's header of some thousand cells was cut short by "⋯".
+- `src/measured_language.rs` (new), `src/lib.rs`, `src/editor/controller.rs`
+  and `src/editor/display.rs`: the editor measures its letters in the app's
+  language, as its rows are drawn (2026-12-31, `app/tests/code_caret.rs`). It
+  adds up the widths of single letters to place the caret, and nsh-core's
+  `measure_text` measured them in no language. The Mac then goes by its own
+  list of languages, and with Chinese on it a row of full-width marks is set
+  closer together than Sandhill's rows draw them: each mark put the caret, and
+  the input method's candidates, a third of a letter too far left (in SF Mono;
+  Menlo was right). With Wrap on, a row with many marks broke too late, and its
+  last letters lay past the editor's edge, unseen. Two parts, which go at
+  different times:
+  - The language is nsh's own change, made on its main on 2026-12-31 (#8592,
+    commit `993495840`, for #8945). 0.12.0 does not have it: this part goes
+    with the first release that does. nsh adds `measure_text_in_locale` to
+    nsh-core, of which Sandhill has no copy. So the editor notes the language
+    while it measures (`measured_in`), and the copy of nsh-platform-macos
+    reads it there (`measured_language`). `forget_face_widths` is nsh's.
+    Left out: its faster line breaking, which breaks at the same places, and
+    its unrounded `measure_advance`.
+  - A curly quote is measured between two ideographs. Each in a row of them
+    is wider than one in code or in Chinese text (11 points and 8, at a size
+    of 13), so with the language alone a line with quotes would be further
+    off than before. nsh's change for this is open (#9126): this part stays
+    until a release measures the quotes right.
+
+  On a Mac set to Chinese the caret is as far off as before, and so it is
+  with nsh's change.
 
 ## What went with 0.11.0
 
