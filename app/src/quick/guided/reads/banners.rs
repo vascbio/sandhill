@@ -1,8 +1,10 @@
 //! The macOS notification when counting reads ends, stops or fails
 //! (`docs/design/fastq-bulk-plan.md`, answer 8; the full pipeline's screens,
 //! section 10): a project window with a FASTQ analysis follows its device's
-//! `reads_notices` and shows each new one with nsh's notifications. macOS
-//! asks once whether Sandhill may, the first time Count is pressed.
+//! `reads_notices` and shows each new one with nsh's notifications. A press
+//! on one opens its project on the step that counted (Juanjose, 2026-12-31,
+//! Q1723). macOS asks once whether Sandhill may, the first time Count is
+//! pressed.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -14,6 +16,7 @@ use sandhill_proto::{Call, ReadsNotice, ReadsNoticeKind};
 
 use crate::daemon::Daemon;
 use crate::notifications::{self, Act};
+use crate::welcome::host_label;
 
 /// How often a device's notices are read.
 const EVERY: Duration = Duration::from_secs(30);
@@ -21,7 +24,7 @@ const EVERY: Duration = Duration::from_secs(30);
 thread_local! {
     /// The jobs whose notice was shown, so two windows show it once.
     static SHOWN: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
-    /// The device each follower reads, by its label.
+    /// The connection each device's follower reads.
     static FOLLOWED: RefCell<HashMap<String, Weak<Daemon>>> = RefCell::new(HashMap::new());
     /// When the app opened: earlier outcomes are Recent's, not banners.
     static OPENED_MS: i64 = chrono::Local::now().timestamp_millis();
@@ -81,16 +84,16 @@ pub fn words(notice: &ReadsNotice, device: &str) -> (String, String) {
     }
 }
 
-/// Follows `daemon`'s notices, once per device and connection.
-pub fn follow(device: &str, daemon: &Rc<Daemon>) {
+/// Follows the notices of `host`, once per device and connection.
+pub fn follow(host: &str, daemon: &Rc<Daemon>) {
     let fresh = FOLLOWED.with(|f| {
         let mut f = f.borrow_mut();
         let same = f
-            .get(device)
+            .get(host)
             .and_then(Weak::upgrade)
             .is_some_and(|d| Rc::ptr_eq(&d, daemon));
         if !same {
-            f.insert(device.to_string(), Rc::downgrade(daemon));
+            f.insert(host.to_string(), Rc::downgrade(daemon));
         }
         !same
     });
@@ -98,7 +101,7 @@ pub fn follow(device: &str, daemon: &Rc<Daemon>) {
         return;
     }
     let weak = Rc::downgrade(daemon);
-    let device = device.to_string();
+    let host = host.to_string();
     crate::tasks::lasting(async move {
         let mut after = OPENED_MS.with(|ms| *ms);
         loop {
@@ -108,7 +111,7 @@ pub fn follow(device: &str, daemon: &Rc<Daemon>) {
             };
             let still = FOLLOWED.with(|f| {
                 f.borrow()
-                    .get(&device)
+                    .get(&host)
                     .is_some_and(|w| Weak::ptr_eq(w, &weak))
             });
             if !still {
@@ -128,12 +131,10 @@ pub fn follow(device: &str, daemon: &Rc<Daemon>) {
                 after = after.max(notice.ended_ms);
                 let new = SHOWN.with(|s| s.borrow_mut().insert(notice.terminal.clone()));
                 if new {
-                    let (title, body) = words(&notice, &device);
-                    notifications::post(Act::Show {
-                        id: notice.terminal.clone(),
-                        title,
-                        body,
-                    });
+                    let (title, body) = words(&notice, &host_label(&host));
+                    let id = notice.terminal;
+                    crate::step_news::opens_count(&id, &host, &notice.project);
+                    notifications::post(Act::Show { id, title, body });
                 }
             }
         }

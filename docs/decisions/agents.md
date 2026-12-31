@@ -749,8 +749,12 @@ differs, this wins.
   while Sandhill runs. A Guide's step is told by the
   same rule (Juanjose, 2026-12-23, Q1803 A; built on 2026-12-24;
   `window.md`, "How a finished step is told"), and its Run asks macOS as a
-  message does. Tests and the check aid record what would show and never
-  post or ask. Exporting a conversation (from
+  message does. No notification has buttons (Juanjose, 2026-12-31, Q1723;
+  `docs/design/done/notification-buttons-plan.md`): a press anywhere on one
+  opens what it is about. The one about counting reads or the full pipeline
+  opened nothing until then; it opens its project, on the step that counted
+  the reads or found the peaks. Tests and the check aid record what would
+  show and never post or ask. Exporting a conversation (from
   `docs/design/agents-v2-plan.md`) is not planned.
 - Stop, then edit and send again (Juanjose, 2026-12-16, E1 B, E2 A, E3 A,
   E4 A, E5 A; `docs/design/agent-stop-edit-plan.md`). Stop leaves the

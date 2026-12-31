@@ -1,17 +1,18 @@
 # Buttons on notifications: the choices
 
-2026-12-31. **Nothing is built.** Juanjose picked "buttons on notifications" on
+2026-12-31. **Juanjose chose A, no buttons** (Q1723), **and it is built**: see
+"What was built" at the end. Juanjose had picked "buttons on notifications" on
 the page for the move to nsh 0.12.0 (Q1717), where it said that they are
-designed first, and on their own. This is that design. It waits for Juanjose's
-choice.
+designed first, and on their own. This is that design, as it was put to
+Juanjose.
 
 That page said "one press less" of an Open button. That was wrong: a press on
 the notification does the same already. With what is below, buttons bring less
 than it promised, so no buttons is the recommendation now.
 
-## What there is today
+## What there was
 
-A press on a notification opens what it is about, all but the last:
+A press on a notification opened what it is about, all but the last:
 
 | Notification | A press opens |
 | --- | --- |
@@ -80,3 +81,13 @@ settled above.
   only to the question it was for.
 - In a window, only a person can press a real notification: Juanjose tries one
   of each before the merge.
+
+## What was built
+
+A press on the notification about counting reads, or about the full pipeline,
+opens its project, or brings it to the front, with the Guide on the step that
+counted the reads (Bulk and single-cell RNA-seq) or found the peaks (ATAC-seq,
+ChIP-seq, CUT&RUN and CUT&Tag), whether it is ready or stopped. The way is the
+one that a step's notification goes (`app/src/step_news`). The notice names no
+step, so the project's analysis says which it is, once it has been read. When it
+shows, its words and the switch in General are as they were.

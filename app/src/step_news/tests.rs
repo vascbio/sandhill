@@ -99,6 +99,33 @@ fn only_a_steps_own_run_notifies() {
     }));
 }
 
+/// Q1723: a count's notice names its project, not a step. A step's names it.
+#[test]
+fn a_counts_notification_opens_the_step_that_counts() {
+    use GuidedKind::{BulkAtacseq, BulkRnaseq, ChipCut, SingleCell};
+    for (kind, counts) in [
+        (BulkRnaseq, GuidedStepId::CountReads),
+        (SingleCell, GuidedStepId::CountReads),
+        (BulkAtacseq, GuidedStepId::FindPeaks),
+        (ChipCut, GuidedStepId::FindPeaks),
+    ] {
+        let analysis = serde_json::from_value(serde_json::json!({
+            "version": 1, "kind": kind, "name": "PBMC", "inputs": [], "steps": [],
+        }));
+        let analysis = analysis.unwrap();
+        let opens = |step| {
+            let place = Place {
+                host: "local".into(),
+                project: PBMC.into(),
+                step,
+            };
+            place.step_in(&analysis)
+        };
+        assert_eq!(opens(None), counts);
+        assert_eq!(opens(Some(GuidedStepId::Quality)), GuidedStepId::Quality);
+    }
+}
+
 /// What one of the app's connections says next.
 #[derive(Clone, Debug)]
 enum Says {

@@ -15,8 +15,8 @@ use std::collections::{HashMap, HashSet};
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    AppRequest, Call, GUIDE_CARD_NEWS, GuidedStepId, STEP_RUN_NEWS, StepRunEnded, StepRunKind,
-    StepRunNews,
+    AppRequest, Call, GUIDE_CARD_NEWS, GuidedAnalysis, GuidedStepId, STEP_RUN_NEWS, StepRunEnded,
+    StepRunKind, StepRunNews,
 };
 
 use crate::agents::notify;
@@ -294,12 +294,22 @@ fn on_screen(d: &Devices, host: &str, news: &StepRunNews) -> bool {
     })
 }
 
-/// A step as a press on its notification opens it.
+/// What a press on a notification opens: a project, its Guide on a step.
 #[derive(Clone, Debug, PartialEq)]
 struct Place {
     host: String,
     project: String,
-    step: GuidedStepId,
+    /// None for a count of reads, whose notice names no step.
+    step: Option<GuidedStepId>,
+}
+
+impl Place {
+    /// The step it opens in `analysis`: a count of reads, the one that
+    /// counts them or finds their peaks.
+    fn step_in(&self, analysis: &GuidedAnalysis) -> GuidedStepId {
+        self.step
+            .unwrap_or_else(|| crate::quick::guided::reads::count_step(analysis))
+    }
 }
 
 thread_local! {
@@ -320,9 +330,21 @@ fn notify_end(d: &Devices, host: &str, news: &StepRunNews, end: &StepRunEnded) {
     let place = Place {
         host: host.to_owned(),
         project: news.project.clone(),
-        step,
+        step: Some(step),
     };
     post(id, said, place);
+}
+
+/// A press on the notification `id`, of a count of reads
+/// (`crate::quick::guided::reads::banners`), opens `project` on the step
+/// that counted them.
+pub(crate) fn opens_count(id: &str, host: &str, project: &str) {
+    let place = Place {
+        host: host.to_owned(),
+        project: project.to_owned(),
+        step: None,
+    };
+    PLACES.with(|places| places.borrow_mut().insert(id.to_owned(), place));
 }
 
 /// Shows a notification that opens `place`, unless the switch is off.
@@ -345,8 +367,8 @@ pub(crate) fn ask_once() {
     }
 }
 
-/// A step's notification was pressed: its project opens or comes to the
-/// front, with the Guide on that step. Whether it was one.
+/// A notification of a step or a count was pressed: its project opens or
+/// comes to the front, with the Guide on that step. Whether it was one.
 pub(crate) fn pressed(id: &str) -> bool {
     let Some(place) = PLACES.with(|places| places.borrow().get(id).cloned()) else {
         return false;
@@ -375,7 +397,7 @@ pub(crate) fn show_pressed(wb: &Workbench) {
     let Some(place) = NEXT.with(|next| next.borrow_mut().take_if(ours)) else {
         return;
     };
-    wb.update_quick(|q| q.step_open = Some(place.step));
+    wb.update_quick(|q| q.step_open = q.analysis.as_ref().map(|a| place.step_in(a)));
     wb.select_guide();
 }
 

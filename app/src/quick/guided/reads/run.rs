@@ -80,7 +80,7 @@ impl Workbench {
         if analysis.splits_experiments() {
             self.experiments_load();
         }
-        super::banners::follow(&crate::welcome::host_label(&self.host), &daemon);
+        super::banners::follow(&self.host, &daemon);
         let state = daemon.call::<ReadsRunState>(Call::ReadsState {
             project: project.clone(),
         });

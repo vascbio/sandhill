@@ -101,7 +101,7 @@ impl Workbench {
             });
         }
         self.pipeline_open(analysis);
-        banners::follow(&crate::welcome::host_label(&self.host), &daemon);
+        banners::follow(&self.host, &daemon);
         let selection = reads.selection.clone();
         let scan = words::common_folder(&selection).map(|folder| {
             daemon.call::<ReadsFound>(Call::FindReads {

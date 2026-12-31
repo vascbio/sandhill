@@ -12,12 +12,12 @@
 //! Needs what `guide_stop.rs` needs, and skips with a message as it does.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use nsh_testing::Headless;
 use sandhill::notifications::asked;
 use sandhill_proto::{Call, GuidedLanguage, GuidedStatus, GuidedStepId, SessionInfo, TerminalInfo};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::support;
 
@@ -318,6 +318,54 @@ fn an_image_step_is_told_as_the_others_are() {
     close_project(&mut app, &w);
     nothing_to_say(&mut app, &w);
     assert_eq!(told(&w).len(), 1);
+    close(app, w);
+}
+
+/// What the background program keeps of a count of reads that has ended.
+fn a_count_ends(w: &World) {
+    let id = "c0047";
+    let folder = w.state.join("terminals").join(id);
+    std::fs::create_dir_all(&folder).unwrap();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let ended_ms = now.as_millis() as u64;
+    let write = |file: &str, what: Value| {
+        std::fs::write(folder.join(file), what.to_string()).unwrap();
+    };
+    write(
+        "reads-notice.json",
+        json!({"terminal": id, "project": w.project, "ended_ms": 0, "kind": "ready",
+               "title": format!("{}: counts ready, 2 samples", name(w)),
+               "body": "Counting finished in 2h 41m.", "completed_samples": 2,
+               "total_samples": 2, "elapsed_seconds": 9660}),
+    );
+    write("exit.json", json!({"code": 0, "ended_ms": ended_ms}));
+    // Last: the background program lists the folder once it is there.
+    write(
+        "meta.json",
+        json!({"id": id, "kind": "job", "title": "Count the reads", "cwd": w.project,
+               "project": w.project, "created_ms": ended_ms}),
+    );
+}
+
+/// Counting reads, or the full pipeline, is told while a project with reads
+/// is open (`reads/banners.rs`). A press opens the project it names (Q1723),
+/// on the step that counts: opened by itself, this one shows Your reads. The
+/// test waits for Sandhill to ask for the notices, every 30 seconds.
+#[test]
+fn a_counts_notification_opens_its_project_too() {
+    let Some(w) = support::guide_world::cell_reads_world("codex") else {
+        return;
+    };
+    let mut app = open(&w);
+    a_count_ends(&w);
+    is_told(&mut app, &w, 1);
+    let [id, title, body] = told(&w).remove(0);
+    assert_eq!(title, format!("{}: counts ready, 2 samples", name(&w)));
+    assert_eq!(body, "Counted on This Mac in 2h 41m.");
+    close_project(&mut app, &w);
+    press_notice(&mut app, &id);
+    wait_for(&mut app, &format!("id:project-capsule-{}", name(&w)));
+    wait_for(&mut app, "id:reads-count-page");
     close(app, w);
 }
 

@@ -107,7 +107,7 @@ fn told(d: &Devices, host: &str, news: GuideCardNews, listed: bool) {
         let place = Place {
             host: at.0.clone(),
             project: at.1.clone(),
-            step: card.step,
+            step: Some(card.step),
         };
         post(notice(host, &card.id), said, place);
     }

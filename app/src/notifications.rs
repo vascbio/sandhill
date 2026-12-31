@@ -107,8 +107,9 @@ pub(crate) fn listen() {
     });
 }
 
-/// A notification was pressed: what it is about comes to the front.
-/// Whether it opens anything (the read counting's don't).
+/// A notification was pressed: what it is about comes to the front, for
+/// each of them (Juanjose, 2026-12-31, Q1723). Whether it was one of this
+/// run's.
 pub fn pressed(id: &str) -> bool {
     crate::step_news::pressed(id) || crate::agents::notify::pressed(id)
 }
