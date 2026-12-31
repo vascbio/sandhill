@@ -142,7 +142,7 @@ fn fonts_switches_the_bar_without_a_name_and_the_console_minimized() {
     support::settings_already_asked(&home, &project);
     sandhill::init().unwrap();
 
-    let config = support::app_config(1470.0, 956.0);
+    let config = support::app_config(1008.0, 655.0);
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 
@@ -170,7 +170,8 @@ fn fonts_switches_the_bar_without_a_name_and_the_console_minimized() {
     assert!(!s.matches("id:console-empty").unwrap());
     assert!(!s.matches("id:console-runs").unwrap());
 
-    // The dragged left column opens as wide as it was, 368 of 1470, and the
+    // The dragged left column opens as wide as it was, 368 of the project
+    // window's 1470 (never of Welcome's, the first window), and the
     // right one, never dragged, at its new width: two fifths of the rest.
     app.wait_until("the saved widths in points", long, |s| {
         let width = |id: &str| {

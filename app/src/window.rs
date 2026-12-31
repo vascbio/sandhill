@@ -1201,11 +1201,15 @@ pub fn toggle_console(l: Layout) {
 /// window's (Welcome's, when the app starts on it); each project window
 /// reads its own, where the platform reports it.
 fn own_size(this: &Option<desktop::WindowRef>) -> Size<Points> {
+    reported_size(this).unwrap_or_else(window)
+}
+
+/// The size that the window this view is in reports itself, once it does.
+fn reported_size(this: &Option<desktop::WindowRef>) -> Option<Size<Points>> {
     this.as_ref()
         .and_then(|w| w.state())
         .map(|s| s.content_bounds.size)
         .filter(|s| s.width.0 > 0.0)
-        .unwrap_or_else(window)
 }
 
 /// The columns' widths in this window (tracked).
@@ -1259,15 +1263,18 @@ fn middle_shown(l: Layout) -> bool {
 pub(crate) fn keep_window_size(wb: &Workbench) {
     let l = wb.layout;
     let this = wb.window.borrow().clone();
+    let sized = this.clone();
     effect(move || {
-        let w = own_size(&this);
+        let w = own_size(&sized);
         l.window.set((w.width.0, w.height.0));
     });
-    // Widths saved as shares of the window: its size is known here, also
-    // for a project that opened behind another.
+    // Widths saved as shares of the window are read once, so only against
+    // this window's own size, never another's (Welcome's is the app's first).
     effect(move || {
-        if l.old_shares.get().is_some() {
-            l.carry_over(l.window.get_untracked().0);
+        if l.old_shares.get().is_some()
+            && let Some(own) = reported_size(&this)
+        {
+            l.carry_over(own.width.0);
         }
     });
 }
