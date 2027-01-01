@@ -140,7 +140,7 @@ impl Naming {
             Turn::Columns => Some(Self::over(Kind::Columns, grid, 0..grid.cols())),
             Turn::Times => Self::survival(grid, false),
             Turn::Rows => {
-                let shape = xy::shape(grid, false)?;
+                let shape = spec::turned(facts, grid)?;
                 Some(Self::before(grid, |r| xy::row_label(grid, &shape, r)))
             }
         }

@@ -501,6 +501,16 @@ fn a_standard_curve_is_one_however_it_is_written() {
             ));
         }
     }
+    // A sample's name or dilution where its X belongs, beside two without.
+    for name in [
+        "P1", "A549", "K562", "U87", "22Rv1", "786-O", "293T", "1A", "Ivo", "Oil", "1:10", "1/10",
+        "n/a", "?",
+    ] {
+        for up in [false, true] {
+            let text = table(&plain(&twofold), None, &[name, "", ""], up, true);
+            ways.push((text, name));
+        }
+    }
     for (text, way) in ways {
         for picked in [false, true] {
             assert_eq!(
@@ -509,6 +519,23 @@ fn a_standard_curve_is_one_however_it_is_written() {
                 "{way}, picked {picked}: {text}"
             );
         }
+    }
+    // In that place these are numbers gone wrong: the last standard's, maybe.
+    for wrong in [
+        "6.2S",
+        "6.25?",
+        "6.25..",
+        "6b",
+        "1o",
+        "lOO",
+        "1OO pg/mL",
+        "x",
+    ] {
+        let text = table(&plain(&twofold), None, &[wrong, "", ""], false, true);
+        assert!(
+            layout(&pasted(&text, false).1).starts_with("groups"),
+            "{text}"
+        );
     }
     // A word at the top, or among the standards, is none of these.
     for at in [0, 2] {
@@ -564,6 +591,20 @@ fn a_row_without_x_is_a_sample_or_not_as_the_person_says() {
         assert_eq!(f.xy.as_ref().unwrap().kind, kind);
         let said = not_a_number(&g, &f).expect("said");
         assert!(said.starts_with("E has “1o” for X"), "{said}");
+    }
+    // Typed before the pick: a line, until the person says what it is.
+    let (mut g, mut f) = pasted(&format!("{}\nF\t\t6.9", with_x(steps, 5, 1, "1o")), true);
+    assert_eq!(f.xy.as_ref().unwrap().kind, XyKind::Line);
+    xy::picks_curve(f.xy.as_mut().unwrap(), CurveModel::Standard4);
+    spec::follow(&mut f, &g.clone(), &g);
+    for opened in [false, true] {
+        if opened {
+            super::kept::open(&mut f, &mut g);
+        }
+        let x = f.xy.as_ref().unwrap();
+        assert_eq!(x.kind, XyKind::Standard, "opened {opened}");
+        assert_eq!(x.curve, Some(Known::told(CurveModel::Standard4)));
+        assert!(not_a_number(&g, &f).is_some(), "opened {opened}");
     }
 }
 
@@ -639,6 +680,77 @@ fn an_older_standard_curve_with_a_number_gone_wrong_stays() {
         // And once more, as it was saved.
         super::kept::open(&mut f, &mut g);
         assert_eq!(layout(&f), read, "{picked} {result} {told}, again");
+    }
+}
+
+/// An older result that the steps made a standard curve is one while its
+/// number is wrong; put right, the table is read as one typed today is. What
+/// the person said it is stays.
+#[test]
+fn an_older_standard_curve_is_read_again_once_its_number_is_right() {
+    use sandhill_proto::CurveModel;
+    let (_, elisa) = pasted(IL6_ELISA, false);
+    let (_, drawn) = super::made_up::answered(IL6_ELISA, "table-1");
+    let people = "\tGlucose (mM)\tWell 1\nPerson 1\t266.5\t1.00\nPerson 2\t186.1\t5.43\nPerson 3\t114.4\t9.86\nPerson 4\t70.9\t14.29\nPerson 5\t42.2\t18.71\nPerson 6\t\t23.14";
+    let curve = IL6_ELISA.replace("Standard ", "S");
+    for (right, row, x, typed) in [(people, 1, "266.5", "o66.5"), (&curve, 2, "200", "2oo")] {
+        for (picked, told) in [(false, false), (true, false), (true, true)] {
+            let (mut g, mut f) = pasted(&with_x(right, row, 1, typed), picked);
+            f.xy = elisa.xy.clone();
+            f.xy.as_mut().unwrap().picked = picked;
+            if told {
+                f.xy.as_mut().unwrap().curve = Some(Known::told(CurveModel::Standard4));
+            }
+            (f.averaged, f.adjusted, f.judged) = (true, true, true);
+            f.drawn = drawn.drawn.clone();
+            super::kept::open(&mut f, &mut g);
+            let standard = "x and y Standard, X in the column 1";
+            assert_eq!(layout(&f), standard, "{typed} {picked} {told}");
+            // Another cell changes nothing.
+            let was = g.clone();
+            g.set(Pos::new(4, 2), "9.5");
+            spec::follow(&mut f, &was, &g);
+            assert_eq!(layout(&f), standard, "{typed} {picked} {told}");
+            let was = g.clone();
+            g.set(Pos::new(row, 1), x);
+            spec::follow(&mut f, &was, &g);
+            let today = layout(&pasted(right, picked).1);
+            let read = if told { standard.into() } else { today };
+            assert_eq!(layout(&f), read, "{typed} {picked} {told}");
+        }
+    }
+}
+
+/// Groups side by side picked on a standard curve's table make each row a
+/// group. A result made so while a number in X was wrong stays as it was
+/// drawn; a table of today without a result has its columns as the groups.
+#[test]
+fn an_older_result_with_each_row_a_group_stays() {
+    use sandhill_proto::AsGroups;
+    let curve = IL6_ELISA.replace("Standard ", "S");
+    let groups = |text: &str| {
+        let (g, mut f) = pasted(text, false);
+        f.groups_picked = true;
+        spec::follow(&mut f, &g.clone(), &g);
+        f.one_row_is = Some(Known::told(OneRowIs::Experiment));
+        (g, f)
+    };
+    let (g, f) = groups(&curve);
+    assert_eq!(spec::turn(&f, &g), spec::Turn::Rows);
+    let right = f.groups.value.clone();
+    let drawn = spec::compare_spec("tables/table-1.tsv", &f, &g, "0.1.0").expect("drawn");
+    assert_eq!(drawn.as_groups, Some(AsGroups::Rows));
+    let (mut g, mut f) = groups(&with_x(&curve, 2, 1, "2oo"));
+    assert_eq!(spec::turn(&f, &g), spec::Turn::Columns);
+    f.drawn = Some(Box::new(drawn));
+    f.groups.value = right.clone();
+    for again in [false, true] {
+        super::kept::open(&mut f, &mut g);
+        assert_eq!(spec::turn(&f, &g), spec::Turn::Rows, "again {again}");
+        assert_eq!(f.groups.value, right, "again {again}");
+        let s = spec::compare_spec("tables/table-1.tsv", &f, &g, "0.1.0").expect("drawn");
+        assert_eq!(s.as_groups, Some(AsGroups::Rows));
+        assert_eq!(f.outdated, None);
     }
 }
 
@@ -909,7 +1021,7 @@ fn slip() -> impl Strategy<Value = Slip> {
         )
             .prop_map(|(at, letter)| Slip::Letter(at, letter)),
         prop::sample::select(vec!["b", "?", " nM", ".."]).prop_map(Slip::More),
-        prop::sample::select(vec!["Vehicle", "DMSO", "n/a", "x"]).prop_map(Slip::Name),
+        prop::sample::select(vec!["Vehicle", "DMSO", "K562", "n/a", "x"]).prop_map(Slip::Name),
     ]
 }
 
@@ -1137,7 +1249,8 @@ proptest! {
             if now.contains("Standard") {
                 let lines = wrong.lines().enumerate().filter(|(r, _)| *r != row);
                 let without = lines.map(|(_, line)| line).collect::<Vec<_>>().join("\n");
-                let name = matches!(slip, Slip::Name(name) if name != "x");
+                // "b86.1" reads as "P1" does.
+                let name = matches!(slip, Slip::Name(name) if name != "x") || slipped.starts_with('b');
                 prop_assert!(name, "{slipped}");
                 prop_assert_eq!(&now, &layout(&read(&without, picked).1));
             }

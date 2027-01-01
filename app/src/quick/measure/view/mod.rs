@@ -420,7 +420,7 @@ pub(super) fn layout_cards(
             && sh.event.is_some()
     }) {
         "This table: the times compared by group, the people still followed miscounted."
-    } else if xy::shape(grid, false).is_some() {
+    } else if xy::shape(grid, false).is_some() || spec::turned(facts, grid).is_some() {
         "This table: each row a group, its repeats the samples."
     } else {
         "This table: each column a group."

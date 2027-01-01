@@ -81,7 +81,7 @@ impl<'a> Values<'a> {
             match spec::turn(facts, grid) {
                 Turn::Columns => Layout::Columns,
                 Turn::Times => layout(survival::shape(grid, false), false),
-                Turn::Rows => xy::shape(grid, false).map_or(Layout::None, Layout::Turned),
+                Turn::Rows => spec::turned(facts, grid).map_or(Layout::None, Layout::Turned),
             }
         };
         Values { grid, layout }
@@ -550,7 +550,7 @@ pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
         let told = xy::curve_told(facts);
         // One with an X in words, told by the steps of the others until
         // 1 January 2027, stays as it was drawn or picked.
-        if (result || told) && xy::was_standard(grid) {
+        if (result || told) && xy::as_before(grid).is_some() {
             facts.xy.as_mut().expect("a standard curve").stays = true;
         } else {
             if result {

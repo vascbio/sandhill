@@ -3112,14 +3112,17 @@ test chosen from the design, a figure with its marks).
     nothing: a blank ("Blank", "0 (blank)"), a unit or a sign beside a number
     ("400 pg/mL", ">400"; the number has to fit the steps), and a name or a
     mark (a sample's name, "NC", "n/a", "-") by the samples or past the lowest
-    standard. What counts as gone wrong: a digit among letters (`1oo`, `4b`),
-    a single letter, or only o, l and i.
+    standard. What counts as gone wrong: what starts as a number (a digit, or
+    an o, l or I typed for one) and has no more than one other letter in it
+    (`1oo`, `4b`, `12..5`), or a single letter. Short names and dilutions are
+    names: `P1`, `K562`, `22Rv1`, `786-O`, `293T`, `1A`, `1:10`.
   - The price: a real curve that only its steps tell, with one standard
     mistyped, is known once that cell is corrected. Until then that standard
     was left out of the curve anyway.
   - A standard curve that was picked in Change… stays one, whatever is typed
-    for an X after it; and a result made before this stays as it was, with the
-    line that names the cell.
+    for an X after it. A result made before this stays as it was, with the
+    line that names the cell, also one whose rows are each a group; the cell
+    put right, its table is read as one typed today.
 - No name in a figure, nor the p of a bracket, lies over another or runs
   out of it (Juanjose, 2026-12-27, "Do it"). The groups' names under it stand side by side
   where they fit, else on lines, else at an angle; the colours' names over

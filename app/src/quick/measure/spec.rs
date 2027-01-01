@@ -308,10 +308,23 @@ pub fn turn(facts: &MeasureFacts, grid: &Grid) -> Turn {
     }) {
         return Turn::Times;
     }
-    if super::xy::shape(grid, false).is_some_and(|sh| sh.series.len() == 1) {
-        return Turn::Rows;
+    match turned(facts, grid) {
+        Some(_) => Turn::Rows,
+        None => Turn::Columns,
     }
-    Turn::Columns
+}
+
+/// The table read for X and Y, one series, whose rows are each a group where
+/// groups side by side was picked. A result made so stays when a number gone
+/// wrong in X hides what the table is (`xy::as_before`).
+pub fn turned(facts: &MeasureFacts, grid: &Grid) -> Option<super::xy::Shape> {
+    let by_rows = |d: &CompareSpec| d.as_groups == Some(AsGroups::Rows);
+    let before = || match facts.drawn.as_deref().is_some_and(by_rows) {
+        true => super::xy::as_before(grid),
+        false => None,
+    };
+    let shape = super::xy::shape(grid, false).or_else(before)?;
+    (shape.series.len() == 1).then_some(shape)
 }
 
 /// The grid the groups' logic reads (Q1212): the table as typed; turned,
@@ -323,8 +336,7 @@ pub fn groups_grid<'a>(facts: &MeasureFacts, grid: &'a Grid) -> Cow<'a, Grid> {
         Turn::Rows => {
             // X in the rows' names or the first column; one series, its
             // repeats the samples.
-            let Some(shape) = super::xy::shape(grid, false).filter(|sh| sh.series.len() == 1)
-            else {
+            let Some(shape) = turned(facts, grid) else {
                 return Cow::Borrowed(grid);
             };
             let cols = shape.series[0].cols.clone();

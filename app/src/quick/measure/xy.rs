@@ -328,13 +328,13 @@ enum InWords {
     Number(f64),
     /// "1oo", "4b": a number gone wrong, which can have been any.
     Wrong,
-    /// "Patient 1", "NC", "n/a": as good as empty.
+    /// "Patient 1", "K562", "NC", "n/a": as good as empty.
     Name,
 }
 
 /// Units of an amount, before any "/mL".
-const UNITS: [&str; 12] = [
-    "pg", "ng", "µg", "ug", "mg", "pm", "nm", "µm", "um", "mm", "iu", "miu",
+const UNITS: [&str; 13] = [
+    "pg", "ng", "µg", "ug", "mg", "pm", "nm", "µm", "um", "mm", "u", "iu", "miu",
 ];
 
 /// What `text`, in a row called `name`, is where an X in `unit` belongs.
@@ -347,28 +347,29 @@ fn in_words(text: &str, name: &str, unit: &str) -> InWords {
     }
     let signs = ['<', '>', '≤', '≥', '~', '≈', ' '];
     let plain = text.trim_start_matches(signs);
-    let end = plain.find(|c: char| !c.is_ascii_digit() && c != '.');
-    let (digits, rest) = plain.split_at(end.unwrap_or(plain.len()));
+    // Its digits, letters typed for a 0 or a 1 among them, and what follows.
+    let digit = |c: char| c.is_ascii_digit() || ".,oOlI".contains(c);
+    let end = plain.find(|c: char| !digit(c)).unwrap_or(plain.len());
+    let (digits, rest) = plain.split_at(end);
     let small = |t: &str| t.trim().to_lowercase().replace('μ', "µ");
-    let rest = small(rest);
-    let amount = rest.split('/').next().unwrap_or_default().trim_end();
-    if let Some(x) = number(digits)
-        && (rest.is_empty() || rest == small(unit) || UNITS.contains(&amount))
-    {
-        return InWords::Number(x);
-    }
-    // Letters typed for a 0 or a 1.
-    let digit = |c: char| ['o', 'l', 'i'].contains(&c);
-    let word = guess::first_word(text);
-    let letters: Vec<char> = lower.chars().filter(|c| c.is_alphabetic()).collect();
-    let named = word.chars().count() >= 2 && !word.chars().all(digit);
-    let wrong = text.contains(|c: char| c.is_ascii_digit())
-        || letters.len() == 1
-        || !letters.is_empty() && letters.iter().all(|&c| digit(c));
-    if wrong && !named {
-        InWords::Wrong
-    } else {
-        InWords::Name
+    let after = small(rest);
+    let amount = after.split('/').next().unwrap_or_default().trim_end();
+    let no_more = after.is_empty() || after == small(unit) || UNITS.contains(&amount);
+    let others = plain.chars().filter(|&c| c.is_alphabetic() && !digit(c));
+    let others = others.count();
+    // "22Rv1", "786-O" and "293T" are cells, "1A" and "1:10" samples and
+    // "Ivo" a person; "4b" and "6.2S" are numbers.
+    let whole = digits.chars().all(|c| c.is_ascii_digit());
+    let no_digit = !plain.contains(|c: char| c.is_ascii_digit());
+    let name = digits.is_empty()
+        || others > 1
+        || others == 1 && (no_digit || whole && rest.starts_with(char::is_uppercase))
+        || rest.contains(['-', ':', '/']);
+    match number(digits) {
+        Some(x) if no_more => InWords::Number(x),
+        None if no_more && !digits.is_empty() => InWords::Wrong,
+        _ if name && plain.chars().count() > 1 || "?-–—".contains(plain) => InWords::Name,
+        _ => InWords::Wrong,
     }
 }
 
@@ -384,10 +385,10 @@ fn samples_lack_x(grid: &Grid) -> bool {
     samples(grid, false)
 }
 
-/// Whether a table was a standard curve until 1 January 2027, when the steps
-/// were looked at without the X's in words. A result made so stays one.
-pub fn was_standard(grid: &Grid) -> bool {
-    samples(grid, true)
+/// The table as the standard curve it was taken for until 1 January 2027, when
+/// the steps were looked at without the X's in words. A result made so stays.
+pub fn as_before(grid: &Grid) -> Option<Shape> {
+    samples(grid, true).then(|| built(grid, false, XyKind::Standard))
 }
 
 fn samples(grid: &Grid, without_words: bool) -> bool {
@@ -550,9 +551,11 @@ fn lacks_x(grid: &Grid, x_in_names: bool) -> Vec<usize> {
 }
 
 /// Keeps an X and Y table what it is when an X in it is emptied (or typed
-/// wrong), and until no row lacks one or another table is in its place.
+/// wrong), and until no row lacks one or another table is in its place; a
+/// standard curve told by its steps, until the number gone wrong is put right.
 /// Before the table is read again: `was` is the grid before the change.
 pub fn stay(facts: &mut MeasureFacts, was: &Grid, now: &Grid) {
+    let told = curve_told(facts);
     let Some(x) = facts.xy.as_mut() else {
         return;
     };
@@ -564,7 +567,12 @@ pub fn stay(facts: &mut MeasureFacts, was: &Grid, now: &Grid) {
     };
     let lacks = any(x.x_in_names) && !lacks_x(now, x.x_in_names).is_empty();
     if x.stays {
-        x.stays = lacks && (was.no_values() || same_table(was, now, x.x_in_names));
+        let at = x.x_in_names;
+        let right =
+            || worded(now, at).is_empty() && lacks_x(now, at).len() < lacks_x(was, at).len();
+        let by_steps = || !samples(was, false) && samples(was, true);
+        let afresh = x.kind == XyKind::Standard && !told && !at && right() && by_steps();
+        x.stays = lacks && !afresh && (was.no_values() || same_table(was, now, at));
         return;
     }
     if !lacks || was.no_values() {
