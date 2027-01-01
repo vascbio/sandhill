@@ -323,6 +323,20 @@ fn view_card(card: &Card) -> View {
     on_key("escape", move |_| close.close());
     let backdrop = card.clone();
     let body = card.clone();
+    // All but the kernels picked, which their own rows draw
+    // ([`kernel_rows`]): a pick closes its list, and a closing list's fade
+    // (`look::motion`) takes along what is made again with it, so the other
+    // groups flashed.
+    let dialog = card.dialog;
+    let rest = computed(move || {
+        dialog.with(|d| {
+            d.as_ref().map(|d| Dialog {
+                r: String::new(),
+                python: String::new(),
+                ..d.clone()
+            })
+        })
+    });
     view()
         .absolute()
         .inset_0()
@@ -331,24 +345,19 @@ fn view_card(card: &Card) -> View {
         .bg(p.scrim)
         .on_press(move || backdrop.close())
         // The card rises once as it opens; its contents change in place.
-        .child(view().rises_in().child(dynamic(move || {
-            body.dialog.get().map(|d| card_body(&body, &d))
-        })))
+        .child(
+            view()
+                .rises_in()
+                .child(dynamic(move || rest.get().map(|d| card_body(&body, &d)))),
+        )
 }
 
 /// The room the card leaves above and below it in the window.
 const CARD_MARGIN: f32 = 24.0;
 
-fn card_body(card: &Card, d: &Dialog) -> View {
+/// R's and Python's rows, each with its list of kernels.
+fn kernel_rows(card: &Card, d: &Dialog) -> Vec<AnyElement> {
     let p = wp();
-    let path = card.wb.project_path().unwrap_or_default();
-    let name = path
-        .rsplit('/')
-        .next()
-        .filter(|n| !n.is_empty())
-        .unwrap_or("the project")
-        .to_string();
-    let host = card.wb.host.clone();
     let mut kernels: Vec<AnyElement> = Vec::new();
     for (menu, id, title) in [(Menu::R, "r", "R"), (Menu::Python, "python", "Python")] {
         let specs: Vec<&KernelspecInfo> =
@@ -466,6 +475,20 @@ fn card_body(card: &Card, d: &Dialog) -> View {
         }
         kernels.push(cell.into_element());
     }
+    kernels
+}
+
+fn card_body(card: &Card, d: &Dialog) -> View {
+    let p = wp();
+    let path = card.wb.project_path().unwrap_or_default();
+    let name = path
+        .rsplit('/')
+        .next()
+        .filter(|n| !n.is_empty())
+        .unwrap_or("the project")
+        .to_string();
+    let host = card.wb.host.clone();
+    let kernels = card.clone();
     let tabs = |labels: [&str; 2], on: usize, set: fn(&mut Dialog, usize)| {
         let c = card.clone();
         widgets::choice_tabs(&labels, Some(on), move |i| c.edit(|d| set(d, i)))
@@ -577,7 +600,10 @@ fn card_body(card: &Card, d: &Dialog) -> View {
         scroll().flex_shrink(1.0).min_h(px(0.0)).child(
             view()
                 .gap(px(look::GAP_12))
-                .child(widgets::settings_group("Kernels", kernels))
+                .child(dynamic(move || {
+                    let rows = kernels.dialog.get().map(|d| kernel_rows(&kernels, &d))?;
+                    Some(widgets::settings_group("Kernels", rows))
+                }))
                 .child(crate::panes::packages::project::settings_group(&card.wb))
                 .child(widgets::settings_group("Running", running))
                 .child(widgets::settings_group("AI", ai)),
@@ -638,7 +664,6 @@ fn select(
         .find(|(value, _)| *value == chosen)
         .map(|(_, label)| label.clone())
         .unwrap_or_default();
-    let open = card.menu.get() == Some(menu);
     let lead = match language {
         "r" => "lang/r",
         _ => "lang/python",
@@ -662,20 +687,22 @@ fn select(
         .child(widgets::line(shown).text_size(move || px(look::label())))
         .child(icon("chevron.down", look::icon_small, p.muted))
         .on_press(move || toggle.update(|m| *m = if *m == Some(menu) { None } else { Some(menu) }));
-    let mut wrap = view().relative().flex_shrink_0().child(trigger);
-    if open {
+    let (card, language) = (card.clone(), language.to_string());
+    // The list alone follows whether it is open: the card isn't made again
+    // for it.
+    let list = move || {
         // The one kernel picker's list (`panes::kernels::picker`): each
         // kernel with its language's mark, the chosen one tinted with its
         // check at the right.
         let mut list =
             crate::panes::kernels::picker::surface().test_id(&format!("settings-{language}-menu"));
-        for (ix, (value, label)) in options.into_iter().enumerate() {
+        for (ix, (value, label)) in options.iter().cloned().enumerate() {
             let c = card.clone();
             list = list.child(crate::panes::kernels::picker::row(
                 crate::panes::kernels::picker::Row {
-                    language: language.to_string(),
-                    name: label,
                     picked: value == chosen,
+                    language: language.clone(),
+                    name: label,
                     test_id: format!("settings-{language}-{ix}"),
                     ..Default::default()
                 },
@@ -690,18 +717,19 @@ fn select(
             ));
         }
         // A press elsewhere closes it; one on the picker toggles it.
-        let close = card.menu;
-        wrap = wrap.child(
-            overlay()
-                .anchor(&anchor)
-                .placement(Placement::Bottom)
-                .align(Align::End)
-                .offset(px(look::GAP_2))
-                .on_press_outside(move |_: &Point<Points>| close.set(None))
-                .child(list),
-        );
-    }
-    wrap
+        overlay()
+            .anchor(&anchor)
+            .placement(Placement::Bottom)
+            .align(Align::End)
+            .offset(px(look::GAP_2))
+            .on_press_outside(move |_: &Point<Points>| toggle.set(None))
+            .child(list)
+    };
+    view()
+        .relative()
+        .flex_shrink_0()
+        .child(trigger)
+        .child(when(move || toggle.get() == Some(menu), list))
 }
 
 #[cfg(test)]
@@ -841,6 +869,19 @@ mod tests {
             }
             app.press("id:settings-python-2").unwrap();
             assert!(!app.screen().matches("id:settings-python-menu").unwrap());
+
+            // A list opens and closes over the card as it stands, whether
+            // one is picked or not: what was made again with it flashed
+            // (2027-01-01).
+            for closes in ["id:settings-r", "id:settings-r-1"] {
+                let gone = crate::look::motion::tests::gone_during(&mut app, |app| {
+                    app.press("id:settings-r").unwrap();
+                    app.wait_for_within("id:settings-r-menu", limit).unwrap();
+                    app.press(closes).unwrap();
+                    app.wait_for_gone("id:settings-r-menu", limit).unwrap();
+                });
+                assert!(gone.is_empty(), "{closes}: {gone:?} went with the list");
+            }
         }
     }
 

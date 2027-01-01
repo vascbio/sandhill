@@ -85,6 +85,7 @@ pub fn pane(wb: &Workbench) -> AnyElement {
                 let trust_wb = trust_wb.clone();
                 let foot = agents.foot;
                 cleanup(move || foot.set(0.0));
+                let history = history_shown(&agents);
                 view()
                     .flex_1()
                     .min_h(px(0.0))
@@ -122,17 +123,13 @@ pub fn pane(wb: &Workbench) -> AnyElement {
                                 foot.set(frame.size.height.0);
                             })
                             .child(dynamic(move || {
-                                if trust_wb.agents.menu.get() == Some(Menu::History)
-                                    || trust_wb.agents.command_line.get()
-                                {
+                                if history.get() || trust_wb.agents.command_line.get() {
                                     return None;
                                 }
                                 trust_card(&trust_wb).map(over_the_box)
                             }))
                             .child(dynamic(move || {
-                                if guide.agents.menu.get() == Some(Menu::History)
-                                    || guide.agents.command_line.get()
-                                {
+                                if history.get() || guide.agents.command_line.get() {
                                     return None;
                                 }
                                 let conversation = guide.agents.current()?;
@@ -153,7 +150,7 @@ pub fn pane(wb: &Workbench) -> AnyElement {
                                             !state.command_line.get()
                                                 && !state.switching_view.get()
                                                 && !state.current_read_only()
-                                                && state.menu.get() != Some(Menu::History)
+                                                && !history.get()
                                         },
                                         move || message_box(&workbench),
                                     )
@@ -177,6 +174,17 @@ pub fn pane(wb: &Workbench) -> AnyElement {
             },
         ))
         .into_element()
+}
+
+/// Whether the pane shows History in place of the conversation. What draws
+/// the pane asks this, never `Agents::menu` itself, which every menu of the
+/// pane sets: the conversation was then made again each time one opened or
+/// closed, and a closing menu's fade (`look::motion`) takes along all that
+/// goes with it, so the old rows lay over the new ones for 0.1 s and the
+/// words flashed bold (Juanjose, 2027-01-01).
+fn history_shown(a: &Agents) -> Memo<bool> {
+    let menu = a.menu;
+    computed(move || menu.with(|menu| *menu == Some(Menu::History)))
 }
 
 /// A card over the message box, as wide as the conversation. Its room at
@@ -220,7 +228,8 @@ fn header(wb: &Workbench) -> AnyElement {
     // Rebuilt when what it draws changes, not on each update of the
     // conversation (a reply's words, its context): a press in the ⚙ menu
     // is lost when the menu is rebuilt between the button going down and
-    // up.
+    // up. Nor as a menu opens or closes ([`history_shown`]): the menus
+    // under the row are drawn by themselves.
     let head = computed({
         let this = this.clone();
         move || {
@@ -233,10 +242,12 @@ fn header(wb: &Workbench) -> AnyElement {
             })
         }
     });
-    dynamic(move || {
+    let history = history_shown(&this);
+    let (menu, narrow) = (this.menu, this.versions.narrow);
+    let (actions_wb, versions_wb) = (workbench.clone(), workbench.clone());
+    let strip = dynamic(move || {
         let c = head.get();
-        let open = this.menu.get();
-        let history_open = open == Some(Menu::History);
+        let history_open = history.get();
         let title = if history_open {
             "History".into()
         } else {
@@ -311,29 +322,36 @@ fn header(wb: &Workbench) -> AnyElement {
                 toggle(&this, Menu::Actions),
             ));
         }
-        view()
-            .relative()
-            .flex_none()
-            .z_index(2)
-            .child(look::liquid::scroll_edge(
-                || crate::panes::floats(AI_TAB),
-                look::liquid::Edge::SideRow,
-            ))
-            .child(strip)
-            .child((open == Some(Menu::Actions)).then(|| {
+        strip
+    });
+    view()
+        .relative()
+        .flex_none()
+        .z_index(2)
+        .child(look::liquid::scroll_edge(
+            || crate::panes::floats(AI_TAB),
+            look::liquid::Edge::SideRow,
+        ))
+        .child(strip)
+        .child(when(
+            move || menu.with(|menu| *menu == Some(Menu::Actions)),
+            move || {
                 // Its own scope: Remove… asking in it doesn't open it again.
-                let workbench = workbench.clone();
+                let wb = actions_wb.clone();
                 header_popup(
-                    dynamic(move || chat_actions(&workbench, workbench.agents.current_untracked()))
-                        .into_element(),
+                    dynamic(move || {
+                        head.with(|_| ());
+                        chat_actions(&wb, wb.agents.current_untracked())
+                    })
+                    .into_element(),
                 )
-            }))
-            .child(
-                (open == Some(Menu::Versions) && this.versions.narrow.get())
-                    .then(|| header_popup(super::versions::map::popup(&workbench))),
-            )
-    })
-    .into_element()
+            },
+        ))
+        .child(when(
+            move || menu.with(|menu| *menu == Some(Menu::Versions)) && narrow.get(),
+            move || header_popup(super::versions::map::popup(&versions_wb)),
+        ))
+        .into_element()
 }
 
 fn header_popup(content: AnyElement) -> View {
@@ -731,7 +749,7 @@ fn work_row(turn: &str) -> String {
 
 fn transcript(wb: &Workbench) -> AnyElement {
     let state = wb.agents.clone();
-    if state.menu.get() == Some(Menu::History) {
+    if history_shown(&state).get() {
         return crate::panes::under_bars(AI_TAB, scroll().flex_1().min_h(px(0.0)), || 0.0)
             .child(view().p(px(look::PANE_PAD_X)).child(history_list(wb)))
             .into_element();
@@ -4539,9 +4557,8 @@ mod tests {
     }
 
     /// A conversation with a long answer, and a version of it whose own is
-    /// still being written: `switch` shows the first.
-    #[component]
-    fn TwoVersions() -> impl IntoElement {
+    /// still being written.
+    fn with_two_versions() -> crate::workbench::Workbench {
         let wb = crate::workbench::Workbench::new("local".into());
         let version = |id: &str, state: &str, answer: String| {
             let info = serde_json::json!({
@@ -4569,12 +4586,78 @@ mod tests {
             version("second", "busy", "A line.".into()),
         ]);
         wb.agents.select(Some("second".into()));
+        wb
+    }
+
+    /// [`with_two_versions`], and a button that shows the first.
+    #[component]
+    fn TwoVersions() -> impl IntoElement {
+        let wb = with_two_versions();
         let agents = wb.agents.clone();
         let switch = move || agents.show_version("first", -1.0, 0);
         view()
             .size_full()
             .child(text("switch").test_id("switch").on_press(switch))
             .child(view().h(px(160.0)).child(super::transcript(&wb)))
+    }
+
+    /// The pane with a conversation of two versions, and a button for each
+    /// of its menus, and "close".
+    #[component]
+    fn PaneWithMenus() -> impl IntoElement {
+        use super::Menu;
+        let wb = with_two_versions();
+        wb.project.set(Some(
+            serde_json::from_value(serde_json::json!({
+                "path": "/work", "name": "work", "opened_ms": 1, "exists": true,
+            }))
+            .unwrap(),
+        ));
+        let menu = wb.agents.menu;
+        let mut buttons = view().flex_row();
+        for (id, set) in MENUS
+            .into_iter()
+            .zip([Menu::Models, Menu::Mode, Menu::Context, Menu::Actions])
+            .map(|(id, menu)| (id, Some(menu)))
+            .chain([("versions", Some(Menu::Versions)), ("close", None)])
+        {
+            let press = move || menu.set(set.clone());
+            buttons = buttons.child(view().test_id(id).on_press(press).child(text(id)));
+        }
+        view()
+            .size_full()
+            .child(buttons)
+            .child(view().w(px(390.0)).h(px(700.0)).child(super::pane(&wb)))
+    }
+    const MENUS: [&str; 4] = ["models", "mode", "context", "actions"];
+
+    /// A menu of the pane opens and closes over the conversation, its title
+    /// and its buttons as they stand. They were made again each time, and
+    /// the closing menu's fade drew the old words over the new ones: the
+    /// whole conversation flashed bold (Juanjose, 2027-01-01).
+    #[test]
+    fn a_menu_opens_and_closes_over_the_same_conversation() {
+        use crate::look::motion::tests::gone_during;
+        let mut app = crate::window::double_click_tests::start::<PaneWithMenus>("id:models");
+        app.set_viewport(size(px(400.0), px(760.0))).unwrap();
+        app.wait_for("id:agent-box").unwrap();
+        let shown = |app: &nsh_testing::Headless, id: &str| app.screen().matches(id).unwrap();
+        assert!(shown(&app, "id:agent-transcript"), "no conversation");
+        for (menu, popup) in [
+            ("models", "id:agent-model-popup"),
+            ("mode", "id:agent-mode-popup"),
+            ("context", "id:agent-context-popup"),
+            ("actions", "text:Rename…"),
+            ("versions", "id:agent-versions-map-version"),
+        ] {
+            let gone = gone_during(&mut app, |app| {
+                app.press(&format!("id:{menu}")).unwrap();
+                assert!(shown(app, popup), "{menu} didn't open");
+                app.press("id:close").unwrap();
+                assert!(!shown(app, popup), "{menu} didn't close");
+            });
+            assert!(gone.is_empty(), "{menu}: {gone:?} went with it");
+        }
     }
 
     /// The row of the running turn goes with the others, but the turn hasn't

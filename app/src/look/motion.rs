@@ -855,6 +855,32 @@ pub(crate) mod tests {
         })
     }
 
+    /// The views that stood in `app` before `act` and went during it, by
+    /// their ids. A closing menu's fade takes along all that goes with it
+    /// ([`closing_layout`]), so opening and closing one may take none.
+    pub(crate) fn gone_during(
+        app: &mut nsh_testing::Headless,
+        act: impl FnOnce(&mut nsh_testing::Headless),
+    ) -> Vec<nsh_core::NodeId> {
+        use std::sync::{Arc, Mutex};
+        let seen = Arc::new(Mutex::new((std::collections::HashSet::new(), Vec::new())));
+        let noted = seen.clone();
+        app.observe(move |_, batch| {
+            let (made, gone) = &mut *noted.lock().unwrap();
+            for item in &batch.items {
+                match item {
+                    nsh_core::MountItem::Create { id, .. } => {
+                        made.insert(*id);
+                    }
+                    nsh_core::MountItem::Delete { id } if !made.contains(id) => gone.push(*id),
+                    _ => {}
+                }
+            }
+        });
+        act(app);
+        std::mem::take(&mut seen.lock().unwrap().1)
+    }
+
     /// What a test's window shows once "show" is pressed, so the batches
     /// that draw it are watched from the first ([`watched`]).
     static CASE: std::sync::Mutex<Option<fn() -> View>> = std::sync::Mutex::new(None);

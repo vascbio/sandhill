@@ -446,14 +446,14 @@ pub(crate) fn title_count(wb: &Workbench) -> AnyElement {
                 .into_element();
         }
         let menu = a.menu;
-        let open = menu.get() == Some(Menu::Versions);
-        let pill = surfaces::ghost_pill();
-        let pill = if open {
-            pill.bg(p.ai.ghost_hover)
-        } else {
-            pill
-        };
-        pill.gap(px(look::GAP_4))
+        surfaces::ghost_pill()
+            // Lit while its map shows, not made again for it
+            // (`view::history_shown`).
+            .style_when(
+                move || menu.with(|menu| *menu == Some(Menu::Versions)),
+                move |s| s.bg(p.ai.ghost_hover),
+            )
+            .gap(px(look::GAP_4))
             .role(AccessibilityRole::Button)
             .label(format!("{words}: show the map"))
             .test_id("agent-versions-title-count")
