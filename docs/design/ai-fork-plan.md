@@ -1,8 +1,8 @@
 # Fork: a new conversation from any reply
 
-2027-01-01 · A plan, waiting for Juanjose's answers (section 11). Nothing is
-built. Drawn against `main` at `ab5ecf511`. Pictures and the questions page
-are in `docs/design/ui/ai-fork/`.
+2027-01-01 · A plan, waiting for Juanjose's answers (Q1752–Q1757, section
+11). Nothing is built. Drawn against `main` at `ab5ecf511`. Pictures and the
+questions page are in `docs/design/ui/ai-fork/`.
 
 Juanjose asked whether the AI pane can fork a conversation, and put it on
 the list (S88): "从任意一条回答分出一个新对话（fork），原来的对话不变" (from
@@ -300,19 +300,19 @@ short conversation and right after the original's turn
 
 ## 11. Questions for Juanjose
 
-On the questions page, each under its pictures. A is recommended, except in
-the fourth, where B is.
-1. Where is the Fork button? **A. An icon, always there.** B. An icon only
-   under the pointer. C. An icon with the word.
-2. What happens at a press? **A. The new conversation opens.** B. It asks
-   first. C. It is made, and the original stays open.
-3. What is it called in History? **A. By its first message, with "from …".**
-   B. Indented under the original. C. Always "Fork of …".
-4. The other conversation changed the same file. A. Nothing more is said.
-   **B. A chip in the message box.** C. It asks when you press Send.
-5. Continue as new: **A. taken out.** B. Renamed Fork, for both agents.
-6. The real agents: **A. tried first, in test copies.** B. Built on stand-ins
-   only.
+On the questions page, published on 2027-01-01, each under its pictures. A is
+recommended, except in the fourth, where B is.
+1. Q1752. Where is the Fork button? **A. An icon, always there.** B. An icon
+   only under the pointer. C. An icon with the word.
+2. Q1753. What happens at a press? **A. The new conversation opens.** B. It
+   asks first. C. It is made, and the original stays open.
+3. Q1754. What is it called in History? **A. By its first message, with
+   "from …".** B. Indented under the original. C. Always "Fork of …".
+4. Q1755. The other conversation changed the same file. A. Nothing more is
+   said. **B. A chip in the message box.** C. It asks when you press Send.
+5. Q1756. Continue as new: **A. taken out.** B. Renamed Fork, for both agents.
+6. Q1757. The real agents: **A. tried first, in test copies.** B. Built on
+   stand-ins only.
 
 ## 12. Steps and sizes
 
