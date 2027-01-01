@@ -1486,26 +1486,39 @@ fn message(wb: &Workbench, item: Item, marks: Memo<super::versions::view::Marks>
                 dynamic(move || marks.with(|m| super::versions::view::under_message(&wb, &turn, m)))
                     .into_element()
             };
-            // Edit shows under the message only while the pointer is over
-            // it (the drawing `c-hover`).
+            // Edit shows only while the pointer is over the message, left
+            // of its bubble, in the room the bubble never takes, so that
+            // nothing moves as it comes and goes (Juanjose, 2027-01-01).
             let hovered = signal(false);
-            let edit_wb = wb.clone();
-            let under = dynamic(move || {
-                hovered
-                    .get()
-                    .then(|| super::take_out::edit_button(&edit_wb, turn.clone()))
-                    .flatten()
-                    .map(|b| b.mt(px(look::GAP_4)))
-            })
-            .into_element();
+            let room = std::rc::Rc::new(std::cell::Cell::new(0.0f32));
+            let edit = {
+                let (wb, room) = (wb.clone(), room.clone());
+                dynamic(move || {
+                    hovered
+                        .get()
+                        .then(|| super::take_out::edit_button(&wb, turn.clone(), room.get()))
+                        .flatten()
+                })
+            };
+            let beside = view()
+                .flex_1()
+                .min_w(px(0.0))
+                .relative()
+                .on_layout(move |frame: &Bounds<Points>| room.set(frame.size.width.0))
+                .child(edit);
             view()
                 .items_end()
                 .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
                 .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
-                .child(bubble)
+                .child(
+                    view()
+                        .flex_row()
+                        .w_full()
+                        .child(beside)
+                        .child(bubble.flex_none()),
+                )
                 .child((!refs.is_empty()).then(|| small(refs.join(" · ")).mt(px(look::GAP_4))))
                 .child(versions)
-                .child(under)
                 .into_element()
         }
         Item::Reply { key, text } => reply_text(wb, key, move || text.clone()),
@@ -4577,6 +4590,93 @@ mod tests {
         app.press("id:switch").unwrap();
         assert!(!app.screen().matches("id:agent-work").unwrap());
         assert_eq!(asked(&app), at);
+    }
+
+    /// Three messages of yours: one of two versions, a long one with files,
+    /// and the last, each with an answer right under it.
+    #[component]
+    fn Sent() -> impl IntoElement {
+        let wb = crate::workbench::Workbench::new("local".into());
+        let long = "Compare treated and control, and say which genes change. ".repeat(4);
+        let files = ["counts-of-all-the-samples.csv", "design-of-the-run.csv"];
+        let version = |id: &str| {
+            let info = serde_json::json!({
+                "id": id, "kind": "codex", "title": "Codex", "cwd": "/work",
+                "created_ms": 1, "running": true, "end": 0, "agent": { "state": "idle" },
+                "version": { "group": "first", "source": "first", "turn": "first" },
+            });
+            let said = [
+                (id, "Short", vec![]),
+                ("long", long.as_str(), files.to_vec()),
+                ("last", "The last one", vec![]),
+            ];
+            let entries = said.into_iter().flat_map(|(turn, text, refs)| {
+                let place = serde_json::json!({ "refs": refs });
+                let answer = "An answer as wide as the column goes. ".repeat(3);
+                [
+                    serde_json::json!({ "kind": "prompt", "turn": turn, "text": text, "place": place }),
+                    serde_json::json!({ "kind": "text", "turn": turn, "text": answer }),
+                ]
+            });
+            crate::agents::Conversation {
+                info: serde_json::from_value(info).unwrap(),
+                entries: (0..)
+                    .zip(entries)
+                    .map(|(seq, event)| (seq, super::chat::Entry { seq, event }))
+                    .collect(),
+                screen: None,
+                due: None,
+            }
+        };
+        wb.agents
+            .conversations
+            .set(vec![version("first"), version("second")]);
+        wb.agents.select(Some("second".into()));
+        view().size_full().child(super::transcript(&wb))
+    }
+
+    /// As the pointer goes over a message, Edit comes beside its bubble:
+    /// nothing else moves, and it covers no words, at the pane's narrowest
+    /// and with the largest text too (Juanjose, 2027-01-01: everything
+    /// under the message went down by its height).
+    #[test]
+    fn edit_moves_nothing_and_covers_nothing() {
+        const EDIT: &str = "id:agent-message-edit";
+        for (width, size, words) in [
+            (crate::layout::RIGHT_MIN, 14.0, false),
+            (crate::layout::RIGHT_MIN, 18.0, false),
+            (620.0, 12.0, true),
+            (620.0, 14.0, true),
+            (620.0, 18.0, true),
+        ] {
+            crate::look::draw_at(size);
+            let mut app = crate::window::double_click_tests::start::<Sent>("id:agent-versions");
+            app.set_viewport(nsh_core::geometry::size(px(width), px(1600.0)))
+                .unwrap();
+            for (n, fits) in [(0, true), (1, words), (2, true)] {
+                let what = format!("message {n}, {width} wide, text {size}");
+                app.hover("id:agent-transcript-items >> text:/An answer/ >> nth=0")
+                    .unwrap();
+                assert!(!app.screen().matches(EDIT).unwrap(), "{what}");
+                let before = app.screen().layout_nodes();
+                app.hover(&format!("id:agent-sent >> nth={n}")).unwrap();
+                let edit = app.screen().layout(EDIT).unwrap().expect(&what).bounds;
+                assert_eq!(app.shows("Edit"), fits, "{what}: its word");
+                assert!(edit.origin.x.0 >= 0.0, "{what}: cut off at {edit:?}");
+                let after = app.screen().layout_nodes();
+                for was in &before {
+                    let now = after.iter().find(|node| node.id == was.id).expect(&what);
+                    assert_eq!(now.bounds, was.bounds, "{what}: {was:?} moved");
+                    assert!(
+                        was.text.is_none() || !was.bounds.intersects(&edit),
+                        "{what}: {edit:?} over {was:?}"
+                    );
+                }
+                // The way to it leaves the message nowhere.
+                app.hover(EDIT).unwrap();
+                assert!(app.screen().matches(EDIT).unwrap(), "{what}: it went");
+            }
+        }
     }
 
     #[test]

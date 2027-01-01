@@ -2267,6 +2267,16 @@ pub const AI_BUBBLE_TAIL: f32 = 6.0;
 pub const AI_BUBBLE_PAD_X: f32 = 14.0;
 pub const AI_BUBBLE_PAD_Y: f32 = 8.0;
 pub const AI_BUBBLE_MOST: f32 = 0.85;
+/// The room left of the bubble that Edit needs to show its word, not its
+/// pencil alone: 68 at the default size.
+pub fn ai_edit_room() -> f32 {
+    (ui_size() * 4.5).ceil()
+}
+/// How far over the bubble's foot a button `h` high beside it stands: at
+/// the middle of the message's last line.
+pub fn ai_edit_up(h: f32) -> f32 {
+    AI_BUBBLE_PAD_Y + ((reading() * READING_LINE).round() - h) / 2.0
+}
 /// AI replies' line spacing: KokonutUI's 28 points on 15 (Q1477), at the
 /// interface size; messages, Help and the editor keep 1.5.
 pub const AI_REPLY_SPACING: f32 = 1.85;

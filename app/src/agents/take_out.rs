@@ -3,7 +3,7 @@
 //! changed.
 //!
 //! Under a stopped turn, Edit and Resend and Remove. Edit and Resend, and
-//! Edit under each of the user's messages, make a version of the
+//! Edit beside each of the user's messages, make a version of the
 //! conversation since 2026-12-18 (Q1512; `super::versions`). Remove asks
 //! once in place, naming the files the turn changed (ticked: they are put
 //! back), and saying that code run in the R or Python session stays. Then
@@ -1137,16 +1137,27 @@ pub(crate) fn row(wb: &Workbench, turn: String) -> View {
         )
 }
 
-/// Edit, under one of the user's messages while the pointer is over it:
+/// Edit, left of one of the user's messages while the pointer is over it:
 /// the message is edited in place and sent as a version (Q1512). Faded
-/// while a turn runs or waits for the user.
-pub(crate) fn edit_button(wb: &Workbench, turn: String) -> Option<View> {
+/// while a turn runs or waits for the user. With less `room` beside the
+/// bubble than its word needs, the pencil alone.
+pub(crate) fn edit_button(wb: &Workbench, turn: String, room: f32) -> Option<View> {
     let a = wb.agents.clone();
     let c = a.current()?;
     if c.read_only() || !available(&c.info.kind) {
         return None;
     }
-    let button = widgets::button("Edit", Some("edit.rename"), Kind::Plain, Size::Row)
+    let (button, h) = if room >= look::ai_edit_room() {
+        let named = widgets::button("Edit", Some("edit.rename"), Kind::Plain, Size::Row);
+        (named, look::control_row())
+    } else {
+        let pencil = look::icon_button("edit.rename", false, || false).label("Edit".to_owned());
+        (pencil, look::tab_track())
+    };
+    let button = button
+        .absolute()
+        .right(px(look::GAP_6))
+        .bottom(px(look::ai_edit_up(h)))
         .test_id("agent-message-edit");
     if c.going() {
         return Some(

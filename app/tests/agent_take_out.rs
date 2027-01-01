@@ -282,8 +282,20 @@ fn a_stopped_turn_is_taken_out_and_an_earlier_message_edited_as_a_version() {
     // changed, is named with a tick (E4 A kept).
     app.press("text:sample.ipynb >> nth=0").unwrap();
     app.wait_for_within("id:close-sample.ipynb", wait).unwrap();
+    // It comes beside the bubble: nothing in the conversation moves
+    // (Juanjose, 2027-01-01).
+    app.hover("id:agent-composer").unwrap();
+    app.wait_for_gone("id:agent-message-edit", wait).unwrap();
+    let rows = |app: &Headless| {
+        let rows = app.screen().layout("id:agent-transcript-items").unwrap();
+        rows.expect("the conversation's rows").bounds
+    };
+    let before = rows(&app);
     app.hover(&format!("id:agent-transcript >> text:{TIDY}"))
         .unwrap();
+    app.wait_for_within("id:agent-message-edit", wait).unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert_eq!(rows(&app), before, "the rows moved as Edit came");
     app.press("id:agent-message-edit").unwrap();
     app.wait_for_within(
         "id:agent-versions-edit >> text:Sending makes version 2. Version 1 stays.",

@@ -3,7 +3,7 @@
 //!
 //! - `state`: the open conversation's versions: how many, which is shown,
 //!   where it parts from the others, and what is edited, asked or made;
-//! - `edit N`: Edit under message N (from 1); `words TEXT`: the edit box's
+//! - `edit N`: Edit beside message N (from 1); `words TEXT`: the edit box's
 //!   words; `send`, `cancel`: its Send and Cancel; `tick`: its files' tick;
 //! - `again`: Ask Again under the latest reply;
 //! - `previous N`, `next N`: ‹ or › under message N (from 1);

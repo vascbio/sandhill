@@ -811,7 +811,12 @@ differs, this wins.
   turn as it was, with what it wrote and its file card. Under the latest
   turn, once the agent says it was stopped, Edit and Resend and Remove,
   and "This turn stays until you choose." Each of your messages shows
-  Edit under it while the pointer is over it. Each asks once in place
+  Edit while the pointer is over it: left of its bubble, at its last
+  line, in the room the bubble never takes, so that nothing moves as it
+  comes and goes and it covers no words; where the pane is too narrow for
+  its word, the pencil alone (Juanjose, 2027-01-01, after
+  "鼠标悬浮在已经发出的信息上出现“Edit”之后，下面的内容全部下移"; under the message until
+  then). Each asks once in place
   ("Take this turn out and put your message back in the box?", "Take
   this turn out of the conversation?", "Edit this message? It and the
   turn after it leave the conversation.", the messages it takes out
@@ -877,7 +882,7 @@ differs, this wins.
 - Versions of a conversation (Juanjose, 2026-12-18, Q1510 C and Q1511–Q1517
   A, every recommendation; `docs/design/ai-branches-plan.md`, after
   KokonutUI's "AI Conversation Branches"): an edited message, or a finished
-  reply asked again, is kept as a version instead of taken out. Edit under
+  reply asked again, is kept as a version instead of taken out. Edit beside
   one of your messages turns its bubble into a box in place holding your
   words and chips, "Sending makes version 2. Version 1 stays.", then Cancel
   and Send in ink; Return sends and Escape cancels; nothing is asked first

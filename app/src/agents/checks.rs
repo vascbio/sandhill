@@ -39,7 +39,7 @@
 //!   on Latest; `focus`: the keyboard to the conversation, as a click in
 //!   it gives it;
 //! - `take-out resend|remove`: the stopped turn's Edit and Resend or
-//!   Remove; `edit N`: Edit under the user's message N (from 1);
+//!   Remove; `edit N`: Edit beside the user's message N (from 1);
 //!   `take-out confirm|cancel|tick|state`: Remove's question's red verb,
 //!   its Cancel, its files' tick, and what it holds;
 //! - `versions …`: the conversation's versions (`versions::checks`);
@@ -420,7 +420,7 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
                         take_out::ask(wb, &c, &turn);
                     }
                 }
-                // Edit under the Nth message shown (from 1).
+                // Edit beside the Nth message shown (from 1).
                 edit if edit.starts_with("edit ") => {
                     let n: usize = edit[5..].trim().parse().map_err(|_| "edit N")?;
                     let turn = c
@@ -448,7 +448,7 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
                 }
             }
         }
-        // Edit under the user's message N (from 1), as its button does.
+        // Edit beside the user's message N (from 1), as its button does.
         "edit" => {
             let c = a.current().ok_or("no conversation")?;
             let turn = c
