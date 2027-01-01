@@ -7,18 +7,28 @@
 //! Props: `file` (the cached copy's path), `pdf`, `zoom` (`null` fits),
 //! `page` (from 0), `hand`, `dark`, and `id`, under which [`state`] reports
 //! the pages, the page shown and the scale for the toolbar.
+//!
+//! Another `file` is the same one, written again. It takes the place of what
+//! shows once it can be seen ([`Next`]), and what is looked at stays: the
+//! page, or the last one, its size and its place. One that can't be read
+//! changes nothing.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow, ensure};
 use nsh_platform_macos::objc2_app_kit::NSView;
-use nsh_platform_macos::objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+use nsh_platform_macos::objc2_foundation::{NSArray, NSPoint, NSRect, NSSize, NSString};
 use nsh_platform_macos::{ComponentContext, NativeComponent};
-use objc2::rc::{Allocated, Retained};
+use objc2::rc::{Allocated, Retained, Weak, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject, NSObjectProtocol};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2_core_graphics::{
+    CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo,
+};
 use serde_json::Value;
 
 #[link(name = "PDFKit", kind = "framework")]
@@ -44,6 +54,87 @@ unsafe fn view(name: &'static std::ffi::CStr) -> Result<Retained<AnyObject>> {
     let initialized: Option<Retained<AnyObject>> =
         unsafe { msg_send![allocated, initWithFrame: NSRect::ZERO] };
     initialized.context("the system could not create the preview view")
+}
+
+/// What `root`, a PDF view or a scroll view, scrolls. Ask each time: PDFKit
+/// can replace its document hierarchy when it changes pages or layout.
+///
+/// # Safety
+///
+/// `root` is a `PDFView` or an `NSScrollView`; on the main thread.
+unsafe fn clip(root: &AnyObject) -> Option<Retained<AnyObject>> {
+    unsafe {
+        let document: Option<Retained<AnyObject>> = msg_send![root, documentView];
+        let scroll: Option<Retained<AnyObject>> = msg_send![&*document?, enclosingScrollView];
+        msg_send![&*scroll?, contentView]
+    }
+}
+
+/// Scrolls `clip` to `origin`, as far as there is something to see.
+///
+/// # Safety
+///
+/// `clip` is the `NSClipView` of a scroll view; on the main thread.
+unsafe fn scroll(clip: &AnyObject, origin: NSPoint) {
+    unsafe {
+        let bounds: NSRect = msg_send![clip, bounds];
+        let proposed = NSRect::new(origin, bounds.size);
+        let constrained: NSRect = msg_send![clip, constrainBoundsRect: proposed];
+        let _: () = msg_send![clip, scrollToPoint: constrained.origin];
+        let scroll: Option<Retained<AnyObject>> = msg_send![clip, enclosingScrollView];
+        if let Some(scroll) = scroll {
+            let _: () = msg_send![&*scroll, reflectScrolledClipView: clip];
+        }
+    }
+}
+
+/// How far along something `whole` long a view that sees `seen` of it is, when
+/// that begins at `from`: 0 at its start, 1 at its end, and half when it sees
+/// all of it.
+fn along(from: f64, seen: f64, whole: f64) -> f64 {
+    match whole - seen {
+        room if room > 0. => (from / room).clamp(0., 1.),
+        _ => 0.5,
+    }
+}
+
+/// How far along its width and its height `root` is scrolled ([`along`]).
+///
+/// # Safety
+///
+/// As [`clip`].
+unsafe fn scrolled(root: &AnyObject) -> NSPoint {
+    unsafe {
+        let Some(clip) = clip(root) else {
+            return NSPoint::new(0.5, 0.5);
+        };
+        let seen: NSRect = msg_send![&*clip, bounds];
+        let whole: NSRect = msg_send![&*clip, documentRect];
+        NSPoint::new(
+            along(seen.origin.x, seen.size.width, whole.size.width),
+            along(seen.origin.y, seen.size.height, whole.size.height),
+        )
+    }
+}
+
+/// Scrolls `root` as far along as `at`, which [`scrolled`] gave.
+///
+/// # Safety
+///
+/// As [`clip`].
+unsafe fn scroll_along(root: &AnyObject, at: NSPoint) {
+    unsafe {
+        let Some(clip) = clip(root) else {
+            return;
+        };
+        let seen: NSRect = msg_send![&*clip, bounds];
+        let whole: NSRect = msg_send![&*clip, documentRect];
+        let origin = NSPoint::new(
+            at.x * (whole.size.width - seen.size.width),
+            at.y * (whole.size.height - seen.size.height),
+        );
+        scroll(&clip, origin);
+    }
 }
 
 #[derive(Default)]
@@ -93,30 +184,18 @@ define_class!(
             self.update_cursor();
             unsafe {
                 let root: Option<Retained<AnyObject>> = msg_send![self, superview];
-                let Some(root) = root else { return };
-                // Both PDFView and NSScrollView expose their document view.
-                // Resolve this on each drag because PDFKit can replace its
-                // document hierarchy when changing pages or display layout.
-                let document: Option<Retained<AnyObject>> = msg_send![&*root, documentView];
-                let Some(document) = document else { return };
-                let scroll: Option<Retained<AnyObject>> =
-                    msg_send![&*document, enclosingScrollView];
-                let Some(scroll) = scroll else { return };
-                let clip: Retained<AnyObject> = msg_send![&*scroll, contentView];
+                let Some(clip) = root.and_then(|root| clip(&root)) else {
+                    return;
+                };
                 let bounds: NSRect = msg_send![&*clip, bounds];
                 let from: NSPoint =
                     msg_send![&*clip, convertPoint: previous, fromView: None::<&NSView>];
                 let to: NSPoint = msg_send![&*clip, convertPoint: point, fromView: None::<&NSView>];
-                let proposed = NSRect::new(
-                    NSPoint::new(
-                        bounds.origin.x - (to.x - from.x),
-                        bounds.origin.y - (to.y - from.y),
-                    ),
-                    bounds.size,
+                let origin = NSPoint::new(
+                    bounds.origin.x - (to.x - from.x),
+                    bounds.origin.y - (to.y - from.y),
                 );
-                let constrained: NSRect = msg_send![&*clip, constrainBoundsRect: proposed];
-                let _: () = msg_send![&*clip, scrollToPoint: constrained.origin];
-                let _: () = msg_send![&*scroll, reflectScrolledClipView: &*clip];
+                scroll(&clip, origin);
             }
         }
 
@@ -181,9 +260,102 @@ enum Kind {
     Image {
         image: Retained<AnyObject>,
         document: Retained<AnyObject>,
-        size: NSSize,
+        size: Cell<NSSize>,
     },
 }
+
+/// A picture, and how large it is.
+struct Picture {
+    image: Retained<AnyObject>,
+    size: NSSize,
+}
+
+// SAFETY: AppKit lets any thread make an `NSImage` and draw it, one at a
+// time. This is handed on whole.
+unsafe impl Send for Picture {}
+
+impl Picture {
+    fn read(file: &str) -> Result<Picture> {
+        let path = NSString::from_str(file);
+        // SAFETY: public AppKit selectors with their native types.
+        let (image, size) = unsafe {
+            let allocated: Allocated<AnyObject> = msg_send![class(c"NSImage")?, alloc];
+            let decoded: Option<Retained<AnyObject>> =
+                msg_send![allocated, initWithContentsOfFile: &*path];
+            let decoded = decoded
+                .context("the system image decoder does not support this file or it is corrupt")?;
+            let valid: bool = msg_send![&*decoded, isValid];
+            ensure!(
+                valid,
+                "the image is corrupt or unsupported by the system decoder"
+            );
+            let size: NSSize = msg_send![&*decoded, size];
+            (decoded, size)
+        };
+        ensure!(
+            size.width.is_finite()
+                && size.height.is_finite()
+                && size.width > 0.
+                && size.height > 0.,
+            "the image has invalid dimensions"
+        );
+        ensure!(
+            size.width * size.height <= 64. * 1024. * 1024.,
+            "image dimensions exceed the preview limit"
+        );
+        Ok(Picture { image, size })
+    }
+
+    /// Has the Mac decode it now, by drawing it into one pixel: else it does
+    /// so as the picture is first drawn, on the main thread.
+    fn decode(&self) {
+        let space = CGColorSpace::new_device_rgb();
+        let rgba = CGImageAlphaInfo::PremultipliedLast.0;
+        // SAFETY: a context of its own memory (null data), in a layout that
+        // Core Graphics takes; and NSImage's own message, which may be asked
+        // without a rectangle, a context and hints.
+        unsafe {
+            let none = std::ptr::null_mut();
+            let dot = CGBitmapContextCreate(none, 1, 1, 8, 0, space.as_deref(), rgba);
+            let drawn: *const CGImage = msg_send![&*self.image,
+                CGImageForProposedRect: std::ptr::null_mut::<NSRect>(),
+                context: None::<&AnyObject>,
+                hints: None::<&AnyObject>];
+            let pixel = NSRect::new(NSPoint::ZERO, NSSize::new(1., 1.));
+            CGContext::draw_image(dot.as_deref(), pixel, drawn.as_ref());
+        }
+    }
+}
+
+/// What is looked at of a PDF.
+#[derive(Clone, Copy, PartialEq)]
+struct Place {
+    page: usize,
+    fits: bool,
+    scale: f64,
+    /// How far it is scrolled ([`scrolled`]).
+    at: NSPoint,
+}
+
+/// What takes the place of what shows, whose file was written again.
+enum Next {
+    /// A picture, once another thread has decoded it: that can take a second,
+    /// for which the window would stand still.
+    Picture(Arc<Mutex<Option<Picture>>>),
+    /// A PDF, drawn since then under the one that shows, at the `place` that
+    /// one was at.
+    Pdf {
+        new: Rc<Inner>,
+        place: Place,
+        since: Instant,
+    },
+}
+
+/// How long a PDF may take to draw before it shows with parts of it empty: a
+/// figure of a million points takes ten seconds.
+const LONGEST: Duration = Duration::from_secs(30);
+/// The same when it can't be told whether it is drawn ([`Inner::drawn`]).
+const UNTOLD: Duration = Duration::from_secs(3);
 
 /// What the toolbar shows of a preview: its pages (0 for a picture), the
 /// page shown, its scale and whether it fits.
@@ -209,6 +381,7 @@ struct Inner {
 #[derive(Default)]
 struct HostIvars {
     inner: RefCell<Option<Rc<Inner>>>,
+    next: RefCell<Option<Next>>,
 }
 
 define_class!(
@@ -226,9 +399,7 @@ define_class!(
         #[unsafe(method(setFrameSize:))]
         fn set_frame_size(&self, size: NSSize) {
             let _: () = unsafe { msg_send![super(self), setFrameSize: size] };
-            if let Some(inner) = self.ivars().inner.borrow().clone() {
-                inner.resized(size);
-            }
+            self.views().for_each(|view| view.resized(size));
         }
     }
 );
@@ -238,16 +409,88 @@ impl Host {
         let allocated = Self::alloc(mtm).set_ivars(HostIvars::default());
         unsafe { msg_send![super(allocated), initWithFrame: NSRect::ZERO] }
     }
+
+    fn inner(&self) -> Option<Rc<Inner>> {
+        self.ivars().inner.borrow().clone()
+    }
+
+    /// The view that shows, and a PDF's that is to take its place.
+    fn views(&self) -> impl Iterator<Item = Rc<Inner>> {
+        let coming = match &*self.ivars().next.borrow() {
+            Some(Next::Pdf { new, .. }) => Some(new.clone()),
+            _ => None,
+        };
+        self.inner().into_iter().chain(coming)
+    }
+
+    /// `next` takes the place of what shows once it can be seen ([`Self::turn`]).
+    fn waits(&self, next: Next) {
+        let before = self.ivars().next.replace(Some(next));
+        if let Some(Next::Pdf { new, .. }) = before {
+            // SAFETY: NSView's own message, on AppKit's main thread.
+            let _: () = unsafe { msg_send![&*new.root, removeFromSuperview] };
+        }
+    }
+
+    /// Puts what was read again in the place of what shows, if all of it can
+    /// be seen by now.
+    fn turn(&self) {
+        let (Some(shown), Some(next)) = (self.inner(), self.ivars().next.take()) else {
+            return;
+        };
+        let (new, before, since) = match next {
+            Next::Picture(read) => {
+                let picture = read.lock().ok().and_then(|mut read| read.take());
+                return match picture {
+                    Some(picture) => shown.draw(picture),
+                    None => self.waits(Next::Picture(read)),
+                };
+            }
+            Next::Pdf { new, place, since } => (new, place, since),
+        };
+        // It goes where the reader went meanwhile, and is drawn there.
+        let place = shown.place();
+        if place != before {
+            new.go_to(place);
+        }
+        let seen = match new.drawn() {
+            Some(drawn) => drawn && place == before || since.elapsed() > LONGEST,
+            None => since.elapsed() > UNTOLD,
+        };
+        // SAFETY: on AppKit's main thread; public selectors with their native
+        // types.
+        unsafe {
+            let events = class(c"NSEvent").expect("AppKit provides NSEvent");
+            let pressed: usize = msg_send![events, pressedMouseButtons];
+            // Nor while something of it is being dragged.
+            if !seen || pressed != 0 {
+                return self.waits(Next::Pdf { new, place, since });
+            }
+            // The keys go on going to it.
+            let window: Option<Retained<AnyObject>> = msg_send![&*shown.root, window];
+            if let Some(window) = window {
+                let first: Option<Retained<AnyObject>> = msg_send![&*window, firstResponder];
+                let first = first.and_then(|first| first.downcast::<NSView>().ok());
+                let its =
+                    first.is_some_and(|first| msg_send![&first, isDescendantOf: &*shown.root]);
+                if its {
+                    let _: bool = msg_send![&*window, makeFirstResponder: &*new.root];
+                }
+            }
+            let _: () = msg_send![&*shown.root, removeFromSuperview];
+        }
+        *self.ivars().inner.borrow_mut() = Some(new);
+    }
 }
 
 impl Inner {
     /// Opens `file` (a cached copy) as a PDF or a picture.
     fn open(file: &str, pdf: bool, mtm: MainThreadMarker) -> Result<Self> {
-        let path = NSString::from_str(file);
         // SAFETY: on AppKit's main thread; public AppKit/PDFKit selectors
         // with their native types.
         let (root, kind) = unsafe {
             if pdf {
+                let path = NSString::from_str(file);
                 let url: Option<Retained<AnyObject>> =
                     msg_send![class(c"NSURL")?, fileURLWithPath: &*path];
                 let url = url.context("invalid PDF cache URL")?;
@@ -271,33 +514,11 @@ impl Inner {
                 let _: () = msg_send![&*root, setMaxScaleFactor: 16.0f64];
                 (root, Kind::Pdf { document, pages })
             } else {
-                let allocated: Allocated<AnyObject> = msg_send![class(c"NSImage")?, alloc];
-                let decoded: Option<Retained<AnyObject>> =
-                    msg_send![allocated, initWithContentsOfFile: &*path];
-                let decoded = decoded.context(
-                    "the system image decoder does not support this file or it is corrupt",
-                )?;
-                let valid: bool = msg_send![&*decoded, isValid];
-                ensure!(
-                    valid,
-                    "the image is corrupt or unsupported by the system decoder"
-                );
-                let size: NSSize = msg_send![&*decoded, size];
-                ensure!(
-                    size.width.is_finite()
-                        && size.height.is_finite()
-                        && size.width > 0.
-                        && size.height > 0.,
-                    "the image has invalid dimensions"
-                );
-                ensure!(
-                    size.width * size.height <= 64. * 1024. * 1024.,
-                    "image dimensions exceed the preview limit"
-                );
+                let picture = Picture::read(file)?;
                 let root = view(c"NSScrollView")?;
                 let document = view(c"NSView")?;
                 let image = view(c"NSImageView")?;
-                let _: () = msg_send![&*image, setImage: &*decoded];
+                let _: () = msg_send![&*image, setImage: &*picture.image];
                 let _: () = msg_send![&*image, setImageScaling: 1usize];
                 let _: () = msg_send![&*image, setAnimates: true];
                 let _: () = msg_send![&*document, addSubview: &*image];
@@ -311,7 +532,7 @@ impl Inner {
                     Kind::Image {
                         image,
                         document,
-                        size,
+                        size: Cell::new(picture.size),
                     },
                 )
             }
@@ -409,6 +630,69 @@ impl Inner {
         }
     }
 
+    fn place(&self) -> Place {
+        Place {
+            page: self.current_page(),
+            fits: self.fits(),
+            scale: self.scale(),
+            // SAFETY: as in `open`.
+            at: unsafe { scrolled(&self.root) },
+        }
+    }
+
+    /// Shows `place` of a PDF, or its last page when it has fewer now.
+    fn go_to(&self, place: Place) {
+        self.set_page(place.page.min(self.pages().saturating_sub(1)));
+        // SAFETY: as in `open`.
+        unsafe {
+            let _: () = msg_send![&*self.root, setAutoScales: place.fits];
+            if !place.fits {
+                let _: () = msg_send![&*self.root, setScaleFactor: place.scale];
+            }
+            let _: () = msg_send![&*self.root, layoutDocumentView];
+            scroll_along(&self.root, place.at);
+        }
+    }
+
+    /// Whether what shows of a PDF is drawn. PDFKit does that on other
+    /// threads, piece by piece, and doesn't say when it has: the layer of each
+    /// piece, a `PDFPageLayerTile`, holds nothing until then. None when there
+    /// is no such layer.
+    fn drawn(&self) -> Option<bool> {
+        // SAFETY: on AppKit's main thread; messages of NSView and CALayer.
+        unsafe {
+            let layer: Option<Retained<AnyObject>> = msg_send![&*self.root, layer];
+            let (mut layers, mut drawn) = (Vec::from_iter(layer), None);
+            while let Some(layer) = layers.pop() {
+                if layer.class().name().to_bytes().ends_with(b"Tile") {
+                    let held: Option<Retained<AnyObject>> = msg_send![&*layer, contents];
+                    drawn = Some(held.is_some() && drawn != Some(false));
+                }
+                let under: Option<Retained<NSArray>> = msg_send![&*layer, sublayers];
+                layers.extend(under.iter().flat_map(|under| under.iter()));
+            }
+            drawn
+        }
+    }
+
+    /// Draws `picture` in the place of the one that shows. Nothing moves when
+    /// it is as large. Else it fits the pane if the one before it did, or
+    /// keeps the zoom, and what is seen is as far along it as before.
+    fn draw(&self, picture: Picture) {
+        let Kind::Image { image, size, .. } = &self.kind else {
+            return;
+        };
+        // SAFETY: as in `open`.
+        unsafe {
+            let at = scrolled(&self.root);
+            let _: () = msg_send![&**image, setImage: &*picture.image];
+            if size.replace(picture.size) != picture.size {
+                self.layout_image(self.viewport.get());
+                scroll_along(&self.root, at);
+            }
+        }
+    }
+
     fn set_hand(&self, hand: bool) {
         self.hand.set(hand);
         unsafe {
@@ -474,6 +758,7 @@ impl Inner {
         if viewport.width <= 0. || viewport.height <= 0. {
             return;
         }
+        let size = size.get();
         let fit = ((viewport.width - 24.).max(1.) / size.width)
             .min((viewport.height - 24.).max(1.) / size.height);
         let scale = self.zoom.get().unwrap_or(fit);
@@ -490,12 +775,16 @@ impl Inner {
 
 thread_local! {
     /// Live previews by their `id` prop, for [`state`].
-    static LIVE: RefCell<HashMap<String, Weak<Inner>>> = RefCell::new(HashMap::new());
+    static LIVE: RefCell<HashMap<String, Weak<Host>>> = RefCell::new(HashMap::new());
 }
 
-/// The toolbar's view of the preview with `id`: main thread only.
+/// The toolbar's view of the preview with `id`, which it asks for several
+/// times a second: a file that was written again takes its place then. Main
+/// thread only.
 pub fn state(id: &str) -> Option<State> {
-    let inner = LIVE.with(|l| l.borrow().get(id).and_then(Weak::upgrade))?;
+    let host = LIVE.with(|l| l.borrow().get(id).and_then(Weak::load))?;
+    host.turn();
+    let inner = host.inner()?;
     Some(State {
         pages: inner.pages(),
         page: inner.current_page(),
@@ -518,11 +807,7 @@ struct Preview {
 }
 
 impl Preview {
-    fn inner(&self) -> Option<Rc<Inner>> {
-        self.host.ivars().inner.borrow().clone()
-    }
-
-    /// Opens the file once its path and kind are known.
+    /// Opens the file once its path and kind are known, or again.
     fn load(&mut self) {
         let Some(file) = self.file.clone() else {
             return;
@@ -530,10 +815,11 @@ impl Preview {
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
-        if let Some(old) = self.host.ivars().inner.borrow_mut().take() {
-            unsafe {
-                let _: () = msg_send![&*old.root, removeFromSuperview];
+        if self.host.inner().is_some() {
+            if let Err(err) = self.load_again(file, mtm) {
+                self.ctx.emit("failed", Value::String(format!("{err:#}")));
             }
+            return;
         }
         match Inner::open(&file, self.pdf, mtm) {
             Ok(inner) => {
@@ -549,13 +835,53 @@ impl Preview {
                 inner.set_page(self.page);
                 inner.set_hand(self.hand);
                 if let Some(id) = &self.id {
-                    LIVE.with(|l| l.borrow_mut().insert(id.clone(), Rc::downgrade(&inner)));
+                    let host = Weak::from_retained(&self.host);
+                    LIVE.with(|l| l.borrow_mut().insert(id.clone(), host));
                 }
                 *self.host.ivars().inner.borrow_mut() = Some(inner);
                 self.ctx.emit("loaded", Value::Null);
             }
             Err(err) => self.ctx.emit("failed", Value::String(format!("{err:#}"))),
         }
+    }
+
+    /// Reads `file`, which was written again, to take the place of what shows.
+    fn load_again(&self, file: String, mtm: MainThreadMarker) -> Result<()> {
+        if !self.pdf {
+            let read = Arc::new(Mutex::new(None));
+            self.host.waits(Next::Picture(read.clone()));
+            std::thread::spawn(move || {
+                autoreleasepool(|_| match Picture::read(&file) {
+                    Ok(picture) => {
+                        picture.decode();
+                        if let Ok(mut read) = read.lock() {
+                            *read = Some(picture);
+                        }
+                    }
+                    Err(err) => tracing::info!("preview {file}: {err:#}"),
+                });
+            });
+            return Ok(());
+        }
+        let new = Rc::new(Inner::open(&file, true, mtm)?);
+        let Some(shown) = self.host.inner() else {
+            return Ok(());
+        };
+        // SAFETY: on AppKit's main thread; NSView's own messages.
+        unsafe {
+            let bounds: NSRect = msg_send![&*self.host, bounds];
+            let _: () = msg_send![&*new.root, setFrame: bounds];
+            // NSWindowBelow.
+            let _: () = msg_send![&*self.host, addSubview: &*new.root, positioned: -1isize, relativeTo: &*shown.root];
+            new.resized(bounds.size);
+        }
+        new.set_dark(self.dark);
+        new.zoom.set(self.zoom);
+        new.set_hand(self.hand);
+        let (place, since) = (shown.place(), Instant::now());
+        new.go_to(place);
+        self.host.waits(Next::Pdf { new, place, since });
+        Ok(())
     }
 }
 
@@ -577,27 +903,19 @@ impl NativeComponent for Preview {
             }
             "zoom" => {
                 self.zoom = value.and_then(Value::as_f64);
-                if let Some(inner) = self.inner() {
-                    inner.set_zoom(self.zoom);
-                }
+                self.host.views().for_each(|view| view.set_zoom(self.zoom));
             }
             "page" => {
                 self.page = value.and_then(Value::as_u64).unwrap_or(0) as usize;
-                if let Some(inner) = self.inner() {
-                    inner.set_page(self.page);
-                }
+                self.host.views().for_each(|view| view.set_page(self.page));
             }
             "hand" => {
                 self.hand = value.and_then(Value::as_bool).unwrap_or(false);
-                if let Some(inner) = self.inner() {
-                    inner.set_hand(self.hand);
-                }
+                self.host.views().for_each(|view| view.set_hand(self.hand));
             }
             "dark" => {
                 self.dark = value.and_then(Value::as_bool).unwrap_or(false);
-                if let Some(inner) = self.inner() {
-                    inner.set_dark(self.dark);
-                }
+                self.host.views().for_each(|view| view.set_dark(self.dark));
             }
             _ => {}
         }
@@ -632,4 +950,28 @@ pub fn register(components: &nsh_platform_macos::Components) {
             }) as Box<dyn NativeComponent>
         }),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::along;
+
+    /// A larger or a smaller picture is looked at where the one before it
+    /// was: at either end, or as far between them.
+    #[test]
+    fn what_is_looked_at_is_as_far_along_the_next_picture() {
+        for (from, seen, whole, at) in [
+            (0., 800., 2000., 0.),
+            (300., 800., 2000., 0.25),
+            (1200., 800., 2000., 1.),
+            // Pulled past its end by the fingers, as the Mac allows.
+            (1230., 800., 2000., 1.),
+            (-20., 800., 2000., 0.),
+            // All of it is seen, in the middle of the pane.
+            (0., 800., 800., 0.5),
+            (-30., 800., 740., 0.5),
+        ] {
+            assert_eq!(along(from, seen, whole), at, "{from} of {whole}");
+        }
+    }
 }

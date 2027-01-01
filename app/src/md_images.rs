@@ -21,16 +21,18 @@
 //! stays where it is.
 //!
 //! Agents' answers fetch, draw and follow the project's pictures with this
-//! too (`agents/pictures.rs`).
+//! too (`agents/pictures.rs`), and so does a picture or a PDF in a tab of its
+//! own ([`MdImages::preview`]), which the Mac draws (`media/native.rs`).
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
-use std::io::{self, BufReader, Read, Seek};
+use std::io::{self, BufReader, Read, Seek, SeekFrom};
+use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use anyhow::ensure;
+use anyhow::{Result, ensure};
 use nsh_base::TextViewElement;
 use nsh_base::text_view::{Block, Document, Image, ImageLength, Inline, Parser};
 use nsh_core::prelude::*;
@@ -41,7 +43,7 @@ use serde_json::Value;
 use crate::daemon::{Daemon, runtime};
 use crate::md_links::Texts;
 use crate::media::{self, cache::MediaFile};
-use crate::workbench::{Link, Workbench};
+use crate::workbench::{Link, MediaState, Workbench};
 
 /// At most this many pictures are drawn in one document (today's limit).
 pub const MAX_IMAGES: usize = 50;
@@ -61,13 +63,19 @@ pub const CLEAR: &str =
 /// How often the files that are followed are looked at.
 const EVERY: Duration = Duration::from_secs(1);
 
+/// A file larger than this has to be the same from one look to the next
+/// before it is fetched, whatever it [`tells`]: one that is being written
+/// would be copied at every look, and over a network that takes a while.
+const LARGE: u64 = 4 * 1024 * 1024;
+
 /// What there is of a picture of the project.
 enum Slot {
     /// It is being read; its size, once the daemon said it.
     Coming(Option<Size<Points>>),
-    Here(MediaFile, Size<Points>),
-    /// It isn't there, or is no picture.
-    Failed,
+    /// Its copy, and its size unless this is a [`MdImages::preview`].
+    Here(MediaFile, Option<Size<Points>>),
+    /// It isn't there, or is no picture, and why.
+    Failed(String),
 }
 
 /// When a file was changed, and its bytes; none of one that isn't there.
@@ -128,16 +136,16 @@ impl Picture {
     }
 
     /// It was fetched, or couldn't be.
-    fn came(&mut self, read: Option<(MediaFile, Size<Points>)>) {
+    fn came(&mut self, read: Result<(MediaFile, Option<Size<Points>>)>) {
         self.coming = false;
         match read {
-            Some((copy, own)) => {
+            Ok((copy, own)) => {
                 self.slot = Slot::Here(copy, own);
                 self.again = false;
             }
-            None => {
-                if matches!(self.slot, Slot::Coming(_)) {
-                    self.slot = Slot::Failed;
+            Err(why) => {
+                if !matches!(self.slot, Slot::Here(..)) {
+                    self.slot = Slot::Failed(format!("{why:#}"));
                 }
                 self.again = !self.again;
                 if self.again {
@@ -148,26 +156,39 @@ impl Picture {
     }
 }
 
-/// Whether the file `path` tells when not all of it is written: a PNG has an
-/// end ([`whole`]), and half of an SVG can't be read.
-fn tells(path: &str) -> bool {
-    let extension = std::path::Path::new(path).extension();
-    extension.is_some_and(|e| e.eq_ignore_ascii_case("png") || e.eq_ignore_ascii_case("svg"))
+/// Whether the file `path`, `bytes` long, tells when not all of it is
+/// written: a PNG and a PDF have an end ([`whole`]), and half of an SVG can't
+/// be read.
+fn tells(path: &str, bytes: u64) -> bool {
+    let extension = Path::new(path).extension().unwrap_or_default();
+    let mut kinds = ["png", "svg", "pdf"].into_iter();
+    bytes <= LARGE && kinds.any(|kind| extension.eq_ignore_ascii_case(kind))
 }
 
 /// Whether all of `file` is there, if that can be told: a PNG ends with a
-/// chunk that says so. A program that writes one in place leaves half of it
-/// for a while, which is drawn as if it were all of it.
+/// chunk that says so, and a PDF with a line. A program that writes one in
+/// place leaves half of it for a while, which is drawn as if it were all of
+/// it.
 fn whole(file: impl Read + Seek) -> io::Result<bool> {
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+    const PDF: &[u8] = b"%PDF-";
     let mut file = BufReader::new(file);
     let mut start = Vec::new();
     file.by_ref()
         .take(PNG.len() as u64)
         .read_to_end(&mut start)?;
+    if start.starts_with(PDF) {
+        // Readers look for that line in the last kilobyte: some programs
+        // write a little after it.
+        let end = file.seek(SeekFrom::End(0))?;
+        file.seek(SeekFrom::Start(end.saturating_sub(1024)))?;
+        let mut last = Vec::new();
+        file.read_to_end(&mut last)?;
+        return Ok(last.windows(5).any(|word| word == b"%%EOF"));
+    }
     if start != PNG {
         // Not even its first bytes, or another kind of file.
-        return Ok(!PNG.starts_with(&start));
+        return Ok(!PNG.starts_with(&start) && !PDF.starts_with(&start));
     }
     loop {
         // Its length and its name; what it holds and its check sum follow.
@@ -249,6 +270,8 @@ pub struct MdImages {
     followed: Rc<RefCell<Vec<Shown>>>,
     /// They are looked at once a second.
     looking: Rc<Cell<bool>>,
+    /// They are drawn by a view that finds out by itself how large they are.
+    sized: bool,
 }
 
 impl Default for MdImages {
@@ -259,6 +282,7 @@ impl Default for MdImages {
             texts: Texts::default(),
             followed: Rc::default(),
             looking: Rc::default(),
+            sized: true,
         }
     }
 }
@@ -271,6 +295,26 @@ impl PartialEq for MdImages {
 }
 
 impl MdImages {
+    /// For the files of previews ([`Self::preview`]), which may be PDFs.
+    pub fn of_previews() -> Self {
+        MdImages {
+            sized: false,
+            ..MdImages::default()
+        }
+    }
+
+    /// What there is now of the file `path`, for a tab of its own (tracked);
+    /// it is asked for if it wasn't yet.
+    pub fn preview(&self, wb: &Workbench, path: &str) -> MediaState {
+        self.ask(wb, &[path.to_string()]);
+        self.changes.get();
+        match self.files.borrow().get(path).map(|picture| &picture.slot) {
+            Some(Slot::Here(copy, _)) => MediaState::Ready(copy.path().display().to_string()),
+            Some(Slot::Failed(why)) => MediaState::Failed(why.clone()),
+            Some(Slot::Coming(_)) | None => MediaState::Loading,
+        }
+    }
+
     /// `view` showing the Markdown `source` gives, of a document in
     /// `folder`, with a notebook cell's `attachments`. `place` is the
     /// cell's, 0 for a file.
@@ -433,7 +477,7 @@ impl MdImages {
         let (mut changed, at) = (Vec::new(), Instant::now());
         for stat in stats {
             self.with(&stat.path, |picture| {
-                if picture.changed(stamp(&stat), tells(&stat.path), at) {
+                if picture.changed(stamp(&stat), tells(&stat.path, stat.size), at) {
                     picture.coming = true;
                     changed.push(stat.path.clone());
                 }
@@ -459,20 +503,21 @@ impl MdImages {
             // The copy's own size: the file may be another one than when the
             // daemon told its size.
             let own = match own {
-                Some([w, h]) => size(px(w as f32), px(h as f32)),
+                Some([w, h]) => Some(size(px(w as f32), px(h as f32))),
+                None if !self.sized => None,
                 None => {
                     let own = image_size(copy.path().display().to_string()).await;
                     let own = own.map_err(anyhow::Error::msg)?;
-                    size(px(own.width.0 as f32), px(own.height.0 as f32))
+                    Some(size(px(own.width.0 as f32), px(own.height.0 as f32)))
                 }
             };
             anyhow::Ok((copy, own))
         };
         let read = read.await;
         if let Err(err) = &read {
-            tracing::info!("markdown picture {path}: {err:#}");
+            tracing::info!("picture {path}: {err:#}");
         }
-        self.with(&path, |picture| picture.came(read.ok()));
+        self.with(&path, |picture| picture.came(read));
         self.changes.update(|n| *n += 1);
     }
 
@@ -485,8 +530,8 @@ impl MdImages {
     fn drawn(&self, path: &str) -> Drawn {
         match &self.files.borrow().get(path)?.slot {
             Slot::Coming(size) => Some((CLEAR.to_string(), *size)),
-            Slot::Here(copy, size) => Some((copy.path().display().to_string(), Some(*size))),
-            Slot::Failed => None,
+            Slot::Here(copy, size) => Some((copy.path().display().to_string(), *size)),
+            Slot::Failed(_) => None,
         }
     }
 }
@@ -879,6 +924,7 @@ mod tests {
     use std::io::Cursor;
     use std::time::{Duration, Instant};
 
+    use anyhow::anyhow;
     use nsh_base::text_view::Parser;
     use proptest::prelude::*;
     use serde_json::{Value, json};
@@ -892,8 +938,8 @@ mod tests {
 
     #[test]
     fn a_followed_picture_is_fetched_as_its_file_changes() {
-        let own = size(px(30.0), px(20.0));
-        let copy = || Some((MediaFile::create().unwrap().0, own));
+        let own = Some(size(px(30.0), px(20.0)));
+        let copy = || Ok((MediaFile::create().unwrap().0, own));
         let (first, second) = (Some((1, 10)), Some((2, 12)));
         let now = Instant::now();
         let changed = |picture: &mut Picture, file| picture.changed(file, true, now);
@@ -901,13 +947,16 @@ mod tests {
         assert!(!changed(&mut picture, first), "it is being fetched");
         // Named before it is made.
         picture.told(None, None);
-        picture.came(None);
-        assert!(matches!(picture.slot, Slot::Failed));
+        picture.came(Err(anyhow!("it isn't there")));
+        assert!(matches!(&picture.slot, Slot::Failed(why) if why == "it isn't there"));
         assert!(!changed(&mut picture, None));
         assert!(changed(&mut picture, first), "it was made");
         picture.coming = true;
-        picture.told(first, Some(own));
-        assert!(matches!(picture.slot, Slot::Failed), "its name until then");
+        picture.told(first, own);
+        assert!(
+            matches!(picture.slot, Slot::Failed(_)),
+            "its name until then"
+        );
         picture.came(copy());
         assert!(matches!(picture.slot, Slot::Here(..)));
         assert!(!changed(&mut picture, first));
@@ -919,7 +968,7 @@ mod tests {
         for again in [true, false] {
             picture.coming = true;
             picture.told(second, None);
-            picture.came(None);
+            picture.came(Err(anyhow!("it isn't written to its end")));
             assert!(matches!(picture.slot, Slot::Here(..)));
             assert_eq!(changed(&mut picture, second), again);
         }
@@ -932,7 +981,7 @@ mod tests {
         let start = Instant::now();
         let mut picture = Picture::new();
         picture.told(Some((1, 10)), None);
-        picture.came(None);
+        picture.came(Err(anyhow!("it is no picture")));
         for (millis, bytes, fetched) in [
             (0, 20, false),
             // It came into view meanwhile: looked at out of turn.
@@ -946,8 +995,13 @@ mod tests {
             let now = picture.changed(Some((2, bytes)), false, at);
             assert_eq!(now, fetched, "at {millis}");
         }
-        let says = ["a.png", "/p/b.PNG", "c.svg", "d.jpg", "e.tiff", "png"];
-        assert_eq!(says.map(tells), [true, true, true, false, false, false]);
+        let says = [
+            "a.png", "/p/b.PNG", "c.svg", "d.Pdf", "e.jpg", "f.tiff", "png",
+        ];
+        let told = [true, true, true, true, false, false, false];
+        assert_eq!(says.map(|path| tells(path, 1000)), told);
+        // A large one would be copied at each look.
+        assert_eq!(says.map(|path| tells(path, 5_000_000)), [false; 7]);
     }
 
     #[test]
@@ -1127,6 +1181,23 @@ mod tests {
             prop_assert!(!whole(Cursor::new(&png[..cut])).unwrap(), "{cut} of {}", png.len());
             png.extend(after);
             prop_assert!(whole(Cursor::new(&png)).unwrap());
+        }
+
+        /// A PDF is whole with its last line, whatever is before it and with
+        /// the little that some programs write after it, and not without it.
+        #[test]
+        fn a_pdf_is_whole_with_its_last_line(
+            body in prop::collection::vec(any::<u8>(), 0..3000),
+            after in prop::collection::vec(any::<u8>(), 0..1000),
+            cut in any::<prop::sample::Index>(),
+        ) {
+            let mut pdf = b"%PDF-1.7\n".to_vec();
+            pdf.extend(body);
+            pdf.extend(b"%%EOF");
+            let cut = cut.index(pdf.len());
+            prop_assert!(!whole(Cursor::new(&pdf[..cut])).unwrap(), "{cut} of {}", pdf.len());
+            pdf.extend(after);
+            prop_assert!(whole(Cursor::new(&pdf)).unwrap());
         }
 
         /// Whatever stands around them, only the pictures from the web go,

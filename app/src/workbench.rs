@@ -19,6 +19,7 @@ use sandhill_proto::{
 use serde_json::Value;
 
 use crate::daemon::{Arrived, Daemon};
+use crate::md_images::MdImages;
 use crate::notebook::{self, Notebook};
 use crate::quarto_page::kept::Kept;
 use crate::quarto_page::stored::{Stored, Written};
@@ -70,12 +71,32 @@ impl ProjectKernel {
 }
 
 /// A picture or PDF open as a preview.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct MediaDoc {
     /// Its path in the project.
     pub rel: String,
+    /// The same, whole.
+    path: String,
     pub pdf: bool,
-    pub state: MediaState,
+    /// Its copy, which goes with it.
+    copies: MdImages,
+}
+
+impl MediaDoc {
+    /// What there is of it to show (tracked).
+    pub fn state(&self, wb: &Workbench) -> MediaState {
+        self.copies.preview(wb, &self.path)
+    }
+
+    /// Has it show its file as that is now, for as long as the view that is
+    /// being made is there and nothing else is in its place.
+    pub fn follow(&self, wb: &Workbench) {
+        let (here, path) = (wb.clone(), self.path.clone());
+        self.copies.follow(wb, move || match here.page_covered() {
+            true => Vec::new(),
+            false => vec![path.clone()],
+        });
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -396,7 +417,7 @@ pub struct Workbench {
     /// The preview's toolbar: what was asked, and what the view reports.
     pub preview: Preview,
     /// Pictures in rendered Markdown, fetched through the daemon.
-    pub md_images: crate::md_images::MdImages,
+    pub md_images: MdImages,
     /// The open `.h5ad` file's summary.
     pub h5ad: Signal<Option<crate::h5ad::H5adDoc>>,
     /// The image tabs: microscope files and analysis fields
@@ -493,8 +514,6 @@ struct Inner {
     sources: RefCell<HashMap<String, String>>,
     /// The cells' text as last read or saved, in order.
     saved: RefCell<Vec<String>>,
-    /// The open preview's cached copy, kept while it shows.
-    media_file: RefCell<Option<crate::media::cache::MediaFile>>,
     /// The file's modification time as last read or saved: a save fails if
     /// it changed on disk since.
     mtime_ms: std::cell::Cell<i64>,
@@ -679,7 +698,6 @@ impl Workbench {
                 pending_folder: RefCell::default(),
                 sources: RefCell::default(),
                 saved: RefCell::default(),
-                media_file: RefCell::default(),
                 mtime_ms: std::cell::Cell::new(0),
                 runs: RefCell::default(),
                 latency: RefCell::default(),
@@ -1285,7 +1303,6 @@ impl Workbench {
         self.images.close(self);
         self.markdown_rendered.set(false);
         self.preview.reset();
-        self.inner.media_file.borrow_mut().take();
         self.find.clear();
         self.page_scroll.clear();
         self.page.come_back(None);
@@ -1807,37 +1824,18 @@ impl Workbench {
     /// Opens a picture or a PDF as a preview: a copy through the daemon,
     /// shown by PDFKit (`media/`).
     fn open_media(&self, rel: String, path: String) {
-        let Some(daemon) = self.daemon() else {
+        if self.daemon().is_none() {
             return;
-        };
+        }
+        let copies = self.in_window(MdImages::of_previews);
         batch(|| {
             self.begin_document(&rel);
             self.media.set(Some(MediaDoc {
-                rel: rel.clone(),
                 pdf: crate::media::is_pdf(&rel),
-                state: MediaState::Loading,
+                rel,
+                path,
+                copies,
             }));
-        });
-        let wb = self.clone();
-        let load = self.inner.document_load.get();
-        self.task(async move {
-            let loaded = crate::media::load(&daemon, path).await;
-            if wb.inner.document_load.get() != load || !wb.is_current_daemon(&daemon) {
-                return;
-            }
-            let state = match loaded {
-                Ok(file) => {
-                    let at = file.path().to_string_lossy().into_owned();
-                    *wb.inner.media_file.borrow_mut() = Some(file);
-                    MediaState::Ready(at)
-                }
-                Err(err) => MediaState::Failed(format!("{err:#}")),
-            };
-            wb.media.update(|m| {
-                if let Some(m) = m {
-                    m.state = state;
-                }
-            });
         });
     }
 

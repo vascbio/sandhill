@@ -13,6 +13,7 @@
 //! find, the outline) are built by the editor's own phase-2 work; this
 //! file only places the editor and saves what it holds.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use nsh_core::prelude::*;
@@ -21,7 +22,7 @@ use crate::icons::icon;
 use crate::look::{self, palette};
 use crate::media::native;
 use crate::notebook::{self, Format};
-use crate::workbench::{MediaState, Workbench};
+use crate::workbench::{MediaState, Preview, Workbench};
 
 /// A bar button (`app/src/look.rs` `bar_button`): 20 high, `px 8`, round
 /// 6, 14 px muted text, an icon first when it has one.
@@ -623,16 +624,24 @@ pub fn toggle_wrap(wb: &Workbench, ix: usize) {
     wb.wrap_changes.update(|n| *n += 1);
 }
 
-/// A preview of a picture or a PDF.
+/// A preview of a picture or a PDF, which follows its file.
 pub fn media_view(wb: &Workbench) -> AnyElement {
     let p = palette();
-    let media = wb.media;
-    let preview = wb.preview;
+    let (wb, media, preview) = (wb.clone(), wb.media, wb.preview);
     dynamic(move || {
         let Some(doc) = media.get() else {
             return view().into_element();
         };
-        match doc.state {
+        doc.follow(&wb);
+        let (here, pdf) = (wb.clone(), doc.pdf);
+        let state = computed(move || doc.state(&here));
+        // The view is made once: it is told of the next copy, and keeps what
+        // is looked at.
+        let shows = computed(move || match state.get() {
+            MediaState::Ready(_) => MediaState::Ready(String::new()),
+            other => other,
+        });
+        dynamic(move || match shows.get() {
             MediaState::Loading => view()
                 .p(px(16.0))
                 .child(text("Loading preview…").text_color(p.muted))
@@ -641,43 +650,52 @@ pub fn media_view(wb: &Workbench) -> AnyElement {
                 .p(px(16.0))
                 .child(text(format!("This file could not be previewed: {err}")).text_color(p.err))
                 .into_element(),
-            MediaState::Ready(file) => {
-                let id = format!("preview-{}", doc.rel);
-                // The toolbar follows the view: its page and scale change
-                // with PDFKit's own gestures too.
-                let poll = id.clone();
-                set_interval(Duration::from_millis(150), move || {
-                    let id = poll.clone();
-                    spawn(async move {
-                        if let Ok(Some(state)) =
-                            run_on_main_thread(move || native::state(&id)).await
-                            && state != preview.shown.get_untracked()
-                        {
-                            preview.shown.set(state);
-                        }
-                    });
-                });
-                native(native::NAME)
-                    .flex_1()
-                    .test_id("preview")
-                    .prop("id", serde_json::Value::String(id))
-                    .prop("pdf", serde_json::Value::Bool(doc.pdf))
-                    .prop("file", serde_json::Value::String(file))
-                    .prop("zoom", move || match preview.zoom.get() {
-                        Some(z) => serde_json::json!(z),
-                        None => serde_json::Value::Null,
-                    })
-                    .prop("page", move || serde_json::json!(preview.page.get()))
-                    .prop("hand", move || serde_json::Value::Bool(preview.hand.get()))
-                    .prop(
-                        "dark",
-                        || serde_json::Value::Bool(nsh_core::element::dark()),
-                    )
-                    .into_element()
-            }
-        }
+            MediaState::Ready(_) => drawn(preview, pdf, state),
+        })
+        .into_element()
     })
     .into_element()
+}
+
+/// The copy that `state` names, as the Mac draws it, with what the toolbar
+/// asks of it.
+fn drawn(preview: Preview, pdf: bool, state: Memo<MediaState>) -> AnyElement {
+    // Its own: another window may show a file of the same name.
+    static VIEWS: AtomicU64 = AtomicU64::new(0);
+    let id = format!("preview-{}", VIEWS.fetch_add(1, Ordering::Relaxed));
+    // The toolbar follows the view: its page and scale change with PDFKit's
+    // own gestures too.
+    let poll = id.clone();
+    set_interval(Duration::from_millis(150), move || {
+        let id = poll.clone();
+        spawn(async move {
+            if let Ok(Some(state)) = run_on_main_thread(move || native::state(&id)).await
+                && state != preview.shown.get_untracked()
+            {
+                preview.shown.set(state);
+            }
+        });
+    });
+    native(native::NAME)
+        .flex_1()
+        .test_id("preview")
+        .prop("id", serde_json::Value::String(id))
+        .prop("pdf", serde_json::Value::Bool(pdf))
+        .prop("file", move || match state.get() {
+            MediaState::Ready(copy) => serde_json::Value::String(copy),
+            _ => serde_json::Value::Null,
+        })
+        .prop("zoom", move || match preview.zoom.get() {
+            Some(z) => serde_json::json!(z),
+            None => serde_json::Value::Null,
+        })
+        .prop("page", move || serde_json::json!(preview.page.get()))
+        .prop("hand", move || serde_json::Value::Bool(preview.hand.get()))
+        .prop(
+            "dark",
+            || serde_json::Value::Bool(nsh_core::element::dark()),
+        )
+        .into_element()
 }
 
 /// A preview's toolbar (`app/src/editor/media.rs` `render_toolbar`): the
@@ -685,8 +703,7 @@ pub fn media_view(wb: &Workbench) -> AnyElement {
 /// zoom, Actual Size, + and the hand.
 pub fn media_bar(wb: &Workbench) -> View {
     let p = palette();
-    let preview = wb.preview;
-    let media = wb.media;
+    let (wb, media, preview) = (wb.clone(), wb.media, wb.preview);
     let step = move |factor: f64| {
         let scale = preview.shown.get_untracked().scale.max(0.05);
         preview.zoom.set(Some((scale * factor).clamp(0.05, 16.)));
@@ -744,7 +761,10 @@ pub fn media_bar(wb: &Workbench) -> View {
             }
         }))
         .child(when(
-            move || media.with(|m| matches!(m, Some(d) if matches!(d.state, MediaState::Ready(_)))),
+            move || {
+                let state = media.get().map(|doc| doc.state(&wb));
+                matches!(state, Some(MediaState::Ready(_)))
+            },
             move || {
                 view()
                     .flex_row()

@@ -42,6 +42,17 @@ wins.
   Opening previews never starts a kernel. Their toolbar reads Fit, the zoom,
   Actual Size, and a hand button that toggles dragging the page or picture
   (Juanjose, 2026-11-14).
+  A picture or a PDF in such a tab shows its file as it is now, within about
+  a second or as its tab comes back, by the rule for the pictures of rendered
+  Markdown (below): what shows stays until all of the new one is written, and
+  when the file goes or can't be read (Juanjose, 2026-12-31).
+  A picture as large as the one before it keeps its zoom and its place. One of
+  another size fits the pane if that one did; else it keeps the zoom, and what
+  is looked at is as far along its width and height as before. A PDF keeps its
+  page, its zoom and its place, and shows its last page when it has fewer now.
+  The plot window goes on showing the plot it was opened with, and the image
+  view and the Guides' image pages don't change by themselves: what is marked
+  or measured there belongs to the picture it was done on.
   `.h5ad` opens a read-only AnnData summary on this Mac or a server,
   without starting a kernel or loading the expression matrix. It shows
   matrix storage and size, layers, the first 50 rows of obs and var, and

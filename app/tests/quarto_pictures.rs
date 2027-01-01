@@ -16,14 +16,15 @@
 //! It doesn't use the internet: nsh's headless driver loads no picture.
 //! Restricted Mode is in `quarto_web_restricted.rs`.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::Duration;
 
 use nsh_core::geometry::{px, size};
-use nsh_core::{Command, MountBatch, MountItem, ViewKind};
+use nsh_core::{Command, JsonValue, MountBatch, MountItem, NodeId, ViewKind};
 use resvg::tiny_skia::Pixmap;
 use serde_json::json;
 
@@ -378,6 +379,111 @@ fn a_notebook_and_a_markdown_file_follow_theirs(s: &mut Screen, project: &Path) 
     assert!(n.wrong.is_empty(), "{:#?}", n.wrong);
 }
 
+/// What a view of the Mac's own was told, by name.
+type Told = BTreeMap<Arc<str>, JsonValue>;
+
+impl Notes<'_> {
+    /// What shows the file in its tab, by its number (another number is a
+    /// view made anew, at its start), and what it was told last.
+    fn preview(&self) -> Option<(NodeId, Told)> {
+        let screen = self.s.app.screen();
+        let told = screen.native_component("id:preview").ok()??;
+        let nodes = screen.layout_nodes();
+        let mut named = nodes.iter().map(|node| (node.id, node.test_id.as_deref()));
+        let (view, _) = named.find(|(_, name)| *name == Some("preview"))?;
+        Some((view, told.props))
+    }
+
+    /// Where the copy is that the tab shows: one of `bytes`, or soon.
+    fn copy_of(&mut self, bytes: &[u8], when: &str) -> String {
+        for _ in 0..60 {
+            let told = self.preview().and_then(|(_, told)| {
+                let copy = told.get("file")?.as_str()?;
+                Some(copy.to_string())
+            });
+            if let Some(copy) = told
+                && fs::read(&copy).is_ok_and(|held| held == bytes)
+            {
+                return copy;
+            }
+            self.pause(100);
+        }
+        self.wrong.push(format!("{when}: another copy, or none"));
+        String::new()
+    }
+}
+
+/// A picture, a PDF and an SVG opened from Files, each in a tab of its own, as
+/// they are written again. nsh's driver draws none of them: this sees that the
+/// view is told of a new copy and isn't made anew, and so keeps what was
+/// looked at (`media/native.rs`).
+fn a_tab_follows_its_file(s: &mut Screen, project: &Path) {
+    let mut n = Notes {
+        s,
+        project,
+        wrong: Vec::new(),
+    };
+    let png = |width, height| Pixmap::new(width, height).unwrap().encode_png().unwrap();
+    let (first, second, third) = (png(300, 200), png(300, 280), png(500, 400));
+    fs::write(n.file(COUNTS), &first).unwrap();
+    n.s.say(&format!("open {COUNTS}"));
+    let mut copies = vec![n.copy_of(&first, "a picture")];
+    let view = n.preview().map(|(view, _)| view);
+    n.s.say("zoom 2");
+    fs::write(n.file(COUNTS), &second).unwrap();
+    copies.push(n.copy_of(&second, "drawn again"));
+    // Out of sight it isn't asked for; back in sight it is, at once.
+    n.s.say("column editor");
+    fs::write(n.file(COUNTS), &third).unwrap();
+    n.pause(2500);
+    if !copies.last().is_some_and(|copy| Path::new(copy).exists()) {
+        n.wrong.push("one out of sight was looked at".into());
+    }
+    n.s.say("column editor");
+    copies.push(n.copy_of(&third, "back in sight"));
+    let (now, told) = n.preview().expect("the picture's tab");
+    if Some(now) != view || told.get("zoom") != Some(&json!(2.0)) {
+        n.wrong.push(format!("{view:?} became {now}, {told:?}"));
+    }
+
+    // A PDF, half of it, and the rest.
+    let pdf = |pages| format!("%PDF-1.4\n{}%%EOF\n", "a page\n".repeat(pages)).into_bytes();
+    let (first, second) = (pdf(3), pdf(5));
+    fs::write(n.file("paper.pdf"), &first).unwrap();
+    n.s.say("open paper.pdf");
+    copies.push(n.copy_of(&first, "a PDF"));
+    fs::write(n.file("paper.pdf"), &second[..second.len() / 2]).unwrap();
+    n.pause(2500);
+    n.copy_of(&first, "half of a PDF");
+    fs::write(n.file("paper.pdf"), &second).unwrap();
+    copies.push(n.copy_of(&second, "the rest of the PDF"));
+
+    // One that can't be shown is once it can.
+    fs::write(n.file("figures/model.svg"), "<svg").unwrap();
+    n.s.say("open figures/model.svg");
+    n.s.wait_for("text:/^This file could not be previewed: /");
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"/>"#;
+    fs::write(n.file("figures/model.svg"), svg).unwrap();
+    let drawn = sandhill::media::rasterize_svg_bytes(svg).unwrap();
+    copies.push(n.copy_of(&drawn, "an SVG mended"));
+
+    // Closed, none of the copies is left.
+    for rel in [COUNTS, "paper.pdf", "figures/model.svg"] {
+        n.s.say(&format!("close-tab {rel}"));
+    }
+    for _ in 0..60 {
+        copies.retain(|copy| Path::new(copy).is_file());
+        if copies.is_empty() {
+            break;
+        }
+        n.pause(100);
+    }
+    if !copies.is_empty() {
+        n.wrong.push(format!("left after closing: {copies:?}"));
+    }
+    assert!(n.wrong.is_empty(), "{:#?}", n.wrong);
+}
+
 #[test]
 fn pictures_show_under_their_lines() {
     let Some(exe) = support::sandhilld() else {
@@ -545,6 +651,7 @@ fn pictures_show_under_their_lines() {
         TEXT
     );
     a_notebook_and_a_markdown_file_follow_theirs(s, &project);
+    a_tab_follows_its_file(s, &project);
     let _ = serve.kill();
     let _ = serve.wait();
 }
