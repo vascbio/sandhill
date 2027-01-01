@@ -33,6 +33,10 @@ while read -r name how; do
   if [ "$how" = hand ] && [ -z "$hand" ]; then
     ignored=$((ignored + 1)); echo "test $name ... ignored"; continue
   fi
+  # One that fails only the first time.
+  if [ "$how" = once ]; then
+    if [ -e "$0.$name" ]; then how=ok; else : > "$0.$name"; how=fails; fi
+  fi
   case $how in
     fails) failed=$((failed + 1)); failures="$failures    $name
 "; echo "test $name ... FAILED" ;;
@@ -134,6 +138,7 @@ impl Project {
             .env("SANDHILL_TESTS_LOCK", self.lock())
             // This test may itself run in such a run, or on GitHub.
             .env_remove("SANDHILL_TESTS_AT_ONCE")
+            .env_remove("SANDHILL_LIQUID")
             .env_remove("GITHUB_STEP_SUMMARY")
             .env_remove("GITHUB_ACTIONS");
         command
@@ -236,6 +241,37 @@ fn a_test_that_fails_or_never_ends_fails_the_run() {
     assert!(!said.contains("test good ... ok"), "{said}");
     assert!(!said.contains("test s::ok ... ok"), "{said}");
     assert!(said.ends_with("The run failed, and no skipped test was recorded.\n"));
+}
+
+/// With `--second-go` a test that failed runs once more by itself, and only
+/// one that fails again fails the run. Many that failed don't run again.
+#[test]
+fn a_second_go_tells_a_bad_moment_from_a_fault() {
+    let tests = "good ok\nnow_and_then once\nbad fails";
+    let project = project("second").has("big", "test", "big", tests);
+    let liquid = ["env", "SANDHILL_LIQUID=1"];
+    let (said, result) = project.run_by(&liquid, &["--second-go", "--test", "big"]);
+    assert_eq!(result, 101, "{said}");
+    assert!(said.contains("\n3 tests: 2 passed, 1 failed. "), "{said}");
+    let after = |line: &str| said.lines().skip_while(|l| *l != line).nth(1);
+    assert_eq!(after("Failed:"), Some("  big::bad"), "{said}");
+    let second = "Passed only the second time, by itself:";
+    assert_eq!(after(second), Some("  big::now_and_then"), "{said}");
+    // On the look that it failed with.
+    has(
+        &said,
+        "SANDHILL_LIQUID=1 tools/test.sh -p big --test big -- --exact bad",
+    );
+    // Alone, a bad moment doesn't fail the run.
+    let project = self::project("moment").has("big", "test", "big", "now_and_then once");
+    let (said, result) = project.run(&["--second-go"]);
+    assert_eq!(result, 0, "{said}");
+
+    let many: Vec<String> = (0..11).map(|n| format!("t{n} once")).collect();
+    let project = self::project("many").has("big", "test", "big", &many.join("\n"));
+    let (said, result) = project.run(&["--second-go"]);
+    assert_eq!(result, 101, "{said}");
+    assert!(said.contains("\n11 tests: 0 passed, 11 failed. "), "{said}");
 }
 
 /// A side's big tests are one program, `all`, and are said by their files. The
