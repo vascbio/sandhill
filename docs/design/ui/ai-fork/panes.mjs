@@ -106,6 +106,7 @@ code{font:13px "SF Mono",ui-monospace,Menlo,monospace;background:var(--code);bor
 .box .chips{display:flex;flex-wrap:wrap;gap:4px;padding:8px 21px 0}
 .chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;height:23px;padding:0 4px 0 8px;border-radius:99px;background:var(--wash);font-size:12px;color:var(--muted);min-width:0}
 .chip span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip b{font-weight:400;flex:none}
 .box .in{padding:14px 21px 9px;min-height:44px;line-height:21px}
 .box .in.hint{color:var(--muted)}
 .caret{display:inline-block;width:1.5px;height:17px;background:var(--ink);vertical-align:-3px;margin-right:1px}
@@ -187,7 +188,8 @@ const box = ({ agent = "claude", words, hint, chip, percent = 17, w, caret = fal
       : `<b>${model[0]}</b>${model[1]}${icon("chevron.down", 12)}`
   }</span><span class="send${words ? " go" : ""}">${icon("arrow.up", 14, words ? "var(--onink)" : "var(--muted)")}</span></div></div>`;
 };
-const chip = (mark, words) => `<span class="chip">${icon(mark, 12)}<span>${words}</span><span class="ib" style="width:19px;height:19px">${icon("close", 12)}</span></span>`;
+/** A chip in the box. When it does not fit, `words` give way and `file` stays. */
+const chip = (mark, words, file = "") => `<span class="chip">${icon(mark, 12)}<span>${words}</span>${file && `<b>${file}</b>`}<span class="ib" style="width:19px;height:19px">${icon("close", 12)}</span></span>`;
 const pane = (theme, w, inside, min = 0) =>
   `<div class="pane ${theme}" style="width:${w}px;min-height:${min}px">${inside}</div>`;
 const talk = (...parts) => `<div class="talk">${parts.join("")}</div>`;
@@ -207,6 +209,7 @@ const second = says("做好了，结果在 <code>res</code> 里。这个模型�
 const short = says("每个人自己就能当对照，所以模型里最好把人也放进去。");
 const changed = says("改好了，<code>fit.R</code> 里的设计换成了 <code>~ cell + dex</code>。");
 const ASKED = "先用 ~ dex 做 DESeq2";
+const ALPHA = "把 alpha 改成 0.01，再说说用的是哪个设计";
 
 /** The line where a fork begins: which conversation it came from, and what is shared. */
 const from = (name = NAME) =>
@@ -373,6 +376,19 @@ const scenes = {
         box({ w, words: "画火山图，标出变化最大的基因" }),
     ),
 
+  // 6. Asked after the trial: the original changed fit.R with a command, and
+  // you go on in the fork.
+  "command-a": (t, w) =>
+    pane(
+      t,
+      w,
+      head(`Fork of ${NAME}`) +
+        talk(second, under("14:41"), from()) +
+        box({ w, agent: "codex", words: ALPHA, caret: true, percent: null, chip: chip("split", "Original changed", "fit.R") }),
+    ),
+  "command-b": (t, w) =>
+    pane(t, w, head(`Fork of ${NAME}`) + talk(second, under("14:41"), from()) + box({ w, agent: "codex", words: ALPHA, caret: true, percent: null })),
+
   // 5. Codex's Continue as new: the lower part of the card the ring opens.
   // The card is 360 wide whatever the column, so it is drawn in the wide one.
   "context-now": (t, w) =>
@@ -429,6 +445,7 @@ const groups = [
   ["press-a", "press-b", "press-c"],
   ["name-a", "name-b", "name-c"],
   ["file-a", "file-b", "file-c"],
+  ["command-a", "command-b"],
   ["context-now", "context-a", "context-b"],
   ["waiting"],
 ];

@@ -932,7 +932,7 @@ differs, this wins.
   and the first message after a switch may cost more while the agent reads
   that version again. Built only after a trial with the real Claude Code and
   Codex, signed in by Juanjose in a test copy (Q1517).
-- Fork (Juanjose, 2027-01-01, Q1752–Q1757, every recommendation;
+- Fork (Juanjose, 2027-01-01, Q1752–Q1757 and Q1771, every recommendation;
   `docs/design/ai-fork-plan.md`; decided, not built yet): from any finished
   reply, a new conversation with everything up to that reply, for Claude
   Code and Codex. The original doesn't change, and both can go on, also at
@@ -950,8 +950,13 @@ differs, this wins.
   - When a fork or its original changed a file the other one read or
     changed, a chip in the message box says so ("Fork changed fit.R",
     "Original changed fit.R"), and the agent is told with the message
-    unless × took it out. Only between a fork and its original, and only
-    for changes the agents made with their own edits (Q1755 B).
+    unless × took it out. Only between a fork and its original (Q1755 B).
+    It counts the agents' own edits and, decided after the trial, files they
+    changed with a command: one whose own time is later than this
+    conversation last read or changed it, and lies in one of the other's
+    turns. While both work, it may remind once too often. It doesn't see a
+    change made with a command before the fork, when you have saved the file
+    yourself since (Q1771 A).
   - Codex's Continue as new goes from the ring's panel, since Fork under the
     latest reply does the same. New conversation with a summary stays
     (Q1756 A).
@@ -963,7 +968,8 @@ differs, this wins.
     stay with the original. Removing one leaves the other. Pressing Fork
     again on the same reply opens the fork that has no message yet.
   - Tried first with the real Claude Code and Codex in test copies, then
-    built (Q1757 A). [Tried 2027-01-01: nothing here had to change.]
+    built (Q1757 A). [Tried 2027-01-01, the plan's section 13: both work.
+    Fork can be used once the chip for changed files is there, not before.]
 - Context panel (Juanjose, 2026-11-16; `docs/design/done/context-plan.md`):
   for Claude Code and Codex, the ring in the box opens a panel with how
   full the conversation is (number, %, a bar of the last request's parts,

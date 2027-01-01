@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Fork 试完了：两个 AI 都行，提醒还要定一处</title>
+<style>
+  .pic { margin: 10px 0 0; min-width: 0; }
+  .pic img { display: block; width: 484px; max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 0 0 1px var(--gx-line); }
+  .pair { display: flex; gap: 12px; margin-top: 12px; max-width: 512px; }
+  .pair img { flex: 1 1 0; min-width: 0; max-width: calc(50% - 6px); }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  .gx-options p.how { margin: 4px 0 0; }
+  .gx-options ul.gx-pc { margin-top: 12px; }
+</style>
+</head>
+<body>
+<gx-questions>
+  <header>
+    <span class="gx-eyebrow">AI 面板 · Fork</span>
+    <h1>Fork 试完了：两个 AI 都行，提醒还要定一处</h1>
+    <p class="gx-lede">真的 Claude Code 和 Codex 都试过了。分出去的新对话记得到那条回答为止的每句话，之后的不知道。原来的对话一点没变。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>1</b> 个问题</span>
+      <span class="gx-chip">还没改代码</span>
+      <span class="gx-chip">图是画的，不是截图</span>
+      <span class="gx-chip">例子：人的气道细胞</span>
+    </div>
+  </header>
+
+  <h2>试出来的</h2>
+  <ul>
+    <li>对话压缩（Compact）过，也能从压缩之前的回答分出去。</li>
+    <li>原来的对话正在跑，也能分。两边各跑各的。</li>
+    <li>Codex 分出去的新对话，关掉再打开四次都完整。这一条用的是真的 Codex 程序，配一个假的 AI。</li>
+    <li>用得很少：Claude Code 按 API 价大约 0.05 美元，Codex 大约 47 万个 token，其中 88% 是刚读过的，便宜。</li>
+  </ul>
+
+  <h2>和上一页说的不一样的两处</h2>
+  <ul>
+    <li><b>先做好提醒，才能用 Fork。</b>上一页说提醒可以以后再做。试的时候不提醒，Codex 就照旧的内容回答：<code>fit.R</code> 里已经是 <code>~ cell + dex</code>，它还说是 <code>~ dex</code>。带上那句提醒，它先重新读，就说对了。Claude Code 试了两种分法：用它自己的菜单分出来的，没发现，也说错了；用后来定下的办法分出来的，自己发现了。</li>
+    <li><b>Codex 的第一条更费额度。</b>上一页说“多花一点”。其实复制来的对话，它要按全价再读一遍，所以对话越长，花得越多。很长的对话还没试过。Claude Code 还是几乎不多花。</li>
+  </ul>
+
+  <h2>提醒认不认得用命令改的文件</h2>
+  <p>你上次选了信息框里的小标签，发送时告诉 AI 先重读这个文件。那时说的是：只认得 AI 直接改的文件。</p>
+  <p>可是 Codex 常常用命令改文件。试的时候它改了四次，三次是用命令。这些 Sandhill 现在认不出。</p>
+  <p>图里的例子：你从 14:41 那条回答分出去。后来原来的对话用命令改了 <code>fit.R</code>，你在新对话里接着问。大图跟着页面的浅色、深色换；小图是窄的右栏。</p>
+  <gx-wide><div class="gx-options">
+    <section data-question="remind-commands" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 用命令改的也认得</h3>
+      <p class="how">Sandhill 再看一眼文件是什么时候变的。在原来那个对话干活的时候变的，就当作是它改的。</p>
+      <figure class="pic"><img class="dk" src="pictures/command-a-wide-dark.webp" alt="信息框里有小标签 Original changed fit.R，宽的右栏"><img class="lt" src="pictures/command-a-wide-light.webp" alt="信息框里有小标签 Original changed fit.R，宽的右栏"></figure>
+      <div class="pic pair"><img src="pictures/command-a-narrow-light.webp" alt="有小标签，窄的右栏，浅色"><img src="pictures/command-a-narrow-dark.webp" alt="有小标签，窄的右栏，深色"></div>
+      <ul class="gx-pc"><li class="gx-pro">Codex 不管怎么改，都会提醒，它先重读再回答</li><li class="gx-con">两个对话同时在跑的时候，偶尔会多提醒一次</li></ul>
+    </section>
+    <section data-question="remind-commands" data-choice="B">
+      <h3>B. 只认得直接改的</h3>
+      <p class="how">照上次说的做。用命令改的，信息框里什么都不出现。</p>
+      <figure class="pic"><img class="dk" src="pictures/command-b-wide-dark.webp" alt="信息框里没有小标签，宽的右栏"><img class="lt" src="pictures/command-b-wide-light.webp" alt="信息框里没有小标签，宽的右栏"></figure>
+      <div class="pic pair"><img src="pictures/command-b-narrow-light.webp" alt="没有小标签，窄的右栏，浅色"><img src="pictures/command-b-narrow-dark.webp" alt="没有小标签，窄的右栏，深色"></div>
+      <ul class="gx-pc"><li class="gx-pro">不会多提醒，做起来也简单一些</li><li class="gx-con">Codex 用命令改了，你和新对话里的 AI 都不知道，它会照旧的内容回答</li></ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="auto" name="remind-commands" title="提醒认不认得用命令改的文件？">
+    <p>我推荐 A：不然 Codex 用命令改的文件都不会提醒。别的都照你上次选的：小标签的样子，点 × 就不说，只在 Fork 和它原来的对话之间。</p>
+    <gx-choice value="A" recommended>A. 用命令改的也认得</gx-choice>
+    <gx-choice value="B">B. 只认得直接改的</gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>
