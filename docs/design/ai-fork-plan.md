@@ -140,13 +140,16 @@ Two things in Codex's source that shape this plan:
   The versions made today are forks of this kind too.
   - Its archive still counts: the original's files are found there too.
   - Its `thread/delete` refuses to delete an original that a fork needs.
-  - So Sandhill must never delete or write Codex's files. It doesn't
-    today: Remove archives the thread (Q1526).
+  - So none of Codex's files may be deleted, shortened or written over. With
+    one missing Codex says "missing source rollout", with one too short
+    "cutoff byte offset is past the source rollout" (tried in W75, with
+    0.180.0). Since W75 Sandhill changes nothing that an agent wrote (Q1750
+    A), and Remove only archives the thread (Q1526).
   - The project's own copy of a fork (`session.jsonl`) is therefore not
-    whole by itself. On another computer it isn't enough to go on with.
-    W75 is changing `chats.rs` for conversations kept in several files;
-    phase 1 starts after it and follows a fork into the original's files.
-    Without them the fork starts from its text (section 5).
+    whole by itself, and on another computer it isn't enough to go on with.
+    `CodexFiles::whole` (W75, `chats/codex_files.rs`) says whether a thread
+    can be opened with the files that are there. When it can't, the fork
+    starts from its text (section 5).
 - **An archived conversation can't be forked** ("session … is archived").
   If the original is removed while a fork hasn't sent its first message,
   the thread is archived only after the fork has its copy.
@@ -178,12 +181,21 @@ original is working.
    message follows it, which is why the copy isn't made at the press.
 4. If it fails, the message goes back to the box and the pane says why.
 
-**When the agent can't go back to that reply** (the original was compacted
-after it, its record is gone, or it is on another computer), the fork starts
-from its own text: the agent reads the chat up to the reply, as it does today
-for a conversation from another computer. The pane says so: "Claude Code
-could not go back to this reply, so it reads the conversation as text." It
-never starts with an empty memory without saying so.
+**When the agent can't go back to that reply,** the fork starts from its own
+text, in the way W75 built for every conversation (`Afresh` in `chats.rs`,
+Q1750 A):
+- A line in the chat says that the agent starts anew here, and what it no
+  longer has: the files, code and results it saw. Only the reason is the
+  fork's own. It never starts with an empty memory without saying so.
+- With the first message it gets the chat up to the reply. Codex gets the
+  text itself, because it cuts the middle out of what a command prints
+  beyond some 10,000 tokens; Claude Code reads it from a file.
+- This is for a record that is gone, damaged or on another computer, for a
+  reply from before the original itself had to start anew, and for Claude
+  Code when the original was compacted after the reply and its record can't
+  be cut there (section 13).
+- A fork of a conversation that started anew takes that note along, as a
+  version does (`note_for_version`).
 
 **If Sandhill quits** between the copy and the first message, the unused
 copy is left and a new one is made at the next try. Whether the fork has a
@@ -331,7 +343,8 @@ Sizes are lines changed, tests included, read off the versions' commits
 
 0. **The trial** (section 13; Q1757 A). Its results go into this plan before
    phase 1.
-1. **The daemon, about 500 to 800 lines.** After W75.
+1. **The daemon, about 500 to 800 lines.** After W75, on its `CodexFiles` and
+   `Afresh`.
    - `crates/proto/src/terminals.rs`, `docs/protocol.md`: the call, the
      origin's note.
    - `server/terminal_calls.rs`, `terminal/mod.rs`, `terminal/chat.rs`: the
@@ -455,6 +468,8 @@ file as it is now in all five ways tried.
   open it ("cycle detected"). Only its own files are hurt.
 - A fork leans on its original's files: when W75's fault hurts the original,
   its forks can't be opened either.
+- W75's fix (`b963abffe`, waiting for Juanjose) takes the cause away for
+  forks too, by its code: it never puts a copy over a file that is there.
 
 ### Another way for Claude Code: its record, cut at the reply
 
@@ -476,8 +491,10 @@ With the made-up model:
   said.
 - No keys, so no menu that may look different one day, and nothing that is
   forgotten when Claude Code is closed before the first message.
-- The original's record is the same byte for byte. A fork of the fork works,
-  through its own replies and through the copied ones.
+- The original's record is the same byte for byte. The cut copy is a file of
+  Sandhill's own under a new name, so W75's rule holds: Sandhill changes
+  nothing that an agent wrote. A fork of the fork works, through its own
+  replies and through the copied ones.
 - The cut copy has to lie beside the original, in Claude Code's own folder,
   where `restore` in `chats.rs` already puts a record back today. From
   another folder Claude Code doesn't know which files it has read, and its
