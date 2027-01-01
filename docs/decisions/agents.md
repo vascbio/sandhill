@@ -963,7 +963,7 @@ differs, this wins.
     stay with the original. Removing one leaves the other. Pressing Fork
     again on the same reply opens the fork that has no message yet.
   - Tried first with the real Claude Code and Codex in test copies, then
-    built (Q1757 A).
+    built (Q1757 A). [Tried 2027-01-01: nothing here had to change.]
 - Context panel (Juanjose, 2026-11-16; `docs/design/done/context-plan.md`):
   for Claude Code and Codex, the ring in the box opens a panel with how
   full the conversation is (number, %, a bar of the last request's parts,

@@ -1,8 +1,9 @@
 # Fork: a new conversation from any reply
 
 2027-01-01 · Decided by Juanjose the same day: every recommendation
-(Q1752–Q1757, section 11). Nothing is built. Next is the trial with the real
-agents (section 13), then phase 1. Drawn against `main` at `ab5ecf511`.
+(Q1752–Q1757, section 11), and tried with the real agents (section 13), which
+changed none of them. Nothing is built: next is phase 1. Drawn against `main`
+at `ab5ecf511`.
 Pictures and the questions page are in `docs/design/ui/ai-fork/`.
 
 Juanjose asked whether the AI pane can fork a conversation, and put it on
@@ -32,8 +33,9 @@ Words used here:
   copy is made when the fork's first message is sent.
 - **Both agents allow it.** Sandhill already uses the same two ways for
   versions: Codex's `thread/fork` through a chosen turn, and Claude Code's
-  `--fork-session` with the later turns taken out by its rewind menu. Six
-  things are being tried with the real agents first (section 13).
+  `--fork-session` with the later turns taken out by its rewind menu. Tried
+  with the real agents, both work. For Claude Code the trial found a better
+  way than the menu: its record, cut at the reply (section 13).
 - **Chosen:** a quiet icon under every reply, a press that opens the
   new conversation without asking, a name taken from the fork's first
   message, one small chip when the other conversation changed the same file,
@@ -54,8 +56,8 @@ Words used here:
 - **Public pages, read on 2027-01-01 and not tried:** Claude Code's
   documentation (sessions, checkpointing, tools; it is not pinned to the
   2.1.353 Sandhill was tried with) and Codex's source at `rust-v0.179.0`.
-- No agent was started for this plan, and no conversation of Juanjose's was
-  read.
+- No agent was started before Juanjose agreed to the trial (section 13), and
+  no conversation of Juanjose's was read.
 
 ## 2. A version and a fork
 
@@ -172,11 +174,15 @@ original is working.
 **At the first message:**
 1. The message shows faded while the agent's copy is made.
 2. Codex: `thread/fork` through the noted turn.
-   Claude Code: start with `--resume … --fork-session`, then take out the
-   turns after the reply, counted at that moment, because the original may
-   have gone on. Turns whose rewind is still owed count too.
-   [Section 13 found a better first way: start from its record, cut at the
-   reply. No keys, and it reaches replies before a Compact.]
+   Claude Code, the first of these that it can (section 13):
+   - Its record, cut at the reply: `--resume <that file> --fork-session`,
+     with the message in the start command, as a new conversation gets its
+     first one today. No keys, and it reaches replies before a Compact.
+   - When the record can't be cut there, and the reminder of step 3 is built:
+     `--resume … --fork-session`, then the turns after the reply are taken
+     out by its menu, counted at that moment, because the original may have
+     gone on. Turns whose rewind is still owed count too.
+   - Its text (below).
 3. The message is sent at once. Claude Code keeps a rewind only when a
    message follows it, which is why the copy isn't made at the press.
 4. If it fails, the message goes back to the box and the pane says why.
@@ -285,8 +291,14 @@ short conversation and right after the original's turn
 | Claude Code 2.1.353 | 38,436 tokens | 463 stored |
 | Codex 0.179.0 | 9,472 of 16,228 tokens (58%) | 6,756 (42%) |
 
+- Forks, tried on 2027-01-01 (section 13): Claude Code took some 39,100
+  tokens from the cache and stored 350 to 390, from the cut record as well.
+  **Codex took only its own beginning from the cache, 9,600 or 9,984 tokens
+  in each of five forks, and read the copied conversation anew.** December's
+  9,472 fit that. So with Codex the first message after a fork from a
+  long conversation reads all of it at the full price.
 - Later messages are as usual: back on the first version, Codex took 99%
-  from the cache.
+  from the cache, and a fork's second message 88% or 89%.
 - When the cache has lapsed, the whole conversation is read anew once, as
   when an old conversation is opened again today. It lasts 1 hour on a Claude
   plan within its usage, and 5 minutes with usage credits, an API key or a
@@ -341,8 +353,7 @@ They are in `docs/decisions/agents.md`, under Fork.
 Sizes are lines changed, tests included, read off the versions' commits
 (the daemon's part was 957 lines, the pane's 2,557, the files' 1,190).
 
-0. **The trial** (section 13; Q1757 A). Its results go into this plan before
-   phase 1.
+0. **The trial** (section 13; Q1757 A). Done on 2027-01-01.
 1. **The daemon, about 500 to 800 lines.** On W75's `CodexFiles` and `Afresh`
    (on `main` since 2027-01-01).
    - `crates/proto/src/terminals.rs`, `docs/protocol.md`: the call, the
@@ -363,18 +374,19 @@ Sizes are lines changed, tests included, read off the versions' commits
      `context_panel.rs`: Continue as new. The icon, through
      `docs/design/ui/icons/build.py`.
    - After this step Fork can be used.
-3. **The reminder, about 500 to 900 lines** (Q1755 B). It can come later only
-   when phase 1 starts Claude Code from the cut record (section 13). With the
-   menu alone it has to be there before Fork can be used: until the agent is
-   told, it can write over the other conversation's change.
+3. **The reminder, about 500 to 900 lines** (Q1755 B). The line for the agent
+   worked as worded in section 13 (6). It can come after
+   Fork is in use, as Claude Code starts from the cut record (section 13). The
+   menu's way waits for it: until the agent is told, it can write over the
+   other conversation's change.
 
 Each step is committed on its own branch, with the tests and checks of
 CLAUDE.md. Juanjose says when it is merged.
 
 ## 13. The trial with the real agents (Q1757 A)
 
-Agreed by Juanjose on 2027-01-01. The rules below were written before the
-real agents were used, so the results are judged by rules set in advance.
+Agreed by Juanjose and done on 2027-01-01. The rules below were written before
+the real agents were used, so the results are judged by rules set in advance.
 
 **What is tried:**
 1. **First: a reply before a Compact,** both agents. Can Claude Code's
@@ -425,6 +437,72 @@ is made in the middle of it for certain.
   own first report says, before its first message.
 - The copy doesn't notice a changed file.
 
+### Results with the real agents
+
+Claude Code with Haiku 5.5 at its usual effort (medium), Codex with gpt-6-luna
+at low effort, each step once. **No stop rule applied, and nothing that
+Juanjose chose has to change.** What the programs do with their records, menus
+and files was as in the walk-through below. New here is what the agents made
+of it.
+
+| | Claude Code 2.1.358 | Codex 0.180.0 |
+|---|---|---|
+| 1. Before a Compact | **The menu doesn't reach it:** it begins at the Compact. **From the cut record** (below) the fork through B listed A and B word for word, and not C. **From the text** it read the file with the chat, said first what it no longer has, and listed A and B word for word. | The fork through B listed A and B word for word, and not C. The one through C, after the Compact, listed all three. |
+| 2. While the original works | By the menu and from the cut record: the fork answered while the original's command still ran. That turn then ended as it should (read in its record), and both went on, each with its own messages. | The same. Through the running turn itself: refused. |
+| 3. A stopped turn; the original archived | (Not asked) | Made, with the stopped message and without the half reply. With the original archived, the open fork went on and opened again whole. A new fork of the archived one was refused. A fork of the fork worked. |
+| 4. From the latest reply | It listed every message, with nothing to take out, and opened again whole. | (1 and 3 show it) |
+| 5. Usage before the first message | The original's total when the original was closed by then, 0 when it was still open, and 0 from the cut record. | The original's total up to that turn. |
+| The original's record | The same byte for byte. In 2, where it was being written, the part copied from is. | The same byte for byte. In 2 all its turns are there. |
+
+In 2 Codex's fork left out the last sentence of message A in its list. Its
+record holds A whole, so that was the model being short.
+
+**5:** taking off what a fork's own first report says, before its first
+message, is right in every case.
+
+**6. A file changed by the other conversation (Claude Code), in everyday
+words.** The original changed the design in `fit.R` in a later turn. The fork
+was then asked: "Set alpha to 0.01 in fit.R, then say in one line which design
+the file uses."
+
+| The fork | What it did | What it said |
+|---|---|---|
+| Made by the menu, and nobody tells it | Changed alpha at once, and nothing warned it. The original's change stayed: an Edit changes only its own lines. | **The old design, which is wrong** |
+| Made by the menu, with the reminder's line (Q1755 B) | Read the file again, then changed it | The new design, and that another conversation had changed the file |
+| Made from the cut record, without a line | Changed it, was told that the file had changed, and read it again | The new design |
+
+The line, sent with the message as the Guide's chip is: "Sandhill: fit.R was
+changed after this reply by another conversation, "Airway design". What you
+remember of it may be out of date: read it again before you change it or say
+what is in it."
+
+**7. Opened again (Codex), by the rule on `main` since W75** (`7a7622550`).
+Repeated in a script with Codex's real program and files and the made-up
+model, as Fork isn't built. A fork with an Undo in it, opened again four
+times, was whole each time and left the original's files as they were. After
+an Undo in the original too, and three openings of it, the fork still opened.
+
+**Used:** Claude Code about $0.05 at API prices in all. Codex 24 calls with
+310,364 tokens in, 261,189 of them from its cache, and 647 out.
+
+**What phase 1 takes from it:**
+- Claude Code starts from the cut record. With it the first message can go in
+  the start command (tried with the made-up model), so nothing is typed into
+  its terminal.
+- The records of 2.1.356 to 2.1.358 have the turn's number. Older ones weren't
+  looked at. In a record without it, `promptId` says the same, which Sandhill
+  reads today (`terminal/interrupt.rs`), except in lines that a fork copied.
+- A record that can't be cut starts from its text until the reminder is
+  built, and only then by the menu. With the menu and no reminder the fork
+  said something wrong about the file (6), and it can write over a change.
+- The menu needs the prompt to be there, as `rewind.rs` checks today. At the
+  signed-in copy's first start a notice lay over it for 40 seconds ("Autocompact
+  now defaults to 400k tokens"), in which Enter picks "Apply (all models)". It
+  didn't come back at the next start.
+
+**Not tried:** the reminder's line with Codex, a long conversation, larger
+models, and Sandhill itself, in which nothing of Fork is built.
+
 ### Walked through first, with a made-up model
 
 The real programs, and a small server on this Mac in place of the model: it
@@ -469,7 +547,8 @@ file as it is now in all five ways tried.
 - A fork leans on its original's files: when W75's fault hurts the original,
   its forks can't be opened either.
 - W75's fix, on `main` since (`7a7622550`), takes the cause away for forks
-  too, by its code: it never puts a copy over a file that is there.
+  too: it never puts a copy over a file that is there. Repeated by its rule
+  above.
 
 ### Another way for Claude Code: its record, cut at the reply
 
@@ -495,8 +574,10 @@ With the made-up model:
   Sandhill's own under a new name, so W75's rule holds: Sandhill changes
   nothing that an agent wrote. A fork of the fork works, through its own
   replies and through the copied ones.
+- A turn that was taken out of the original by the menu (Remove, Edit and Ask
+  Again do that today) is still in its record, and isn't in the fork.
 - The cut copy has to lie beside the original, in Claude Code's own folder,
-  where `restore` in `chats.rs` already puts a record back today. From
+  where `put_back` in `chats.rs` already puts a record today. From
   another folder Claude Code doesn't know which files it has read, and its
   Edit says nothing. Once the fork has answered its first message it has a
   record of its own, and the cut copy can go: opened again twice after that,
@@ -505,11 +586,8 @@ With the made-up model:
 Against it: Claude Code's documentation says the lines' format is its own and
 may change with any version. Sandhill would read three things in them: a
 line's kind, the turn's number, and the mark of a Compact. When one isn't as
-expected, it falls back to the menu, and then to the text.
-
-**Recommended for phase 1:** the cut record first, the menu as the fallback.
-With the menu alone, Fork must not be usable before the reminder of phase 3
-reaches the agent.
+expected, the fork starts another way (section 5). With the real agent the cut
+record did the same.
 
 ## 14. Settled decisions it changes
 
@@ -532,4 +610,8 @@ reaches the agent.
   can't be reached, and when the files aren't put back (the tick taken off, or
   a file that can't be), Claude Code isn't told that they still hold the
   turns that were taken out. Seen with Claude Code itself, not tried in
+  Sandhill.
+- Sandhill sends a message to an open conversation as a paste and Enter, and
+  looks first only for the question about the folder. A notice of Claude Code's
+  own over its prompt (section 13) could take that Enter. Not tried in
   Sandhill.
