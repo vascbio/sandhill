@@ -3,8 +3,10 @@
 //! a private cache (`cache.rs`), and PDFKit or AppKit shows it
 //! (`native.rs`). SVG is drawn into a PNG first, without loading anything
 //! it points to. Carried over from `app/src/editor/media.rs`, the parts
-//! that draw nothing; the toolbar is in `cells.rs`.
+//! that draw nothing; the toolbar is in `cells.rs`. What can't be shown says
+//! why in its tab ([`why`]).
 
+use std::fmt;
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
@@ -25,6 +27,56 @@ use cache::MediaFile;
 const MAX_MEDIA_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_SVG_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_SVG_PIXELS: u64 = 32 * 1024 * 1024;
+
+/// What is wrong with a file that can't be shown, where that can be told.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Refused {
+    /// It can't be read, or not all of it is there; what its reader found,
+    /// for the log.
+    Damaged(&'static str),
+    /// A PDF that opens with a password only.
+    Locked,
+    /// How large it is: its pixels, or its bytes.
+    Large(String),
+    Gone,
+}
+
+impl Refused {
+    fn of_pixels(size: [u64; 2]) -> Self {
+        let [width, height] = size.map(crate::panes::signal::place::grouped);
+        Refused::Large(format!("{width} × {height} pixels"))
+    }
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Refused::Damaged(what) => f.write_str(what),
+            Refused::Locked => f.write_str("it needs a password"),
+            Refused::Large(how) => write!(f, "it is too large to show here ({how})"),
+            Refused::Gone => f.write_str("it was not found"),
+        }
+    }
+}
+
+/// Why a file can't be shown and what can be done: what its tab says after
+/// "This file could not be previewed: ". `elsewhere` is what opens it in
+/// another app, in its menu in Files.
+pub fn why(err: &anyhow::Error, elsewhere: &str) -> String {
+    match err.downcast_ref::<Refused>() {
+        Some(Refused::Damaged(_)) => "it can't be read, and may be damaged or incomplete. \
+             Once saved again, it shows by itself."
+            .into(),
+        Some(locked @ Refused::Locked) => {
+            format!("{locked}. Right-click it in Files and choose {elsewhere}.")
+        }
+        Some(large @ Refused::Large(_)) => format!(
+            "{large}. Right-click it in Files and choose {elsewhere}, or save a smaller one."
+        ),
+        Some(gone @ Refused::Gone) => format!("{gone}. It may have been moved or deleted."),
+        None => format!("{err:#}"),
+    }
+}
 
 pub fn is_media(path: &str) -> bool {
     matches!(
@@ -128,8 +180,7 @@ async fn download(port: u16, path: String, svg: bool) -> Result<MediaFile> {
     let limit = if svg { MAX_SVG_BYTES } else { MAX_MEDIA_BYTES };
     ensure!(
         length <= limit,
-        "this file is too large to preview (limit {} MiB)",
-        limit / 1024 / 1024
+        Refused::Large(crate::units::file_size(length))
     );
     let (cached, file) = MediaFile::create()?;
     let mut file = tokio::fs::File::from_std(file);
@@ -163,14 +214,16 @@ pub fn rasterize_svg_bytes(data: &[u8]) -> Result<Vec<u8>> {
         Arc::new(fonts)
     });
     options.fontdb = FONTS.clone();
-    let tree = resvg::usvg::Tree::from_data(data, &options).context("invalid SVG")?;
+    let tree = resvg::usvg::Tree::from_data(data, &options);
+    let tree = tree.context(Refused::Damaged("invalid SVG"))?;
     let size = tree.size().to_int_size();
+    let pixels = [size.width(), size.height()].map(u64::from);
     ensure!(
-        u64::from(size.width()) * u64::from(size.height()) <= MAX_SVG_PIXELS,
-        "SVG dimensions exceed the preview limit"
+        pixels[0] * pixels[1] <= MAX_SVG_PIXELS,
+        Refused::of_pixels(pixels)
     );
     let mut pixmap = resvg::tiny_skia::Pixmap::new(size.width(), size.height())
-        .context("SVG has no drawable size")?;
+        .context(Refused::Damaged("SVG has no drawable size"))?;
     resvg::render(
         &tree,
         resvg::tiny_skia::Transform::identity(),
@@ -203,7 +256,7 @@ pub async fn load(daemon: &Daemon, path: String) -> Result<MediaFile> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MediaFile, download, is_media, rasterize_svg, rasterize_svg_bytes};
+    use super::{MediaFile, Refused, download, is_media, rasterize_svg, rasterize_svg_bytes, why};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     #[test]
@@ -215,6 +268,43 @@ mod tests {
         }
         for path in ["plot.png.txt", "pdf", "/png/file", "report.html"] {
             assert!(!is_media(path));
+        }
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_shown_says_why_and_what_can_be_done() {
+        let here = "Open with Default App";
+        let damaged = "it can't be read, and may be damaged or incomplete. \
+             Once saved again, it shows by itself.";
+        let svg = |written: &str| rasterize_svg_bytes(written.as_bytes()).unwrap_err();
+        let huge = r#"<svg xmlns="http://www.w3.org/2000/svg" width="9000" height="8000"/>"#;
+        for (err, elsewhere, says) in [
+            (svg("<svg"), here, damaged),
+            (
+                svg(huge),
+                here,
+                "it is too large to show here (9,000 × 8,000 pixels). Right-click it in \
+                 Files and choose Open with Default App, or save a smaller one.",
+            ),
+            (
+                anyhow::Error::msg(Refused::Locked),
+                "Download to This Mac and Open",
+                "it needs a password. Right-click it in Files and choose Download to \
+                 This Mac and Open.",
+            ),
+            (
+                anyhow::Error::msg(Refused::Gone),
+                here,
+                "it was not found. It may have been moved or deleted.",
+            ),
+            // Anything else in its own words.
+            (
+                anyhow::anyhow!("no answer").context("it can't be had"),
+                here,
+                "it can't be had: no answer",
+            ),
+        ] {
+            assert_eq!(why(&err, elsewhere), says);
         }
     }
 

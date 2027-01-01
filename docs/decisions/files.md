@@ -50,6 +50,15 @@ wins.
   another size fits the pane if that one did; else it keeps the zoom, and what
   is looked at is as far along its width and height as before. A PDF keeps its
   page, its zoom and its place, and shows its last page when it has fewer now.
+  One that can't be shown says why in its tab, and what can be done, in place of
+  an empty pane (Juanjose, 2027-01-01): it can't be read, it needs a password,
+  it is too large (the picture's own size is said; a picture may have up to 67
+  million points, so more pixels when its file says that there are more than 72
+  to an inch), or it was not found. Sandhill reads each copy the way the tab
+  will draw it before the tab gets it. A file that can't be read and changed
+  within the last ten seconds is loading until then, since it may be being
+  written; and what shows never gives way to why another one can't be shown. A
+  PNG or a JPEG that is cut short shows the part that is there.
   The plot window goes on showing the plot it was opened with, and the image
   view and the Guides' image pages don't change by themselves: what is marked
   or measured there belongs to the picture it was done on.

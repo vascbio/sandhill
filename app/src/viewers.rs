@@ -341,17 +341,10 @@ fn truncated_note(wb: &Workbench, path: String) -> View {
                 .text_color(p.muted),
         )
         .child(
-            crate::window::button(
-                if wb.host == sandhill_link::LOCAL {
-                    "Open with Default App"
-                } else {
-                    "Download to This Mac and Open"
-                },
-                false,
-            )
-            .h(move || px(look::control_row()))
-            .test_id("truncated-open-external")
-            .on_press(move || crate::panes::files::open_external(&wb, path.clone())),
+            crate::window::button(crate::panes::files::external_label(&wb), false)
+                .h(move || px(look::control_row()))
+                .test_id("truncated-open-external")
+                .on_press(move || crate::panes::files::open_external(&wb, path.clone())),
         )
 }
 
@@ -648,7 +641,11 @@ pub fn media_view(wb: &Workbench) -> AnyElement {
                 .into_element(),
             MediaState::Failed(err) => view()
                 .p(px(16.0))
-                .child(text(format!("This file could not be previewed: {err}")).text_color(p.err))
+                .child(
+                    text(format!("This file could not be previewed: {err}"))
+                        .text_color(p.err)
+                        .select_text(),
+                )
                 .into_element(),
             MediaState::Ready(_) => drawn(preview, pdf, state),
         })

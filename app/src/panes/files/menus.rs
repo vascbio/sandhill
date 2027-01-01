@@ -269,11 +269,7 @@ fn tree_menu_body(wb: &Workbench, menu: &TreeMenu) -> Option<View> {
             wb,
             "tm-open-external",
             None,
-            if local {
-                "Open with Default App"
-            } else {
-                "Download to This Mac and Open"
-            },
+            super::external_label(wb),
             "",
             move |wb| open_external(wb, external.clone()),
         ));

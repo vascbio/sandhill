@@ -565,6 +565,16 @@ pub fn reveal(wb: &Workbench, path: String) {
     });
 }
 
+/// What [`open_external`] is called, in a file's menu and wherever else it is
+/// offered.
+pub fn external_label(wb: &Workbench) -> &'static str {
+    if wb.host == sandhill_link::LOCAL {
+        "Open with Default App"
+    } else {
+        "Download to This Mac and Open"
+    }
+}
+
 /// Opens a file with its default app: on a server, a copy downloaded to
 /// this Mac first.
 pub fn open_external(wb: &Workbench, path: String) {

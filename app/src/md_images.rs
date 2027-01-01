@@ -30,7 +30,7 @@ use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Result, ensure};
 use nsh_base::TextViewElement;
@@ -68,6 +68,10 @@ const EVERY: Duration = Duration::from_secs(1);
 /// would be copied at every look, and over a network that takes a while.
 const LARGE: u64 = 4 * 1024 * 1024;
 
+/// A file that changed this lately and can't be read may be being written:
+/// R writes nothing for seconds at a time while it draws.
+const LATELY: Duration = Duration::from_secs(10);
+
 /// What there is of a picture of the project.
 enum Slot {
     /// It is being read; its size, once the daemon said it.
@@ -75,7 +79,7 @@ enum Slot {
     /// Its copy, and its size unless this is a [`MdImages::preview`].
     Here(MediaFile, Option<Size<Points>>),
     /// It isn't there, or is no picture, and why.
-    Failed(String),
+    Failed(anyhow::Error),
 }
 
 /// When a file was changed, and its bytes; none of one that isn't there.
@@ -145,7 +149,7 @@ impl Picture {
             }
             Err(why) => {
                 if !matches!(self.slot, Slot::Here(..)) {
-                    self.slot = Slot::Failed(format!("{why:#}"));
+                    self.slot = Slot::Failed(why);
                 }
                 self.again = !self.again;
                 if self.again {
@@ -153,6 +157,37 @@ impl Picture {
                 }
             }
         }
+    }
+}
+
+/// What is done about a file that couldn't be read for its tab.
+#[derive(Debug, PartialEq)]
+enum Next {
+    /// It may be being written: it is looked at again.
+    Look,
+    /// It is another one by now: it is read again.
+    Read,
+    /// The tab says why.
+    Say,
+}
+
+/// What is done about a file that was as `read` when it couldn't be, was
+/// `before` when it was last looked at, and is so `now`, at `clock` on this
+/// Mac; it `tells` as in [`tells`]. It has been `looked` at for this long
+/// since it was read: a server's clock may be another one.
+fn next(read: Stamp, [before, now]: [Stamp; 2], tells: bool, looked: Duration, clock: i64) -> Next {
+    match now {
+        None => Next::Say,
+        Some((changed, _)) if now == read => {
+            let rested = clock - changed >= LATELY.as_millis() as i64;
+            if rested || looked >= LATELY {
+                Next::Say
+            } else {
+                Next::Look
+            }
+        }
+        Some(_) if tells || now == before => Next::Read,
+        Some(_) => Next::Look,
     }
 }
 
@@ -310,7 +345,10 @@ impl MdImages {
         self.changes.get();
         match self.files.borrow().get(path).map(|picture| &picture.slot) {
             Some(Slot::Here(copy, _)) => MediaState::Ready(copy.path().display().to_string()),
-            Some(Slot::Failed(why)) => MediaState::Failed(why.clone()),
+            Some(Slot::Failed(why)) => {
+                let elsewhere = crate::panes::files::external_label(wb);
+                MediaState::Failed(media::why(why, elsewhere))
+            }
             Some(Slot::Coming(_)) | None => MediaState::Loading,
         }
     }
@@ -458,9 +496,7 @@ impl MdImages {
                 break;
             }
             self.look_at(&wb, files.into_iter().collect()).await;
-            let _ = runtime()
-                .spawn(async { tokio::time::sleep(EVERY).await })
-                .await;
+            until_next_look().await;
         }
         self.looking.set(false);
     }
@@ -471,9 +507,7 @@ impl MdImages {
         let Some(daemon) = wb.daemon().filter(|_| ready) else {
             return;
         };
-        let pixels = false;
-        let stats = daemon.call::<Vec<FileStat>>(Call::StatFiles { paths, pixels });
-        let stats = stats.await.unwrap_or_default();
+        let stats = files_now(&daemon, paths).await;
         let (mut changed, at) = (Vec::new(), Instant::now());
         for stat in stats {
             self.with(&stat.path, |picture| {
@@ -486,39 +520,109 @@ impl MdImages {
         self.fetch(wb, daemon, changed);
     }
 
-    /// Fetches the file `path`. Half of one is no picture, unless there was
-    /// none before: then it shows until the rest is there.
+    /// Fetches the file `path`.
     async fn read(self, daemon: Rc<Daemon>, path: String) {
         let coming = |picture: &Picture| matches!(picture.slot, Slot::Coming(_));
         let first = self.files.borrow().get(&path).is_some_and(coming);
-        let read = async {
-            let copy = media::load(&daemon, path.clone()).await?;
-            let from = copy.path().to_path_buf();
-            let looked = move || {
-                let whole = whole(File::open(&from)?)?;
-                io::Result::Ok((whole, pixels::of_file(File::open(&from)?)))
+        let read = loop {
+            let err = match self.copy(&daemon, &path, first).await {
+                Ok(copy) => break Ok(copy),
+                Err(err) => err,
             };
-            let (whole, own) = runtime().spawn_blocking(looked).await??;
-            ensure!(whole || first, "it isn't written to its end");
-            // The copy's own size: the file may be another one than when the
-            // daemon told its size.
-            let own = match own {
-                Some([w, h]) => Some(size(px(w as f32), px(h as f32))),
-                None if !self.sized => None,
-                None => {
-                    let own = image_size(copy.path().display().to_string()).await;
-                    let own = own.map_err(anyhow::Error::msg)?;
-                    Some(size(px(own.width.0 as f32), px(own.height.0 as f32)))
-                }
-            };
-            anyhow::Ok((copy, own))
-        };
-        let read = read.await;
-        if let Err(err) = &read {
             tracing::info!("picture {path}: {err:#}");
-        }
+            if !first || self.sized {
+                break Err(err);
+            }
+            if let Some(why) = self.settled(&daemon, &path, err).await {
+                break Err(why);
+            }
+        };
         self.with(&path, |picture| picture.came(read));
         self.changes.update(|n| *n += 1);
+    }
+
+    /// A copy of the file `path`, and its size. Half of one is no picture,
+    /// unless it is the `first` one: then it shows until the rest is there.
+    async fn copy(
+        &self,
+        daemon: &Daemon,
+        path: &str,
+        first: bool,
+    ) -> Result<(MediaFile, Option<Size<Points>>)> {
+        let copy = media::load(daemon, path.to_string()).await?;
+        let from = copy.path().to_path_buf();
+        // In a tab of its own the Mac draws it (`media/native.rs`).
+        let drawn = (!self.sized).then(|| media::is_pdf(path));
+        let looked = move || {
+            let whole = whole(File::open(&from)?)?;
+            ensure!(
+                whole || first,
+                media::Refused::Damaged("it isn't written to its end")
+            );
+            if let Some(pdf) = drawn {
+                media::native::check(&from.display().to_string(), pdf)?;
+            }
+            Ok(pixels::of_file(File::open(&from)?))
+        };
+        // The copy's own size: the file may be another one than when the
+        // daemon told its size.
+        let own = match runtime().spawn_blocking(looked).await?? {
+            Some([w, h]) => Some(size(px(w as f32), px(h as f32))),
+            None if !self.sized => None,
+            None => {
+                let own = image_size(copy.path().display().to_string()).await;
+                let own = own.map_err(anyhow::Error::msg)?;
+                Some(size(px(own.width.0 as f32), px(own.height.0 as f32)))
+            }
+        };
+        Ok((copy, own))
+    }
+
+    /// Waits for the file `path`, which couldn't be read for a tab of its own,
+    /// for as long as it may be being written ([`next`]), and tells why it
+    /// can't be read, `err` unless it is gone; none when it is another one by
+    /// then. The tab is loading meanwhile.
+    async fn settled(
+        &self,
+        daemon: &Daemon,
+        path: &str,
+        err: anyhow::Error,
+    ) -> Option<anyhow::Error> {
+        if let Some(media::Refused::Locked | media::Refused::Large(_)) = err.downcast_ref() {
+            return Some(err);
+        }
+        let look = || async {
+            let stats = files_now(daemon, vec![path.to_string()]).await;
+            stats.into_iter().next()
+        };
+        let read = self.files.borrow().get(path).and_then(|file| file.seen);
+        let (mut looks, since) = ([read; 2], Instant::now());
+        // Until its tab is closed.
+        while !self.followed.borrow().is_empty() {
+            let now = looks[1];
+            let clock = SystemTime::now().duration_since(UNIX_EPOCH);
+            let clock = clock.unwrap_or_default().as_millis() as i64;
+            let tells = now.is_some_and(|(_, bytes)| tells(path, bytes));
+            match next(read, looks, tells, since.elapsed(), clock) {
+                Next::Look => {}
+                Next::Read => {
+                    self.with(path, |picture| picture.told(now, None));
+                    return None;
+                }
+                Next::Say if now.is_some() => break,
+                Next::Say => {
+                    // Not when the daemon couldn't be asked.
+                    let gone = look().await.is_some_and(|stat| stamp(&stat).is_none());
+                    return Some(match gone {
+                        true => anyhow::Error::msg(media::Refused::Gone),
+                        false => err,
+                    });
+                }
+            }
+            until_next_look().await;
+            looks = [now, look().await.as_ref().and_then(stamp)];
+        }
+        Some(err)
     }
 
     fn with(&self, path: &str, change: impl FnOnce(&mut Picture)) {
@@ -534,6 +638,20 @@ impl MdImages {
             Slot::Failed(_) => None,
         }
     }
+}
+
+/// How each of the project's files `paths` is now; none of them when the
+/// daemon can't be asked.
+async fn files_now(daemon: &Daemon, paths: Vec<String>) -> Vec<FileStat> {
+    let pixels = false;
+    let stats = daemon.call::<Vec<FileStat>>(Call::StatFiles { paths, pixels });
+    stats.await.unwrap_or_default()
+}
+
+async fn until_next_look() {
+    let _ = runtime()
+        .spawn(async { tokio::time::sleep(EVERY).await })
+        .await;
 }
 
 /// `markdown` with its pictures' addresses resolved for a document in
@@ -932,8 +1050,8 @@ mod tests {
     use nsh_core::prelude::*;
 
     use super::{
-        CLEAR, MediaFile, Picture, Slot, addressed, attachment, from, made, percent_decode,
-        project_path, rewrite_images, stays, tells, whole,
+        CLEAR, MediaFile, Next, Picture, Slot, addressed, attachment, from, made, next,
+        percent_decode, project_path, rewrite_images, stays, tells, whole,
     };
 
     #[test]
@@ -948,7 +1066,7 @@ mod tests {
         // Named before it is made.
         picture.told(None, None);
         picture.came(Err(anyhow!("it isn't there")));
-        assert!(matches!(&picture.slot, Slot::Failed(why) if why == "it isn't there"));
+        assert!(matches!(&picture.slot, Slot::Failed(why) if why.to_string() == "it isn't there"));
         assert!(!changed(&mut picture, None));
         assert!(changed(&mut picture, first), "it was made");
         picture.coming = true;
@@ -971,6 +1089,66 @@ mod tests {
             picture.came(Err(anyhow!("it isn't written to its end")));
             assert!(matches!(picture.slot, Slot::Here(..)));
             assert_eq!(changed(&mut picture, second), again);
+        }
+    }
+
+    /// A tab says why its file can't be read once that hasn't changed for ten
+    /// seconds, and not while it may be being written.
+    #[test]
+    fn a_tab_waits_for_a_file_that_changed_lately() {
+        let (read, other, third) = (Some((60_000, 10)), Some((61_000, 20)), Some((62_000, 30)));
+        for (what, looks, tells, looked, clock, then) in [
+            ("an old one", [read, read], true, 0, 3_600_000, Next::Say),
+            (
+                "one just written",
+                [read, read],
+                true,
+                0,
+                60_100,
+                Next::Look,
+            ),
+            (
+                "nearly ten seconds",
+                [read, read],
+                true,
+                9,
+                69_900,
+                Next::Look,
+            ),
+            ("ten seconds", [read, read], true, 9, 70_000, Next::Say),
+            (
+                "the server's clock ahead",
+                [read, read],
+                true,
+                9,
+                1000,
+                Next::Look,
+            ),
+            ("and ten seconds", [read, read], true, 10, 11_000, Next::Say),
+            ("written again", [read, other], true, 1, 61_100, Next::Read),
+            (
+                "a large one, or a JPEG",
+                [read, other],
+                false,
+                1,
+                61_100,
+                Next::Look,
+            ),
+            (
+                "still written",
+                [other, third],
+                false,
+                2,
+                62_100,
+                Next::Look,
+            ),
+            ("it rests", [third, third], false, 3, 63_100, Next::Read),
+            ("gone", [read, None], true, 1, 61_100, Next::Say),
+            ("never there", [None, None], true, 0, 61_100, Next::Say),
+        ] {
+            let read = if looks == [None; 2] { None } else { read };
+            let now = next(read, looks, tells, Duration::from_secs(looked), clock);
+            assert_eq!(now, then, "{what}");
         }
     }
 

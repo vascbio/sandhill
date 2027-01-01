@@ -11,7 +11,7 @@
 //! Another `file` is the same one, written again. It takes the place of what
 //! shows once it can be seen ([`Next`]), and what is looked at stays: the
 //! page, or the last one, its size and its place. One that can't be read
-//! changes nothing.
+//! changes nothing; [`check`] tells so before it is given to this view.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -27,9 +27,11 @@ use objc2::rc::{Allocated, Retained, Weak, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject, NSObjectProtocol};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_core_graphics::{
-    CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo,
+    CGBitmapContextCreate, CGColorSpace, CGContext, CGDataProvider, CGImage, CGImageAlphaInfo,
 };
 use serde_json::Value;
+
+use super::Refused;
 
 #[link(name = "PDFKit", kind = "framework")]
 unsafe extern "C" {}
@@ -282,13 +284,9 @@ impl Picture {
             let allocated: Allocated<AnyObject> = msg_send![class(c"NSImage")?, alloc];
             let decoded: Option<Retained<AnyObject>> =
                 msg_send![allocated, initWithContentsOfFile: &*path];
-            let decoded = decoded
-                .context("the system image decoder does not support this file or it is corrupt")?;
+            let decoded = decoded.context(Refused::Damaged("no picture that the Mac reads"))?;
             let valid: bool = msg_send![&*decoded, isValid];
-            ensure!(
-                valid,
-                "the image is corrupt or unsupported by the system decoder"
-            );
+            ensure!(valid, Refused::Damaged("a picture that the Mac can't read"));
             let size: NSSize = msg_send![&*decoded, size];
             (decoded, size)
         };
@@ -297,13 +295,65 @@ impl Picture {
                 && size.height.is_finite()
                 && size.width > 0.
                 && size.height > 0.,
-            "the image has invalid dimensions"
+            Refused::Damaged("a picture without a size")
         );
+        let picture = Picture { image, size };
+        // In points: one that is written with more pixels to an inch than 72
+        // may have more of them.
         ensure!(
             size.width * size.height <= 64. * 1024. * 1024.,
-            "image dimensions exceed the preview limit"
+            Refused::of_pixels(picture.pixels())
         );
-        Ok(Picture { image, size })
+        Ok(picture)
+    }
+
+    /// How many pixels wide and high it is.
+    fn pixels(&self) -> [u64; 2] {
+        // SAFETY: public selectors of NSImage and NSImageRep with their
+        // native types.
+        let said: Option<[isize; 2]> = unsafe {
+            let drawings: Retained<NSArray> = msg_send![&*self.image, representations];
+            let first = drawings.iter().next();
+            first.map(|first| {
+                [
+                    msg_send![&*first, pixelsWide],
+                    msg_send![&*first, pixelsHigh],
+                ]
+            })
+        };
+        // None, or 0, of one that isn't made of pixels.
+        match said {
+            Some([w, h]) if w > 0 && h > 0 => [w as u64, h as u64],
+            _ => [self.size.width as u64, self.size.height as u64],
+        }
+    }
+
+    /// As the Mac draws it.
+    ///
+    /// # Safety
+    ///
+    /// It is the image's: not to be kept longer than this is.
+    unsafe fn drawn(&self) -> Option<&CGImage> {
+        // SAFETY: NSImage's own message, which may be asked without a
+        // rectangle, a context and hints.
+        unsafe {
+            let drawn: *const CGImage = msg_send![&*self.image,
+                CGImageForProposedRect: std::ptr::null_mut::<NSRect>(),
+                context: None::<&AnyObject>,
+                hints: None::<&AnyObject>];
+            drawn.as_ref()
+        }
+    }
+
+    /// Whether there is anything of it to see: of a PNG whose start alone is
+    /// right the Mac tells the size, and draws nothing.
+    fn has_pixels(&self) -> bool {
+        // SAFETY: it is used here only.
+        let drawn = unsafe { self.drawn() };
+        let row = NSSize::new(CGImage::width(drawn) as f64, 1.);
+        let row = NSRect::new(NSPoint::ZERO, row);
+        let first = CGImage::with_image_in_rect(drawn, row);
+        CGDataProvider::data(CGImage::data_provider(first.as_deref()).as_deref()).is_some()
     }
 
     /// Has the Mac decode it now, by drawing it into one pixel: else it does
@@ -312,19 +362,48 @@ impl Picture {
         let space = CGColorSpace::new_device_rgb();
         let rgba = CGImageAlphaInfo::PremultipliedLast.0;
         // SAFETY: a context of its own memory (null data), in a layout that
-        // Core Graphics takes; and NSImage's own message, which may be asked
-        // without a rectangle, a context and hints.
+        // Core Graphics takes; the picture is used here only.
         unsafe {
             let none = std::ptr::null_mut();
             let dot = CGBitmapContextCreate(none, 1, 1, 8, 0, space.as_deref(), rgba);
-            let drawn: *const CGImage = msg_send![&*self.image,
-                CGImageForProposedRect: std::ptr::null_mut::<NSRect>(),
-                context: None::<&AnyObject>,
-                hints: None::<&AnyObject>];
             let pixel = NSRect::new(NSPoint::ZERO, NSSize::new(1., 1.));
-            CGContext::draw_image(dot.as_deref(), pixel, drawn.as_ref());
+            CGContext::draw_image(dot.as_deref(), pixel, self.drawn());
         }
     }
+}
+
+/// The PDF `file`, and how many pages it has.
+fn read_pdf(file: &str) -> Result<(Retained<AnyObject>, usize)> {
+    let path = NSString::from_str(file);
+    // SAFETY: public PDFKit selectors with their native types.
+    unsafe {
+        let url: Option<Retained<AnyObject>> = msg_send![class(c"NSURL")?, fileURLWithPath: &*path];
+        let url = url.context("invalid PDF cache URL")?;
+        let allocated: Allocated<AnyObject> = msg_send![class(c"PDFDocument")?, alloc];
+        let document: Option<Retained<AnyObject>> = msg_send![allocated, initWithURL: &*url];
+        let document = document.context(Refused::Damaged("no PDF that the Mac reads"))?;
+        let locked: bool = msg_send![&*document, isLocked];
+        ensure!(!locked, Refused::Locked);
+        let pages: usize = msg_send![&*document, pageCount];
+        ensure!(pages > 0, Refused::Damaged("a PDF without pages"));
+        Ok((document, pages))
+    }
+}
+
+/// Reads `file`, a PDF or a picture, as the view will, and tells why when it
+/// has nothing to show. On any thread but the main one: a large picture takes
+/// a second.
+pub fn check(file: &str, pdf: bool) -> Result<()> {
+    autoreleasepool(|_| {
+        if pdf {
+            return read_pdf(file).map(drop);
+        }
+        ensure!(
+            Picture::read(file)?.has_pixels(),
+            Refused::Damaged("a picture of which nothing can be read")
+        );
+        Ok(())
+    })
 }
 
 /// What is looked at of a PDF.
@@ -490,21 +569,7 @@ impl Inner {
         // with their native types.
         let (root, kind) = unsafe {
             if pdf {
-                let path = NSString::from_str(file);
-                let url: Option<Retained<AnyObject>> =
-                    msg_send![class(c"NSURL")?, fileURLWithPath: &*path];
-                let url = url.context("invalid PDF cache URL")?;
-                let allocated: Allocated<AnyObject> = msg_send![class(c"PDFDocument")?, alloc];
-                let document: Option<Retained<AnyObject>> =
-                    msg_send![allocated, initWithURL: &*url];
-                let document = document.context("PDFKit could not decode this PDF")?;
-                let locked: bool = msg_send![&*document, isLocked];
-                ensure!(
-                    !locked,
-                    "this PDF is password protected; unlock it before previewing"
-                );
-                let pages: usize = msg_send![&*document, pageCount];
-                ensure!(pages > 0, "this PDF contains no readable pages");
+                let (document, pages) = read_pdf(file)?;
                 let root = view(c"PDFView")?;
                 let _: () = msg_send![&*root, setDocument: &*document];
                 // Single-page mode makes the explicit page controls authoritative.
@@ -954,7 +1019,85 @@ pub fn register(components: &nsh_platform_macos::Components) {
 
 #[cfg(test)]
 mod tests {
-    use super::along;
+    use std::io::Write as _;
+
+    use super::{Refused, along, check};
+
+    /// A PNG of `size`, one bit to a pixel, made of `parts`: a name and what
+    /// it holds.
+    fn png(size: [u32; 2], parts: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        let header = [
+            &size[0].to_be_bytes()[..],
+            &size[1].to_be_bytes(),
+            &[1, 0, 0, 0, 0],
+        ];
+        let header = header.concat();
+        for (name, held) in [&[(b"IHDR", &header[..])], parts, &[(b"IEND", &[][..])]].concat() {
+            let mut sum = flate2::Crc::new();
+            sum.update(name);
+            sum.update(held);
+            png.extend((held.len() as u32).to_be_bytes());
+            png.extend([name, held].concat());
+            png.extend(sum.sum().to_be_bytes());
+        }
+        png
+    }
+
+    /// The Mac reads each, as it does for a tab: what it has nothing to show
+    /// of is refused, and nothing else is.
+    #[test]
+    fn a_file_with_nothing_to_show_is_told_and_why() {
+        let packed = |rows: usize, row: usize| {
+            let mut all = flate2::write::ZlibEncoder::new(Vec::new(), Default::default());
+            all.write_all(&vec![0; rows * (row + 1)]).unwrap();
+            all.finish().unwrap()
+        };
+        let small = packed(20, 4);
+        let good = png([30, 20], &[(b"IDAT", &small)]);
+        let spoiled = png([30, 20], &[(b"IDAT", &vec![0; small.len()])]);
+        let wide = packed(8000, 1250);
+        // 1,200 pixels to an inch, and so 600 by 480 points.
+        let fine = [&47244_u32.to_be_bytes()[..], &47244_u32.to_be_bytes(), &[1]].concat();
+        let large = png([10_000, 8000], &[(b"IDAT", &wide)]);
+        let dense = png([10_000, 8000], &[(b"pHYs", &fine), (b"IDAT", &wide)]);
+        let clear = resvg::tiny_skia::Pixmap::new(30, 20).unwrap();
+        let clear = clear.encode_png().unwrap();
+        let pdf = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n\
+            2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n\
+            3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj\n\
+            trailer<</Root 1 0 R>>\n%%EOF\n";
+        let locked = include_bytes!("../../../tests/fixtures/locked.pdf");
+
+        let dir = tempfile::tempdir().unwrap();
+        let says = |name: &str, bytes: &[u8]| {
+            let file = dir.path().join(name);
+            std::fs::write(&file, bytes).unwrap();
+            let read = check(file.to_str().unwrap(), name.ends_with(".pdf"));
+            read.map_err(|err| match err.downcast().unwrap() {
+                Refused::Damaged(_) => "damaged".to_string(),
+                other => other.to_string(),
+            })
+        };
+        let damaged = Err("damaged".to_string());
+        let too_large = "it is too large to show here (10,000 × 8,000 pixels)";
+        for (name, bytes, told) in [
+            ("good.png", &good[..], Ok(())),
+            ("clear.png", &clear, Ok(())),
+            ("dense.png", &dense, Ok(())),
+            ("large.png", &large, Err(too_large.to_string())),
+            ("spoiled.png", &spoiled, damaged.clone()),
+            ("start.png", &good[..33], damaged.clone()),
+            ("empty.png", b"", damaged.clone()),
+            ("words.jpg", b"no picture", damaged.clone()),
+            ("good.pdf", pdf, Ok(())),
+            ("words.pdf", b"no PDF", damaged.clone()),
+            ("half.pdf", &pdf[..60], damaged),
+            ("locked.pdf", locked, Err("it needs a password".to_string())),
+        ] {
+            assert_eq!(says(name, bytes), told, "{name}");
+        }
+    }
 
     /// A larger or a smaller picture is looked at where the one before it
     /// was: at either end, or as far between them.

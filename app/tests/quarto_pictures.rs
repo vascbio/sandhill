@@ -21,7 +21,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use nsh_core::geometry::{px, size};
 use nsh_core::{Command, JsonValue, MountBatch, MountItem, NodeId, ViewKind};
@@ -416,7 +416,9 @@ impl Notes<'_> {
 /// A picture, a PDF and an SVG opened from Files, each in a tab of its own, as
 /// they are written again. nsh's driver draws none of them: this sees that the
 /// view is told of a new copy and isn't made anew, and so keeps what was
-/// looked at (`media/native.rs`).
+/// looked at (`media/native.rs`). The Mac does read each copy first, as it
+/// does in a window: one that it can't show is never given to the view, and
+/// the tab says why.
 fn a_tab_follows_its_file(s: &mut Screen, project: &Path) {
     let mut n = Notes {
         s,
@@ -447,7 +449,19 @@ fn a_tab_follows_its_file(s: &mut Screen, project: &Path) {
     }
 
     // A PDF, half of it, and the rest.
-    let pdf = |pages| format!("%PDF-1.4\n{}%%EOF\n", "a page\n".repeat(pages)).into_bytes();
+    let pdf = |pages: usize| {
+        let kids: String = (0..pages).map(|n| format!("{} 0 R ", n + 3)).collect();
+        let mut pdf = format!(
+            "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n\
+             2 0 obj<</Type/Pages/Kids[{kids}]/Count {pages}>>endobj\n"
+        );
+        for n in 0..pages {
+            let page = "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>";
+            pdf += &format!("{} 0 obj{page}endobj\n", n + 3);
+        }
+        (pdf + "trailer<</Root 1 0 R>>\n%%EOF\n").into_bytes()
+    };
+    let first_png = first;
     let (first, second) = (pdf(3), pdf(5));
     fs::write(n.file("paper.pdf"), &first).unwrap();
     n.s.say("open paper.pdf");
@@ -458,17 +472,77 @@ fn a_tab_follows_its_file(s: &mut Screen, project: &Path) {
     fs::write(n.file("paper.pdf"), &second).unwrap();
     copies.push(n.copy_of(&second, "the rest of the PDF"));
 
-    // One that can't be shown is once it can.
-    fs::write(n.file("figures/model.svg"), "<svg").unwrap();
-    n.s.say("open figures/model.svg");
-    n.s.wait_for("text:/^This file could not be previewed: /");
+    // One that is spoiled then changes nothing.
+    fs::write(n.file("paper.pdf"), "%PDF-1.4\nno page\n%%EOF\n").unwrap();
+    n.pause(2500);
+    n.copy_of(&second, "a PDF spoiled");
+
+    // One that can't be shown says why, with nothing to zoom, and shows once
+    // it can.
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"/>"#;
-    fs::write(n.file("figures/model.svg"), svg).unwrap();
     let drawn = sandhill::media::rasterize_svg_bytes(svg).unwrap();
-    copies.push(n.copy_of(&drawn, "an SVG mended"));
+    let locked = include_bytes!("../../tests/fixtures/locked.pdf");
+    let (damaged, password) = ("it can't be read", "it needs a password");
+    let mended = pdf(2);
+    for (rel, bad, why, good, copy) in [
+        ("figures/model.svg", &b"<svg"[..], damaged, &svg[..], &drawn),
+        ("later.png", b"no picture", damaged, &first_png, &first_png),
+        ("figures/locked.pdf", locked, password, &mended, &mended),
+    ] {
+        fs::write(n.file(rel), bad).unwrap();
+        // Not written just now, as by a program that isn't done.
+        let file = fs::File::options().append(true).open(n.file(rel)).unwrap();
+        let before = SystemTime::now() - Duration::from_secs(60);
+        file.set_modified(before).unwrap();
+        n.s.say(&format!("open {rel}"));
+        let says = format!("text:/^This file could not be previewed: {why}/");
+        n.s.wait_for(&says);
+        for id in ["id:preview", "id:media-fit", "id:media-hand"] {
+            if n.s.app.screen().count(id).unwrap() != 0 {
+                n.wrong
+                    .push(format!("{rel}: {id} beside why it can't be shown"));
+            }
+        }
+        fs::write(n.file(rel), good).unwrap();
+        copies.push(n.copy_of(copy, rel));
+        n.s.wait_for("id:media-fit");
+        if n.s.app.screen().count(&says).unwrap() != 0 {
+            n.wrong
+                .push(format!("{rel}: still says why it couldn't be shown"));
+        }
+    }
+
+    // One that may be being written as it is opened isn't said to be damaged.
+    let (rel, whole) = ("figures/slow.pdf", pdf(4));
+    let mut half = whole[..whole.len() / 2].to_vec();
+    fs::write(n.file(rel), &half).unwrap();
+    n.s.say(&format!("open {rel}"));
+    n.s.wait_for("text:Loading preview…");
+    for _ in 0..5 {
+        half.extend(b"%\n");
+        fs::write(n.file(rel), &half).unwrap();
+        n.pause(500);
+    }
+    if n.s.app.screen().count("text:Loading preview…").unwrap() != 1 {
+        let all = n.s.app.screen().texts();
+        n.wrong.push(format!("{rel}, half written: {all:?}"));
+    }
+    fs::write(n.file(rel), &whole).unwrap();
+    copies.push(n.copy_of(&whole, rel));
+    // One that isn't there says so.
+    n.s.say("open figures/never.png");
+    n.s.wait_for("text:/^This file could not be previewed: it was not found/");
 
     // Closed, none of the copies is left.
-    for rel in [COUNTS, "paper.pdf", "figures/model.svg"] {
+    for rel in [
+        COUNTS,
+        "paper.pdf",
+        "figures/model.svg",
+        "later.png",
+        "figures/locked.pdf",
+        rel,
+        "figures/never.png",
+    ] {
         n.s.say(&format!("close-tab {rel}"));
     }
     for _ in 0..60 {
