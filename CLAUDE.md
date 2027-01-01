@@ -253,6 +253,7 @@ The plans are history: where they differ from this file or
 - `docs/design/ai-pane-kokonut-plan.md`: the AI pane after KokonutUI's AI components (MIT; its paid Pro set not used).
 - `docs/design/kokonut-app-wide-plan.md`: KokonutUI's controls, colours and motion in the rest of the app.
 - `docs/design/ai-branches-plan.md`: conversation branches: an edited message or an answer asked again kept as a version (‹ 1/2 ›).
+- `docs/design/ai-fork-plan.md`: Fork: from any reply, a new conversation of its own in History, the original unchanged. Waiting for Juanjose's answers; none of it is built.
 - `docs/design/ai-pane-start-plan.md`: the AI pane's new conversation page, and the Guided | Full capsule. Finished screens: `docs/design/ui/ai-pane-start/built/`.
 - `docs/design/brightfield-manual-plan.md`: manual DAB grades and imported nuclear outlines, with scores by patient.
 - `docs/design/brightfield-plan.md`: the Brightfield Guide for DAB and H&E. Paused at phase 1 until automatic nucleus finding improves.
