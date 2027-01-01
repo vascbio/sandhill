@@ -361,6 +361,165 @@ fn one_x_in_words_keeps_the_layout_and_its_row_is_not_used() {
     );
 }
 
+/// Two measures of six people, the first one's glucose mistyped and the last
+/// one's missing: the four others go down 1.6 times each, as standards may,
+/// and the table was read as a standard curve (found by the property test
+/// under this, 2027-01-01). By their steps alone a number gone wrong makes
+/// none, and its cell is named; the rows' names, or a pick, still do.
+#[test]
+fn a_number_gone_wrong_makes_no_standard_curve() {
+    let people = "\tGlucose (mM)\tWell 1\nPerson 1\to66.5\t1.00\nPerson 2\t186.1\t5.43\nPerson 3\t114.4\t9.86\nPerson 4\t70.9\t14.29\nPerson 5\t42.2\t18.71\nPerson 6\t\t23.14";
+    // As Excel sorts them: text after the numbers, empty cells last.
+    let scores =
+        "\tScore\tHbA1c (%)\nA\t1\t5.1\nB\t2\t5.3\nC\t4\t5.9\nD\t8\t6.4\nE\t1o\t6.6\nF\t\t6.9";
+    let wells = "\tIL-6 (pg/mL)\tWell 1\nS1\t400\t2.1\nS2\t2oo\t1.5\nS3\t100\t1.0\nS4\t50\t0.6\nS5\t25\t0.4\nP1\t\t0.8";
+    for (text, cell, said) in [
+        (people, "Person 1 has “o66.5”", "o66.5"),
+        (scores, "E has “1o”", "1o"),
+        (wells, "S2 has “2oo”", "2oo"),
+    ] {
+        let (g, f) = pasted(text, true);
+        assert_eq!(layout(&f), "x and y Line, X in the column 1", "{text}");
+        assert_eq!(
+            not_a_number(&g, &f),
+            Some(format!(
+                "{cell} for X, which is not a number: its values are not used."
+            ))
+        );
+        // Nothing picked: groups, which wait for that cell.
+        let (g, f) = pasted(text, false);
+        assert!(layout(&f).starts_with("groups"), "{}", layout(&f));
+        assert_eq!(g.marks().len(), 1);
+        assert_eq!(g.marks()[0].1, said);
+        assert_eq!(spec::waiting(&f, &g), Some(spec::Waiting::Marks(1)));
+    }
+    // The cell corrected, a standard curve's standards are its again.
+    let (mut g, mut f) = pasted(wells, true);
+    let was = g.clone();
+    g.set(Pos::new(2, 1), "200");
+    spec::follow(&mut f, &was, &g);
+    assert_eq!(layout(&f), "x and y Standard, X in the column 1");
+}
+
+/// A standard curve's amounts as people write them, the rows named S1, S2…
+/// or not at all, so that only their steps tell it. None of these is a
+/// number gone wrong.
+#[test]
+fn a_standard_curve_is_one_however_it_is_written() {
+    let twofold = ["400", "200", "100", "50", "25", "12.5"];
+    let half_log = ["1000", "300", "100", "30", "10", "3"];
+    let bca = ["2000", "1500", "1000", "750", "500", "250", "125", "25"];
+    let well = |i: usize| format!("{:.3}", 2.2 / 1.6f64.powi(i as i32));
+    // The standards, the blank if there is one, and the samples' X's.
+    let table = |xs: &[String], blank: Option<&str>, samples: &[&str], up: bool, named: bool| {
+        let mut rows: Vec<(String, String, String)> = xs
+            .iter()
+            .enumerate()
+            .map(|(i, x)| (format!("S{}", i + 1), x.clone(), well(i)))
+            .collect();
+        rows.extend(blank.map(|b| ("S0".into(), b.to_string(), "0.05".into())));
+        if up {
+            rows.reverse();
+        }
+        for (i, x) in samples.iter().enumerate() {
+            rows.push((format!("P{}", i + 1), x.to_string(), well(i + 1)));
+        }
+        let head = (
+            "Sample".to_string(),
+            "IL-6 (pg/mL)".to_string(),
+            "Well 1".to_string(),
+        );
+        let line = |(name, x, y): (String, String, String)| match named {
+            true => format!("{name}\t{x}\t{y}"),
+            false => format!("{x}\t{y}"),
+        };
+        std::iter::once(head)
+            .chain(rows)
+            .map(line)
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let plain = |xs: &[&str]| xs.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    let one = |xs: &[&str], at: usize, x: &str| {
+        let mut xs = plain(xs);
+        xs[at] = x.to_string();
+        xs
+    };
+    let none = ["", "", ""];
+    let mut ways = vec![
+        (table(&plain(&twofold), None, &none, false, true), "none"),
+        (
+            table(&plain(&bca), Some("0"), &none, false, true),
+            "a BCA's",
+        ),
+        (
+            table(
+                &plain(&twofold),
+                Some("0"),
+                &["Patient 1", "", ""],
+                false,
+                true,
+            ),
+            "a sample's name",
+        ),
+        (
+            table(&one(&twofold, 0, "400 pg/mL"), None, &none, false, true),
+            "a unit at the top",
+        ),
+        (
+            table(&one(&twofold, 3, "50pg/ml"), Some("0"), &none, false, false),
+            "a unit between",
+        ),
+        (
+            table(&one(&bca, 7, "25 μg/mL"), Some("0"), &none, true, true),
+            "another unit than the heading's",
+        ),
+        (
+            table(&one(&half_log, 0, "1000 pg/mL"), None, &none, false, true),
+            "half-log and a unit",
+        ),
+        (
+            table(&one(&twofold, 0, ">400"), None, &none, false, true),
+            "a sign",
+        ),
+    ];
+    for blank in [
+        "0",
+        "Blank",
+        "blank",
+        "0 (blank)",
+        "Std 0",
+        "Zero",
+        "NC",
+        "-",
+        "n/a",
+    ] {
+        for (up, named) in [(false, true), (true, true), (false, false), (true, false)] {
+            ways.push((
+                table(&plain(&twofold), Some(blank), &none, up, named),
+                blank,
+            ));
+        }
+    }
+    for (text, way) in ways {
+        for picked in [false, true] {
+            assert_eq!(
+                layout(&pasted(&text, picked).1),
+                "x and y Standard, X in the column 1",
+                "{way}, picked {picked}: {text}"
+            );
+        }
+    }
+    // A word at the top, or among the standards, is none of these.
+    for at in [0, 2] {
+        let text = table(&one(&twofold, at, "n/a"), None, &none, false, true);
+        assert!(
+            layout(&pasted(&text, false).1).starts_with("groups"),
+            "{text}"
+        );
+    }
+}
+
 /// What the table can't show, the person says in Change…: a line for a
 /// standard curve, a standard curve for a line. It stays said.
 #[test]
@@ -388,6 +547,23 @@ fn a_row_without_x_is_a_sample_or_not_as_the_person_says() {
         let x = f.xy.as_ref().unwrap();
         assert_eq!(x.kind, said, "{text}");
         assert_eq!(x.curve, Some(Known::told(curve)), "{text}");
+    }
+    // A standard curve picked where it was read as one: a number gone wrong,
+    // typed after it for a row without an X, leaves it one, and is said.
+    for picks in [true, false] {
+        let (mut g, mut f) = pasted(&format!("{steps}\nF\t\t6.9"), true);
+        assert_eq!(f.xy.as_ref().unwrap().kind, XyKind::Standard);
+        if picks {
+            xy::picks_curve(f.xy.as_mut().unwrap(), CurveModel::StandardLine);
+            spec::follow(&mut f, &g.clone(), &g);
+        }
+        let was = g.clone();
+        g.set(Pos::new(5, 1), "1o");
+        spec::follow(&mut f, &was, &g);
+        let kind = [XyKind::Line, XyKind::Standard][usize::from(picks)];
+        assert_eq!(f.xy.as_ref().unwrap().kind, kind);
+        let said = not_a_number(&g, &f).expect("said");
+        assert!(said.starts_with("E has “1o” for X"), "{said}");
     }
 }
 
@@ -422,6 +598,47 @@ fn an_older_table_taken_for_a_standard_curve_is_read_again() {
         assert_eq!(layout(&f), read);
         let out = (!kept).then_some(super::words::NO_SAMPLES);
         assert_eq!(f.outdated.as_deref(), out, "{text}");
+    }
+}
+
+/// Until 1 January 2027 the steps of the other X's made a table with one
+/// gone wrong a standard curve. A result made so, or a standard curve picked,
+/// stays when it is opened again; without either the table is read anew.
+#[test]
+fn an_older_standard_curve_with_a_number_gone_wrong_stays() {
+    use sandhill_proto::CurveModel;
+    let (_, elisa) = pasted(IL6_ELISA, false);
+    let (_, drawn) = super::made_up::answered(IL6_ELISA, "table-1");
+    let wrong = with_x(&IL6_ELISA.replace("Standard ", "S"), 2, 1, "2oo");
+    let standard = "x and y Standard, X in the column 1";
+    for (picked, result, told, read) in [
+        (false, true, false, standard),
+        (true, true, false, standard),
+        (false, false, true, standard),
+        (true, false, false, "x and y Line, X in the column 1"),
+    ] {
+        let (mut g, mut f) = pasted(&wrong, picked);
+        // As an older Sandhill left it.
+        f.xy = elisa.xy.clone();
+        let x = f.xy.as_mut().unwrap();
+        x.picked = picked;
+        if told {
+            x.curve = Some(Known::told(CurveModel::Standard4));
+        }
+        f.typed = true;
+        (f.averaged, f.adjusted, f.judged) = (true, true, true);
+        f.drawn = drawn.drawn.clone().filter(|_| result);
+        super::kept::open(&mut f, &mut g);
+        assert_eq!(layout(&f), read, "{picked} {result} {told}");
+        assert_eq!(f.outdated, None, "{picked} {result} {told}");
+        assert!(
+            not_a_number(&g, &f)
+                .expect("said")
+                .starts_with("S2 has “2oo”")
+        );
+        // And once more, as it was saved.
+        super::kept::open(&mut f, &mut g);
+        assert_eq!(layout(&f), read, "{picked} {result} {told}, again");
     }
 }
 
@@ -910,13 +1127,24 @@ proptest! {
             (g, f) = read(&text, picked);
         }
         let (kind, before) = (layout(&f), xy::read(&g, f.xy.as_ref().unwrap()));
-        // Standards known by their steps alone are multiples of the smallest,
-        // four at least: without that they are groups, which wait for that
-        // cell, or the line picked, whose page names it and the samples.
-        let x_of = |r: usize| text.lines().nth(first + r).unwrap().split('\t').nth(usize::from(named)).unwrap().parse::<f64>().unwrap();
-        let above = (0..made.rows).map(x_of).filter(|x| *x > 0.0).fold(f64::INFINITY, f64::min);
-        let by_steps = kind.contains("Standard") && !text.contains("Standard ");
-        prop_assume!(!(by_steps && how != 2 && (made.rows == 4 || was.parse::<f64>().ok() == Some(above))));
+        // By the steps of the others alone, a number gone wrong is no
+        // standard curve, of this table or another. A name, past the lowest
+        // or by the samples, reads as if its row were not there. A unit
+        // hides no number, but four are needed beside it.
+        let hidden = made.rows == 4 || !matches!(slip, Slip::More(" nM"));
+        if how != 2 && !text.contains("Standard ") && hidden {
+            let now = layout(&read(&wrong, picked).1);
+            if now.contains("Standard") {
+                let lines = wrong.lines().enumerate().filter(|(r, _)| *r != row);
+                let without = lines.map(|(_, line)| line).collect::<Vec<_>>().join("\n");
+                let name = matches!(slip, Slip::Name(name) if name != "x");
+                prop_assert!(name, "{slipped}");
+                prop_assert_eq!(&now, &layout(&read(&without, picked).1));
+            }
+            if now.contains("Standard") || kind.contains("Standard") {
+                return Ok(());
+            }
+        }
         let (all, lacked, said_before) = (xy::values(&g, &f), missing(&g, &f), said(&g, &f));
         if how == 2 {
             let was = g.clone();

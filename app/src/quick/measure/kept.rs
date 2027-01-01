@@ -546,10 +546,18 @@ pub fn open(facts: &mut MeasureFacts, grid: &mut Grid) {
     if facts.xy.as_ref().is_some_and(|x| {
         standard(x.kind) && !xy::read(grid, x).is_some_and(|shape| standard(shape.kind))
     }) {
-        if facts.drawn.is_some() || facts.recorded {
-            facts.outdated = Some(super::words::NO_SAMPLES.into());
+        let result = facts.drawn.is_some() || facts.recorded;
+        let told = xy::curve_told(facts);
+        // One with an X in words, told by the steps of the others until
+        // 1 January 2027, stays as it was drawn or picked.
+        if (result || told) && xy::was_standard(grid) {
+            facts.xy.as_mut().expect("a standard curve").stays = true;
+        } else {
+            if result {
+                facts.outdated = Some(super::words::NO_SAMPLES.into());
+            }
+            spec::follow(facts, &Grid::new(0, 0), grid);
         }
-        spec::follow(facts, &Grid::new(0, 0), grid);
     }
     // And a time below 0 made another column the time.
     let columns = |s: &SurvivalFacts| (s.layout, s.time_column, s.event_column, s.group_column);

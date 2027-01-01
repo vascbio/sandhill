@@ -3093,12 +3093,33 @@ test chosen from the design, a figure with its marks).
   A first column whose one cell in words could as well be a value of a
   group (no steps, unit or repeats beside it that say X) is a group still,
   and waits for that cell; so are standards known by their steps alone when
-  the smallest is the one mistyped, or there are only four. Groups side by
-  side picked for such a table makes each row a group, as for any X and Y.
+  any is mistyped (2027-01-01, below). Groups side by side picked for such a
+  table makes each row a group, as for any X and Y.
   A result made before that did not read that column as X is out of date;
   where the cell was left out with a reason, the column stays the group it
   was, with its result, until X and Y is picked: then that row is not used,
   as without the reason.
+- A number gone wrong in X makes no table a standard curve by itself
+  (Juanjose asked for it, 2027-01-01, W77). With a row without an X too, the
+  other X's could look like a dilution by chance (266.5 mistyped, then 186.1,
+  114.4, 70.9 and 42.2; or 1, 2, 4, 8 and `1o`), and two measures of the same
+  people were read as standards and samples. Now the table is the line it is
+  when X and Y is picked, or groups that wait for that cell, and the page
+  names the cell.
+  - Real standard curves are known as before. Three rows named as standards
+    (Standard, Std, Blank, Calibrator) are enough, whatever is mistyped. Where
+    only the steps tell, a word for X that is no number gone wrong changes
+    nothing: a blank ("Blank", "0 (blank)"), a unit or a sign beside a number
+    ("400 pg/mL", ">400"; the number has to fit the steps), and a name or a
+    mark (a sample's name, "NC", "n/a", "-") by the samples or past the lowest
+    standard. What counts as gone wrong: a digit among letters (`1oo`, `4b`),
+    a single letter, or only o, l and i.
+  - The price: a real curve that only its steps tell, with one standard
+    mistyped, is known once that cell is corrected. Until then that standard
+    was left out of the curve anyway.
+  - A standard curve that was picked in Change… stays one, whatever is typed
+    for an X after it; and a result made before this stays as it was, with the
+    line that names the cell.
 - No name in a figure, nor the p of a bracket, lies over another or runs
   out of it (Juanjose, 2026-12-27, "Do it"). The groups' names under it stand side by side
   where they fit, else on lines, else at an angle; the colours' names over

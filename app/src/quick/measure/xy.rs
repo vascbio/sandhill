@@ -318,17 +318,83 @@ fn named_standard(grid: &Grid, r: usize) -> bool {
     STANDARD_WORDS.contains(&guess::first_word(&grid.names[r]).as_str())
 }
 
+/// What an X in words is, where only the steps of the others tell a standard
+/// curve.
+#[derive(Debug, PartialEq)]
+enum InWords {
+    /// "Blank", "0 (blank)": no amount, wherever it stands.
+    Blank,
+    /// "400 pg/mL", ">400": its number is there.
+    Number(f64),
+    /// "1oo", "4b": a number gone wrong, which can have been any.
+    Wrong,
+    /// "Patient 1", "NC", "n/a": as good as empty.
+    Name,
+}
+
+/// Units of an amount, before any "/mL".
+const UNITS: [&str; 12] = [
+    "pg", "ng", "µg", "ug", "mg", "pm", "nm", "µm", "um", "mm", "iu", "miu",
+];
+
+/// What `text`, in a row called `name`, is where an X in `unit` belongs.
+fn in_words(text: &str, name: &str, unit: &str) -> InWords {
+    let blank = |word: &str| ["blank", "zero"].contains(&word);
+    let said = |word: &str| blank(word) || STANDARD_WORDS.contains(&word);
+    let lower = text.to_lowercase();
+    if lower.split(|c: char| !c.is_alphabetic()).any(said) || blank(&guess::first_word(name)) {
+        return InWords::Blank;
+    }
+    let signs = ['<', '>', '≤', '≥', '~', '≈', ' '];
+    let plain = text.trim_start_matches(signs);
+    let end = plain.find(|c: char| !c.is_ascii_digit() && c != '.');
+    let (digits, rest) = plain.split_at(end.unwrap_or(plain.len()));
+    let small = |t: &str| t.trim().to_lowercase().replace('μ', "µ");
+    let rest = small(rest);
+    let amount = rest.split('/').next().unwrap_or_default().trim_end();
+    if let Some(x) = number(digits)
+        && (rest.is_empty() || rest == small(unit) || UNITS.contains(&amount))
+    {
+        return InWords::Number(x);
+    }
+    // Letters typed for a 0 or a 1.
+    let digit = |c: char| ['o', 'l', 'i'].contains(&c);
+    let word = guess::first_word(text);
+    let letters: Vec<char> = lower.chars().filter(|c| c.is_alphabetic()).collect();
+    let named = word.chars().count() >= 2 && !word.chars().all(digit);
+    let wrong = text.contains(|c: char| c.is_ascii_digit())
+        || letters.len() == 1
+        || !letters.is_empty() && letters.iter().all(|&c| digit(c));
+    if wrong && !named {
+        InWords::Wrong
+    } else {
+        InWords::Name
+    }
+}
+
 /// Whether the rows without an X, in a table with X in its first column of
 /// numbers, are the samples that a standard curve reads off: the rows with
 /// one are named as standards; or their X's go one way in the steps that
 /// standards are made in, and the samples are all under them (or over
 /// them). An X missing among two measures of the same rows is neither. A
-/// standard whose X is in words is one of them (Q1665).
+/// standard whose X is in words is one of them where the names say it
+/// (Q1665); by the steps alone, a number gone wrong makes the table none: it
+/// could have been one that is in no such steps (2027-01-01).
 fn samples_lack_x(grid: &Grid) -> bool {
+    samples(grid, false)
+}
+
+/// Whether a table was a standard curve until 1 January 2027, when the steps
+/// were looked at without the X's in words. A result made so stays one.
+pub fn was_standard(grid: &Grid) -> bool {
+    samples(grid, true)
+}
+
+fn samples(grid: &Grid, without_words: bool) -> bool {
     let rows = data_rows(grid);
     let x = |r: usize| grid.cells[r][0].number();
     let with: Vec<usize> = (0..rows.len()).filter(|&i| x(rows[i]).is_some()).collect();
-    let lack: Vec<usize> = (0..rows.len())
+    let mut lack: Vec<usize> = (0..rows.len())
         .filter(|&i| {
             grid.cells[rows[i]][0].is_empty()
                 && grid.cells[rows[i]][1..].iter().any(|c| !c.is_empty())
@@ -351,22 +417,46 @@ fn samples_lack_x(grid: &Grid) -> bool {
     }
     let curve = built(grid, false, XyKind::Standard);
     let (first, last) = (with[0], with[with.len() - 1]);
-    let apart = lack.iter().all(|i| *i > last) || lack.iter().all(|i| *i < first);
-    let above = |rows: &[usize]| -> Vec<f64> {
-        let xs = rows.iter().filter_map(|&r| x(r));
-        xs.filter(|x| *x > 0.0).collect()
-    };
     let steps = |xs: &[f64]| one_way(xs, true) && stepped(xs);
-    let mut xs = above(&rows);
-    let mut standards = steps(&xs);
-    if let (false, [odd]) = (standards, &words[..]) {
-        // In its place, the step between the two beside it.
-        let at = above(&rows[..rows.iter().position(|r| r == odd).unwrap_or(0)]).len();
-        if (1..xs.len()).contains(&at) {
-            xs.insert(at, (xs[at - 1] * xs[at]).sqrt());
-            standards = steps(&xs);
+    let plain: Vec<f64> = rows.iter().filter_map(|&r| x(r)).collect();
+    let plain: Vec<f64> = plain.into_iter().filter(|x| *x > 0.0).collect();
+    let standards = if without_words {
+        // One word in its place, the step between the two beside it.
+        let before = |odd: usize| {
+            let xs = rows.iter().take_while(|r| **r < odd).filter_map(|&r| x(r));
+            xs.filter(|x| *x > 0.0).count()
+        };
+        let at = words.first().map_or(0, |&odd| before(odd));
+        let mut filled = plain.clone();
+        if words.len() == 1 && (1..plain.len()).contains(&at) {
+            filled.insert(at, (plain[at - 1] * plain[at]).sqrt());
         }
-    }
+        steps(&plain) || steps(&filled)
+    } else {
+        let unit = heading(&curve.x_heading).1;
+        let rises = plain.first() < plain.last();
+        let mut all: Vec<f64> = Vec::new();
+        for (i, &r) in rows.iter().enumerate() {
+            let read = match x(r) {
+                None if words.contains(&r) => {
+                    in_words(&x_text(grid, false, r), &grid.names[r], &unit)
+                }
+                x => x.map_or(InWords::Blank, InWords::Number),
+            };
+            match read {
+                InWords::Number(x) if x > 0.0 => all.push(x),
+                InWords::Number(_) | InWords::Blank => {}
+                InWords::Wrong => return false,
+                // A sample's, or for the blank: past the lowest standard.
+                InWords::Name if if rises { i < first } else { i > last } => {}
+                InWords::Name => lack.push(i),
+            }
+        }
+        // 1000 pg/mL over 300, 100, 30 and 10 is in their steps.
+        let joins = || one_way(&all, true) && even(&sorted(&all), step(&sorted(&plain)));
+        steps(&all) || all.len() > plain.len() && steps(&plain) && joins()
+    };
+    let apart = lack.iter().all(|i| *i > last) || lack.iter().all(|i| *i < first);
     apart && standards && !says_curve(&curve)
 }
 
@@ -382,20 +472,32 @@ fn says_curve(shape: &Shape) -> bool {
 /// 111, 37), or each a multiple of the smallest or of its half (25, 125,
 /// 250, 500, 750).
 fn stepped(xs: &[f64]) -> bool {
-    let mut xs = xs.to_vec();
-    xs.sort_by(f64::total_cmp);
-    xs.dedup();
+    let xs = sorted(xs);
     if xs.len() < 3 {
         return false;
     }
-    // Half-log steps are written 1, 3, 10, 30: 3 and 3.33 times.
-    let mean = (xs[xs.len() - 1] / xs[0]).powf(1.0 / (xs.len() - 1) as f64);
-    let even = mean >= 1.5
-        && xs
-            .windows(2)
-            .all(|w| (w[1] / w[0] / mean - 1.0).abs() <= 0.06);
     let whole = |v: f64| (v - v.round()).abs() <= (0.005 * v).min(0.1);
-    even || xs.iter().all(|x| whole(2.0 * x / xs[0]))
+    even(&xs, step(&xs)) || xs.iter().all(|x| whole(2.0 * x / xs[0]))
+}
+
+/// The numbers from the lowest to the highest, each once.
+fn sorted(xs: &[f64]) -> Vec<f64> {
+    let mut xs = xs.to_vec();
+    xs.sort_by(f64::total_cmp);
+    xs.dedup();
+    xs
+}
+
+/// How many times the one before each sorted number is, on average.
+fn step(xs: &[f64]) -> f64 {
+    (xs[xs.len() - 1] / xs[0]).powf(1.0 / (xs.len() - 1) as f64)
+}
+
+/// Whether each sorted number is `step` times the one before. Half-log steps
+/// are written 1, 3, 10, 30: 3 and 3.33 times.
+fn even(xs: &[f64], step: f64) -> bool {
+    let near = |w: &[f64]| (w[1] / w[0] / step - 1.0).abs() <= 0.06;
+    step >= 1.5 && xs.windows(2).all(near)
 }
 
 /// A row's X as it is typed.
@@ -491,8 +593,11 @@ pub fn picks_curve(x: &mut XyFacts, curve: CurveModel) {
         _ => x.kind,
     };
     if x.kind != XyKind::Curve && x.kind != kind {
-        (x.kind, x.stays) = (kind, true);
         (x.x_is, x.repeat_is) = (None, None);
+    }
+    // A standard curve picked stays one, whatever is typed for an X after.
+    if x.kind != XyKind::Curve && (x.kind != kind || kind == XyKind::Standard) {
+        (x.kind, x.stays) = (kind, true);
     }
     x.curve = Some(Known::told(curve));
 }
@@ -644,6 +749,12 @@ pub fn weighs_as_before(x: &XyFacts) -> bool {
         && x.weights
             .as_ref()
             .is_some_and(|w| w.value == CurveWeights::Equal && w.from == QuickFrom::Found)
+}
+
+/// Whether the person picked the curve in Change….
+pub fn curve_told(facts: &MeasureFacts) -> bool {
+    let curve = facts.xy.as_ref().and_then(|x| x.curve.as_ref());
+    curve.is_some_and(|k| k.from == QuickFrom::Told)
 }
 
 /// The curve suggested from what X is (Q1177 for a standard curve: a
