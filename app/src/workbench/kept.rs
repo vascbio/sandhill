@@ -200,21 +200,23 @@ impl Workbench {
     pub(crate) fn keyboard_back(&self, focus: impl FnOnce() + 'static) {
         let (wb, load) = (self.clone(), self.document_load());
         self.task(async move {
-            // The window hears a frame or so later who has the keyboard now,
-            // and who no longer has it.
+            // The window hears with the next frame on screen who has the
+            // keyboard now, and who no longer has it. A busy Mac draws that
+            // late, so each look waits for a frame, not for a time alone.
             for _ in 0..5 {
-                timer(std::time::Duration::from_millis(20)).await;
+                let at_least = timer(std::time::Duration::from_millis(20));
+                next_frame().await;
+                at_least.await;
                 if wb.document_load() != load || untracked(|| wb.document_covered()) {
                     return;
                 }
                 // An editor pressed in the meantime keeps it: the window
                 // hadn't heard yet, and what was typed next, or Shift+Return,
                 // went to the cell before (Juanjose, 2026-12-25).
-                if wb.code_editors.taken() {
-                    return;
-                }
-                let taken = wb.inner.keyboard.get();
-                if !taken.is_some_and(|focus| focus.get_untracked()) {
+                let window = wb.inner.keyboard.get();
+                let taken =
+                    wb.code_editors.taken() || window.is_some_and(|focus| focus.get_untracked());
+                if !taken {
                     return focus();
                 }
             }
@@ -402,60 +404,114 @@ impl Workbench {
     }
 }
 
-/// Who has the keyboard after an editor was made again, on a screen whose
-/// window hasn't heard yet that an editor took it.
+/// Who has the keyboard after an editor was covered or made again, on a clock
+/// of the test's own.
 #[cfg(test)]
 mod keyboard_tests {
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime};
 
     use nsh_core::prelude::*;
     use nsh_testing::Headless;
 
+    use crate::panes::side::data::{WindowFocus, follow_window_focus};
     use crate::workbench::Workbench;
 
+    /// An editor, and a field beside it. "Back" is a cover that goes at once:
+    /// the editor lets go of the keyboard and is to have it again.
     #[component]
     fn Cells() -> impl IntoElement {
+        let root = element_ref();
+        follow_window_focus(root);
         let wb = Workbench::new("local".into());
-        wb.follow_keyboard(Some(signal(false)));
+        wb.follow_keyboard(use_context::<WindowFocus>().map(|focus| focus.0));
         let given = signal(0);
         let cell = crate::editor::code_editor("python", "len('TP53')", |_| {});
-        let cell = crate::editor::edit_menu::follow(&wb, cell.element, cell.api, false);
-        let ended = signal(0);
+        let api = cell.api;
+        let element = crate::editor::edit_menu::follow(&wb, cell.element, api, false);
+        let back = move |lets_go: bool| {
+            if lets_go && let Some(api) = api.api::<nsh_base::EditorApi>() {
+                api.blur();
+            }
+            wb.keyboard_back(move || given.update(|n| *n += 1));
+        };
+        let again = back.clone();
         view()
             .size_full()
-            .child(view().h(px(80.0)).test_id("cell").child(cell))
+            .element_ref(&root)
+            .child(view().h(px(80.0)).test_id("cell").child(element))
+            .child(nsh_core::element::input().test_id("field"))
+            .child(text("Back").on_press(move || back(true)).test_id("back"))
             .child(
                 text("Made again")
-                    .on_press(move || {
-                        wb.keyboard_back(move || given.update(|n| *n += 1));
-                        spawn(async move {
-                            // Longer than it is waited for.
-                            timer(Duration::from_millis(200)).await;
-                            ended.update(|n| *n += 1);
-                        });
-                    })
+                    .on_press(move || again(false))
                     .test_id("again"),
             )
-            .child(text(move || {
-                format!("ended {}, given {}", ended.get(), given.get())
-            }))
+            .child(text(move || format!("given {}", given.get())))
+    }
+
+    fn start() -> Headless {
+        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Cells>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(400.0), px(300.0));
+        config.clock = nsh_core::time::Clock::manual(SystemTime::UNIX_EPOCH);
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for_within("id:again", Duration::from_secs(10))
+            .unwrap();
+        app
+    }
+
+    /// Far longer than it is looked for.
+    fn later(app: &mut Headless) {
+        app.run_for(Duration::from_secs(2)).unwrap();
     }
 
     #[test]
     fn the_editor_pressed_meanwhile_keeps_it() {
-        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Cells>());
-        config.environment.os = nsh_core::platform::Os::MacOs;
-        config.viewport = nsh_core::geometry::size(px(400.0), px(300.0));
-        let mut app = Headless::start(config).unwrap();
-        let wait = Duration::from_secs(10);
-        app.wait_for_within("id:again", wait).unwrap();
+        let mut app = start();
         // Nothing has it: it goes back.
         app.press("id:again").unwrap();
-        app.wait_for_within("text:ended 1, given 1", wait).unwrap();
-        // An editor took it: it stays there.
-        app.type_text("id:cell", "").unwrap();
-        app.press("id:again").unwrap();
-        app.wait_for_within("text:ended 2, given 1", wait).unwrap();
+        later(&mut app);
+        assert!(app.shows("given 1"));
+        // An editor took it, or a field: it stays there.
+        for other in ["id:cell", "id:field"] {
+            app.type_text(other, "").unwrap();
+            app.press("id:again").unwrap();
+            later(&mut app);
+            assert!(app.shows("given 1"), "taken from {other}");
+        }
+    }
+
+    /// A busy Mac draws the next frame late. Until then the window hasn't
+    /// heard that the editor let go of the keyboard, and the editor itself
+    /// may not have either. It was given up for lost after 0.1 seconds
+    /// (2027-01-01, seen first on GitHub's Mac).
+    #[test]
+    fn a_late_frame_is_waited_for() {
+        let given = [true, false].map(|heard| {
+            let mut app = start();
+            app.type_text("id:cell", "").unwrap();
+            later(&mut app);
+            app.pause_clock().unwrap();
+            let back = app.screen().id("id:back").unwrap();
+            let press = nsh_core::EventPayload::Press(Default::default());
+            let engine = app.engine().control();
+            engine.dispatch_event(back, nsh_core::EventKind::Press, press);
+            if heard {
+                app.settle();
+            }
+            // Time goes by, and no frame comes.
+            let (said, done) = std::sync::mpsc::channel();
+            let second = Duration::from_secs(1);
+            let engine = app.engine().control();
+            engine.advance_clock(second, move || said.send(()).unwrap());
+            done.recv_timeout(10 * second).unwrap();
+            app.settle();
+            assert!(app.shows("given 0"));
+            app.resume_clock().unwrap();
+            later(&mut app);
+            app.shows("given 1")
+        });
+        assert_eq!(given, [true, true], "the editor had heard, and not yet");
     }
 }
 

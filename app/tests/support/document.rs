@@ -35,6 +35,8 @@ pub struct Doc {
     pub scroll: f32,
     pub undo: bool,
     pub dirty: bool,
+    /// It has the keyboard.
+    pub keyboard: bool,
     pub text: String,
 }
 
@@ -54,6 +56,7 @@ pub fn document(checks: &Path, sent: &mut String) -> Doc {
         scroll: field(&said, "scroll").parse().unwrap(),
         undo: field(&said, "undo") == "true",
         dirty: field(&said, "dirty") == "true",
+        keyboard: field(&said, "keyboard") == "true",
         text: serde_json::from_str(quoted).unwrap(),
     }
 }

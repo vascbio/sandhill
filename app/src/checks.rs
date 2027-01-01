@@ -755,10 +755,11 @@ async fn run(dir: &std::path::Path, line: &str) {
                         .map(|s| format!("{}:{}", s.head.line, s.head.column))
                         .unwrap_or_default();
                     format!(
-                        "document: caret={caret} scroll={:.0} undo={} dirty={} text={:?}",
+                        "document: caret={caret} scroll={:.0} undo={} dirty={} keyboard={} text={:?}",
                         api.scroll_offset().y.0,
                         api.can_undo(),
                         wb.dirty.get_untracked(),
+                        wb.find.focused_order() == Some(0),
                         api.value(),
                     )
                 }

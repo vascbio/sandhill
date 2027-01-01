@@ -20,7 +20,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::{common, support};
 
@@ -119,6 +119,15 @@ fn out_of_sight(s: &mut Screen, lost: &mut Vec<String>) {
     done_with(s, kind.file);
 }
 
+/// Waits until the document's first editor has the keyboard, for at most
+/// `SOON`: the key typed next says whether it came.
+fn keyboard_is_back(s: &mut Screen) {
+    let end = Instant::now() + SOON;
+    while !s.doc().keyboard && Instant::now() < end {
+        s.app.wait(Duration::from_millis(20)).unwrap();
+    }
+}
+
 /// An editor with the keyboard has it again after, but never takes it from
 /// what has it by then.
 fn keyboard(s: &mut Screen, lost: &mut Vec<String>) {
@@ -129,7 +138,7 @@ fn keyboard(s: &mut Screen, lost: &mut Vec<String>) {
     s.say("history de.R");
     s.wait_for("id:history-close");
     s.app.press("id:history-close").unwrap();
-    s.app.wait(Duration::from_millis(500)).unwrap();
+    keyboard_is_back(s);
     s.keys("x", 1);
     if !s.doc().text.starts_with("xcount_") {
         lost.push("de.R: the keyboard after its history".into());
@@ -156,7 +165,7 @@ fn keyboard(s: &mut Screen, lost: &mut Vec<String>) {
     let added = "agent-edit nrow(counts)";
     check(&s.checks, &mut s.sent, added, "agent-edit: added");
     s.wait_for("id:cell-10");
-    s.app.wait(Duration::from_millis(500)).unwrap();
+    keyboard_is_back(s);
     s.keys("x", 1);
     if !s.doc().text.starts_with("xcount_") {
         lost.push("cells.ipynb: the keyboard after an agent's cell".into());
