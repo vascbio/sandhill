@@ -1137,6 +1137,12 @@ same protocol: `list_sessions`, `list_variables`, `run_code` and
 the user added with @ and # to each prompt, never where the user is; the agent
 asks `get_focus` for that.
 
+`notes_read` reads the project notes and `notes_suggest` suggests a section
+for them, which the client shows as a card. The start option `suggest_notes:
+false` (`sandhilld mcp --no-notes-suggestions`) leaves out the second and
+every word about it. A conversation keeps the choice it was started with;
+without one, it suggests.
+
 `view_table` accepts `view: "current" | "original"`. When the requested
 path/session matches `Focus.table`, the default is `current`: use its sort,
 filters and hidden columns, and say `filtered N of M rows` in the result.

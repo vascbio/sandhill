@@ -579,6 +579,9 @@ pub struct General {
     pub ghost_cells: bool,
     pub follow_agent: bool,
     pub use_pubomixr_for_ai_plots: bool,
+    /// Agents suggest sections for the project notes, each as a card with
+    /// Add to Notes (Juanjose, 2027-01-01: on by default).
+    pub suggest_notes: bool,
     /// A macOS notification when an agent waits or a long turn ends
     /// (Juanjose, 2026-12-13, Q1307: on by default).
     pub agent_notifications: bool,
@@ -588,6 +591,7 @@ pub struct General {
 }
 
 pub const USE_PUBOMIXR_FOR_AI_PLOTS: &str = "usePubOmixRForAiPlots";
+pub const SUGGEST_NOTES: &str = "suggestProjectNotes";
 pub const AGENT_NOTIFICATIONS: &str = "agentNotifications";
 
 pub fn general() -> General {
@@ -597,6 +601,7 @@ pub fn general() -> General {
         notebook_console: all["notebookConsole"].as_bool().unwrap_or(false),
         ghost_cells: all["ghostCells"].as_bool().unwrap_or(false),
         use_pubomixr_for_ai_plots: all[USE_PUBOMIXR_FOR_AI_PLOTS].as_bool().unwrap_or(true),
+        suggest_notes: all[SUGGEST_NOTES].as_bool().unwrap_or(true),
         follow_agent: all["followAgent"].as_bool().unwrap_or(true),
         agent_notifications: all[AGENT_NOTIFICATIONS].as_bool().unwrap_or(true),
         tree_sort: all["treeSort"].as_str().unwrap_or("name").to_string(),
@@ -1288,6 +1293,9 @@ mod tests {
             assert!(g.use_pubomixr_for_ai_plots);
             save_flag(USE_PUBOMIXR_FOR_AI_PLOTS, false);
             assert!(!general().use_pubomixr_for_ai_plots);
+            assert!(g.suggest_notes);
+            save_flag(SUGGEST_NOTES, false);
+            assert!(!general().suggest_notes);
             assert!(g.follow_agent && g.plot_settings && g.column_panel);
             assert!(g.agent_notifications);
             save_flag(AGENT_NOTIFICATIONS, false);

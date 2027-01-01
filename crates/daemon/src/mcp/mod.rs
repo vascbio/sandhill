@@ -41,6 +41,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
+use crate::agents::Switches;
 use crate::journal::now_ms;
 use text::Rendered;
 
@@ -73,7 +74,8 @@ pub struct Tools {
     explore: bool,
     /// The project is a guided analysis: the Guide's tools are offered.
     guided: bool,
-    use_pubomixr_for_ai_plots: bool,
+    /// What General's switches leave out of its words and tools.
+    switches: Switches,
     /// The Sandhill terminal the agent runs in, whose session names the
     /// documents it is about.
     terminal: Option<String>,
@@ -83,15 +85,11 @@ pub struct Tools {
 }
 
 /// Serves MCP on stdin and stdout until stdin closes.
-pub async fn serve(
-    socket: PathBuf,
-    project: Option<String>,
-    use_pubomixr_for_ai_plots: bool,
-) -> Result<()> {
+pub async fn serve(socket: PathBuf, project: Option<String>, switches: Switches) -> Result<()> {
     // The agent passes on its environment, which names its terminal.
     let dir = std::env::var_os("SANDHILL_TERMINAL").map(PathBuf::from);
     let mut tools = Tools::new(socket, project).in_terminal(dir);
-    tools.use_pubomixr_for_ai_plots = use_pubomixr_for_ai_plots;
+    tools.switches = switches;
     let tools = Arc::new(tools);
     let (out, mut out_rx) = mpsc::unbounded_channel::<Value>();
     let writer = tokio::spawn(async move {
@@ -162,7 +160,7 @@ impl Tools {
             project,
             explore,
             guided,
-            use_pubomixr_for_ai_plots: true,
+            switches: Switches::default(),
             terminal: None,
             terminal_dir: None,
         }
@@ -195,10 +193,7 @@ impl Tools {
                 let mut instructions = if self.explore || self.guided {
                     format!(
                         "{} {} {}",
-                        crate::agents::explore_instructions(
-                            self.project.as_deref(),
-                            self.use_pubomixr_for_ai_plots,
-                        ),
+                        crate::agents::explore_instructions(self.project.as_deref(), self.switches,),
                         skills::GUIDANCE,
                         connectors::GUIDANCE
                     )
@@ -209,9 +204,13 @@ impl Tools {
                         skills::GUIDANCE,
                         connectors::GUIDANCE
                     );
-                    crate::agents::append_plot_guidance(&mut text, self.use_pubomixr_for_ai_plots);
-                    text.push(' ');
-                    text.push_str(&notes::guidance(self.project.as_deref(), false));
+                    crate::agents::append_plot_guidance(&mut text, self.switches.pubomixr);
+                    let suggest = self.switches.suggest_notes;
+                    let notes = notes::guidance(self.project.as_deref(), false, suggest);
+                    if !notes.is_empty() {
+                        text.push(' ');
+                        text.push_str(&notes);
+                    }
                     text
                 };
                 if let Some(analysis) = self.guide_work() {
@@ -227,6 +226,10 @@ impl Tools {
             "ping" => json!({}),
             "tools/list" => {
                 let mut tools = tool_list(self.explore, self.guided);
+                if !self.switches.suggest_notes {
+                    let tools = tools.as_array_mut().unwrap();
+                    tools.retain(|tool| tool["name"] != notes::SUGGEST);
+                }
                 if let Some(analysis) = self.guide_work() {
                     let tools = tools.as_array_mut().unwrap();
                     if let Some(suggest) = tools
@@ -273,7 +276,7 @@ impl Tools {
         if let Some(tool) = sandhill_proto::GuideAgentTool::from_method(name) {
             return self.guide_tool(tool, args).await;
         }
-        if matches!(name, "notes_read" | "notes_suggest") {
+        if matches!(name, "notes_read" | notes::SUGGEST) {
             return self.notes_tool(name, args);
         }
         let text = |s: &str| args[s].as_str().map(str::trim).filter(|s| !s.is_empty());

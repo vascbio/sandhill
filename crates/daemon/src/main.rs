@@ -56,6 +56,9 @@ enum Command {
         /// Omit the optional R plot guidance for this conversation.
         #[arg(long)]
         no_pubomixr_for_ai_plots: bool,
+        /// Leave out suggesting sections for the project notes, and its tool.
+        #[arg(long)]
+        no_notes_suggestions: bool,
         /// The project folder whose sessions the tools work with (default:
         /// $SANDHILL_PROJECT).
         #[arg(long)]
@@ -236,6 +239,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Mcp {
             ref project,
             no_pubomixr_for_ai_plots,
+            no_notes_suggestions,
         } => {
             let env = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
             let socket = match (&cli.socket, env("SANDHILL_SOCKET")) {
@@ -245,7 +249,11 @@ async fn run(cli: Cli) -> Result<()> {
             let project = project
                 .clone()
                 .or_else(|| env("SANDHILL_PROJECT").map(|p| p.to_string_lossy().into_owned()));
-            sandhill_daemon::mcp::serve(socket, project, !no_pubomixr_for_ai_plots).await
+            let switches = sandhill_daemon::agents::Switches {
+                pubomixr: !no_pubomixr_for_ai_plots,
+                suggest_notes: !no_notes_suggestions,
+            };
+            sandhill_daemon::mcp::serve(socket, project, switches).await
         }
         Command::TerminalHost {
             dir,

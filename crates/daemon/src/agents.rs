@@ -281,8 +281,9 @@ pub async fn launch(kind: &str, options: &AgentOptions, context: &Context<'_>) -
         launch.args = vec!["-l".into()];
         return Ok(launch);
     }
-    // Record the default for new chats started by clients that omit the switch.
+    // Record the defaults for new chats started by clients that omit a switch.
     launch.options.use_pubomixr_for_ai_plots.get_or_insert(true);
+    launch.options.suggest_notes.get_or_insert(true);
     let Some(agent) = AGENTS.iter().find(|a| a.kind == kind) else {
         bail!("unknown kind of terminal: {kind}");
     };
@@ -355,15 +356,46 @@ pub(crate) fn path_for(program: &Path) -> Result<Option<String>> {
     Ok(Some(joined.to_string_lossy().into_owned()))
 }
 
+/// General's switches (Settings → General → AI agents) that decide what a
+/// conversation's agent is told and which tools it has.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Switches {
+    /// "Use PubOmixR for AI-made R plots".
+    pub pubomixr: bool,
+    /// "Suggest adding to the project notes" (Juanjose, 2027-01-01).
+    pub suggest_notes: bool,
+}
+
+impl Default for Switches {
+    fn default() -> Self {
+        Switches {
+            pubomixr: true,
+            suggest_notes: true,
+        }
+    }
+}
+
+impl From<&AgentOptions> for Switches {
+    fn from(options: &AgentOptions) -> Self {
+        Switches {
+            pubomixr: options.use_pubomixr_for_ai_plots.unwrap_or(true),
+            suggest_notes: options.suggest_notes.unwrap_or(true),
+        }
+    }
+}
+
 /// `sandhilld`'s arguments for its MCP server for the project.
-fn mcp_args(context: &Context<'_>, use_pubomixr: bool) -> Vec<String> {
+fn mcp_args(context: &Context<'_>, switches: Switches) -> Vec<String> {
     let mut args = vec![
         "--socket".to_string(),
         context.socket.to_string_lossy().into_owned(),
         "mcp".into(),
     ];
-    if !use_pubomixr {
+    if !switches.pubomixr {
         args.push("--no-pubomixr-for-ai-plots".into());
+    }
+    if !switches.suggest_notes {
+        args.push("--no-notes-suggestions".into());
     }
     if let Some(project) = context.project {
         args.extend(["--project".into(), project.into()]);
@@ -373,7 +405,8 @@ fn mcp_args(context: &Context<'_>, use_pubomixr: bool) -> Vec<String> {
 
 fn claude_args(options: &AgentOptions, context: &Context<'_>, help: &str) -> Vec<String> {
     let exe = context.executable.to_string_lossy();
-    let mcp = json!({"mcpServers": {"sandhill": {"type": "stdio", "command": exe, "args": mcp_args(context, options.use_pubomixr_for_ai_plots.unwrap_or(true))}}});
+    let switches = Switches::from(options);
+    let mcp = json!({"mcpServers": {"sandhill": {"type": "stdio", "command": exe, "args": mcp_args(context, switches)}}});
     // One command for every hook: it reports the agent's state, keeps its
     // conversation for the chat, adds what the user added with @ and # to
     // each prompt, and asks the user in the app for permissions.
@@ -391,6 +424,7 @@ fn claude_args(options: &AgentOptions, context: &Context<'_>, help: &str) -> Vec
     // A permission waits for the user, who may be away for a while.
     let ask_hook = json!([{"matcher": "*", "hooks": [{"type": "command", "command": command, "timeout": ASK_TIMEOUT_S}]}]);
     let mut allowed = crate::mcp::never_ask_tools_in(context.project);
+    allowed.retain(|tool| switches.suggest_notes || tool != crate::mcp::notes::SUGGEST);
     if crate::quick::guide_work::available(context.project) {
         // Q1447: Sandhill's own card asks before every Guide run.
         allowed.push(sandhill_proto::GuideAgentTool::Run.method().into());
@@ -458,7 +492,7 @@ fn claude_args(options: &AgentOptions, context: &Context<'_>, help: &str) -> Vec
 /// Sandhill's MCP server for `codex app-server`.
 fn codex_args(options: &AgentOptions, context: &Context<'_>, codex: &Path) -> Vec<String> {
     let exe = context.executable.to_string_lossy();
-    let mcp_args = mcp_args(context, options.use_pubomixr_for_ai_plots.unwrap_or(true));
+    let mcp_args = mcp_args(context, options.into());
     let mut args = vec![
         "--socket".to_string(),
         context.socket.to_string_lossy().into_owned(),
@@ -532,16 +566,17 @@ pub(crate) fn append_plot_guidance(text: &mut String, enabled: bool) {
 /// analysis has the Guide's (`docs/design/ai-guide-plan.md`).
 pub fn instructions_for(options: &AgentOptions, project: Option<&str>) -> String {
     if crate::mcp::quick::is_explore(project) || crate::mcp::guide::is_guided(project) {
-        explore_instructions(project, options.use_pubomixr_for_ai_plots.unwrap_or(true))
+        explore_instructions(project, options.into())
     } else {
         // The project notes, read first when there are any
         // (`docs/design/rho-ideas-plan.md`, Q1439).
-        instructions(options) + &crate::mcp::notes::read_first(project, false)
+        let suggest = Switches::from(options).suggest_notes;
+        instructions(options) + &crate::mcp::notes::read_first(project, false, suggest)
     }
 }
 
 /// The provider and the tool connection both tell the helper which language to use.
-pub(crate) fn explore_instructions(project: Option<&str>, pubomixr: bool) -> String {
+pub(crate) fn explore_instructions(project: Option<&str>, switches: Switches) -> String {
     let python = project
         .and_then(|path| crate::quick::guided::read(Path::new(path)).ok())
         .is_some_and(|analysis| analysis.language == sandhill_proto::GuidedLanguage::Python);
@@ -561,17 +596,19 @@ pub(crate) fn explore_instructions(project: Option<&str>, pubomixr: bool) -> Str
         )
     };
     let mut text = format!("{general}\n\n{}", if python { py } else { r });
-    append_plot_guidance(&mut text, !python && pubomixr);
-    text.push_str("\n\n");
-    text.push_str(&crate::mcp::notes::guidance(
-        project,
-        crate::mcp::guide::is_guided(project),
-    ));
+    append_plot_guidance(&mut text, !python && switches.pubomixr);
+    let guided = crate::mcp::guide::is_guided(project);
+    let notes = crate::mcp::notes::guidance(project, guided, switches.suggest_notes);
+    if !notes.is_empty() {
+        text.push_str("\n\n");
+        text.push_str(&notes);
+    }
     text
 }
 
 /// What an agent is told about Sandhill when it starts.
 pub fn instructions(options: &AgentOptions) -> String {
+    let switches = Switches::from(options);
     let mut text = String::from(
         "You are running inside Sandhill, an IDE for R and Python data analysis, next to the \
          user's editor. The user's live R and Python sessions are reachable through the \
@@ -600,8 +637,10 @@ pub fn instructions(options: &AgentOptions) -> String {
     text.push_str(crate::mcp::skills::GUIDANCE);
     text.push(' ');
     text.push_str(crate::mcp::connectors::GUIDANCE);
-    text.push(' ');
-    text.push_str(crate::mcp::notes::GUIDANCE);
+    if switches.suggest_notes {
+        text.push(' ');
+        text.push_str(crate::mcp::notes::GUIDANCE);
+    }
     if let Some(pin) = &options.pin {
         text.push_str(&format!(
             " The user pinned this session to {pin}; add_cell writes there."
@@ -623,7 +662,7 @@ pub fn instructions(options: &AgentOptions) -> String {
              load or plot goes in with add_cell; run_code is only for quick checks.",
         );
     }
-    append_plot_guidance(&mut text, options.use_pubomixr_for_ai_plots.unwrap_or(true));
+    append_plot_guidance(&mut text, switches.pubomixr);
     text
 }
 
@@ -951,11 +990,25 @@ mod tests {
         .unwrap();
         let prompt = instructions_for(&AgentOptions::default(), project.to_str());
         assert!(prompt.contains("call notes_read after guide_state"));
+        // General's switch off: read, not suggested.
+        let prompt = instructions_for(&unsuggested(), project.to_str());
+        assert!(prompt.contains("call notes_read after guide_state"));
+        assert!(!prompt.contains("notes_suggest") && !prompt.contains("work in the notebooks"));
+    }
+
+    /// "Suggest adding to the project notes" turned off.
+    fn unsuggested() -> AgentOptions {
+        AgentOptions {
+            suggest_notes: Some(false),
+            ..Default::default()
+        }
     }
 
     /// The project notes (`docs/design/rho-ideas-plan.md`, Q1438, Q1439):
     /// every agent is told when to suggest a section, and to read the
-    /// notes first only once there are some; neither tool asks first.
+    /// notes first only once there are some; neither tool asks first. With
+    /// General's switch off (Juanjose, 2027-01-01) nothing is said of
+    /// suggesting, and the notes are still read.
     #[test]
     fn notes_are_read_first_only_when_the_project_has_some() {
         let dir = tempfile::tempdir().unwrap();
@@ -967,6 +1020,15 @@ mod tests {
         let allowed = crate::mcp::never_ask_tools_in(Some(project));
         assert!(allowed.iter().any(|t| t == "notes_read"));
         assert!(allowed.iter().any(|t| t == "notes_suggest"));
+        let off = unsuggested();
+        let quiet = instructions_for(&off, Some(project));
+        assert!(!quiet.contains("notes_suggest") && !quiet.contains("project notes"));
+        for (options, suggests) in [(&options, true), (&off, false)] {
+            let args = claude_args(options, &context(), "--settings").join(" ");
+            assert!(args.contains("mcp__sandhill__notes_read"));
+            assert_eq!(args.contains("mcp__sandhill__notes_suggest"), suggests);
+            assert_eq!(args.contains("--no-notes-suggestions"), !suggests);
+        }
 
         std::fs::create_dir(dir.path().join(".sandhill")).unwrap();
         std::fs::write(
@@ -978,8 +1040,15 @@ mod tests {
             instructions_for(&options, Some(project))
                 .contains("call notes_read before your first answer")
         );
+        let read_only = |text: String| {
+            assert!(text.contains("call notes_read before your first answer"));
+            assert!(text.contains("Don't change the notes file unless the user asks."));
+            assert!(!text.contains("notes_suggest"));
+        };
+        read_only(instructions_for(&off, Some(project)));
         // Explore a Table is told the same.
         std::fs::write(dir.path().join(".sandhill/quick.json"), "{}").unwrap();
+        read_only(instructions_for(&off, Some(project)));
         let explore = instructions_for(&options, Some(project));
         assert!(explore.contains("call notes_read before your first answer"));
         assert!(explore.contains("call notes_suggest once"));

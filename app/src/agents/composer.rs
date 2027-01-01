@@ -622,6 +622,7 @@ pub fn live_options(t: &TerminalInfo) -> AgentOptions {
         refs: Vec::new(),
         account: t.options.account.clone(),
         use_pubomixr_for_ai_plots: t.options.use_pubomixr_for_ai_plots,
+        suggest_notes: t.options.suggest_notes,
         fork: None,
         fork_before: None,
     }

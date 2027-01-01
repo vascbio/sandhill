@@ -673,14 +673,17 @@ pub fn summary(root: &Path, state: &Path) -> Result<NotesSummary> {
 }
 
 /// What `notes_read` answers: the notes, and the sections that may be out
-/// of date. Writes nothing.
-pub fn for_agent(root: &Path) -> Result<String> {
+/// of date. Writes nothing. `suggest`: whether the agent may suggest sections.
+pub fn for_agent(root: &Path, suggest: bool) -> Result<String> {
     let Some(text) = read_text(root)?.filter(|text| !text.trim().is_empty()) else {
-        return Ok(
-            "This project has no notes yet. Suggest a section with notes_suggest when a piece \
-             of work ends with a result, a decision or an open question."
-                .into(),
-        );
+        let mut answer = String::from("This project has no notes yet.");
+        if suggest {
+            answer.push_str(
+                " Suggest a section with notes_suggest when a piece of work ends with a \
+                 result, a decision or an open question.",
+            );
+        }
+        return Ok(answer);
     };
     let mut answer = text.clone();
     if answer.len() > AGENT_MAX {

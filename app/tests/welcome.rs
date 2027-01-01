@@ -260,6 +260,13 @@ fn settings_opens_projects_and_keeps_its_settings() {
     wait_settings(&home, |s| s["usePubOmixRForAiPlots"] == false);
     app.press("label:Use PubOmixR for AI-made R plots").unwrap();
     wait_settings(&home, |s| s["usePubOmixRForAiPlots"] == true);
+    // And Suggest adding to the project notes (`suggestProjectNotes`).
+    app.press("label:Suggest adding to the project notes")
+        .unwrap();
+    wait_settings(&home, |s| s["suggestProjectNotes"] == false);
+    app.press("label:Suggest adding to the project notes")
+        .unwrap();
+    wait_settings(&home, |s| s["suggestProjectNotes"] == true);
 
     // Connect to Server: "local" is this Mac; a name ssh can't take says so.
     app.press("text:Connect to Server…").unwrap();

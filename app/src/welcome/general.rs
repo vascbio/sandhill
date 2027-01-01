@@ -273,6 +273,13 @@ pub fn page(w: &Welcome) -> AnyElement {
                     now.use_pubomixr_for_ai_plots,
                     flag(prefs::USE_PUBOMIXR_FOR_AI_PLOTS),
                 ),
+                // Juanjose, 2027-01-01: on by default. In the card's own words.
+                widgets::switch_row(
+                    "Suggest adding to the project notes",
+                    "A card with Add to Notes after a piece of work. Turned off, the cards go at once and new conversations suggest none. Your notes stay, and agents still read them.",
+                    now.suggest_notes,
+                    flag(prefs::SUGGEST_NOTES),
+                ),
                 // Juanjose, 2026-12-13, Q1305–Q1307: on by default. A
                 // Guide's step too (Juanjose, 2026-12-23, Q1803 A).
                 widgets::switch_row(

@@ -1,4 +1,5 @@
-//! Capture both instruction paths at the provider process, without a login.
+//! Capture both instruction paths at the provider process, without a login:
+//! General's switches for R plots and for suggesting project notes.
 use crate::common;
 
 use std::fs;
@@ -70,13 +71,20 @@ async fn claude_and_codex_receive_the_plot_choice_in_project_and_explore_chats()
             .await
             .unwrap();
         for agent in ["claude", "codex"] {
+            // The plot style's switch and the notes' are set to opposites, so
+            // that one read in the other's place shows.
             let choices = if !explore && agent == "claude" {
-                &[Some(true), Some(false), None][..]
+                &[
+                    (Some(true), Some(false)),
+                    (Some(false), Some(true)),
+                    (None, None),
+                ][..]
             } else {
-                &[Some(true), Some(false)][..]
+                &[(Some(true), Some(false)), (Some(false), Some(true))][..]
             };
-            for &choice in choices {
+            for &(choice, notes) in choices {
                 let enabled = choice.unwrap_or(true);
+                let suggests = notes.unwrap_or(true);
                 let info: TerminalInfo = client
                     .call(Call::StartTerminal {
                         kind: agent.into(),
@@ -87,12 +95,14 @@ async fn claude_and_codex_receive_the_plot_choice_in_project_and_explore_chats()
                         prompt: None,
                         options: AgentOptions {
                             use_pubomixr_for_ai_plots: choice,
+                            suggest_notes: notes,
                             ..Default::default()
                         },
                     })
                     .await
                     .unwrap();
                 assert_eq!(info.options.use_pubomixr_for_ai_plots, Some(enabled));
+                assert_eq!(info.options.suggest_notes, Some(suggests));
                 let terminal = state.join("terminals").join(&info.id);
                 let received = wait_for_capture(&terminal).await;
                 for text in received {
@@ -102,6 +112,7 @@ async fn claude_and_codex_receive_the_plot_choice_in_project_and_explore_chats()
                         "{agent}: {text}"
                     );
                     assert_eq!(text.contains("PubOmixR"), enabled);
+                    notes_suggested(&text, suggests);
                     assert_eq!(text.contains("Use quick_make for plots"), explore);
                     if explore && enabled {
                         assert!(
@@ -109,8 +120,16 @@ async fn claude_and_codex_receive_the_plot_choice_in_project_and_explore_chats()
                         );
                     }
                 }
-                if !explore && agent == "claude" && choice != Some(true) {
-                    check_resume(&client, &terminal, info.id, choice.is_none()).await;
+                if !explore && agent == "claude" {
+                    let legacy = choice.is_none();
+                    // Before the switches, a conversation had the words for
+                    // the notes and none for the plots.
+                    let kept = if legacy {
+                        (false, true)
+                    } else {
+                        (enabled, suggests)
+                    };
+                    check_resume(&client, &terminal, info.id, kept, legacy).await;
                 }
             }
         }
@@ -118,18 +137,32 @@ async fn claude_and_codex_receive_the_plot_choice_in_project_and_explore_chats()
     daemon.kill().await.unwrap();
 }
 
-/// A new preference cannot restyle an existing conversation, including one
-/// saved before Sandhill had the switch.
-async fn check_resume(client: &Client, terminal: &Path, id: String, legacy: bool) {
+/// Every word about suggesting a section for the project notes, or none.
+fn notes_suggested(text: &str, suggests: bool) {
+    for words in ["notes_suggest", "Add to Notes"] {
+        assert_eq!(text.contains(words), suggests, "{words}: {text}");
+    }
+}
+
+/// A new preference cannot change an existing conversation, including one
+/// saved before Sandhill had the switches: it keeps `kept`, the plot
+/// style's and the notes', when it is asked to start with the opposite.
+async fn check_resume(
+    client: &Client,
+    terminal: &Path,
+    id: String,
+    kept: (bool, bool),
+    legacy: bool,
+) {
     if legacy {
-        // Reproduce a saved conversation from before the switch existed.
+        // Reproduce a saved conversation from before the switches existed.
         let path = terminal.join("meta.json");
         let mut meta: serde_json::Value =
             serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        meta["options"]
-            .as_object_mut()
-            .unwrap()
-            .remove("use_pubomixr_for_ai_plots");
+        let options = meta["options"].as_object_mut().unwrap();
+        for switch in ["use_pubomixr_for_ai_plots", "suggest_notes"] {
+            assert!(options.remove(switch).is_some());
+        }
         fs::write(path, serde_json::to_vec(&meta).unwrap()).unwrap();
     }
     fs::rename(
@@ -141,7 +174,8 @@ async fn check_resume(client: &Client, terminal: &Path, id: String, legacy: bool
         .call(Call::RestartTerminal {
             terminal: id,
             options: Some(AgentOptions {
-                use_pubomixr_for_ai_plots: Some(true),
+                use_pubomixr_for_ai_plots: Some(!kept.0),
+                suggest_notes: Some(!kept.1),
                 ..Default::default()
             }),
             cols: None,
@@ -150,9 +184,11 @@ async fn check_resume(client: &Client, terminal: &Path, id: String, legacy: bool
         })
         .await
         .unwrap();
-    assert_eq!(resumed.options.use_pubomixr_for_ai_plots, Some(false));
+    assert_eq!(resumed.options.use_pubomixr_for_ai_plots, Some(kept.0));
+    assert_eq!(resumed.options.suggest_notes, Some(kept.1));
     for text in wait_for_capture(terminal).await {
-        assert!(!text.contains("PubOmixR"));
+        assert_eq!(text.contains("PubOmixR"), kept.0);
+        notes_suggested(&text, kept.1);
     }
 }
 

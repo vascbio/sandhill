@@ -158,6 +158,20 @@ differs, this wins.
     or goes, the page says "1 section may be out of date: analysis.qmd
     changed after it was written" with the warning mark, and `notes_read`
     tells the agent the same; nothing changes by itself.
+  - *The suggestions can be turned off (Juanjose, 2027-01-01):*
+    "AI面板的设置里可以取消ADD to notes功能". Settings → General → AI agents
+    has "Suggest adding to the project notes", on by default. Off, the
+    cards still waiting go at once, in old conversations and on servers
+    too; they come back if it is turned on again, and "Added to the
+    project notes" stays. As with the PubOmixR switch, a conversation
+    keeps what it was started with, also when it is started again or a
+    message is edited (a fork takes the switch as it is then): one
+    started while the switch is off is told nothing about suggesting and
+    has no `notes_suggest`, and an older one may still suggest, without
+    a card. A conversation saved before the switch counts as started
+    with it on. Only the suggestions stop: `.sandhill/notes.md`, the
+    notes on the new conversation page and `notes_read` stay as they
+    are, and the agent is told not to change the file unless asked to.
   - Not built: the hand-over note (Q1441 applied only if it was picked)
     and Sandhill's tools for agents started outside Sandhill (Q1442: not
     now).

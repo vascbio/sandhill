@@ -193,6 +193,8 @@ impl Daemon {
             // Conversations saved before the switch had no plot instructions.
             options.use_pubomixr_for_ai_plots =
                 Some(info.options.use_pubomixr_for_ai_plots.unwrap_or(false));
+            // Those saved before this one had the words for the notes.
+            options.suggest_notes = Some(info.options.suggest_notes.unwrap_or(true));
         }
         let mut launch = crate::agents::launch(&info.kind, &options, &context).await?;
         launch.size = cols.zip(rows);

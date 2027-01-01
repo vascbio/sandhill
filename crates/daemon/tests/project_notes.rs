@@ -3,7 +3,7 @@
 //! the agent's two tools write nothing, Add to Notes writes the section,
 //! Dismiss leaves the project folder alone, a new conversation is told to
 //! read the notes once there are some, and a changed file marks its
-//! section. The notes need no kernel, so none is started. The section is
+//! section. With General's switch off, the agent can only read. The notes need no kernel, so none is started. The section is
 //! GEO's GSE52778: airway smooth muscle cells from four human donors,
 //! treated with dexamethasone.
 
@@ -64,12 +64,17 @@ struct Agent {
 
 impl Agent {
     async fn start(socket: &Path, project: &Path) -> (Agent, Value) {
+        Agent::start_with(socket, project, &[]).await
+    }
+
+    async fn start_with(socket: &Path, project: &Path, more: &[&str]) -> (Agent, Value) {
         let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_sandhilld"))
             .arg("--socket")
             .arg(socket)
             .arg("mcp")
             .arg("--project")
             .arg(project)
+            .args(more)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .kill_on_drop(true)
@@ -178,6 +183,33 @@ async fn the_agents_suggest_and_read_and_only_add_writes() {
         .tool("notes_suggest", json!({"title": "Nothing in it"}))
         .await;
     assert!(failed && refused.contains("something found, decided or still open"));
+
+    // "Suggest adding to the project notes" off: no such tool, not a word
+    // about it, and the notes can still be read.
+    let (mut quiet, init) =
+        Agent::start_with(&daemon.socket, &project, &["--no-notes-suggestions"]).await;
+    let told = init["instructions"].as_str().unwrap();
+    assert!(!told.contains("notes"), "{told}");
+    assert!(!told.ends_with(' '));
+    let listed = quiet.ask("tools/list", json!({})).await;
+    let offered: Vec<&str> = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .filter(|name| name.starts_with("notes_"))
+        .collect();
+    assert_eq!(offered, ["notes_read"]);
+    let (read, failed) = quiet.tool("notes_read", json!({})).await;
+    assert!(
+        !failed && read == "This project has no notes yet.",
+        "{read}"
+    );
+    let (refused, failed) = quiet.tool("notes_suggest", dex()).await;
+    assert!(
+        failed && refused.contains("turned off suggestions"),
+        "{refused}"
+    );
 
     // The app's calls: the page reads, Dismiss is the daemon's own record.
     let client = Client::connect_unix(&daemon.socket).await.unwrap();

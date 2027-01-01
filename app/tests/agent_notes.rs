@@ -7,6 +7,10 @@
 //! notes first ("Read the project notes"); a changed file marks its
 //! section; Dismiss leaves the notes as they were.
 //!
+//! General's "Suggest adding to the project notes" turned off (Juanjose,
+//! 2027-01-01) takes a waiting card away at once, turned on brings it back,
+//! and a conversation begun while it is off has no `notes_suggest`.
+//!
 //! Against a fresh home, an isolated daemon and the tests' Codex stand-in;
 //! it never contacts a provider. The section is GEO's GSE52778 (airway
 //! smooth muscle cells from four human donors, treated with dexamethasone).
@@ -37,6 +41,14 @@ fn check(checks: &Path, sent: &mut String, command: &str, answer: &str) -> Strin
         "the check aid never said {answer:?}: {}",
         std::fs::read_to_string(&log).unwrap_or_default()
     );
+}
+
+/// Turns General's "Suggest adding to the project notes" on or off, as its
+/// switch does.
+fn suggest_notes(checks: &Path, sent: &mut String, on: bool) {
+    let word = if on { "on" } else { "off" };
+    let command = format!("welcome flag suggestProjectNotes {word}");
+    check(checks, sent, &command, &format!("did: {command}"));
 }
 
 /// The message box's text, as the check aid's `agent state` quotes it.
@@ -155,10 +167,29 @@ fn notes_are_suggested_added_and_read_first() {
     }
     assert!(!notes.exists(), "a suggestion writes nothing");
 
+    // The switch off takes the waiting card away at once; on, it is back.
+    suggest_notes(&checks, &mut sent, false);
+    app.wait_until("the card goes with the switch", wait, |s| {
+        !s.matches("id:agent-notes-card").unwrap_or(true)
+    })
+    .unwrap();
+    assert!(
+        app.screen()
+            .matches("text:/I suggested a section for the project notes/")
+            .unwrap(),
+        "the reply stays"
+    );
+    suggest_notes(&checks, &mut sent, true);
+    app.wait_for_within("id:agent-notes-card", wait).unwrap();
+
     // Add to Notes writes the section, and git ignores it.
     app.press("id:agent-notes-add").unwrap();
     app.wait_for_within("id:agent-notes-added", wait).unwrap();
     assert!(!app.screen().matches("id:agent-notes-card").unwrap());
+    // What was added still says so with the switch off.
+    suggest_notes(&checks, &mut sent, false);
+    assert!(app.screen().matches("id:agent-notes-added").unwrap());
+    suggest_notes(&checks, &mut sent, true);
     let written = std::fs::read_to_string(&notes).unwrap();
     assert!(written.starts_with("# Project notes\n"));
     assert!(written.contains("## Dexamethasone against untreated\n\nCodex · "));
@@ -250,6 +281,33 @@ fn notes_are_suggested_added_and_read_first() {
     })
     .unwrap();
     assert!(!app.screen().matches("id:agent-notes-added").unwrap());
+    assert_eq!(std::fs::read(&notes).unwrap(), before);
+
+    // A conversation begun with the switch off: its agent has no
+    // notes_suggest to call, so turning the switch on shows no card either.
+    suggest_notes(&checks, &mut sent, false);
+    check(&checks, &mut sent, "agent new", "did: agent new");
+    app.wait_for_within("id:agent-notes", wait)
+        .expect("the notes stay on the new conversation page");
+    check(
+        &checks,
+        &mut sent,
+        "agent draft Note the dexamethasone comparison",
+        "did: agent draft Note the dexamethasone comparison",
+    );
+    check(&checks, &mut sent, "agent send", "did: agent send");
+    app.wait_for_within(
+        "text:/^Notes problem: .*turned off suggestions for the project notes/",
+        wait,
+    )
+    .unwrap();
+    suggest_notes(&checks, &mut sent, true);
+    let state = check(&checks, &mut sent, "agent notes state", "agent-notes: ");
+    assert!(
+        state.contains("cards []") && state.contains("mcp__sandhill__notes_suggest Fail"),
+        "{state}"
+    );
+    assert!(!app.screen().matches("id:agent-notes-card").unwrap());
     assert_eq!(std::fs::read(&notes).unwrap(), before);
 
     drop(app);

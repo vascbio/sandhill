@@ -180,8 +180,9 @@ fn part(label: &str, items: &[String], one_line: bool) -> Option<View> {
 
 /// What an agent's suggestion leaves after its reply (Q1438): the section
 /// as it would be written, Dismiss and Add to Notes; once added, a line
-/// that says so with Open; once dismissed, nothing. `step` is the
-/// suggestion's step in the open conversation.
+/// that says so with Open; once dismissed, nothing. Nothing either while
+/// General's switch is off, until it is turned on again (Juanjose,
+/// 2027-01-01). `step` is the suggestion's step in the open conversation.
 pub(crate) fn card(wb: &Workbench, step: String, section: NotesSection) -> AnyElement {
     let asked = wb
         .agents
@@ -196,16 +197,19 @@ pub(crate) fn card(wb: &Workbench, step: String, section: NotesSection) -> AnyEl
     let state = {
         let key = key.clone();
         computed(move || {
+            crate::settings::changed();
+            let suggest = crate::settings::general().suggest_notes;
             notes.with(|now| {
                 now.as_ref()
                     .map(|now| (now.decided.get(&key).copied(), now.titles.contains(&title)))
+                    .filter(|(decided, _)| suggest || decided.is_some())
             })
         })
     };
     let wb = wb.clone();
     dynamic(move || {
         // Until the daemon has said, nothing: a card already decided
-        // doesn't flash its buttons.
+        // doesn't flash its buttons. Nor one the user wants no more of.
         let Some((decided, replaces)) = state.get() else {
             return view().into_element();
         };

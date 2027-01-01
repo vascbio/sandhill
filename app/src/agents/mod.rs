@@ -148,6 +148,14 @@ pub(super) fn fresh_options() -> AgentOptions {
     }
 }
 
+/// What General's switches say now, which a conversation keeps from when it
+/// starts.
+fn general_choices(options: &mut AgentOptions) {
+    let now = settings::general();
+    options.use_pubomixr_for_ai_plots = Some(now.use_pubomixr_for_ai_plots);
+    options.suggest_notes = Some(now.suggest_notes);
+}
+
 fn default_kind() -> String {
     ["codex", "claude"]
         .into_iter()
@@ -1481,8 +1489,7 @@ impl Agents {
                         options.account = options
                             .account
                             .or_else(|| settings::agent_account(&workbench.host, &kind));
-                        options.use_pubomixr_for_ai_plots =
-                            Some(settings::general().use_pubomixr_for_ai_plots);
+                        general_choices(&mut options);
                         Call::StartTerminal {
                             kind,
                             cwd: Some(project.clone()),
@@ -1900,7 +1907,7 @@ impl Agents {
             return;
         }
         let mut options = self.options(Some(c));
-        options.use_pubomixr_for_ai_plots = Some(settings::general().use_pubomixr_for_ai_plots);
+        general_choices(&mut options);
         options.fork = Some(c.info.id.clone());
         self.menu.set(None);
         self.pending.set(true);

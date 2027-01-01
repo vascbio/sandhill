@@ -216,6 +216,11 @@ pub struct AgentOptions {
     /// omit it. New chats default to on, and pre-switch chats keep it off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub use_pubomixr_for_ai_plots: Option<bool>,
+    /// This Mac's General choice when the conversation started: whether the
+    /// agent suggests sections for the project notes (`notes_suggest`).
+    /// Older clients omit it, and chats from before the switch suggest them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggest_notes: Option<bool>,
     /// A model name or alias the CLI accepts (`opus`, `gpt-5-codex`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,

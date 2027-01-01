@@ -184,7 +184,7 @@ fn nothing_but_add_writes_in_the_project() {
     let summary = summary(&root, state.path()).unwrap();
     assert!(summary.titles.is_empty() && summary.open.is_empty());
     assert!(
-        for_agent(&root)
+        for_agent(&root, true)
             .unwrap()
             .starts_with("This project has no notes yet.")
     );
@@ -244,7 +244,7 @@ fn add_writes_the_section_its_record_and_the_git_ignore() {
     );
 
     // The agent reads the notes as written.
-    let read = for_agent(&root).unwrap();
+    let read = for_agent(&root, true).unwrap();
     assert!(read.contains("1,163 genes changed") && !read.contains("May be out of date"));
 
     // Suggested again, the section would take the old one's place.
@@ -297,12 +297,12 @@ fn a_section_may_be_out_of_date_when_a_file_it_names_changes() {
             files: vec!["analysis.qmd".into()],
         }]
     );
-    assert!(for_agent(&root).unwrap().contains(
+    assert!(for_agent(&root, true).unwrap().contains(
         "May be out of date: these sections name files that changed, or went, after they \
          were added."
     ));
     assert!(
-        for_agent(&root)
+        for_agent(&root, true)
             .unwrap()
             .contains("- “Dexamethasone against untreated”: analysis.qmd\n")
     );

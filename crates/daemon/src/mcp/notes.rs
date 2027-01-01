@@ -5,17 +5,25 @@
 //! writes anything: the user's Add to Notes on the card writes the section
 //! (`crate::projects::notes`). So both are marked read-only, and neither
 //! asks first, in any project, with Claude Code or Codex.
+//!
+//! General's "Suggest adding to the project notes" turned off (Juanjose,
+//! 2027-01-01) leaves out `notes_suggest` and every word about suggesting;
+//! the notes are still read.
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use sandhill_proto::NotesSection;
 use serde_json::{Value, json};
 
 use super::{Tools, text_item};
 use crate::projects::notes;
 
-/// What every agent is told about suggesting notes.
+/// The tool that suggests a section.
+pub(crate) const SUGGEST: &str = "notes_suggest";
+
+/// What every agent is told about suggesting notes, unless the user turned
+/// that off.
 pub(crate) const GUIDANCE: &str = "When a piece of work ends with a result, a decision or an \
 open question (not after small talk or a quick look), call notes_suggest once with a short \
 section for the project notes: a title, what was found (each number with the file it came \
@@ -36,22 +44,28 @@ const READ_AFTER_GUIDE: &str = " This project keeps notes from earlier conversat
 notes_read after guide_state, before your first answer, and build on them. A section it says \
 may be out of date names a file that changed after it was written.";
 
+/// Told after them when nothing is suggested: [`GUIDANCE`] says so otherwise.
+const THEIRS: &str = " Don't change the notes file unless the user asks.";
+
 /// The notes' words for an agent starting in `project`: when to suggest,
-/// and to read them first when there are any.
-pub(crate) fn guidance(project: Option<&str>, guided: bool) -> String {
-    let mut text = String::from(GUIDANCE);
-    if guided {
-        text.push_str(GUIDED);
+/// unless that is off, and to read them first when there are any. Empty
+/// when neither is to be said.
+pub(crate) fn guidance(project: Option<&str>, guided: bool, suggest: bool) -> String {
+    let read = read_first(project, guided, suggest);
+    if !suggest {
+        return read.trim_start().to_string();
     }
-    text.push_str(&read_first(project, guided));
-    text
+    let guided = if guided { GUIDED } else { "" };
+    format!("{GUIDANCE}{guided}{read}")
 }
 
-/// "Read them first", when `project` has notes; nothing otherwise.
-pub(crate) fn read_first(project: Option<&str>, guided: bool) -> String {
+/// "Read them first", after a space, when `project` has notes; nothing
+/// otherwise.
+pub(crate) fn read_first(project: Option<&str>, guided: bool, suggest: bool) -> String {
     match project {
         Some(project) if notes::exist(Path::new(project)) => {
-            if guided { READ_AFTER_GUIDE } else { READ_FIRST }.to_string()
+            let read = if guided { READ_AFTER_GUIDE } else { READ_FIRST };
+            format!("{read}{}", if suggest { "" } else { THEIRS })
         }
         _ => String::new(),
     }
@@ -59,13 +73,21 @@ pub(crate) fn read_first(project: Option<&str>, guided: bool) -> String {
 
 impl Tools {
     pub(super) fn notes_tool(&self, name: &str, args: &Value) -> Result<Vec<Value>> {
+        let suggest = self.switches.suggest_notes;
+        // A conversation forked from one that had the tool may still try it.
+        if name == SUGGEST && !suggest {
+            bail!(
+                "The user turned off suggestions for the project notes, so no card is shown. \
+                 Go on without it."
+            );
+        }
         let project = self
             .project
             .as_deref()
             .context("The project notes need a project, and this conversation has none.")?;
         let root = Path::new(project);
         let answer = if name == "notes_read" {
-            notes::for_agent(root)?
+            notes::for_agent(root, suggest)?
         } else {
             let section: NotesSection = serde_json::from_value(args.clone())
                 .context("A section is a title and lists of short texts.")?;
@@ -86,7 +108,7 @@ pub(super) fn tool_list() -> [Value; 2] {
             "annotations": {"readOnlyHint": true},
         }),
         json!({
-            "name": "notes_suggest",
+            "name": SUGGEST,
             "title": "Suggest a section for the project notes",
             "description": "Suggest a section for the project notes when a piece of work ends with a result, a decision or an open question. It writes nothing: Sandhill shows the section as a card after your reply, and adds it to the notes only if the user presses Add to Notes there, in place of a section with the same title. Each item is one short line.",
             "inputSchema": {"type": "object", "required": ["title"], "additionalProperties": false, "properties": {
