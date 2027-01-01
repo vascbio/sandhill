@@ -33,7 +33,7 @@ Words used here:
 - **Both agents allow it.** Sandhill already uses the same two ways for
   versions: Codex's `thread/fork` through a chosen turn, and Claude Code's
   `--fork-session` with the later turns taken out by its rewind menu. Six
-  things still have to be tried with the real agents (section 13).
+  things are being tried with the real agents first (section 13).
 - **Chosen:** a quiet icon under every reply, a press that opens the
   new conversation without asking, a name taken from the fork's first
   message, one small chip when the other conversation changed the same file,
@@ -128,7 +128,7 @@ Pictures: `version-talk-*`, `fork-talk-*`, `version-history-*`,
 | The original | Unchanged, byte for byte (tried) | Unchanged, byte for byte (tried) |
 | While the original works | Documented: with a session still running, `--fork-session` resumes a copy | In its source: the chosen turn can't be one in progress; earlier ones can be copied. A stopped turn is allowed. |
 | What doesn't come along | "Allow for this session" answers and background tasks | Nothing found |
-| A file changed by someone else | Its Edit tool still works when the text it replaces is there exactly once, and the result tells it that the file has other changes. Otherwise it reads the file again first. | A patch looks for the lines it changes in the file as it is now, and is refused when they aren't there ("Failed to find expected lines"). When they are, nothing says that the rest has changed (`apply-patch/src/file_update.rs`). The shell writes without a check. |
+| A file changed by someone else | Its Edit tool still works when the text it replaces is there exactly once, and the result tells it that the file has other changes. Otherwise it reads the file again first. **Not when the change was made in a turn that its menu took out of the copy:** then nothing is said, and a whole write goes over it (section 13, 6). | A patch looks for the lines it changes in the file as it is now, and is refused when they aren't there ("Failed to find expected lines"). When they are, nothing says that the rest has changed (`apply-patch/src/file_update.rs`). The shell writes without a check. |
 | The word for it | "Fork session from here" in its VS Code extension | `thread/fork`, "fork" |
 
 Two things in Codex's source that shape this plan:
@@ -172,6 +172,8 @@ original is working.
    Claude Code: start with `--resume … --fork-session`, then take out the
    turns after the reply, counted at that moment, because the original may
    have gone on. Turns whose rewind is still owed count too.
+   [Section 13 found a better first way: start from its record, cut at the
+   reply. No keys, and it reaches replies before a Compact.]
 3. The message is sent at once. Claude Code keeps a rewind only when a
    message follows it, which is why the copy isn't made at the press.
 4. If it fails, the message goes back to the box and the pane says why.
@@ -237,6 +239,8 @@ Pictures: `button-*`, `press-*`, `name-*`, `waiting-*`.
   - It knows only the changes Sandhill records: the agents' own edits. Files
     written by code, and variables, are not seen. The shared sentence says
     what holds for those.
+  - It counts from the chosen reply, not from the press: what the original
+    changed in its later turns is what the fork doesn't know (section 13, 6).
 - **Nothing is separated:** no copy of the project's folder, no second R.
 
 Pictures: `file-*`.
@@ -346,8 +350,10 @@ Sizes are lines changed, tests included, read off the versions' commits
      `context_panel.rs`: Continue as new. The icon, through
      `docs/design/ui/icons/build.py`.
    - After this step Fork can be used.
-3. **The reminder, about 500 to 900 lines** (Q1755 B). It can come later
-   without touching the rest.
+3. **The reminder, about 500 to 900 lines** (Q1755 B). It can come later only
+   when phase 1 starts Claude Code from the cut record (section 13). With the
+   menu alone it has to be there before Fork can be used: until the agent is
+   told, it can write over the other conversation's change.
 
 Each step is committed on its own branch, with the tests and checks of
 CLAUDE.md. Juanjose says when it is merged.
@@ -381,25 +387,30 @@ starts them: Claude Code in a terminal of 100 × 30 with the keys of
 one for each conversation. Each in a test copy with a home folder of its
 own, signed in by Juanjose; nothing is taken from his own copies. Short
 messages on GEO's GSE52778 sample table (8 samples, 4 donors), a small model
-at low effort. Files are written only in the trial's own folder.
+at low effort. Files are written only in the trial's own folder. The running
+turn of 2 is a command that waits until the script lets it end, so the fork
+is made in the middle of it for certain.
 
 **Stop and say so before building, if any of these:**
-- the original's record changes when it is forked, or its running turn stops
-  or is changed;
+- the original's record changes when it is forked, or its running turn
+  doesn't end as it should (read in its record, not on the screen);
 - a fork's answer to "list every message I sent" misses a message up to the
-  chosen reply, or has one from after it;
+  chosen reply, or has one from after it. Before a Compact this is judged by
+  the menu and the record: a real summary may quote the messages, so the
+  answer alone can look right;
+- Codex's forks through a reply before a Compact and after it don't both
+  answer (a signed-in Codex may compact in another way than the made-up
+  model below);
+- a fork that starts from its text doesn't know the messages in it;
 - the original or the fork can't go on after the fork, or after the original
   was archived;
-- Codex refuses a stopped turn;
-- neither the agent's memory nor the text is a way to start from a reply
-  before a Compact.
+- Codex refuses a stopped turn.
 
 **Changes only how it is built (go on):**
-- Claude Code can't reach a reply before a Compact: that fork starts from its
-  text, as section 5 has it.
-- The usage counts the original again: Sandhill takes it off.
-- The copy doesn't notice a changed file: the reminder (Q1755 B) has to say
-  it.
+- Claude Code's menu can't reach a reply before a Compact.
+- The usage counts the original again: Sandhill takes off what the fork's
+  own first report says, before its first message.
+- The copy doesn't notice a changed file.
 
 ### Walked through first, with a made-up model
 
@@ -411,9 +422,9 @@ doesn't.
 
 | | Claude Code 2.1.358 | Codex 0.180.0 |
 |---|---|---|
-| 1. Before a Compact | **Not reached.** In the copy the menu begins at the Compact: "/compact", then the messages after it. The same after 8 and 12 messages, short and long. In the original's own open window it still lists them all. | **Kept.** The fork through B has A and B word for word, without the summary and without C. |
-| 2. While the original works | The copy has the running message too, as the menu's last row. Taken out, the fork answers while the original still writes. Both go on, each with its own messages. | The same, with nothing to take out. Through the running turn itself: refused ("identifies an in-progress turn"). |
-| 3. A stopped turn; the original archived | Not tried | The fork through a stopped turn is made. It has the message and "the turn was stopped", not the half reply: Codex doesn't keep that in the original either. With the original archived, the open fork goes on, and opens again whole. A new fork of the archived one is refused. A fork of the fork works. |
+| 1. Before a Compact | **Not reached by the menu.** In the copy it begins at the Compact: "/compact", then the messages after it. The same after 8 and 12 messages, short and long. In the original's own open window it still lists them all. | **Kept.** The fork through B has A and B word for word, without the summary and without C. |
+| 2. While the original works | The copy has the running message too, as the menu's last row. Taken out, the fork answers while the original's command still runs. That turn then ends as it should, and both go on, each with its own messages. | The same, with nothing to take out. Through the running turn itself: refused ("identifies an in-progress turn"). |
+| 3. A stopped turn; the original archived | (Not asked) | The fork through a stopped turn is made. It has the message and "the turn was stopped", not the half reply: Codex doesn't keep that in the original either. With the original archived, the open fork goes on, and opens again whole. A new fork of the archived one is refused. A fork of the fork works. |
 | 4. From the latest reply | The copy has every message. Nothing to take out. | (1 and 3 show it) |
 | 5. Usage | **Counts the original again:** the copy's cost starts at the original's total, before its first message. | **Counts the original again:** the first total is the original's up to that turn plus the fork's. |
 | The original's record | The same, byte for byte | The same, byte for byte |
@@ -424,7 +435,8 @@ read by both; the original then changed a line; the fork changed another.
 | The original changed it | The fork's Edit | The fork writes the file whole |
 |---|---|---|
 | After the fork's agent was started | Works, and says "the file had been modified on disk since you last read it" | Refused: "File has been modified since read" |
-| **In a later turn, taken out of the copy** | Works, and **says nothing** | **Works: the original's change is gone, and nobody is told** |
+| **In a later turn, taken out of the copy by the menu** | Works, and **says nothing** | **Works: the original's change is gone, and nobody is told** |
+| By code it ran, and it read the file again; those turns taken out | | The same: gone, and nobody is told. Sandhill doesn't record such a change, so the reminder can't know it either. |
 
 The second row is the usual one: every fork from an earlier reply, and every
 fork whose original went on before its first message. Claude Code works out
@@ -432,7 +444,8 @@ what it has read from the whole record it copies, the later turns too, and
 its menu's "Restore conversation" doesn't undo that. So it takes the file as
 it is now for the one it knows. It is the same without a fork, after its
 menu took out a turn of its own. Once the fork is closed and opened again,
-it notices.
+it notices. "Read it again", as the reminder says, does work: it got the
+file as it is now in all five ways tried.
 
 **7. Opened again (Codex).** Done with Codex's real files and the rule of
 `chats.rs` at `ab5ecf511`, repeated in a script, not through the daemon.
@@ -442,6 +455,44 @@ it notices.
   open it ("cycle detected"). Only its own files are hurt.
 - A fork leans on its original's files: when W75's fault hurts the original,
   its forks can't be opened either.
+
+### Another way for Claude Code: its record, cut at the reply
+
+Found on the way, and not in the plan that Juanjose read; it changes nothing
+he chose. Instead of copying everything and taking the later turns out by
+keys, Sandhill writes a copy of the record that ends at the chosen reply and
+starts Claude Code with `--resume <that file> --fork-session` (starting from
+a file is documented). No line is changed; the end is left off. The first
+line of each turn carries the number that Sandhill already keeps as the
+turn's id (`turnPromptId`), also in the lines a fork has copied, so the place
+is found without comparing words.
+
+With the made-up model:
+- **Before a Compact:** the fork through B has A and B word for word, no
+  summary and no C. A reply after a Compact, a stopped turn, and the middle of
+  the original's running command work too.
+- **A changed file is noticed** in every row of the table above: Edit says
+  so, and a whole write is refused. When nobody changed the file, nothing is
+  said.
+- No keys, so no menu that may look different one day, and nothing that is
+  forgotten when Claude Code is closed before the first message.
+- The original's record is the same byte for byte. A fork of the fork works,
+  through its own replies and through the copied ones.
+- The cut copy has to lie beside the original, in Claude Code's own folder,
+  where `restore` in `chats.rs` already puts a record back today. From
+  another folder Claude Code doesn't know which files it has read, and its
+  Edit says nothing. Once the fork has answered its first message it has a
+  record of its own, and the cut copy can go: opened again twice after that,
+  the fork was whole.
+
+Against it: Claude Code's documentation says the lines' format is its own and
+may change with any version. Sandhill would read three things in them: a
+line's kind, the turn's number, and the mark of a Compact. When one isn't as
+expected, it falls back to the menu, and then to the text.
+
+**Recommended for phase 1:** the cut record first, the menu as the fallback.
+With the menu alone, Fork must not be usable before the reminder of phase 3
+reaches the agent.
 
 ## 14. Settled decisions it changes
 
@@ -459,3 +510,9 @@ it notices.
   the last one wins. Forks make this more likely.
 - The reminder (Q1755) could serve every pair of conversations in a
   project, not only a fork and its original.
+- Edit, Ask Again and Remove use the same menu in Claude Code today, so they
+  probably share its two limits (section 13): a message before a Compact
+  can't be reached, and when the files aren't put back (the tick taken off, or
+  a file that can't be), Claude Code isn't told that they still hold the
+  turns that were taken out. Seen with Claude Code itself, not tried in
+  Sandhill.
