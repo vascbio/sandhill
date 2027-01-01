@@ -315,14 +315,16 @@ pub fn turn(facts: &MeasureFacts, grid: &Grid) -> Turn {
 }
 
 /// The table read for X and Y, one series, whose rows are each a group where
-/// groups side by side was picked. A result made so stays when a number gone
-/// wrong in X hides what the table is (`xy::as_before`).
+/// groups side by side was picked. One whose groups are its rows already stays
+/// so when a number gone wrong in X hides what the table is (`xy::as_before`).
 pub fn turned(facts: &MeasureFacts, grid: &Grid) -> Option<super::xy::Shape> {
-    let by_rows = |d: &CompareSpec| d.as_groups == Some(AsGroups::Rows);
-    let before = || match facts.drawn.as_deref().is_some_and(by_rows) {
-        true => super::xy::as_before(grid),
-        false => None,
+    let by_rows = |shape: &super::xy::Shape| {
+        super::xy::data_rows(grid).into_iter().any(|r| {
+            let name = super::xy::row_label(grid, shape, r);
+            !name.is_empty() && facts.groups.value.contains(&name)
+        })
     };
+    let before = || super::xy::as_before(grid).filter(by_rows);
     let shape = super::xy::shape(grid, false).or_else(before)?;
     (shape.series.len() == 1).then_some(shape)
 }

@@ -722,35 +722,48 @@ fn an_older_standard_curve_is_read_again_once_its_number_is_right() {
 }
 
 /// Groups side by side picked on a standard curve's table make each row a
-/// group. A result made so while a number in X was wrong stays as it was
-/// drawn; a table of today without a result has its columns as the groups.
+/// group, and a number in X that goes wrong after that changes nothing: a
+/// result made so is opened as it was drawn. Picked while the number is
+/// wrong, the columns are the groups, and wait for it.
 #[test]
-fn an_older_result_with_each_row_a_group_stays() {
+fn rows_that_are_groups_stay_so_while_a_number_in_x_is_wrong() {
     use sandhill_proto::AsGroups;
-    let curve = IL6_ELISA.replace("Standard ", "S");
-    let groups = |text: &str| {
-        let (g, mut f) = pasted(text, false);
-        f.groups_picked = true;
-        spec::follow(&mut f, &g.clone(), &g);
-        f.one_row_is = Some(Known::told(OneRowIs::Experiment));
-        (g, f)
-    };
-    let (g, f) = groups(&curve);
-    assert_eq!(spec::turn(&f, &g), spec::Turn::Rows);
-    let right = f.groups.value.clone();
-    let drawn = spec::compare_spec("tables/table-1.tsv", &f, &g, "0.1.0").expect("drawn");
-    assert_eq!(drawn.as_groups, Some(AsGroups::Rows));
-    let (mut g, mut f) = groups(&with_x(&curve, 2, 1, "2oo"));
-    assert_eq!(spec::turn(&f, &g), spec::Turn::Columns);
-    f.drawn = Some(Box::new(drawn));
-    f.groups.value = right.clone();
-    for again in [false, true] {
-        super::kept::open(&mut f, &mut g);
-        assert_eq!(spec::turn(&f, &g), spec::Turn::Rows, "again {again}");
-        assert_eq!(f.groups.value, right, "again {again}");
-        let s = spec::compare_spec("tables/table-1.tsv", &f, &g, "0.1.0").expect("drawn");
-        assert_eq!(s.as_groups, Some(AsGroups::Rows));
-        assert_eq!(f.outdated, None);
+    let named = IL6_ELISA.replace("Standard ", "S");
+    let bare = "IL-6 (pg/mL)\tWell 1\tWell 2\n400\t2.10\t2.04\n200\t1.52\t1.47\n100\t0.98\t1.01\n50\t0.61\t0.58\n25\t0.35\t0.37\n\t0.80\t0.83";
+    for (text, col) in [(&*named, 1), (bare, 0)] {
+        let groups = |text: &str| {
+            let (g, mut f) = pasted(text, false);
+            f.groups_picked = true;
+            spec::follow(&mut f, &g.clone(), &g);
+            f.one_row_is = Some(Known::told(OneRowIs::Experiment));
+            (g, f)
+        };
+        let drawn = |f: &MeasureFacts, g: &Grid| {
+            spec::compare_spec("tables/table-1.tsv", f, g, "0.1.0").expect("drawn")
+        };
+        let (mut g, mut f) = groups(text);
+        assert_eq!(spec::turn(&f, &g), spec::Turn::Rows);
+        let right = f.groups.value.clone();
+        let wrong = || right.iter().map(|x| if x == "200" { "2oo" } else { x });
+        let wrong: Vec<String> = wrong().map(str::to_string).collect();
+        let was = g.clone();
+        g.set(Pos::new(2, 1), "2oo");
+        spec::follow(&mut f, &was, &g);
+        for opened in [false, true] {
+            f.drawn = opened.then(|| Box::new(drawn(&f, &g)));
+            super::kept::open(&mut f, &mut g);
+            assert_eq!(spec::turn(&f, &g), spec::Turn::Rows, "{text}");
+            assert_eq!(f.groups.value, wrong, "{text}");
+            assert_eq!(drawn(&f, &g).as_groups, Some(AsGroups::Rows), "{text}");
+            assert_eq!(f.outdated, None, "{text}");
+        }
+        let (mut g, mut f) = groups(&with_x(text, 2, col, "2oo"));
+        assert_eq!(spec::turn(&f, &g), spec::Turn::Columns, "{text}");
+        assert_eq!(spec::waiting(&f, &g), Some(spec::Waiting::Marks(1)));
+        let was = g.clone();
+        g.set(Pos::new(2, 1), "200");
+        spec::follow(&mut f, &was, &g);
+        assert_eq!(f.groups.value, right, "{text}");
     }
 }
 

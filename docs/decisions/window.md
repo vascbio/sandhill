@@ -3115,14 +3115,15 @@ test chosen from the design, a figure with its marks).
     standard. What counts as gone wrong: what starts as a number (a digit, or
     an o, l or I typed for one) and has no more than one other letter in it
     (`1oo`, `4b`, `12..5`), or a single letter. Short names and dilutions are
-    names: `P1`, `K562`, `22Rv1`, `786-O`, `293T`, `1A`, `1:10`.
+    names: `P1`, `K562`, `22Rv1`, `786-O`, `1:10`, and whole digits with one
+    capital letter after them (`293T`, `1A`; so is `12S`, were it typed for 125).
   - The price: a real curve that only its steps tell, with one standard
     mistyped, is known once that cell is corrected. Until then that standard
     was left out of the curve anyway.
   - A standard curve that was picked in Change… stays one, whatever is typed
     for an X after it. A result made before this stays as it was, with the
-    line that names the cell, also one whose rows are each a group; the cell
-    put right, its table is read as one typed today.
+    line that names the cell; the cell put right, its table is read as one
+    typed today. Groups side by side that are a table's rows stay its rows.
 - No name in a figure, nor the p of a bracket, lies over another or runs
   out of it (Juanjose, 2026-12-27, "Do it"). The groups' names under it stand side by side
   where they fit, else on lines, else at an angle; the colours' names over
