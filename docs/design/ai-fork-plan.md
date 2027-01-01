@@ -343,8 +343,8 @@ Sizes are lines changed, tests included, read off the versions' commits
 
 0. **The trial** (section 13; Q1757 A). Its results go into this plan before
    phase 1.
-1. **The daemon, about 500 to 800 lines.** After W75, on its `CodexFiles` and
-   `Afresh`.
+1. **The daemon, about 500 to 800 lines.** On W75's `CodexFiles` and `Afresh`
+   (on `main` since 2027-01-01).
    - `crates/proto/src/terminals.rs`, `docs/protocol.md`: the call, the
      origin's note.
    - `server/terminal_calls.rs`, `terminal/mod.rs`, `terminal/chat.rs`: the
@@ -468,8 +468,8 @@ file as it is now in all five ways tried.
   open it ("cycle detected"). Only its own files are hurt.
 - A fork leans on its original's files: when W75's fault hurts the original,
   its forks can't be opened either.
-- W75's fix (`b963abffe`, waiting for Juanjose) takes the cause away for
-  forks too, by its code: it never puts a copy over a file that is there.
+- W75's fix, on `main` since (`7a7622550`), takes the cause away for forks
+  too, by its code: it never puts a copy over a file that is there.
 
 ### Another way for Claude Code: its record, cut at the reply
 
