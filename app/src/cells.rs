@@ -504,6 +504,13 @@ fn cell_list(wb: &Workbench) -> impl IntoElement {
         .scrollbar_inset(insets)
         .test_id("cells")
         .child(list);
+    // As a picture above it changes, the cell that is typed in stays.
+    let find = wb.find.clone();
+    wb.page_scroll.typed_in(move || {
+        let cell = find.focused_order()?;
+        Some((cell, find.editor(cell)?.1))
+    });
+    wb.md_images.follow_page(wb);
     view().flex_1().min_h(px(0.0)).child(on_disk).child(cells)
 }
 

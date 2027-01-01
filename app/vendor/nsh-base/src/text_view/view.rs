@@ -191,6 +191,8 @@ pub struct TextViewImageBlock {
     pub view: ElementRef,
     /// It is the image alone, without words.
     pub alone: bool,
+    /// The addresses of its images, as the document has them.
+    pub sources: Vec<SharedString>,
 }
 
 /// What hears of a [`TextView`]'s blocks that hold an image
@@ -1090,8 +1092,8 @@ struct Cx {
     /// Its images' sizes, and those that failed to load.
     known: Known,
     image_blocks: Option<TextViewImageBlocks>,
-    /// The block being made holds an image itself.
-    has_image: std::cell::Cell<bool>,
+    /// The images that the block being made holds itself, by their source.
+    images: std::cell::RefCell<Vec<SharedString>>,
 }
 
 impl Cx {
@@ -1142,7 +1144,7 @@ impl Cx {
             found,
             known,
             image_blocks: props.image_blocks.get(),
-            has_image: std::cell::Cell::new(false),
+            images: std::cell::RefCell::default(),
         }
     }
 
@@ -1345,12 +1347,13 @@ impl Cx {
         if is_terminal() && blank_in_terminal(block) {
             return view().into_element();
         }
-        let outer = self.has_image.replace(false);
+        let outer = self.images.take();
         let el = self.block_content(block, key, tail, before);
         // Sandhill: the app hears of a block that holds an image (of blocks
         // in one another, the inner one).
+        let sources = self.images.replace(outer);
         let el = match &self.image_blocks {
-            Some(blocks) if self.has_image.get() => {
+            Some(blocks) if !sources.is_empty() => {
                 let root = element_ref();
                 let alone = match block {
                     Block::Paragraph { content, .. } => lone_image(content).is_some(),
@@ -1360,6 +1363,7 @@ impl Cx {
                     key: SharedString::from(key.to_owned()),
                     view: root,
                     alone,
+                    sources,
                 });
                 view()
                     .flex_col()
@@ -1370,7 +1374,6 @@ impl Cx {
             }
             _ => el,
         };
-        self.has_image.set(outer);
         // A terminal's blocks carry no margins: a block after another, a
         // heading's included, takes one blank row before it, as a Markdown
         // source has. Not in a list (its items' blocks stay together).
@@ -3168,7 +3171,8 @@ impl Cx {
     /// one (a press on it is the link's, and so is its hint), sized as
     /// `flow` says.
     fn image(&self, image: &Image, link: Option<LinkTo>, flow: ImageFlow, key: &str) -> AnyElement {
-        self.has_image.set(true);
+        let source = SharedString::from(image.src.clone());
+        self.images.borrow_mut().push(source);
         let scope = self.scope;
         let pressed = image.clone();
         let is_link = link.is_some();

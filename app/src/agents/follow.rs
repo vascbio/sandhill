@@ -371,22 +371,23 @@ pub(crate) enum Kept {
 }
 
 /// Where what keeps its place was in the window, how tall, and how wide the
-/// conversation was: at another width all of it is laid out anew.
+/// conversation was: at another width all of it is laid out anew. A document's
+/// pictures keep what is read in place by it too (`editor::page_scroll`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Laid {
-    kept: Kept,
-    top: f32,
-    height: f32,
-    width: f32,
+pub(crate) struct Laid {
+    pub(crate) kept: Kept,
+    pub(crate) top: f32,
+    pub(crate) height: f32,
+    pub(crate) width: f32,
     /// It went, to be made again at once or not at all.
-    gone: bool,
+    pub(crate) gone: bool,
 }
 
 impl Laid {
     /// How much taller it is than `before`, or less tall. A point is only its
     /// edges, rounded anew as what is above it moves: it counts as tall as
     /// before, or each of an answer's pictures took what is read a point along.
-    fn grown(&mut self, before: &Self) -> Option<f32> {
+    pub(crate) fn grown(&mut self, before: &Self) -> Option<f32> {
         let by = self.height - before.height;
         let counts = match (before.kept, self.kept) {
             (Kept::Work { ended: before }, Kept::Work { ended }) => ended && !before,
@@ -406,7 +407,7 @@ impl Laid {
     /// starts at `view`, or it is a picture alone that the view's edge cuts.
     /// With words around the picture, which of its lines is read isn't
     /// known: they stay as they are.
-    fn is_above(&self, view: f32) -> bool {
+    pub(crate) fn is_above(&self, view: f32) -> bool {
         let alone = self.kept == Kept::Picture { alone: true };
         self.top + self.height <= view || alone && self.top < view
     }

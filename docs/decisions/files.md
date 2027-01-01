@@ -85,8 +85,18 @@ wins.
   one under another; the others were as small as the text). A picture of the
   project has its room before it comes, so that nothing below it moves (a PNG,
   JPEG or GIF; the size of another kind is known only once the file is there);
-  one that isn't there or can't be read is its name (Juanjose, 2026-12-31). A
-  link to a heading of the same text
+  one that isn't there or can't be read is its name (Juanjose, 2026-12-31).
+  One drawn again shows as it is now in every text cell, page and tab that
+  has it, within about a second, or as its tab comes back (Juanjose,
+  2026-12-31; before, only once the project was opened anew). Only the files
+  of the pictures in view are looked at, once a second. What was drawn stays
+  until all of the new one is written: a PNG or an SVG tells that itself,
+  another kind of file has to be the same for a second. It stays too when the
+  file goes or gets another name, until there is one under the old name again.
+  When the new one has another size, the cell that is typed in stays where it
+  is, or, when none is in view, the line at the top of what is read. (Not
+  where the view's top edge cuts a paragraph that has words around its
+  picture.) A link to a heading of the same text
   (`[…](#qc-results)`) goes there with a plain click, as this text isn't
   edited; in a notebook also to a heading of another text cell (Juanjose,
   2026-12-25). A heading's id is the one it has on a Quarto page: one written

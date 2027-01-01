@@ -13,18 +13,28 @@
 //! is asked of the web, however the picture is written (Juanjose,
 //! 2026-12-25): such a picture is the line that says so.
 //!
-//! Agents' answers fetch and draw the project's pictures with this too
-//! (`agents/pictures.rs`), and follow their files: a figure drawn again, or
-//! made only after the answer that names it, shows as it is now.
+//! The files are followed (Juanjose, 2026-12-31): a figure drawn again, or
+//! made only after the text that names it, shows as it is now. Of a document
+//! only those of the pictures in view are (`editor::page_scroll`), so that a
+//! notebook with dozens of figures asks for no more than are looked at. What
+//! was drawn stays until all of the new picture is written, and what is read
+//! stays where it is.
+//!
+//! Agents' answers fetch, draw and follow the project's pictures with this
+//! too (`agents/pictures.rs`).
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
+use std::fs::File;
+use std::io::{self, BufReader, Read, Seek};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use anyhow::ensure;
 use nsh_base::TextViewElement;
 use nsh_base::text_view::{Block, Document, Image, ImageLength, Inline, Parser};
 use nsh_core::prelude::*;
+use sandhill_daemon::pixels;
 use sandhill_proto::{Call, FileStat};
 use serde_json::Value;
 
@@ -45,7 +55,7 @@ pub const NUMBERED: &str = "cid:";
 /// can't be refused, as an empty address is: the Mac says so late, when the
 /// picture may have come and be drawn by the same view, and then only the
 /// name of that one showed, until its text was made again (2026-12-31).
-const CLEAR: &str =
+pub const CLEAR: &str =
     "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
 /// How often the files that are followed are looked at.
@@ -72,6 +82,8 @@ struct Picture {
     slot: Slot,
     /// Its file then.
     seen: Stamp,
+    /// How its file was when it was last looked at, and since when.
+    since: Option<(Stamp, Instant)>,
     /// It is being fetched.
     coming: bool,
     /// It failed, and is fetched once more though the file is the same.
@@ -79,10 +91,31 @@ struct Picture {
 }
 
 impl Picture {
-    /// Whether it has to be fetched again, its file being as `now`. Of one
-    /// that is gone the picture stays: it may be being written again.
-    fn changed(&self, now: Stamp) -> bool {
-        !self.coming && now.is_some() && now != self.seen
+    /// One that is being fetched for the first time.
+    fn new() -> Self {
+        Picture {
+            slot: Slot::Coming(None),
+            seen: None,
+            since: None,
+            coming: true,
+            again: false,
+        }
+    }
+
+    /// Whether it has to be fetched again, its file being as `now` when it is
+    /// looked `at`. Of one that is gone the picture stays: it may be being
+    /// written again. Unless the file `tells` by itself whether all of it is
+    /// there, it has to be the same for as long as from one look to the next.
+    fn changed(&mut self, now: Stamp, tells: bool, at: Instant) -> bool {
+        if self.coming || now.is_none() || now == self.seen {
+            return false;
+        }
+        let since = match self.since {
+            Some((then, since)) if then == now => since,
+            _ => at,
+        };
+        self.since = Some((now, since));
+        tells || at.duration_since(since) >= EVERY
     }
 
     /// The daemon said how the file is `now` and how large its picture is.
@@ -112,6 +145,88 @@ impl Picture {
                 }
             }
         }
+    }
+}
+
+/// Whether the file `path` tells when not all of it is written: a PNG has an
+/// end ([`whole`]), and half of an SVG can't be read.
+fn tells(path: &str) -> bool {
+    let extension = std::path::Path::new(path).extension();
+    extension.is_some_and(|e| e.eq_ignore_ascii_case("png") || e.eq_ignore_ascii_case("svg"))
+}
+
+/// Whether all of `file` is there, if that can be told: a PNG ends with a
+/// chunk that says so. A program that writes one in place leaves half of it
+/// for a while, which is drawn as if it were all of it.
+fn whole(file: impl Read + Seek) -> io::Result<bool> {
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+    let mut file = BufReader::new(file);
+    let mut start = Vec::new();
+    file.by_ref()
+        .take(PNG.len() as u64)
+        .read_to_end(&mut start)?;
+    if start != PNG {
+        // Not even its first bytes, or another kind of file.
+        return Ok(!PNG.starts_with(&start));
+    }
+    loop {
+        // Its length and its name; what it holds and its check sum follow.
+        let mut chunk = Vec::new();
+        file.by_ref().take(8).read_to_end(&mut chunk)?;
+        let Some((length, name)) = chunk.split_first_chunk::<4>() else {
+            return Ok(false);
+        };
+        if name == b"IEND" {
+            return Ok(file.take(4).read_to_end(&mut chunk)? == 4);
+        }
+        if name.len() < 4 || !name.iter().all(u8::is_ascii_alphabetic) {
+            return Ok(false);
+        }
+        file.seek_relative(i64::from(u32::from_be_bytes(*length)) + 4)?;
+    }
+}
+
+/// Whether a text is made again for other words, or only because the picture
+/// of a file in it came or changed: the web's pictures beside that one aren't
+/// asked for again then.
+#[derive(Clone)]
+pub struct Words {
+    /// Counts them, each time they are others.
+    count: Memo<u64>,
+    /// Which the text was made with last, and before that; 0 is none.
+    made: Rc<Cell<[u64; 2]>>,
+}
+
+impl Words {
+    /// Those of a text that is made of what `read` reads, beside its pictures.
+    pub fn new(read: impl Fn() + 'static) -> Words {
+        let last = Cell::new(0);
+        let count = computed(move || {
+            read();
+            last.set(last.get() + 1);
+            last.get()
+        });
+        Words {
+            count,
+            made: Rc::default(),
+        }
+    }
+
+    /// The text is made, now.
+    pub fn made(&self) {
+        let [last, _] = self.made.get();
+        self.made.set([self.count.get(), last]);
+    }
+
+    /// It was made for its words: for the first time, or for other ones.
+    pub fn changed(&self) -> bool {
+        let [now, before] = self.made.get();
+        now != before
+    }
+
+    /// It was made again, for other words.
+    pub fn others(&self) -> bool {
+        self.changed() && self.made.get()[1] != 0
     }
 }
 
@@ -182,10 +297,33 @@ impl MdImages {
             move || plain().then(|| written.with(|(text, _)| SharedString::from(text.clone())));
         let shown =
             move || written.with(|(text, _)| drawn.with(|d| made(text, d, restricted.get())));
-        let document = move || (!plain()).then(shown);
+        let words = Words::new(move || written.with(|_| _ = restricted.get()));
+        let of = move |sources: &[SharedString]| {
+            untracked(|| written.with(|(_, files)| drawn.with(|d| from(files, d, sources))))
+        };
+        let blocks = wb.page_scroll.pictures(place, words.clone(), of);
+        let document = move || {
+            words.made();
+            (!plain()).then(shown)
+        };
         let shows = move || untracked(shown);
         let view = self.texts.linked(wb, place, view, shows);
-        view.markdown(markdown).document(document)
+        view.image_blocks(Some(blocks))
+            .markdown(markdown)
+            .document(document)
+    }
+
+    /// Follows the files of the pictures in view on the open document's page,
+    /// which is being made, while nothing else is in its place.
+    pub fn follow_page(&self, wb: &Workbench) {
+        let Some(in_view) = wb.page_scroll.in_view() else {
+            return;
+        };
+        let here = wb.clone();
+        self.follow(wb, move || match here.page_covered() {
+            true => Vec::new(),
+            false => in_view.get(),
+        });
     }
 
     /// How each of `files`, the project's, is drawn now (tracked); one that
@@ -204,13 +342,8 @@ impl MdImages {
         let mut new = Vec::new();
         for path in files {
             if !self.files.borrow().contains_key(path) {
-                let picture = Picture {
-                    slot: Slot::Coming(None),
-                    seen: None,
-                    coming: true,
-                    again: false,
-                };
-                self.files.borrow_mut().insert(path.clone(), picture);
+                let mut files = self.files.borrow_mut();
+                files.insert(path.clone(), Picture::new());
                 new.push(path.clone());
             }
         }
@@ -232,25 +365,36 @@ impl MdImages {
                 let said = stat.and_then(|stat| stat.pixels);
                 let said = said.map(|[w, h]| size(px(w as f32), px(h as f32)));
                 this.with(&path, |picture| picture.told(stat.and_then(stamp), said));
-                here.task(this.clone().read(daemon.clone(), path, said));
+                here.task(this.clone().read(daemon.clone(), path));
             }
             this.changes.update(|n| *n += 1);
         });
     }
 
     /// Draws each of `files` anew once it is made or changed, for as long as
-    /// the text that shows them is there.
+    /// the text that shows them is there. One that wasn't among them until now
+    /// is looked at at once: it may have changed since.
     pub fn follow(&self, wb: &Workbench, files: impl Fn() -> Vec<String> + 'static) {
         let shown = Shown::default();
         self.followed.borrow_mut().push(shown.clone());
         let (this, here, mine) = (self.clone(), wb.clone(), shown.clone());
         effect(move || {
             let files = files();
-            let any = !files.is_empty();
-            *mine.borrow_mut() = files;
-            if any && !this.looking.replace(true) {
-                here.task(this.clone().look(here.clone()));
+            let had = mine.replace(files.clone());
+            let new: Vec<String> = (files.into_iter())
+                .filter(|file| !had.contains(file))
+                .collect();
+            if new.is_empty() {
+                return;
             }
+            let (this, wb) = (this.clone(), here.clone());
+            here.task(async move {
+                if this.looking.replace(true) {
+                    this.look_at(&wb, new).await;
+                } else {
+                    this.look(wb).await;
+                }
+            });
         });
         let followed = self.followed.clone();
         cleanup(move || {
@@ -269,21 +413,7 @@ impl MdImages {
             if files.is_empty() {
                 break;
             }
-            let ready = wb.link.get_untracked() == Link::Ready;
-            if let Some(daemon) = wb.daemon().filter(|_| ready) {
-                let (paths, pixels) = (files.into_iter().collect(), false);
-                let stats = daemon.call::<Vec<FileStat>>(Call::StatFiles { paths, pixels });
-                let mut changed = Vec::new();
-                for stat in stats.await.unwrap_or_default() {
-                    self.with(&stat.path, |picture| {
-                        if picture.changed(stamp(&stat)) {
-                            picture.coming = true;
-                            changed.push(stat.path.clone());
-                        }
-                    });
-                }
-                self.fetch(&wb, daemon, changed);
-            }
+            self.look_at(&wb, files.into_iter().collect()).await;
             let _ = runtime()
                 .spawn(async { tokio::time::sleep(EVERY).await })
                 .await;
@@ -291,17 +421,51 @@ impl MdImages {
         self.looking.set(false);
     }
 
-    /// Fetches the file `path`, whose picture is as large as `said`, or as
-    /// the copy says.
-    async fn read(self, daemon: Rc<Daemon>, path: String, said: Option<Size<Points>>) {
+    /// Fetches those of the files `paths` that changed.
+    async fn look_at(&self, wb: &Workbench, paths: Vec<String>) {
+        let ready = wb.link.get_untracked() == Link::Ready;
+        let Some(daemon) = wb.daemon().filter(|_| ready) else {
+            return;
+        };
+        let pixels = false;
+        let stats = daemon.call::<Vec<FileStat>>(Call::StatFiles { paths, pixels });
+        let stats = stats.await.unwrap_or_default();
+        let (mut changed, at) = (Vec::new(), Instant::now());
+        for stat in stats {
+            self.with(&stat.path, |picture| {
+                if picture.changed(stamp(&stat), tells(&stat.path), at) {
+                    picture.coming = true;
+                    changed.push(stat.path.clone());
+                }
+            });
+        }
+        self.fetch(wb, daemon, changed);
+    }
+
+    /// Fetches the file `path`. Half of one is no picture, unless there was
+    /// none before: then it shows until the rest is there.
+    async fn read(self, daemon: Rc<Daemon>, path: String) {
+        let coming = |picture: &Picture| matches!(picture.slot, Slot::Coming(_));
+        let first = self.files.borrow().get(&path).is_some_and(coming);
         let read = async {
             let copy = media::load(&daemon, path.clone()).await?;
-            if let Some(said) = said {
-                return Ok((copy, said));
-            }
-            let own = image_size(copy.path().display().to_string()).await;
-            let own = own.map_err(anyhow::Error::msg)?;
-            let own = size(px(own.width.0 as f32), px(own.height.0 as f32));
+            let from = copy.path().to_path_buf();
+            let looked = move || {
+                let whole = whole(File::open(&from)?)?;
+                io::Result::Ok((whole, pixels::of_file(File::open(&from)?)))
+            };
+            let (whole, own) = runtime().spawn_blocking(looked).await??;
+            ensure!(whole || first, "it isn't written to its end");
+            // The copy's own size: the file may be another one than when the
+            // daemon told its size.
+            let own = match own {
+                Some([w, h]) => size(px(w as f32), px(h as f32)),
+                None => {
+                    let own = image_size(copy.path().display().to_string()).await;
+                    let own = own.map_err(anyhow::Error::msg)?;
+                    size(px(own.width.0 as f32), px(own.height.0 as f32))
+                }
+            };
             anyhow::Ok((copy, own))
         };
         let read = read.await;
@@ -378,6 +542,20 @@ fn made(markdown: &str, drawn: &[Drawn], restricted: bool) -> Document {
         }
     });
     document
+}
+
+/// Those of `files`, `drawn` so, that are drawn from one of `sources`.
+fn from(files: &[String], drawn: &[Drawn], sources: &[SharedString]) -> Vec<String> {
+    let is = |(n, drawn): (usize, &Drawn)| match drawn {
+        Some((src, _)) => sources.iter().any(|from| from.as_str() == src),
+        None => {
+            let src = format!("{NUMBERED}{n}");
+            sources.iter().any(|from| from.as_str() == src)
+        }
+    };
+    let shown = drawn.iter().enumerate().map(is);
+    let files = files.iter().zip(shown).filter(|(_, shown)| *shown);
+    files.map(|(file, _)| file.clone()).collect()
 }
 
 /// Puts the numbered pictures of `document` as they are `drawn`. One that
@@ -698,6 +876,9 @@ fn percent_decode(text: &str) -> Result<String, ()> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Cursor;
+    use std::time::{Duration, Instant};
+
     use nsh_base::text_view::Parser;
     use proptest::prelude::*;
     use serde_json::{Value, json};
@@ -705,8 +886,8 @@ mod tests {
     use nsh_core::prelude::*;
 
     use super::{
-        CLEAR, MediaFile, Picture, Slot, addressed, attachment, made, percent_decode, project_path,
-        rewrite_images, stays,
+        CLEAR, MediaFile, Picture, Slot, addressed, attachment, from, made, percent_decode,
+        project_path, rewrite_images, stays, tells, whole,
     };
 
     #[test]
@@ -714,36 +895,73 @@ mod tests {
         let own = size(px(30.0), px(20.0));
         let copy = || Some((MediaFile::create().unwrap().0, own));
         let (first, second) = (Some((1, 10)), Some((2, 12)));
-        let mut picture = Picture {
-            slot: Slot::Coming(None),
-            seen: None,
-            coming: true,
-            again: false,
-        };
-        assert!(!picture.changed(first), "it is being fetched");
+        let now = Instant::now();
+        let changed = |picture: &mut Picture, file| picture.changed(file, true, now);
+        let mut picture = Picture::new();
+        assert!(!changed(&mut picture, first), "it is being fetched");
         // Named before it is made.
         picture.told(None, None);
         picture.came(None);
         assert!(matches!(picture.slot, Slot::Failed));
-        assert!(!picture.changed(None));
-        assert!(picture.changed(first), "it was made");
+        assert!(!changed(&mut picture, None));
+        assert!(changed(&mut picture, first), "it was made");
         picture.coming = true;
         picture.told(first, Some(own));
         assert!(matches!(picture.slot, Slot::Failed), "its name until then");
         picture.came(copy());
         assert!(matches!(picture.slot, Slot::Here(..)));
-        assert!(!picture.changed(first));
+        assert!(!changed(&mut picture, first));
         // Gone, the picture stays; drawn again, it is fetched.
-        assert!(!picture.changed(None));
-        assert!(picture.changed(second));
-        // It can't be read: the old one stays, and one more try is made.
+        assert!(!changed(&mut picture, None));
+        assert!(changed(&mut picture, second));
+        // It can't be read, or only half of it is there: the old one stays,
+        // and one more try is made.
         for again in [true, false] {
             picture.coming = true;
             picture.told(second, None);
             picture.came(None);
             assert!(matches!(picture.slot, Slot::Here(..)));
-            assert_eq!(picture.changed(second), again);
+            assert_eq!(changed(&mut picture, second), again);
         }
+    }
+
+    /// A JPEG that is written for a while is fetched once it stays the same
+    /// from one look to the next, however many looks come between.
+    #[test]
+    fn a_file_that_does_not_tell_when_it_is_whole_has_to_rest() {
+        let start = Instant::now();
+        let mut picture = Picture::new();
+        picture.told(Some((1, 10)), None);
+        picture.came(None);
+        for (millis, bytes, fetched) in [
+            (0, 20, false),
+            // It came into view meanwhile: looked at out of turn.
+            (300, 20, false),
+            (1000, 30, false),
+            (2010, 40, false),
+            (2400, 40, false),
+            (3020, 40, true),
+        ] {
+            let at = start + Duration::from_millis(millis);
+            let now = picture.changed(Some((2, bytes)), false, at);
+            assert_eq!(now, fetched, "at {millis}");
+        }
+        let says = ["a.png", "/p/b.PNG", "c.svg", "d.jpg", "e.tiff", "png"];
+        assert_eq!(says.map(tells), [true, true, true, false, false, false]);
+    }
+
+    #[test]
+    fn half_of_a_png_is_told_by_its_end() {
+        let png = resvg::tiny_skia::Pixmap::new(300, 200).unwrap();
+        let png = png.encode_png().unwrap();
+        let told = |bytes: &[u8]| whole(Cursor::new(bytes)).unwrap();
+        assert!(told(&png));
+        for end in 0..png.len() {
+            assert!(!told(&png[..end]), "{end} of {}", png.len());
+        }
+        // Another kind of picture says nothing of the sort.
+        assert!(told(b"\xff\xd8\xff\xe0 half a JPEG"));
+        assert!(told(b"<svg"));
     }
 
     #[test]
@@ -830,6 +1048,28 @@ mod tests {
     }
 
     #[test]
+    fn a_blocks_files_are_known_by_where_its_pictures_are_drawn_from() {
+        let files = ["/p/a.png", "/p/b.png", "/p/c.png"].map(str::to_string);
+        let own = Some(size(px(30.0), px(20.0)));
+        let drawn = [
+            Some(("/tmp/copy-1".to_string(), own)),
+            // It can't be had; and it is on its way.
+            None,
+            Some((CLEAR.to_string(), None)),
+        ];
+        for (sources, wanted) in [
+            (vec!["/tmp/copy-1"], vec!["/p/a.png"]),
+            (vec!["https://x/y.png", "cid:1"], vec!["/p/b.png"]),
+            (vec![CLEAR, "/tmp/copy-1"], vec!["/p/a.png", "/p/c.png"]),
+            (vec!["cid:0", "cid:", "/tmp/copy-2"], vec![]),
+        ] {
+            let sources = sources.into_iter().map(SharedString::from);
+            let sources: Vec<SharedString> = sources.collect();
+            assert_eq!(from(&files, &drawn, &sources), wanted, "{sources:?}");
+        }
+    }
+
+    #[test]
     fn nothing_is_asked_of_the_web_however_a_picture_is_written() {
         let web = [
             "![A](https://x/y.png)",
@@ -866,6 +1106,29 @@ mod tests {
     }
 
     proptest! {
+        /// A PNG is whole with all of its chunks, whatever they hold and
+        /// whatever follows them, and not without the last of its bytes.
+        #[test]
+        fn a_png_is_whole_with_its_last_byte(
+            chunks in prop::collection::vec(("[a-zA-Z]{4}", prop::collection::vec(any::<u8>(), 0..40)), 0..6),
+            after in prop::collection::vec(any::<u8>(), 0..20),
+            cut in any::<prop::sample::Index>(),
+        ) {
+            let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+            let chunks = chunks.iter().filter(|(name, _)| name != "IEND");
+            for (name, data) in chunks {
+                png.extend((data.len() as u32).to_be_bytes());
+                png.extend(name.as_bytes());
+                png.extend(data);
+                png.extend([0; 4]);
+            }
+            png.extend(b"\0\0\0\0IEND\xaeB`\x82");
+            let cut = cut.index(png.len());
+            prop_assert!(!whole(Cursor::new(&png[..cut])).unwrap(), "{cut} of {}", png.len());
+            png.extend(after);
+            prop_assert!(whole(Cursor::new(&png)).unwrap());
+        }
+
         /// Whatever stands around them, only the pictures from the web go,
         /// and in a trusted folder nothing does.
         #[test]

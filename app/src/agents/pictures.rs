@@ -8,9 +8,8 @@
 //! by its name and isn't read; the web's pictures are left to nsh, as they
 //! were.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::ops::Range;
-use std::rc::Rc;
 
 use nsh_base::TextViewElement;
 use nsh_base::text_view::{
@@ -19,7 +18,7 @@ use nsh_base::text_view::{
 use nsh_core::prelude::*;
 use sandhill_proto::ProjectInfo;
 
-use crate::md_images::{self, MAX_IMAGES, NUMBERED, project_path};
+use crate::md_images::{self, MAX_IMAGES, NUMBERED, Words, project_path};
 use crate::media;
 use crate::workbench::Workbench;
 
@@ -52,21 +51,13 @@ pub(super) fn show(
             Read::Pictured(..) => None,
         })
     };
-    // The words are other ones, or only a file's picture came or changed: the
-    // web's pictures beside it aren't fetched again for that.
-    let (count, last) = (Cell::new(0), Cell::new(0));
-    let words = computed(move || {
-        read.with(|_| options.get());
-        count.set(count.get() + 1);
-        count.get()
-    });
-    let worded = Rc::new(Cell::new(true));
+    let words = Words::new(move || read.with(|_| _ = options.get()));
     let blocks = blocks.asks({
-        let worded = worded.clone();
-        move || worded.get()
+        let words = words.clone();
+        move || words.changed()
     });
     let document = move || {
-        worded.set(last.replace(words.get()) != words.get());
+        words.made();
         read.with(|read| match read {
             Read::Text(_) => None,
             Read::Pictured(document, _) => {

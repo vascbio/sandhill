@@ -116,12 +116,15 @@ it: the walk puts the first choice in, as before.
   so did one that could be had later. Pictures are asked for as often as
   before.
   `image_blocks` (2026-12-31) tells the app of each block that holds an
-  image, with a ref to a view around the block: the AI pane measures it, to
-  keep in place what is read under a picture that comes or changes
-  (`app/src/agents/follow.rs`). Without it a block is made as nsh makes it,
-  with no view around it. Its `asks` lets the app say that only other
-  pictures of a block changed: a picture of the web isn't asked for once more
-  because a file of the project beside it was drawn again.
+  image, with a ref to a view around the block and the images' addresses
+  (`sources`): the AI pane, notebooks and Markdown files measure it, to keep
+  in place what is read under a picture that comes or changes
+  (`app/src/agents/follow.rs`, `app/src/editor/page_scroll.rs`), and only
+  the files of the pictures in sight are looked at. Without it a block is
+  made as nsh makes it, with no view around it. Its `asks` lets the app say
+  that only other pictures of a block changed: a picture of the web isn't
+  asked for once more because a file of the project beside it was drawn
+  again.
 - `src/editor/controller.rs`, `src/editor/view.rs` and
   `src/editor/mod.rs`: an `EditorReadOnlyTyping` an app gives the editors
   below it with `provide_context`. A read-only editor hands it what is

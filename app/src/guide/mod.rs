@@ -204,10 +204,14 @@ impl Workbench {
     /// table, its own rendered page or another project shows in their place,
     /// or their column is hidden. They stay as they are.
     pub fn document_covered(&self) -> bool {
+        self.markdown_rendered.get() || self.page_covered()
+    }
+
+    /// So is its rendered page, or a notebook's cells (tracked).
+    pub fn page_covered(&self) -> bool {
         self.behind.get()
             || !self.layout.visible(Panel::Editor)
             || self.layout.collapsed(Panel::Editor)
-            || self.markdown_rendered.get()
             || self.history.file.with(Option::is_some)
             || self.git.diff_shown.get()
             || self.signal.inner().shown.get()

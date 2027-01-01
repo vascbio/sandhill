@@ -196,28 +196,27 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
             move || {
                 // Lines fill the column up to GitHub's width, the page
                 // centred once there's room left over (Juanjose, 2026-11-29).
-                page_scroll
-                    .follow(scroll(), element_ref(), || 0.0)
-                    .flex_1()
-                    .child(
-                        view()
-                            .px(px(24.0))
-                            .py(px(16.0))
-                            .child(look::reading_page(
-                                (images_wb.md_images)
-                                    .show(
-                                        &images_wb,
-                                        look::editor_document_text().test_id("markdown-page"),
-                                        0,
-                                        folder.clone(),
-                                        None,
-                                        move || source.get(),
-                                    )
-                                    .selectable(true)
-                                    .selection_color(look::text_highlight),
-                            ))
-                            .test_id("markdown-rendered"),
-                    )
+                let page = page_scroll.follow(scroll(), element_ref(), || 0.0);
+                images_wb.md_images.follow_page(&images_wb);
+                page.flex_1().child(
+                    view()
+                        .px(px(24.0))
+                        .py(px(16.0))
+                        .child(look::reading_page(
+                            (images_wb.md_images)
+                                .show(
+                                    &images_wb,
+                                    look::editor_document_text().test_id("markdown-page"),
+                                    0,
+                                    folder.clone(),
+                                    None,
+                                    move || source.get(),
+                                )
+                                .selectable(true)
+                                .selection_color(look::text_highlight),
+                        ))
+                        .test_id("markdown-rendered"),
+                )
             },
         ))
         .into_element()

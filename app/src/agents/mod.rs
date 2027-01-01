@@ -10,7 +10,7 @@ pub mod composer;
 mod context_panel;
 mod earlier;
 mod edits;
-mod follow;
+pub(crate) mod follow;
 pub mod history;
 mod mentions;
 pub(crate) mod notes;

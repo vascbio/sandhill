@@ -8,15 +8,24 @@
 //!   where they were;
 //! - one that can't be shown says why, on one line.
 //!
+//! A notebook's text cells and a rendered Markdown file follow the files of
+//! theirs too, of those in view (`docs/decisions/files.md`; Juanjose,
+//! 2026-12-31). Before, a figure drawn again stayed the old one there until
+//! the project was opened anew.
+//!
 //! It doesn't use the internet: nsh's headless driver loads no picture.
 //! Restricted Mode is in `quarto_web_restricted.rs`.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::Duration;
 
 use nsh_core::geometry::{px, size};
+use nsh_core::{Command, MountBatch, MountItem, ViewKind};
 use resvg::tiny_skia::Pixmap;
+use serde_json::json;
 
 use crate::{common, support};
 
@@ -96,6 +105,37 @@ fn files(project: &Path) {
     fs::write(project.join("paper.pdf"), "%PDF-1.4").unwrap();
     fs::write(project.join("other.txt"), "GAPDH\n").unwrap();
     fs::write(project.join("airway.qmd"), TEXT).unwrap();
+    notes(project);
+}
+
+/// The figure that the notebook and the Markdown file name.
+const COUNTS: &str = "figures/counts.png";
+
+/// A notebook with its figure in two text cells, code between them, and
+/// another figure far down; and two Markdown files with the same one.
+fn notes(project: &Path) {
+    let lines = |from: usize, to: usize| -> String {
+        let lines = (from..=to).map(|n| format!("Line {n} of the text.\n\n"));
+        lines.collect()
+    };
+    draw(&project.join(COUNTS), 300, 200);
+    draw(&project.join("figures/far.png"), 200, 150);
+    let first = format!("![First]({COUNTS})\n\nUnder the first.\n\n");
+    let again = format!("![Again]({COUNTS}) ![Web]({WEB})\n\n{}", lines(13, 40));
+    let text = |id: &str, source: &str| json!({"cell_type": "markdown", "id": id, "metadata": {}, "source": source});
+    let code = json!({"cell_type": "code", "id": "code", "metadata": {}, "execution_count": null,
+        "outputs": [], "source": "counts <- assay(airway)"});
+    let notebook = json!({
+        "cells": [text("first", &first), code, text("lines", &lines(1, 12)), text("again", &again),
+            text("far", "![Far](figures/far.png)\n\nThe last line.")],
+        "nbformat": 4, "nbformat_minor": 5,
+        "metadata": {"kernelspec": {"name": "ir", "display_name": "R", "language": "R"}}
+    });
+    fs::write(project.join("notes.ipynb"), notebook.to_string()).unwrap();
+    for (file, last) in [("notes.md", 60), ("short.md", 14)] {
+        let markdown = format!("# Airway\n\n{first}{}", lines(1, last));
+        fs::write(project.join(file), markdown).unwrap();
+    }
 }
 
 trait Pictures {
@@ -151,6 +191,191 @@ impl Pictures for Screen {
             support::literal(words)
         ));
     }
+}
+
+/// How often the picture `WEB` was asked for.
+static ASKS: AtomicUsize = AtomicUsize::new(0);
+
+fn count_asks(batch: &MountBatch) {
+    let of_web = |item: &&MountItem| matches!(item, MountItem::Command { command: Command::ImageInfo { uri, .. }, .. } if uri == WEB);
+    ASKS.fetch_add(batch.items.iter().filter(of_web).count(), SeqCst);
+}
+
+/// The notebook and the Markdown file as their figures are drawn again, and
+/// what was wrong then.
+struct Notes<'a> {
+    s: &'a mut Screen,
+    project: &'a Path,
+    wrong: Vec<String>,
+}
+
+impl Notes<'_> {
+    fn file(&self, rel: &str) -> std::path::PathBuf {
+        self.project.join(rel)
+    }
+
+    fn pause(&mut self, millis: u64) {
+        self.s.app.wait(Duration::from_millis(millis)).unwrap();
+    }
+
+    /// The first picture in the text `id`: how large it is drawn.
+    fn picture(&self, id: &str) -> Option<[f32; 2]> {
+        let mut inside = HashSet::new();
+        for node in self.s.app.screen().layout_nodes() {
+            if node.test_id.as_deref() == Some(id) || inside.contains(&node.parent) {
+                inside.insert(node.id);
+                if node.kind == ViewKind::Image {
+                    let size = node.bounds.size;
+                    return Some([size.width.0.round(), size.height.0.round()]);
+                }
+            }
+        }
+        None
+    }
+
+    fn top(&self, selector: &str) -> f32 {
+        let at = self.s.at(selector);
+        at.unwrap_or_else(|| panic!("{selector}: {:?}", self.s.app.screen().texts()))[0]
+    }
+
+    /// The picture in `text` is `own` large, or gets it soon.
+    fn shows(&mut self, text: &str, own: [f32; 2], when: &str) {
+        for _ in 0..60 {
+            if self.picture(text) == Some(own) {
+                return;
+            }
+            self.pause(100);
+        }
+        let now = self.picture(text);
+        self.wrong
+            .push(format!("{when}: {now:?} in {text}, not {own:?}"));
+    }
+
+    /// `COUNTS` is drawn again, `own` large, and shows so in `text`; what
+    /// `read` names stays where it is.
+    fn drawn_again(&mut self, text: &str, read: &str, own: [u32; 2], when: &str) {
+        let was = self.top(read);
+        draw(&self.file(COUNTS), own[0], own[1]);
+        self.shows(text, own.map(|side| side as f32), when);
+        self.stays(read, was, when);
+    }
+
+    fn stays(&mut self, read: &str, was: f32, when: &str) {
+        self.pause(200);
+        let now = self.top(read);
+        if (now - was).abs() > 1.0 {
+            self.wrong
+                .push(format!("{when}: {read} went from {was} to {now}"));
+        }
+    }
+}
+
+fn a_notebook_and_a_markdown_file_follow_theirs(s: &mut Screen, project: &Path) {
+    let mut n = Notes {
+        s,
+        project,
+        wrong: Vec::new(),
+    };
+    let (first, again) = ("text-cell-0", "text-cell-3");
+    n.s.app.observe(|_, batch| count_asks(batch));
+    n.s.app.set_viewport(size(px(1650.0), px(962.0))).unwrap();
+    n.s.say("open notes.ipynb");
+    n.s.wait_for("id:text-cell-0 >> text:Under the first.");
+    n.shows(first, [300.0, 200.0], "at first");
+    // At the very top, under the bar that floats over the cells.
+    n.drawn_again(first, "id:text-cell-0", [300, 280], "at its top");
+
+    // Drawn again while someone types in the cell under it: that cell stays
+    // where it is, and what is typed goes on there.
+    let cell = "id:cell-1";
+    n.s.app.type_text(cell, "GSE").unwrap();
+    n.drawn_again(first, cell, [300, 340], "typing, larger");
+    n.drawn_again(first, cell, [300, 260], "typing, smaller");
+    n.s.app.press_char("52778").unwrap();
+    n.s.wait_for(&format!("{cell} >> text:/GSE52778/"));
+
+    // Read further down, between the figure's two cells: the line stays.
+    n.s.app.scroll("id:cells", px(600.0)).unwrap();
+    let read = "id:text-cell-2 >> text:/Line 11 of/";
+    let asked = ASKS.load(SeqCst);
+    n.drawn_again(again, read, [300, 400], "read below it");
+    n.shows(first, [300.0, 400.0], "in its other cell");
+    if ASKS.load(SeqCst) != asked {
+        n.wrong
+            .push("the web was asked for the picture beside it".into());
+    }
+
+    // Half of it, as a program writes it in place, and one far below drawn
+    // again: neither shows, and the one there stays.
+    let whole = Pixmap::new(300, 500).unwrap().encode_png().unwrap();
+    let was = n.top(read);
+    fs::write(n.file(COUNTS), &whole[..whole.len() / 2]).unwrap();
+    draw(&n.file("figures/far.png"), 200, 350);
+    n.pause(3000);
+    n.shows(again, [300.0, 400.0], "half of it");
+    if n.picture("text-cell-4") != Some([200.0, 150.0]) {
+        n.wrong.push("one out of view was looked at".into());
+    }
+    fs::write(n.file(COUNTS), whole).unwrap();
+    n.shows(again, [300.0, 500.0], "the rest of it");
+    n.stays(read, was, "the rest of it");
+
+    // Its file gets another name: it stays, until there is one again.
+    fs::rename(n.file(COUNTS), n.file("figures/renamed.png")).unwrap();
+    n.pause(2500);
+    n.shows(again, [300.0, 500.0], "renamed");
+    n.drawn_again(again, read, [300, 300], "made again");
+
+    // Drawn again behind another tab, it is the new one at once.
+    let was = n.top(read);
+    n.s.say("open other.txt");
+    n.s.wait_for("id:document >> text:GAPDH");
+    draw(&n.file(COUNTS), 300, 450);
+    n.s.say("open notes.ipynb");
+    n.s.wait_for(read);
+    n.shows(again, [300.0, 450.0], "back from another tab");
+    n.stays(read, was, "back from another tab");
+
+    // The Markdown file, rendered: the picture's end is in view, and what is
+    // read is under it.
+    n.s.say("open notes.md");
+    n.s.wait_for("id:document");
+    n.s.say("rendered");
+    let (page, under) = ("markdown-page", "id:markdown-page >> text:Under the first.");
+    n.s.wait_for(under);
+    n.shows(page, [300.0, 450.0], "in the Markdown file");
+    n.s.app.scroll("id:markdown-page", px(400.0)).unwrap();
+    n.drawn_again(page, under, [300, 540], "rendered, larger");
+    n.drawn_again(page, under, [300, 420], "rendered, smaller");
+
+    // Another one at its very end, where it can be scrolled no further.
+    draw(&n.file(COUNTS), 300, 700);
+    n.s.say("open short.md");
+    n.s.wait_for("id:document");
+    n.s.say("rendered");
+    let last = "id:markdown-page >> text:Line 14 of the text.";
+    n.s.wait_for(last);
+    n.shows(page, [300.0, 700.0], "in the short file");
+    n.s.app.scroll("id:markdown-page", px(5000.0)).unwrap();
+    n.drawn_again(page, last, [300, 500], "at its end, smaller");
+    n.drawn_again(page, last, [300, 640], "at its end, larger");
+    let end = n.top(last);
+
+    // The notebook has the same figure, now of another size, and is where it
+    // was left; so is the short file, after the figure is drawn again here.
+    n.s.say("open notes.ipynb");
+    n.s.wait_for(read);
+    n.shows(again, [300.0, 640.0], "drawn again in the other's tab");
+    n.stays(read, was, "drawn again in the other's tab");
+    n.drawn_again(again, read, [300, 440], "read below it, smaller");
+    // The far one shows as it is now once it is looked at.
+    n.s.app.scroll("id:cells", px(5000.0)).unwrap();
+    n.shows("text-cell-4", [200.0, 350.0], "scrolled to");
+    n.s.say("open short.md");
+    n.s.wait_for(last);
+    n.shows(page, [300.0, 440.0], "back at its end");
+    n.stays(last, end, "back at its end");
+    assert!(n.wrong.is_empty(), "{:#?}", n.wrong);
 }
 
 #[test]
@@ -319,6 +544,7 @@ fn pictures_show_under_their_lines() {
         fs::read_to_string(project.join("airway.qmd")).unwrap(),
         TEXT
     );
+    a_notebook_and_a_markdown_file_follow_theirs(s, &project);
     let _ = serve.kill();
     let _ = serve.wait();
 }

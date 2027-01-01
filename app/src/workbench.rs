@@ -565,6 +565,8 @@ struct Parked {
     /// a Quarto page's chunks (Juanjose, 2026-12-23).
     editors: HashMap<usize, nsh_base::editor::EditorKept>,
     page_scroll: f32,
+    /// How large its pictures were on that page.
+    pictures: crate::editor::page_scroll::Pictures,
     place: Option<crate::quarto_page::Place>,
     selected_cell: Option<String>,
     /// What ⌘Z and ⇧⌘Z take back of the versions restored in a notebook.
@@ -1360,6 +1362,7 @@ impl Workbench {
         let parked = Parked {
             editors: self.find.leave(),
             page_scroll: self.page_scroll.leave(),
+            pictures: self.page_scroll.leave_pictures(),
             notebook: self.notebook.get_untracked(),
             sources: self.inner.sources.borrow().clone(),
             saved: self.inner.saved.borrow().clone(),
@@ -1409,6 +1412,7 @@ impl Workbench {
         self.page.come_back(parked.place);
         self.find.come_back(parked.editors);
         self.page_scroll.come_back(parked.page_scroll);
+        self.page_scroll.had_pictures(parked.pictures);
         let session = parked.session.clone();
         batch(|| {
             self.open_file.set(Some(rel));
