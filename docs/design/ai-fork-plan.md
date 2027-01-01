@@ -352,11 +352,12 @@ Sizes are lines changed, tests included, read off the versions' commits
 Each step is committed on its own branch, with the tests and checks of
 CLAUDE.md. Juanjose says when it is merged.
 
-## 13. To be tried with the real agents (not done)
+## 13. The trial with the real agents (Q1757 A)
 
-Agreed by Juanjose (Q1757 A, 2027-01-01): in test copies of Claude Code and
-Codex with a home folder of their own, as for versions on 2026-12-19, on the
-human airway example. Juanjose may have to sign in to the copies again.
+Agreed by Juanjose on 2027-01-01. The rules below were written before the
+real agents were used, so the results are judged by rules set in advance.
+
+**What is tried:**
 1. **First: a reply before a Compact,** both agents. Can Claude Code's
    rewind menu still reach it, and does Codex's fork keep the older turns?
    This decides whether such a fork has the agent's memory or starts from
@@ -369,9 +370,78 @@ human airway example. Juanjose may have to sign in to the copies again.
    again?
 6. Claude Code: does it still notice, in the copy, that a file it had read
    was changed by the other conversation?
+7. Asked for with the trial: does a Codex fork opened again twice have
+   W75's fault (after an Undo, Sandhill put Codex's newest file over its
+   first)?
 
-Known from files, from public pages and from the versions' trial: sections
-3, 4 and 9. Not known: these six.
+**How.** Claude Code 2.1.358 and Codex 0.180.0, the versions on this Mac
+now (the plan was drawn against 2.1.353 and 0.179.0), started as Sandhill
+starts them: Claude Code in a terminal of 100 × 30 with the keys of
+`rewind.rs`, Codex's app-server with the calls of `terminal/codex/`, a fresh
+one for each conversation. Each in a test copy with a home folder of its
+own, signed in by Juanjose; nothing is taken from his own copies. Short
+messages on GEO's GSE52778 sample table (8 samples, 4 donors), a small model
+at low effort. Files are written only in the trial's own folder.
+
+**Stop and say so before building, if any of these:**
+- the original's record changes when it is forked, or its running turn stops
+  or is changed;
+- a fork's answer to "list every message I sent" misses a message up to the
+  chosen reply, or has one from after it;
+- the original or the fork can't go on after the fork, or after the original
+  was archived;
+- Codex refuses a stopped turn;
+- neither the agent's memory nor the text is a way to start from a reply
+  before a Compact.
+
+**Changes only how it is built (go on):**
+- Claude Code can't reach a reply before a Compact: that fork starts from its
+  text, as section 5 has it.
+- The usage counts the original again: Sandhill takes it off.
+- The copy doesn't notice a changed file: the reminder (Q1755 B) has to say
+  it.
+
+### Walked through first, with a made-up model
+
+The real programs, and a small server on this Mac in place of the model: it
+answers in short, lists the messages it was really sent, and calls a tool
+when a message says so. No account and no quota. What the programs do with
+their records, menus and files shows here; what a real agent makes of it
+doesn't.
+
+| | Claude Code 2.1.358 | Codex 0.180.0 |
+|---|---|---|
+| 1. Before a Compact | **Not reached.** In the copy the menu begins at the Compact: "/compact", then the messages after it. The same after 8 and 12 messages, short and long. In the original's own open window it still lists them all. | **Kept.** The fork through B has A and B word for word, without the summary and without C. |
+| 2. While the original works | The copy has the running message too, as the menu's last row. Taken out, the fork answers while the original still writes. Both go on, each with its own messages. | The same, with nothing to take out. Through the running turn itself: refused ("identifies an in-progress turn"). |
+| 3. A stopped turn; the original archived | Not tried | The fork through a stopped turn is made. It has the message and "the turn was stopped", not the half reply: Codex doesn't keep that in the original either. With the original archived, the open fork goes on, and opens again whole. A new fork of the archived one is refused. A fork of the fork works. |
+| 4. From the latest reply | The copy has every message. Nothing to take out. | (1 and 3 show it) |
+| 5. Usage | **Counts the original again:** the copy's cost starts at the original's total, before its first message. | **Counts the original again:** the first total is the original's up to that turn plus the fork's. |
+| The original's record | The same, byte for byte | The same, byte for byte |
+
+**6. A file changed by the other conversation (Claude Code).** `fit.R` was
+read by both; the original then changed a line; the fork changed another.
+
+| The original changed it | The fork's Edit | The fork writes the file whole |
+|---|---|---|
+| After the fork's agent was started | Works, and says "the file had been modified on disk since you last read it" | Refused: "File has been modified since read" |
+| **In a later turn, taken out of the copy** | Works, and **says nothing** | **Works: the original's change is gone, and nobody is told** |
+
+The second row is the usual one: every fork from an earlier reply, and every
+fork whose original went on before its first message. Claude Code works out
+what it has read from the whole record it copies, the later turns too, and
+its menu's "Restore conversation" doesn't undo that. So it takes the file as
+it is now for the one it knows. It is the same without a fork, after its
+menu took out a turn of its own. Once the fork is closed and opened again,
+it notices.
+
+**7. Opened again (Codex).** Done with Codex's real files and the rule of
+`chats.rs` at `ab5ecf511`, repeated in a script, not through the daemon.
+- A fork opened again three times is whole. It stays one file, and the
+  original's files are the same byte for byte.
+- A fork with an Undo in it has W75's fault: the third time Codex refuses to
+  open it ("cycle detected"). Only its own files are hurt.
+- A fork leans on its original's files: when W75's fault hurts the original,
+  its forks can't be opened either.
 
 ## 14. Settled decisions it changes
 
