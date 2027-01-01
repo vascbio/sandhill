@@ -210,7 +210,7 @@ const ASKED = "先用 ~ dex 做 DESeq2";
 
 /** The line where a fork begins: which conversation it came from, and what is shared. */
 const from = (name = NAME) =>
-  `<div class="from"><div class="l">${icon("split", 14)}<span class="x">Forked from <b>${name}</b></span><span class="btn">Open</span></div><div class="s">Files and your R and Python variables are shared: what one conversation changes, the other sees.</div></div>`;
+  `<div class="from"><div class="l">${icon("split", 14)}<span class="x">Forked from <b>${name}</b></span><span class="btn">Open</span></div><div class="s">Files and your R and Python variables are shared: a change in one conversation is a change in both.</div></div>`;
 
 // ---- History -------------------------------------------------------------------
 
@@ -283,7 +283,7 @@ const scenes = {
         talk(
           first(w),
           under("14:32", { pressed: true }),
-          `<div class="q"><b>Start a new conversation from here?</b><p>This one stays as it is. Files and your R and Python variables are shared: what one conversation changes, the other sees.</p><div class="bs"><span class="btn card">Cancel</span><span class="btn card ink">Fork</span></div></div>`,
+          `<div class="q"><b>Start a new conversation from here?</b><p>This one stays as it is. Files and your R and Python variables are shared: a change in one conversation is a change in both.</p><div class="bs"><span class="btn card">Cancel</span><span class="btn card ink">Fork</span></div></div>`,
           you(ASKED),
         ) +
         box({ w }),

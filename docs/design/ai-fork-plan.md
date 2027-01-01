@@ -24,8 +24,8 @@ Words used here:
   History and its own name. The original doesn't change, and both can go on,
   also at the same time. It works for Claude Code and Codex.
 - **What is shared.** Files, and the variables in R and Python, are the
-  project's. They are not copied. What one conversation changes, the other
-  sees.
+  project's. They are not copied: a change in one conversation is a change
+  in both.
 - **How it is made.** A press copies only Sandhill's own record of the
   chat: it opens at once, starts no agent and costs nothing. The agent's own
   copy is made when the fork's first message is sent.
@@ -101,6 +101,9 @@ Pictures: `version-talk-*`, `fork-talk-*`, `version-history-*`,
 - **Several conversations and one file, the rules today:**
   - Nothing is locked, and nothing tells a conversation that another one
     changed a file (`docs/design/agents-v2-plan.md`).
+  - A plain file such as `fit.R`, which the agents change with their own
+    tools, is not checked by Sandhill. An agent can notice only when it reads
+    or changes the file again (section 4).
   - A chunk in a Quarto or R Markdown document, changed through Sandhill,
     must be given as it was read. If it changed since, the change is refused.
   - **A notebook cell is not checked: the last change wins.** The change
@@ -124,7 +127,7 @@ Pictures: `version-talk-*`, `fork-talk-*`, `version-history-*`,
 | The original | Unchanged, byte for byte (tried) | Unchanged, byte for byte (tried) |
 | While the original works | Documented: with a session still running, `--fork-session` resumes a copy | In its source: the chosen turn can't be one in progress; earlier ones can be copied. A stopped turn is allowed. |
 | What doesn't come along | "Allow for this session" answers and background tasks | Nothing found |
-| A file changed by someone else | Its Edit tool still works when the text it replaces is there exactly once, and the result tells it that the file has other changes. Otherwise it reads the file again first. | It edits with patches and the shell. Nothing found about a check. |
+| A file changed by someone else | Its Edit tool still works when the text it replaces is there exactly once, and the result tells it that the file has other changes. Otherwise it reads the file again first. | A patch looks for the lines it changes in the file as it is now, and is refused when they aren't there ("Failed to find expected lines"). When they are, nothing says that the rest has changed (`apply-patch/src/file_update.rs`). The shell writes without a check. |
 | The word for it | "Fork session from here" in its VS Code extension | `thread/fork`, "fork" |
 
 Two things in Codex's source that shape this plan:
@@ -193,7 +196,7 @@ its own.
 - **The new conversation** opens at once. Under the copied reply stands a
   quiet line: "Forked from *name*" with **Open**, which goes back to that
   reply in the original, and under it: "Files and your R and Python variables
-  are shared: what one conversation changes, the other sees."
+  are shared: a change in one conversation is a change in both."
 - **The original** shows nothing new.
 - **The name** is "Fork of *name*" until the first message, then that
   message, as every conversation is named by its first. A rename wins.
@@ -217,8 +220,10 @@ Pictures: `button-*`, `press-*`, `name-*`, `waiting-*`.
 ## 7. Files, R and Python
 
 - **Said once, in the fork:** "Files and your R and Python variables are
-  shared: what one conversation changes, the other sees." In Chinese:
-  "文件、R 和 Python 里的变量，两个对话共用：一边改了，另一边用到的也跟着变。"
+  shared: a change in one conversation is a change in both." In Chinese:
+  "文件，还有 R 和 Python 里的变量，两个对话共用；一边改了，另一边用到的也跟着变。"
+  It doesn't say that the other conversation's agent knows: it may not, and
+  that is what the reminder is for.
 - **The reminder (question 4, recommended B).** When the other conversation
   changed a file that this one read or changed, a chip shows in the message
   box: "Fork changed fit.R" or "Original changed fit.R", with a ×. Its

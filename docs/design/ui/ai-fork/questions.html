@@ -20,7 +20,7 @@
 </style>
 </head>
 <body>
-<gx-questions submit="发送">
+<gx-questions>
   <header>
     <span class="gx-eyebrow">AI 面板 · 新功能的样子</span>
     <h1>Fork：从任意一条回答分出一个新对话</h1>
@@ -95,7 +95,7 @@
   </gx-question>
 
   <h2>点了以后</h2>
-  <p>图里的例子：在 14:32 那条回答上点了 Fork。</p>
+  <p>图里的例子：在 14:32 那条回答上点了 Fork。图里那句英文的意思是：文件，还有 R 和 Python 里的变量，两个对话共用；一边改了，另一边用到的也跟着变。</p>
   <gx-wide><div class="gx-options">
     <section data-question="fork-press" data-choice="A">
       <span class="gx-ribbon">推荐</span>
@@ -154,7 +154,7 @@
     </section>
   </div></gx-wide>
   <gx-question tag="auto" name="fork-name" title="新对话在 History 里怎么显示？">
-    <p>我推荐 A。哪一种都可以自己改名字。</p>
+    <p>我推荐 A：现在每个对话都用第一条信息当名字，Fork 也一样。哪一种都可以自己改名字。</p>
     <gx-choice value="A" recommended>A. 用它的第一条信息当名字</gx-choice>
     <gx-choice value="B">B. 缩进在原来的对话下面</gx-choice>
     <gx-choice value="C">C. 一直叫 “Fork of …”</gx-choice>
@@ -163,6 +163,7 @@
   <h2>两边改到同一个文件</h2>
   <p>现在几个对话改同一个文件，Sandhill 不提醒，核对得也不齐：</p>
   <ul>
+    <li>普通文件，比如 <code>fit.R</code>：Sandhill 不核对。AI 要到再去读它、改它的时候，才可能发现。</li>
     <li>Quarto 和 R Markdown 的代码块：改之前会核对，别处改过就不让改。</li>
     <li>Notebook 的格子：不核对，后改的算数。</li>
     <li>代码自己写出来的文件：不核对。</li>
@@ -174,7 +175,7 @@
       <p class="how">只有新对话开头那句“文件和变量是共用的”。</p>
       <figure class="pic"><img class="dk" src="pictures/file-a-wide-dark.webp" alt="不提醒，宽的右栏"><img class="lt" src="pictures/file-a-wide-light.webp" alt="不提醒，宽的右栏"></figure>
       <div class="pic pair"><img src="pictures/file-a-narrow-light.webp" alt="不提醒，窄的右栏，浅色"><img src="pictures/file-a-narrow-dark.webp" alt="不提醒，窄的右栏，深色"></div>
-      <ul class="gx-pc"><li class="gx-pro">最安静</li><li class="gx-con">你和 AI 都可能以为 fit.R 还是原来的样子</li></ul>
+      <ul class="gx-pc"><li class="gx-pro">最安静</li><li class="gx-con">你看不出来；AI 要到再去读、改 fit.R 的时候，才可能发现</li></ul>
     </section>
     <section data-question="fork-file" data-choice="B">
       <span class="gx-ribbon">推荐</span>
@@ -193,7 +194,7 @@
     </section>
   </div></gx-wide>
   <gx-question tag="auto" name="fork-file" title="另一个对话改了同一个文件，怎么提醒？">
-    <p>我推荐 B，只在 Fork 和它原来的对话之间提醒，两边都有。这一步最后做，不要它也能用 Fork。</p>
+    <p>我推荐 B：你看得见，AI 也不用等到再改这个文件才知道。只在 Fork 和它原来的对话之间提醒，两边都有。这一步最后做，不做也能用 Fork。</p>
     <gx-choice value="A">A. 不提醒</gx-choice>
     <gx-choice value="B" recommended>B. 信息框里出一个小标签</gx-choice>
     <gx-choice value="C">C. 发送的时候问</gx-choice>
@@ -218,7 +219,7 @@
     </section>
   </div></gx-wide>
   <gx-question tag="auto" name="continue-as-new" title="Continue as new 怎么办？">
-    <p>我推荐 A。旁边的 New conversation with a summary 不动：它带走的是一段总结，不是复制。</p>
+    <p>我推荐 A：Fork 做的就是这件事，还能从任意一条回答开始。旁边的 New conversation with a summary 不动：它带走的是一段总结，不是复制。</p>
     <gx-choice value="A" recommended>A. 拿掉它</gx-choice>
     <gx-choice value="B">B. 留着，改名叫 Fork</gx-choice>
   </gx-question>
