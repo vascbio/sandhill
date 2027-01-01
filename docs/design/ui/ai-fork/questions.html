@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Fork：从任意一条回答分出一个新对话</title>
+<style>
+  .pic { margin: 10px 0 0; min-width: 0; }
+  .pic img { display: block; width: 484px; max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 0 0 1px var(--gx-line); }
+  .pic figcaption { margin-top: 8px; }
+  .pair { display: flex; gap: 12px; margin-top: 12px; max-width: 512px; }
+  .pair img { flex: 1 1 0; min-width: 0; max-width: calc(50% - 6px); }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  .gx-options p.how { margin: 4px 0 0; }
+  .gx-options ul.gx-pc { margin-top: 12px; }
+  .kinds ul { margin: 6px 0 0; padding-left: 18px; }
+</style>
+</head>
+<body>
+<gx-questions submit="发送">
+  <header>
+    <span class="gx-eyebrow">AI 面板 · 新功能的样子</span>
+    <h1>Fork：从任意一条回答分出一个新对话</h1>
+    <p class="gx-lede">点一条回答下面的 Fork，到这条为止的内容就变成一个新对话，在 History 里自己一行。原来的对话一点不变，两个可以各聊各的，Claude Code 和 Codex 都能用。文件，还有 R 和 Python 里的变量，两个对话共用。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>6</b> 个问题</span>
+      <span class="gx-chip">还没改代码</span>
+      <span class="gx-chip">图是画的，不是截图</span>
+      <span class="gx-chip">例子：人的气道细胞</span>
+    </div>
+  </header>
+  <p>每题都先选好了我推荐的，同意就直接点 Submit。大图跟着页面的浅色、深色换；下面两张小图是窄的右栏，浅色、深色各一张。</p>
+
+  <h2>和“版本”有什么不同</h2>
+  <p>一句话想换个说法，用版本。两条路都想走下去，用 Fork。</p>
+  <gx-wide>
+    <div class="gx-grid kinds" style="--gx-grid-min: 380px">
+      <div class="gx-card">
+        <h3>已经有的：版本</h3>
+        <ul>
+          <li>改一条发过的信息，或者再问一次，就多一版。</li>
+          <li>还是同一个对话，用 ‹ 1/2 › 换着看。</li>
+          <li>一版正在跑，就不能换到另一版。</li>
+        </ul>
+        <figure class="pic"><img class="dk" src="pictures/version-talk-wide-dark.webp" alt="版本：同一个对话，信息下面有 2/2 的箭头"><img class="lt" src="pictures/version-talk-wide-light.webp" alt="版本：同一个对话，信息下面有 2/2 的箭头"></figure>
+        <figure class="pic"><img class="dk" src="pictures/version-history-wide-dark.webp" alt="版本在 History 里：一行，写着 2 versions"><img class="lt" src="pictures/version-history-wide-light.webp" alt="版本在 History 里：一行，写着 2 versions"></figure>
+      </div>
+      <div class="gx-card">
+        <h3>这次加的：Fork</h3>
+        <ul>
+          <li>从任意一条回答分出去，变成新对话。</li>
+          <li>有自己的名字，History 里自己一行。</li>
+          <li>两个对话可以同时跑。</li>
+        </ul>
+        <figure class="pic"><img class="dk" src="pictures/fork-talk-wide-dark.webp" alt="Fork：一个新对话，写着从哪里分出来"><img class="lt" src="pictures/fork-talk-wide-light.webp" alt="Fork：一个新对话，写着从哪里分出来"></figure>
+        <figure class="pic"><img class="dk" src="pictures/fork-history-wide-dark.webp" alt="Fork 在 History 里：新对话和原来的各一行"><img class="lt" src="pictures/fork-history-wide-light.webp" alt="Fork 在 History 里：新对话和原来的各一行"></figure>
+      </div>
+    </div>
+  </gx-wide>
+
+  <h2>按钮放在哪里</h2>
+  <p>三种都在回答下面那一行，都不会推动别的内容。</p>
+  <gx-wide><div class="gx-options">
+    <section data-question="fork-button" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 图标，一直在</h3>
+      <p class="how">在“复制”和“放进信息框”后面。指着它，出来 “Fork from Here”。</p>
+      <figure class="pic"><img class="dk" src="pictures/button-a-wide-dark.webp" alt="图标一直在，宽的右栏"><img class="lt" src="pictures/button-a-wide-light.webp" alt="图标一直在，宽的右栏"></figure>
+      <div class="pic pair"><img src="pictures/button-a-narrow-light.webp" alt="图标一直在，窄的右栏，浅色"><img src="pictures/button-a-narrow-dark.webp" alt="图标一直在，窄的右栏，深色"></div>
+      <ul class="gx-pc"><li class="gx-pro">一眼看得到，位置固定</li><li class="gx-con">每条回答下面多一个图标</li></ul>
+    </section>
+    <section data-question="fork-button" data-choice="B">
+      <h3>B. 图标，鼠标移上去才出现</h3>
+      <p class="how">平时不显示，移到回答上，才出现在时间后面。</p>
+      <figure class="pic"><img class="dk" src="pictures/button-b-wide-dark.webp" alt="鼠标移上去才出现，宽的右栏"><img class="lt" src="pictures/button-b-wide-light.webp" alt="鼠标移上去才出现，宽的右栏"></figure>
+      <div class="pic pair"><img src="pictures/button-b-narrow-light.webp" alt="鼠标移上去才出现，窄的右栏，浅色"><img src="pictures/button-b-narrow-dark.webp" alt="鼠标移上去才出现，窄的右栏，深色"></div>
+      <ul class="gx-pc"><li class="gx-pro">平时最干净</li><li class="gx-con">不知道有它，就找不到</li></ul>
+    </section>
+    <section data-question="fork-button" data-choice="C">
+      <h3>C. 图标加字，一直在</h3>
+      <p class="how">直接写着 Fork。</p>
+      <figure class="pic"><img class="dk" src="pictures/button-c-wide-dark.webp" alt="图标加字，宽的右栏"><img class="lt" src="pictures/button-c-wide-light.webp" alt="图标加字，宽的右栏"></figure>
+      <div class="pic pair"><img src="pictures/button-c-narrow-light.webp" alt="图标加字，窄的右栏，浅色"><img src="pictures/button-c-narrow-dark.webp" alt="图标加字，窄的右栏，深色"></div>
+      <ul class="gx-pc"><li class="gx-pro">不用猜图标的意思</li><li class="gx-con">每条回答都写一遍，看多了吵</li></ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="auto" name="fork-button" title="Fork 按钮用哪一种？">
+    <p>我推荐 A：这一行现在的按钮都一直在，它和它们一样。</p>
+    <gx-choice value="A" recommended>A. 图标，一直在</gx-choice>
+    <gx-choice value="B">B. 图标，鼠标移上去才出现</gx-choice>
+    <gx-choice value="C">C. 图标加字，一直在</gx-choice>
+  </gx-question>
+
+  <h2>点了以后</h2>
+  <p>图里的例子：在 14:32 那条回答上点了 Fork。</p>
+  <gx-wide><div class="gx-options">
+    <section data-question="fork-press" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 直接打开新对话</h3>
+      <p class="how">马上打开，可以直接打字。上面写着从哪里分出来，点 Open 就回到原来的那条回答。</p>
+      <figure class="pic"><img class="dk" src="pictures/press-a-wide-dark.webp" alt="直接打开新对话，宽的右栏"><img class="lt" src="pictures/press-a-wide-light.webp" alt="直接打开新对话，宽的右栏"></figure>
+      <div class="pic pair"><img src="pictures/press-a-narrow-light.webp" alt="直接打开新对话，窄的右栏，浅色"><img src="pictures/press-a-narrow-dark.webp" alt="直接打开新对话，窄的右栏，深色"></div>
+      <ul class="gx-pc"><li class="gx-pro">点一下就能接着问，这时还不花额度</li><li class="gx-con">会离开正在看的对话</li></ul>
+    </section>
+    <section data-question="fork-press" data-choice="B">
+      <h3>B. 先问一句</h3>
+      <p class="how">在回答下面问，再点一次 Fork 才分出去。</p>
+      <figure class="pic"><img class="dk" src="pictures/press-b-wide-dark.webp" alt="先问一句，宽的右栏"><img class="lt" src="pictures/press-b-wide-light.webp" alt="先问一句，宽的右栏"></figure>
+      <div class="pic pair"><img src="pictures/press-b-narrow-light.webp" alt="先问一句，窄的右栏，浅色"><img src="pictures/press-b-narrow-dark.webp" alt="先问一句，窄的右栏，深色"></div>
+      <ul class="gx-pc"><li class="gx-pro">不会点错</li><li class="gx-con">每次多点一下，可是本来就没有东西会丢</li></ul>
+    </section>
+    <section data-question="fork-press" data-choice="C">
+      <h3>C. 留在原来的对话</h3>
+      <p class="how">新对话在后面做好，这里多一行字，点 Open 才过去。</p>
+      <figure class="pic"><img class="dk" src="pictures/press-c-wide-dark.webp" alt="留在原来的对话，宽的右栏"><img class="lt" src="pictures/press-c-wide-light.webp" alt="留在原来的对话，宽的右栏"></figure>
+      <div class="pic pair"><img src="pictures/press-c-narrow-light.webp" alt="留在原来的对话，窄的右栏，浅色"><img src="pictures/press-c-narrow-dark.webp" alt="留在原来的对话，窄的右栏，深色"></div>
+      <ul class="gx-pc"><li class="gx-pro">不打断正在看的</li><li class="gx-con">要接着问，还得再点一次；原来的对话里多一行</li></ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="auto" name="fork-press" title="点了 Fork 以后怎样？">
+    <p>我推荐 A：分出来就是为了接着问。原来的对话不会变，所以没有什么要先确认的。</p>
+    <gx-choice value="A" recommended>A. 直接打开新对话</gx-choice>
+    <gx-choice value="B">B. 先问一句</gx-choice>
+    <gx-choice value="C">C. 留在原来的对话</gx-choice>
+  </gx-question>
+
+  <h2>名字和 History</h2>
+  <p>图里从同一个对话分了两次：14:58 那个还没发过信息，14:52 那个已经聊过。“读入 airway 的样本，看看设计”是原来的对话。</p>
+  <gx-wide><div class="gx-options">
+    <section data-question="fork-name" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 用它的第一条信息当名字</h3>
+      <p class="how">发第一条之前叫 “Fork of …”。发了以后，用那条信息当名字，第二行写着 “from …”。</p>
+      <figure class="pic"><img class="dk" src="pictures/name-a-wide-dark.webp" alt="用第一条信息当名字，宽的右栏"><img class="lt" src="pictures/name-a-wide-light.webp" alt="用第一条信息当名字，宽的右栏"></figure>
+      <div class="pic pair"><img src="pictures/name-a-narrow-light.webp" alt="用第一条信息当名字，窄的右栏，浅色"><img src="pictures/name-a-narrow-dark.webp" alt="用第一条信息当名字，窄的右栏，深色"></div>
+      <ul class="gx-pc"><li class="gx-pro">看得出各自在做什么，也看得出从哪里来</li><li class="gx-con">按时间排，不一定挨着原来的对话</li></ul>
+    </section>
+    <section data-question="fork-name" data-choice="B">
+      <h3>B. 缩进在原来的对话下面</h3>
+      <p class="how">分出来的都排在原来那一行下面。</p>
+      <figure class="pic"><img class="dk" src="pictures/name-b-wide-dark.webp" alt="缩进在原来的对话下面，宽的右栏"><img class="lt" src="pictures/name-b-wide-light.webp" alt="缩进在原来的对话下面，宽的右栏"></figure>
+      <div class="pic pair"><img src="pictures/name-b-narrow-light.webp" alt="缩进在原来的对话下面，窄的右栏，浅色"><img src="pictures/name-b-narrow-dark.webp" alt="缩进在原来的对话下面，窄的右栏，深色"></div>
+      <ul class="gx-pc"><li class="gx-pro">谁从谁来最清楚</li><li class="gx-con">History 现在把等你处理的排在最上面，这样会被压到下面去；窄栏里名字更短</li></ul>
+    </section>
+    <section data-question="fork-name" data-choice="C">
+      <h3>C. 一直叫 “Fork of …”</h3>
+      <p class="how">名字不跟着变，也不写从哪里来。</p>
+      <figure class="pic"><img class="dk" src="pictures/name-c-wide-dark.webp" alt="一直叫 Fork of，宽的右栏"><img class="lt" src="pictures/name-c-wide-light.webp" alt="一直叫 Fork of，宽的右栏"></figure>
+      <div class="pic pair"><img src="pictures/name-c-narrow-light.webp" alt="一直叫 Fork of，窄的右栏，浅色"><img src="pictures/name-c-narrow-dark.webp" alt="一直叫 Fork of，窄的右栏，深色"></div>
+      <ul class="gx-pc"><li class="gx-pro">最简单</li><li class="gx-con">分两次，就有两个一样的名字</li></ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="auto" name="fork-name" title="新对话在 History 里怎么显示？">
+    <p>我推荐 A。哪一种都可以自己改名字。</p>
+    <gx-choice value="A" recommended>A. 用它的第一条信息当名字</gx-choice>
+    <gx-choice value="B">B. 缩进在原来的对话下面</gx-choice>
+    <gx-choice value="C">C. 一直叫 “Fork of …”</gx-choice>
+  </gx-question>
+
+  <h2>两边改到同一个文件</h2>
+  <p>现在几个对话改同一个文件，Sandhill 不提醒，核对得也不齐：</p>
+  <ul>
+    <li>Quarto 和 R Markdown 的代码块：改之前会核对，别处改过就不让改。</li>
+    <li>Notebook 的格子：不核对，后改的算数。</li>
+    <li>代码自己写出来的文件：不核对。</li>
+  </ul>
+  <p>图里的例子：新对话改了 <code>fit.R</code>，你回到原来的对话接着问。</p>
+  <gx-wide><div class="gx-options">
+    <section data-question="fork-file" data-choice="A">
+      <h3>A. 不提醒</h3>
+      <p class="how">只有新对话开头那句“文件和变量是共用的”。</p>
+      <figure class="pic"><img class="dk" src="pictures/file-a-wide-dark.webp" alt="不提醒，宽的右栏"><img class="lt" src="pictures/file-a-wide-light.webp" alt="不提醒，宽的右栏"></figure>
+      <div class="pic pair"><img src="pictures/file-a-narrow-light.webp" alt="不提醒，窄的右栏，浅色"><img src="pictures/file-a-narrow-dark.webp" alt="不提醒，窄的右栏，深色"></div>
+      <ul class="gx-pc"><li class="gx-pro">最安静</li><li class="gx-con">你和 AI 都可能以为 fit.R 还是原来的样子</li></ul>
+    </section>
+    <section data-question="fork-file" data-choice="B">
+      <span class="gx-ribbon">推荐</span>
+      <h3>B. 信息框里出一个小标签</h3>
+      <p class="how">写着 “Fork changed fit.R”。发送时顺便告诉 AI 先重读这个文件；不想说，点 ×。</p>
+      <figure class="pic"><img class="dk" src="pictures/file-b-wide-dark.webp" alt="信息框里的小标签，宽的右栏"><img class="lt" src="pictures/file-b-wide-light.webp" alt="信息框里的小标签，宽的右栏"></figure>
+      <div class="pic pair"><img src="pictures/file-b-narrow-light.webp" alt="信息框里的小标签，窄的右栏，浅色"><img src="pictures/file-b-narrow-dark.webp" alt="信息框里的小标签，窄的右栏，深色"></div>
+      <ul class="gx-pc"><li class="gx-pro">你看得见，AI 也知道，不用多点</li><li class="gx-con">只认得 AI 直接改的文件，代码写出来的认不出</li></ul>
+    </section>
+    <section data-question="fork-file" data-choice="C">
+      <h3>C. 发送的时候问</h3>
+      <p class="how">按发送时先停下来问一句。</p>
+      <figure class="pic"><img class="dk" src="pictures/file-c-wide-dark.webp" alt="发送的时候问，宽的右栏"><img class="lt" src="pictures/file-c-wide-light.webp" alt="发送的时候问，宽的右栏"></figure>
+      <div class="pic pair"><img src="pictures/file-c-narrow-light.webp" alt="发送的时候问，窄的右栏，浅色"><img src="pictures/file-c-narrow-dark.webp" alt="发送的时候问，窄的右栏，深色"></div>
+      <ul class="gx-pc"><li class="gx-pro">不会看漏</li><li class="gx-con">两边轮流改的时候，每次都要多点一下</li></ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="auto" name="fork-file" title="另一个对话改了同一个文件，怎么提醒？">
+    <p>我推荐 B，只在 Fork 和它原来的对话之间提醒，两边都有。这一步最后做，不要它也能用 Fork。</p>
+    <gx-choice value="A">A. 不提醒</gx-choice>
+    <gx-choice value="B" recommended>B. 信息框里出一个小标签</gx-choice>
+    <gx-choice value="C">C. 发送的时候问</gx-choice>
+  </gx-question>
+
+  <h2>Codex 的 Continue as new</h2>
+  <p>点信息框里的圆环，Codex 的卡片里有一个 Continue as new：把整段对话复制成新的。这和在最后一条回答上点 Fork 是同一件事。Claude Code 没有这个按钮。</p>
+  <figure class="pic"><img class="dk" src="pictures/context-now-wide-dark.webp" alt="现在的卡片，有 Continue as new"><img class="lt" src="pictures/context-now-wide-light.webp" alt="现在的卡片，有 Continue as new"><figcaption>现在的样子（只画了卡片的下半截）。右栏再窄，这张卡片也一样宽。</figcaption></figure>
+  <gx-wide><div class="gx-options">
+    <section data-question="continue-as-new" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 拿掉它</h3>
+      <p class="how">复制对话都用回答下面的 Fork。</p>
+      <figure class="pic"><img class="dk" src="pictures/context-a-wide-dark.webp" alt="卡片里没有 Continue as new"><img class="lt" src="pictures/context-a-wide-light.webp" alt="卡片里没有 Continue as new"></figure>
+      <ul class="gx-pc"><li class="gx-pro">一件事，一个名字，一个地方</li><li class="gx-con">用惯了这里，要换个地方点</li></ul>
+    </section>
+    <section data-question="continue-as-new" data-choice="B">
+      <h3>B. 留着，改名叫 Fork</h3>
+      <p class="how">Claude Code 的卡片里也加上。</p>
+      <figure class="pic"><img class="dk" src="pictures/context-b-wide-dark.webp" alt="卡片里的按钮改名叫 Fork"><img class="lt" src="pictures/context-b-wide-light.webp" alt="卡片里的按钮改名叫 Fork"></figure>
+      <ul class="gx-pc"><li class="gx-pro">两个地方都能点</li><li class="gx-con">同一件事有两个入口</li></ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="auto" name="continue-as-new" title="Continue as new 怎么办？">
+    <p>我推荐 A。旁边的 New conversation with a summary 不动：它带走的是一段总结，不是复制。</p>
+    <gx-choice value="A" recommended>A. 拿掉它</gx-choice>
+    <gx-choice value="B">B. 留着，改名叫 Fork</gx-choice>
+  </gx-question>
+
+  <h2>要不要先用真的 AI 试</h2>
+  <p>复制对话的办法，做“版本”时用真的 Claude Code 和 Codex 试过：原来的对话一个字都没变。Fork 还有六件事没试过，最要紧的是这两件：</p>
+  <ul>
+    <li>对话压缩（Compact）过以后，从压缩前的回答分出去，AI 还记不记得前面的内容。</li>
+    <li>原来的对话正在跑的时候分出去，两边能不能都正常接着跑。</li>
+  </ul>
+  <gx-wide><div class="gx-options">
+    <section data-question="real-trial" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 先试，再做</h3>
+      <p class="how">用单独的测试副本和人的气道细胞例子，不碰你平时用的 Claude Code 和 Codex。</p>
+      <ul class="gx-pc"><li class="gx-pro">哪里和想的不一样，动手前就知道</li><li class="gx-con">可能要你在测试副本里再登录一次，也会用掉一点额度</li></ul>
+    </section>
+    <section data-question="real-trial" data-choice="B">
+      <h3>B. 不试，直接做</h3>
+      <p class="how">先用假的 AI 做完，等你用的时候再看真的怎么样。</p>
+      <ul class="gx-pc"><li class="gx-pro">不用你登录</li><li class="gx-con">和想的不一样，就要回头改</li></ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="auto" name="real-trial" title="先用真的 Claude Code 和 Codex 试一遍吗？">
+    <p>我推荐 A，和做“版本”时一样。你选了 A，我才会试。</p>
+    <gx-choice value="A" recommended>A. 先试，再做</gx-choice>
+    <gx-choice value="B">B. 不试，直接做</gx-choice>
+  </gx-question>
+
+  <h2>我替你定了的</h2>
+  <p>觉得哪条不对，写在最下面的框里就行。</p>
+  <ul>
+    <li><b>有几个版本的对话：</b>Fork 带走你正在看的那一版。</li>
+    <li><b>正在跑，或者在等你批准：</b>上面写完的回答照样可以分。正在写的那条还没有按钮，要批准的事留在原来的对话里（下图）。</li>
+    <li><b>被停下的回答：</b>有文字就能分。<b>只读的对话：</b>没有 Fork。</li>
+    <li><b>设置：</b>新对话用同样的 AI、账号、模型和权限，可以再改。“For this chat” 给过的同意不跟过去，AI 可能再问一次。</li>
+    <li><b>没发出去的话：</b>留在原来的对话里。</li>
+    <li><b>删除：</b>删掉原来的对话，分出来的还在；反过来也一样。</li>
+    <li><b>我自己加的：</b>在同一条回答上再点 Fork，会打开那个还没发过信息的新对话，不会越点越多。</li>
+    <li><b>我自己加的：</b>AI 回不到那条回答的时候，比如原来的记录没有了，就让它把前面的文字读一遍再接着聊，并且写出来告诉你。</li>
+  </ul>
+  <figure class="pic"><img class="dk" src="pictures/waiting-wide-dark.webp" alt="对话在等你批准时，上面写完的回答有 Fork"><img class="lt" src="pictures/waiting-wide-light.webp" alt="对话在等你批准时，上面写完的回答有 Fork"><figcaption>在等你批准：上面写完的回答可以分，下面正在做的还没有按钮。</figcaption></figure>
+
+  <h2>会不会更费额度</h2>
+  <p>点 Fork 的时候不花。新对话发第一条信息时，AI 要把复制来的内容读一遍。刚读过的内容它会存一会儿，再读很便宜：</p>
+  <ul>
+    <li><b>Claude Code：</b>几乎不多花。38,436 个 token 是便宜的，只有 463 个要新存。</li>
+    <li><b>Codex：</b>多花一点。16,228 个 token 里 58% 是便宜的，其余 42% 按全价读一次。</li>
+    <li><b>隔久了再发：</b>整段要按全价重新读一次，和现在重新打开一个旧对话一样。Claude Code 一般存 1 小时。</li>
+  </ul>
+  <p>这些数字是 12 月 19 日试“版本”时量的，复制的办法一样，Fork 自己还没有量过。</p>
+
+  <h2>分几步做</h2>
+  <ul>
+    <li><b>先试：</b>如果上面选了 A。</li>
+    <li><b>后台：</b>复制对话，记下从哪里来。大约改 500 到 800 行。</li>
+    <li><b>面板：</b>按钮、新对话、History。大约 900 到 1,400 行，做完就能用。</li>
+    <li><b>同一个文件的提醒：</b>大约 500 到 900 行，可以以后再做。</li>
+  </ul>
+  <p>动手之前，要等正在修的两处先修完：出现 Edit 时下面的内容会下移，还有 Codex 对话打不开。</p>
+</gx-questions>
+</body>
+</html>
