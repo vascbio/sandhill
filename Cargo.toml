@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 # The Mac app is its own Cargo project, in app/.
-members = ["crates/proto", "crates/link", "crates/daemon", "crates/cli"]
+members = ["crates/proto", "crates/link", "crates/daemon", "crates/cli", "tools/live-look"]
 
 [workspace.package]
 version = "0.1.0"

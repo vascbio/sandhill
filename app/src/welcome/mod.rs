@@ -1257,11 +1257,16 @@ pub fn welcome_window() -> impl IntoElement {
     // Analysis once they are read (`fetched`).
     w.refresh();
 
-    let p = wp();
     // Glass as the project windows have it: on Liquid Glass the same two
     // sheets, each on its own slider; else the Mac's blur (`glass.rs`),
     // stripped as today's, with the `wall` colour over it.
     crate::glass::follow();
+    crate::live_look::made(move || contents(&w))
+}
+
+/// What Welcome's window shows.
+fn contents(w: &Welcome) -> View {
+    let p = wp();
     view()
         .size_full()
         .bg(look::wall_under_columns)
@@ -1278,13 +1283,13 @@ pub fn welcome_window() -> impl IntoElement {
                 .flex_row()
                 .flex_1()
                 .w_full()
-                .child(sidebar(&w))
-                .child(content(&w)),
+                .child(sidebar(w))
+                .child(content(w)),
         )
-        .child(title_strip(&w))
-        .child(menus(&w))
-        .child(dialogs(&w))
-        .child(folder_dialog::render(&w))
+        .child(title_strip(w))
+        .child(menus(w))
+        .child(dialogs(w))
+        .child(folder_dialog::render(w))
         // The quit question, here while no main window is open.
         .child(crate::quit::card(|| {
             crate::shell::Shell::current_shell().is_none()

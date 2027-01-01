@@ -1,0 +1,17 @@
+[package]
+name = "live-look"
+description = "Turns app/src/look.rs into one whose numbers change while Sandhill runs (development only)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+# Where each token stands in its file, for the line a message names.
+proc-macro2 = { version = "1", features = ["span-locations"] }
+syn = { version = "3", default-features = false, features = ["full", "parsing", "printing", "visit"] }
+tempfile.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

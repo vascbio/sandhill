@@ -29,6 +29,11 @@ path = "src/main.rs"
 name = "all"
 path = "tests/all.rs"
 
+[features]
+# Only for tools/live-look.sh: the look's numbers follow a file while Sandhill
+# runs (docs/live-look.md). Never on in a build for anyone.
+live-look = []
+
 [dependencies]
 sandhill-proto = { path = "../crates/proto" }
 sandhill-link = { path = "../crates/link" }

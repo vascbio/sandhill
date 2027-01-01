@@ -71,6 +71,9 @@ its date.
   The row keeps its height, one line says what will happen, and Escape is Cancel.
   Keep a card for actions that affect a whole file, project or the app.
   Cards use the floating surface; one that stops the window dims what is behind it a little.
+- To tune a number of `look.rs` (a colour, corner, gap, size, shadow or glass
+  tint), don't build for each try: `tools/live-look.sh` shows it in the open
+  test window as the file is saved ([how](docs/live-look.md)).
 
 ## Conventions
 - `app/` is its own Cargo project (`[workspace]` of its own, own

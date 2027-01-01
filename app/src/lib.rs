@@ -21,12 +21,15 @@ pub mod icons;
 pub mod images;
 pub mod layout;
 pub mod linked_save;
+mod live_look;
 pub mod locked;
 pub mod long_output;
 #[allow(
     dead_code,
     reason = "the named values of app/src/look.rs, used as screens are ported"
 )]
+// In a build for tuning it, made from it (`live_look`).
+#[cfg_attr(feature = "live-look", path = "../target/live-look/built/mod.rs")]
 pub mod look;
 pub mod md_images;
 mod md_links;
@@ -101,6 +104,8 @@ pub(crate) fn last_open_projects() -> &'static [settings::Place] {
 #[component]
 pub fn App() -> impl IntoElement {
     let folder = FOLDER.get().cloned().flatten();
+    #[cfg(feature = "live-look")]
+    live_look::start();
     // The check aid's reader lives with the root, so it outlasts the
     // windows (inert without SANDHILL_CHECKS).
     checks::start_reader();

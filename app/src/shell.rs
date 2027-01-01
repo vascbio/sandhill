@@ -733,15 +733,15 @@ fn project_body(shell: &Shell, entry: Entry) -> View {
     wb.connect(Some(entry.folder.clone()));
     crate::checks::start(&wb);
     shell.tick.update(|t| *t += 1);
-    let pressed = wb.clone();
-    body.child(
+    body.child(crate::live_look::made(move || {
+        let pressed = wb.clone();
         crate::window::project_view(&wb)
             .absolute()
             .inset_0()
             .on_touch(move |touch: &TouchEvent| {
                 crate::quick::samples::view::pressed(&pressed, touch)
-            }),
-    )
+            })
+    }))
 }
 
 // ---- The title bar's middle ---------------------------------------------
