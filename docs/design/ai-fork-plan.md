@@ -1,8 +1,9 @@
 # Fork: a new conversation from any reply
 
-2027-01-01 · A plan, waiting for Juanjose's answers (Q1752–Q1757, section
-11). Nothing is built. Drawn against `main` at `ab5ecf511`. Pictures and the
-questions page are in `docs/design/ui/ai-fork/`.
+2027-01-01 · Decided by Juanjose the same day: every recommendation
+(Q1752–Q1757, section 11). Nothing is built. Next is the trial with the real
+agents (section 13), then phase 1. Drawn against `main` at `ab5ecf511`.
+Pictures and the questions page are in `docs/design/ui/ai-fork/`.
 
 Juanjose asked whether the AI pane can fork a conversation, and put it on
 the list (S88): "从任意一条回答分出一个新对话（fork），原来的对话不变" (from
@@ -33,7 +34,7 @@ Words used here:
   versions: Codex's `thread/fork` through a chosen turn, and Claude Code's
   `--fork-session` with the later turns taken out by its rewind menu. Six
   things still have to be tried with the real agents (section 13).
-- **Recommended:** a quiet icon under every reply, a press that opens the
+- **Chosen:** a quiet icon under every reply, a press that opens the
   new conversation without asking, a name taken from the fork's first
   message, one small chip when the other conversation changed the same file,
   and Codex's Continue as new taken out.
@@ -224,7 +225,7 @@ Pictures: `button-*`, `press-*`, `name-*`, `waiting-*`.
   "文件，还有 R 和 Python 里的变量，两个对话共用；一边改了，另一边用到的也跟着变。"
   It doesn't say that the other conversation's agent knows: it may not, and
   that is what the reminder is for.
-- **The reminder (question 4, recommended B).** When the other conversation
+- **The reminder (Q1755 B).** When the other conversation
   changed a file that this one read or changed, a chip shows in the message
   box: "Fork changed fit.R" or "Original changed fit.R", with a ×. Its
   tooltip says which conversation and when. With the message, the agent is
@@ -245,9 +246,9 @@ Pictures: `file-*`.
 Fork under the latest reply does what Continue as new does, for both agents,
 and says where the copy came from. Two names for one thing would only raise
 the question of how they differ.
-- **Recommended:** the button goes from the ring's card, with its sentence.
-  Undo last exchange takes the whole row.
-- **Or** it stays in the card, renamed Fork, for both agents.
+- **Chosen (Q1756 A):** the button goes from the ring's card, with its
+  sentence. Undo last exchange takes the whole row.
+- Not chosen: it stays in the card, renamed Fork, for both agents.
 - New conversation with a summary stays: it is something else (a short
   memory, not a copy).
 
@@ -280,10 +281,15 @@ short conversation and right after the original's turn
 
 ## 10. Decided without asking
 
+The questions page listed the ones Juanjose would notice: the version taken,
+what can be forked while the original works, waits or was stopped, the
+settings, the words not sent, removing, pressing Fork again, and starting
+from the text (section 5). Juanjose changed none of them (2027-01-01).
+
 - A fork takes **the version shown**. The other versions stay in the
   original: no arrows and no map come along.
 - It has the same agent, account, model, effort and mode, which can be
-  changed in the box as usual. "Allow for this chat" answers don't come
+  changed in the box as usual. "For this chat" answers don't come
   along, so the agent may ask again.
 - What is typed in the original's box stays there.
 - Pressing Fork again on the same reply opens the fork that has no message
@@ -298,29 +304,29 @@ short conversation and right after the original's turn
 - The usage shown for a fork starts at its own first message.
 - The original gets no mark, and nothing lists its forks. History does.
 
-## 11. Questions for Juanjose
+## 11. Juanjose's answers (2027-01-01)
 
-On the questions page, published on 2027-01-01, each under its pictures. A is
-recommended, except in the fourth, where B is.
-1. Q1752. Where is the Fork button? **A. An icon, always there.** B. An icon
-   only under the pointer. C. An icon with the word.
-2. Q1753. What happens at a press? **A. The new conversation opens.** B. It
-   asks first. C. It is made, and the original stays open.
-3. Q1754. What is it called in History? **A. By its first message, with
-   "from …".** B. Indented under the original. C. Always "Fork of …".
-4. Q1755. The other conversation changed the same file. A. Nothing more is
-   said. **B. A chip in the message box.** C. It asks when you press Send.
-5. Q1756. Continue as new: **A. taken out.** B. Renamed Fork, for both agents.
-6. Q1757. The real agents: **A. tried first, in test copies.** B. Built on
-   stand-ins only.
+On the questions page, each under its pictures. Every recommendation was
+chosen, with no notes.
+
+| Question | Chosen | Not chosen |
+|---|---|---|
+| Q1752. Where is the Fork button? | **A. An icon, always there** | B. An icon only under the pointer. C. An icon with the word. |
+| Q1753. What happens at a press? | **A. The new conversation opens** | B. It asks first. C. It is made, and the original stays open. |
+| Q1754. What is it called in History? | **A. By its first message, with "from …"** | B. Indented under the original. C. Always "Fork of …". |
+| Q1755. The other conversation changed the same file | **B. A chip in the message box** | A. Nothing more is said. C. It asks when you press Send. |
+| Q1756. Continue as new | **A. Taken out** | B. Renamed Fork, for both agents. |
+| Q1757. The real agents | **A. Tried first, in test copies** | B. Built on stand-ins only. |
+
+They are in `docs/decisions/agents.md`, under Fork.
 
 ## 12. Steps and sizes
 
 Sizes are lines changed, tests included, read off the versions' commits
 (the daemon's part was 957 lines, the pane's 2,557, the files' 1,190).
 
-0. **The trial** (section 13), if the answer to question 6 is A. Its results
-   go into this plan before phase 1.
+0. **The trial** (section 13; Q1757 A). Its results go into this plan before
+   phase 1.
 1. **The daemon, about 500 to 800 lines.** After W75.
    - `crates/proto/src/terminals.rs`, `docs/protocol.md`: the call, the
      origin's note.
@@ -340,17 +346,17 @@ Sizes are lines changed, tests included, read off the versions' commits
      `context_panel.rs`: Continue as new. The icon, through
      `docs/design/ui/icons/build.py`.
    - After this step Fork can be used.
-3. **The reminder, about 500 to 900 lines,** if the answer to question 4 is B
-   or C. It can be left out or come later without touching the rest.
+3. **The reminder, about 500 to 900 lines** (Q1755 B). It can come later
+   without touching the rest.
 
 Each step is committed on its own branch, with the tests and checks of
 CLAUDE.md. Juanjose says when it is merged.
 
 ## 13. To be tried with the real agents (not done)
 
-Only after Juanjose agrees (question 6), in test copies of Claude Code and
+Agreed by Juanjose (Q1757 A, 2027-01-01): in test copies of Claude Code and
 Codex with a home folder of their own, as for versions on 2026-12-19, on the
-human airway example. He may have to sign in to the copies again.
+human airway example. Juanjose may have to sign in to the copies again.
 1. **First: a reply before a Compact,** both agents. Can Claude Code's
    rewind menu still reach it, and does Codex's fork keep the older turns?
    This decides whether such a fork has the agent's memory or starts from
@@ -372,7 +378,7 @@ Known from files, from public pages and from the versions' trial: sections
 | Decision (`docs/decisions/agents.md`) | Change |
 |---|---|
 | The reply's row: Copy, Send to Message Box, Ask Again on the latest, the time (2026-12-13, 2026-12-18 Q1511) | Fork is added under every finished reply |
-| The context panel's actions, with Codex's Continue as new (2026-11-16) | It goes, or is renamed (question 5) |
+| The context panel's actions, with Codex's Continue as new (2026-11-16) | Continue as new goes (Q1756 A) |
 | History's second line: agent, file or Console, state (2026-11-26) | A fork says "from …" in place of the file |
 | Versions (Q1510–Q1517, Q1526) | Unchanged. Continue as new copied the version shown; so does Fork. |
 
@@ -381,5 +387,5 @@ Known from files, from public pages and from the versions' trial: sections
 - A notebook cell changed through Sandhill isn't checked against what the
   agent read, unlike a Quarto chunk: with two conversations on one notebook,
   the last one wins. Forks make this more likely.
-- The reminder of question 4 could serve every pair of conversations in a
+- The reminder (Q1755) could serve every pair of conversations in a
   project, not only a fork and its original.

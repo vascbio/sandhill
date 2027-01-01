@@ -361,7 +361,9 @@ differs, this wins.
   same grey). [Since 2026-12-18 (Q1515): a conversation with versions is
   one row, the version shown last, with "2 versions" before its state; a
   search finds words in any version and opens the version they are in;
-  removing the conversation removes every version.]
+  removing the conversation removes every version.] [Decided 2027-01-01
+  (Q1754), to come with Fork: a fork has a row of its own, with its icon and
+  "from *name*" in place of the file.]
 - New conversation has no separate agent buttons. Agent/model selection stays
   in the composer picker.
 - Following the newest output (Juanjose, 2026-12-15: "AI面板输出时会一直跳到
@@ -911,6 +913,38 @@ differs, this wins.
   and the first message after a switch may cost more while the agent reads
   that version again. Built only after a trial with the real Claude Code and
   Codex, signed in by Juanjose in a test copy (Q1517).
+- Fork (Juanjose, 2027-01-01, Q1752–Q1757, every recommendation;
+  `docs/design/ai-fork-plan.md`; decided, not built yet): from any finished
+  reply, a new conversation with everything up to that reply, for Claude
+  Code and Codex. The original doesn't change, and both can go on, also at
+  the same time. A version stays inside its conversation; a fork is a
+  conversation of its own.
+  - The button is an icon (Lucide's `split`), always in the reply's row
+    after Copy and Send to Message Box, with "Fork from Here" as its
+    tooltip. It moves nothing (Q1752 A).
+  - A press opens the new conversation at once and asks nothing. Under the
+    copied reply stands "Forked from *name*" with Open, which goes back to
+    that reply, and "Files and your R and Python variables are shared: a
+    change in one conversation is a change in both." (Q1753 A).
+  - It is called "Fork of *name*" until its first message, then by that
+    message, as every conversation is; a rename wins (Q1754 A).
+  - When a fork or its original changed a file the other one read or
+    changed, a chip in the message box says so ("Fork changed fit.R",
+    "Original changed fit.R"), and the agent is told with the message
+    unless × took it out. Only between a fork and its original, and only
+    for changes the agents made with their own edits (Q1755 B).
+  - Codex's Continue as new goes from the ring's panel, since Fork under the
+    latest reply does the same. New conversation with a summary stays
+    (Q1756 A).
+  - A press starts no agent and costs nothing: the agent's own copy is made
+    with the fork's first message. When the agent can't go back to that
+    reply, it reads the conversation as text, and the pane says so.
+  - A fork takes the version shown, and the same agent, account, model,
+    effort and mode; "For this chat" answers and what is typed in the box
+    stay with the original. Removing one leaves the other. Pressing Fork
+    again on the same reply opens the fork that has no message yet.
+  - Tried first with the real Claude Code and Codex in test copies, then
+    built (Q1757 A).
 - Context panel (Juanjose, 2026-11-16; `docs/design/done/context-plan.md`):
   for Claude Code and Codex, the ring in the box opens a panel with how
   full the conversation is (number, %, a bar of the last request's parts,
@@ -921,7 +955,8 @@ differs, this wins.
   mind"), Claude Code's full breakdown (its own /context), Codex's Undo
   last exchange and Continue as new, and "New conversation with a summary"
   (the agent writes a summary, which opens attached to a new conversation
-  with the same agent, model and mode).
+  with the same agent, model and mode). [Decided 2027-01-01 (Q1756), to
+  come with Fork: Continue as new goes.]
 
 ## The agents
 - Supported agents are Claude Code and Codex. Sandhill runs their
