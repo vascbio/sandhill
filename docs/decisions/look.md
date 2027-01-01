@@ -46,6 +46,13 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   Finder's sidebar (3:1). In Light the grey of secondary words is a step
   darker on glass, `#666666`, as macOS makes a glass that shows anything of
   a black desktop a light grey there.
+- The faintest grey (file sizes, dates, versions, shortcuts, a step not
+  started, an icon button that is off) is one colour everywhere. In Dark it
+  is white at 40% (`#FAFAFA`), no longer `#525252`: 3:1 on the left column
+  over any desktop, where it had 1.3:1, and still a step behind secondary
+  words. Being see-through, it rises with what lies under it, so it reads
+  on a picked row too. Light keeps its grey, about 2:1 (Juanjose,
+  2026-12-31, Q1739). Welcome and Settings have a lighter one of their own.
 - A window that isn't in use: macOS takes the tint out of its glass, so the
   colour is laid on it, and every window asks about itself.
 - Settings → General, in place of See-through: Left column, and Middle and

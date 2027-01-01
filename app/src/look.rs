@@ -1919,7 +1919,10 @@ impl Palette {
             line: both_a(LINE.0, LINE_A.0, LINE.1, LINE_A.1),
             text: both(0x0A0A0A, 0xFAFAFA),
             muted: both(0x737373, 0xA3A3A3),
-            faint: both_a(0xA3A3A3, 0.9, 0x525252, 0.9),
+            // See-through white in Dark, so that it rises with what lies
+            // under it: a solid grey was lost on glass and on a picked row
+            // (Juanjose, 2026-12-31, Q1739).
+            faint: both_a(0xA3A3A3, 0.9, 0xFAFAFA, 0.40),
             chunk: both(0xF5F5F5, 0x262626),
             busy: both(0x06B6D4, 0x22D3EE),
             ok,

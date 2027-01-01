@@ -450,6 +450,34 @@ mod tests {
         }
     }
 
+    /// In Dark the faintest words (sizes, dates, shortcuts) keep 3:1 over any
+    /// desktop, 2.5:1 on a picked row and at the clear end, and stay a step
+    /// behind secondary words (Juanjose, 2026-12-31, Q1739). On the grounds
+    /// that a real window had over a white desktop, the worst one, as macOS
+    /// 27.3 drew them that day; [`worst`] makes them lighter still.
+    #[test]
+    fn the_faintest_words_read_in_dark_and_stay_behind_the_others() {
+        let p = palette();
+        for (place, ground, least) in [
+            ("the left column", 0x404040, 2.95),
+            ("a picked row there", 0x515761, 2.45),
+            ("the middle column", 0x282828, 2.95),
+            ("a menu", 0x2C2C2C, 2.95),
+            ("the left column, clear", 0x484848, 2.45),
+            ("the middle column, clear", 0x414141, 2.45),
+            ("the left column, Glass off", 0x141414, 2.95),
+            ("the middle column, Glass off", 0x1E1E1E, 2.95),
+        ] {
+            let ground = super::super::hex(ground);
+            let [faint, muted, text] = [p.faint, muted(p.muted), p.text]
+                .map(|words| contrast(super::super::over(words.dark, ground), ground));
+            assert!(
+                faint >= least && muted >= faint * 1.1 && text >= muted * 1.1,
+                "{place}: {faint:.2}, {muted:.2}, {text:.2}"
+            );
+        }
+    }
+
     #[test]
     fn a_slider_goes_from_solid_through_its_own_tint_to_the_thinnest() {
         for sheet in Sheet::ALL {

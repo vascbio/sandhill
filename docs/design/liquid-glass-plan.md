@@ -333,7 +333,7 @@ works by itself.
   and for Glass off.
 - **The faintest grey** (file sizes, dates, shortcuts) is hard to read in
   Dark over a busy desktop, as it is today; this plan doesn't change that
-  colour.
+  colour. [Made brighter the same day: Q1739, `docs/decisions/look.md`.]
 
 ## 8. Questions
 
