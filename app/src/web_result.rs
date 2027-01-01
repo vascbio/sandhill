@@ -18,7 +18,7 @@ pub(crate) struct Place {
 }
 
 /// Whether the page at `now` is another than `result`, not a place in it.
-fn is_another(result: &str, now: &str) -> bool {
+pub(crate) fn is_another(result: &str, now: &str) -> bool {
     let page = |address: &str| address.split('#').next().map(str::to_owned);
     page(result) != page(now)
 }

@@ -14,12 +14,24 @@
 //! - Switched to Light, nothing is under the page: the column shows
 //!   through, as before; switched back to Dark, white again.
 //!
+//! And Reload (Juanjose, 2026-12-31, W64), on the same pages. WebKit is told
+//! to read the page again in the view it is in, which reads the files it
+//! names too and keeps the reader's place. What WebKit then does was seen in
+//! real windows; what it is told, and when, is here ([`reloads`]).
+//!
 //! Skips (with a message) when sandhilld isn't built.
 
+use std::collections::HashMap;
+use std::path::Path;
 use std::process::Stdio;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
+use nsh_core::element::codes::WEBVIEW_TERMINATED;
 use nsh_core::platform::ColorScheme;
+use nsh_core::{
+    Command, EventKind, EventPayload, MountItem, NativeProps, NodeId, PayloadValue, WebSource,
+};
 use nsh_testing::Headless;
 
 use crate::{common, support};
@@ -95,6 +107,20 @@ fn a_viewer_page_has_white_under_it_in_dark_only() {
     sandhill::init().unwrap();
 
     let mut app = Headless::start(support::app_config(1650.0, 962.0)).unwrap();
+    let addresses = Addresses::default();
+    let told = addresses.clone();
+    app.observe(move |_, batch| {
+        for item in &batch.items {
+            if let MountItem::NativeProps {
+                id,
+                props: NativeProps::WebView(web),
+            } = item
+                && let WebSource::Uri(address) = &web.source
+            {
+                told.lock().unwrap().insert(*id, address.to_string());
+            }
+        }
+    });
     let wait = Duration::from_secs(60);
     support::open_project(&mut app, &project, wait);
     support::trust_project(&mut app, wait);
@@ -139,6 +165,8 @@ fn a_viewer_page_has_white_under_it_in_dark_only() {
         c == Some(0xFFFFFFFF)
     });
 
+    reloads(&mut app, &addresses, &project, serve.id() as i32);
+
     drop(app);
     let _ = serve.kill();
     let _ = serve.wait();
@@ -162,3 +190,237 @@ fn until(app: &mut Headless, what: &str, wait: Duration, done: impl Fn(Option<u3
         app.wait(Duration::from_millis(100)).unwrap();
     }
 }
+
+/// The address each web view was last given.
+type Addresses = Arc<Mutex<HashMap<NodeId, String>>>;
+
+/// The Viewer's page, told what WebKit tells it.
+struct Page<'a> {
+    app: &'a mut Headless,
+    view: NodeId,
+    address: String,
+}
+
+impl Page<'_> {
+    fn tell(&mut self, event: EventKind, said: EventPayload) {
+        let control = self.app.engine().control();
+        control.dispatch_event(self.view, event, said);
+        self.app.wait(Duration::from_millis(50)).unwrap();
+    }
+
+    /// The page at `address` has loaded.
+    fn loaded(&mut self, address: &str) {
+        let now = vec![("url", PayloadValue::Str(address.into()))];
+        self.tell(EventKind::Load, EventPayload::Map(now));
+    }
+
+    fn press_reload(&mut self) {
+        self.app.clear_commands();
+        self.app.press("id:viewer-reload").unwrap();
+    }
+
+    /// What WebKit was told since the last press on Reload, once it was told
+    /// something.
+    fn told(&mut self, what: &str) -> Vec<Command> {
+        let end = Instant::now() + LONG;
+        loop {
+            let sent = self.sent();
+            if !sent.is_empty() {
+                return sent;
+            }
+            assert!(Instant::now() < end, "{what}: nothing was read again");
+            self.app.wait(Duration::from_millis(50)).unwrap();
+        }
+    }
+
+    fn sent(&self) -> Vec<Command> {
+        let to_page = |(view, command): &(NodeId, Command)| {
+            let reads = matches!(command, Command::Reload | Command::Load(_));
+            (*view == self.view && reads).then(|| command.clone())
+        };
+        self.app
+            .screen()
+            .commands()
+            .iter()
+            .filter_map(to_page)
+            .collect()
+    }
+
+    /// The line over the page says `words`, or is gone.
+    fn says(&mut self, words: Option<&str>, what: &str) {
+        let end = Instant::now() + LONG;
+        loop {
+            let screen = self.app.screen();
+            let done = match words {
+                Some(words) => screen.matches(&format!("id:viewer-said >> text:{words}")),
+                None => screen.matches("id:viewer-said").map(|there| !there),
+            };
+            if done.unwrap() {
+                return;
+            }
+            let texts = screen.texts();
+            assert!(Instant::now() < end, "{what}: not {words:?} in {texts:?}");
+            self.app.wait(Duration::from_millis(50)).unwrap();
+        }
+    }
+
+    /// The page is in the view it was in: it was not made anew.
+    fn stays(&self, what: &str) {
+        let now = self.app.screen().id("id:viewer-page");
+        assert_eq!(now, Ok(self.view), "{what}: the page was made anew");
+    }
+}
+
+const LONG: Duration = Duration::from_secs(60);
+
+/// Reload, with `plain.html` in front and `styled.html` after it. `daemon`
+/// is held still to have an answer on its way while another page is shown.
+fn reloads(app: &mut Headless, addresses: &Addresses, project: &Path, daemon: i32) {
+    let view = app.screen().id("id:viewer-page").unwrap();
+    let address = addresses.lock().unwrap()[&view].clone();
+    assert!(address.ends_with("/plain.html"), "{address}");
+    let (plain, other) = (
+        project.join("plain.html"),
+        address.replace("plain.html", "styled.html"),
+    );
+    let html = std::fs::read(&plain).unwrap();
+    let mut page = Page {
+        app,
+        view,
+        address: address.clone(),
+    };
+    let reload = vec![Command::Reload];
+
+    // WebKit reloads nothing where no page has loaded yet.
+    page.press_reload();
+    let told = page.told("a page that never loaded");
+    assert!(
+        matches!(&told[..], [Command::Load(load)] if load.src == page.address),
+        "a page that never loaded: {told:?}"
+    );
+    page.loaded(&address);
+
+    page.press_reload();
+    assert_eq!(page.told("a loaded page"), reload);
+    page.loaded(&address);
+    page.stays("Reload");
+
+    // A place in the page is still the page.
+    page.loaded(&format!("{address}#runs"));
+    page.press_reload();
+    page.app.press("id:viewer-reload").unwrap();
+    page.app.press("id:viewer-reload").unwrap();
+    let told = page.told("pressed three times");
+    assert!(told.iter().all(|c| *c == Command::Reload), "{told:?}");
+    page.loaded(&address);
+    page.says(None, "a page that could be read");
+
+    // The file is gone: the page stays, and a line says why.
+    std::fs::remove_file(&plain).unwrap();
+    page.press_reload();
+    page.says(Some(GONE), "the file is gone");
+    page.app.press("id:viewer-reload").unwrap();
+    page.app.wait(Duration::from_millis(500)).unwrap();
+    assert_eq!(
+        page.sent(),
+        [],
+        "the page was given up for a file that is gone"
+    );
+    page.stays("the file is gone");
+    // Written again, it is read again, and the line goes as it has loaded.
+    std::fs::write(&plain, &html).unwrap();
+    page.press_reload();
+    assert_eq!(page.told("the file is back"), reload);
+    page.loaded(&address);
+    page.says(None, "the file is back");
+
+    // Written once more just as it was read: it may show half of it.
+    let written_again = |page: &mut Page, more: &str| {
+        page.press_reload();
+        page.told("before the file is written again");
+        page.loaded(&address);
+        std::fs::write(&plain, [&html[..], more.as_bytes()].concat()).unwrap();
+        page.says(Some(WRITTEN), "written again meanwhile");
+    };
+    written_again(&mut page, "<p>FKBP5 3.1</p>");
+    page.press_reload();
+    page.told("the whole file");
+    page.loaded(&address);
+    page.says(None, "the whole file");
+
+    // A link was followed: what was said of the file goes, and that page is
+    // read again, whatever became of the file.
+    written_again(&mut page, "<p>FKBP5 3.1, DUSP1 2.9</p>");
+    page.loaded(&other);
+    page.says(None, "behind a link");
+    std::fs::remove_file(&plain).unwrap();
+    page.press_reload();
+    assert_eq!(page.told("a page behind a link"), reload);
+    page.loaded(&address);
+    std::fs::write(&plain, &html).unwrap();
+
+    // What WebKit could not do is said when Reload was pressed, not for a
+    // link that leads nowhere.
+    let failed = || EventPayload::Error {
+        message: "The server is away.".into(),
+    };
+    page.tell(EventKind::Error, failed());
+    page.app.wait(Duration::from_millis(300)).unwrap();
+    page.says(None, "a link that leads nowhere");
+    page.press_reload();
+    page.told("before the error");
+    page.tell(EventKind::Error, failed());
+    page.says(
+        Some("The page could not be loaded again: The server is away."),
+        "an error",
+    );
+    page.press_reload();
+    assert_eq!(page.told("after an error"), reload);
+    page.loaded(&address);
+    page.says(None, "after an error");
+
+    // WebKit's process for the page ended (a very large page).
+    let ended = vec![
+        ("message", PayloadValue::Str("it ended".into())),
+        ("code", PayloadValue::Str(WEBVIEW_TERMINATED.into())),
+    ];
+    page.tell(EventKind::Error, EventPayload::Map(ended));
+    page.says(Some(ENDED), "the page's process ended");
+    page.press_reload();
+    assert_eq!(page.told("after its process ended"), reload);
+    page.loaded(&address);
+    page.says(None, "after its process ended");
+
+    // Another page is shown before the answer: it is left alone.
+    // SAFETY: plain signals to this test's own daemon.
+    unsafe { libc::kill(daemon, libc::SIGSTOP) };
+    page.press_reload();
+    page.app.press("id:viewer-next").unwrap();
+    page.app.wait_for_within("text:2 of 2", LONG).unwrap();
+    unsafe { libc::kill(daemon, libc::SIGCONT) };
+    page.app.wait(Duration::from_millis(800)).unwrap();
+    let sent = page.app.screen().commands();
+    let reads = |(_, c): &&(NodeId, Command)| matches!(c, Command::Reload | Command::Load(_));
+    assert_eq!(sent.iter().find(reads), None, "another page was reloaded");
+
+    // A page that could not be shown is asked for again.
+    let late = project.join("late.html");
+    std::fs::write(&late, &html).unwrap();
+    page.app.wait_for_within("text:late.html", LONG).unwrap();
+    unsafe { libc::kill(daemon, libc::SIGSTOP) };
+    page.app.press("text:late.html").unwrap();
+    page.app.wait_for_within("text:3 of 3", LONG).unwrap();
+    std::fs::remove_file(&late).unwrap();
+    unsafe { libc::kill(daemon, libc::SIGCONT) };
+    page.app
+        .wait_for_within("text:/^The page could not be shown: /", LONG)
+        .unwrap();
+    std::fs::write(&late, &html).unwrap();
+    page.app.press("id:viewer-reload").unwrap();
+    page.app.wait_for_within("id:viewer-page", LONG).unwrap();
+}
+
+const GONE: &str = "The page's file isn't there any more, so the page stays as it was.";
+const WRITTEN: &str =
+    "The page's file changed again just after it was loaded. Reload shows it as it is now.";
+const ENDED: &str = "The page stopped. Reload loads it again.";

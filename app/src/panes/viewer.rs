@@ -12,12 +12,16 @@
 //! [`open_html`] (HTML files, a package's vignette) and [`show_text`]
 //! (a vignette's R code).
 
+use std::time::Duration;
+
+use nsh_core::WebLoad;
 use nsh_core::prelude::*;
-use sandhill_proto::{Call, PageUrl, PreviewInfo};
+use sandhill_proto::{Call, FileStat, PageUrl, PreviewInfo};
 use serde_json::Value;
 
 use crate::look::{self, palette};
 use crate::notebook::{self, Page, Shown};
+use crate::web_result;
 use crate::workbench::{Picture, Workbench};
 
 /// A page the Viewer was asked to show.
@@ -55,7 +59,7 @@ pub struct Viewer {
     pub extras: Signal<Vec<Extra>>,
     /// The page shown; `None` is the newest.
     pub index: Signal<Option<usize>>,
-    /// Bumped by Reload: the page is made again.
+    /// Bumped by Reload: the page is read again ([`by_address`]).
     pub reloads: Signal<u64>,
 }
 
@@ -295,7 +299,7 @@ pub fn current(wb: &Workbench) -> Option<(Item, usize, usize)> {
 }
 
 /// Loads the Viewer's page again. A Quarto preview that stopped or failed
-/// is started again.
+/// is started again, and a page that could not be shown is asked for again.
 pub fn reload(wb: &Workbench) {
     let Some((item, ..)) = untracked(|| current(wb)) else {
         return;
@@ -308,6 +312,9 @@ pub fn reload(wb: &Workbench) {
     {
         preview_document(wb, path.to_string());
         return;
+    }
+    if let Some(page) = &item.page {
+        fetch(wb, page);
     }
     wb.viewer.reloads.update(|n| *n += 1);
 }
@@ -554,10 +561,9 @@ fn body(wb: &Workbench, item: Option<Item>) -> AnyElement {
     // Pages kept elsewhere (a blob, a served file) are fetched first.
     fetch(wb, &page);
     let pages = wb.pages;
-    let reloads = wb.viewer.reloads;
-    let by_address = matches!(page, Page::File(_) | Page::Url(_));
-    let source = move || -> Option<Result<String, String>> {
-        match &page {
+    let kept = page.clone();
+    let source = computed(move || -> Source {
+        match &kept {
             Page::Html(h) => Some(Ok(h.clone())),
             Page::Url(u) => Some(Ok(u.clone())),
             other => match pages.with(|p| p.get(&crate::workbench::page_key(other)).cloned()) {
@@ -566,26 +572,213 @@ fn body(wb: &Workbench, item: Option<Item>) -> AnyElement {
                 _ => None,
             },
         }
+    });
+    let shown = move |shows: &dyn Fn(String) -> WebView| match source.get() {
+        None => say("Loading the page…".into()),
+        Some(Err(e)) => say(format!("The page could not be shown: {e}")),
+        Some(Ok(v)) => shows(v)
+            .size_full()
+            .bg(look::web_page_backing())
+            .test_id("viewer-page")
+            .on_error(|e: &str| tracing::warn!("the Viewer's page: {e}"))
+            .into_element(),
     };
-    dynamic(move || {
-        let _ = reloads.get();
-        match source() {
-            None => say("Loading the page…".into()),
-            Some(Err(e)) => say(format!("The page could not be shown: {e}")),
-            Some(Ok(v)) if by_address => web_view(move || v.clone())
-                .size_full()
-                .bg(look::web_page_backing())
-                .test_id("viewer-page")
-                .on_error(|e: &str| tracing::warn!("the Viewer's page: {e}"))
-                .into_element(),
-            Some(Ok(v)) => web_view_html(move || v.clone(), None)
-                .size_full()
-                .bg(look::web_page_backing())
-                .test_id("viewer-page")
-                .on_error(|e: &str| tracing::warn!("the Viewer's page: {e}"))
-                .into_element(),
+    if matches!(page, Page::File(_) | Page::Url(_)) {
+        let live = Live::new();
+        live.follow_reload(wb, page, source);
+        view()
+            .size_full()
+            .child(dynamic(move || live.line()))
+            .child(
+                view()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .child(dynamic(move || shown(&|address| live.page(address)))),
+            )
+            .into_element()
+    } else {
+        // Reload has nothing to read again: the page is the run's result
+        // itself, and WebKit shows one given as text empty when it reloads.
+        dynamic(move || shown(&|html| web_view_html(move || html.clone(), None)))
+    }
+}
+
+/// What shows a page: its HTML or its address, or why there is none; `None`
+/// while it is on its way.
+type Source = Option<Result<String, String>>;
+
+/// How long after it was read again a page's file is looked at once more.
+const AFTER: Duration = Duration::from_secs(1);
+
+/// A page shown by its address: a file the daemon serves, or a server's
+/// (Quarto Preview, Shiny). Reload has WebKit read it again in the view it
+/// is in, with the files it names, so that the reader stays where they were
+/// (Juanjose, 2026-12-31). What can't be read again leaves the page as it
+/// is, and a line over it says why.
+#[derive(Clone, Copy)]
+struct Live {
+    view: ElementRef,
+    /// Where it is, once a page has loaded: a link in it may be followed.
+    at: Signal<Option<String>>,
+    /// It was told to load again and has not yet.
+    loading: Signal<bool>,
+    /// Why it was not loaded again, or is not alive.
+    trouble: Signal<Option<String>>,
+    /// Its file changed while it was read: it may show half of it.
+    overtaken: Signal<bool>,
+}
+
+impl Live {
+    fn new() -> Live {
+        Live {
+            view: element_ref(),
+            at: signal(None),
+            loading: signal(false),
+            trouble: signal(None),
+            overtaken: signal(false),
         }
-    })
+    }
+
+    fn page(self, address: String) -> WebView {
+        let source = address.clone();
+        web_view(move || source.clone())
+            .element_ref(&self.view)
+            .on_load(move |now: &WebNavigation| {
+                batch(|| {
+                    if web_result::is_another(&address, &now.url) {
+                        // Behind a link: the file isn't what shows.
+                        self.overtaken.set(false);
+                    }
+                    self.at.set(Some(now.url.clone()));
+                    self.loading.set(false);
+                    self.trouble.set(None);
+                });
+            })
+            // Also heard for a link that may not be followed.
+            .on_error(move |e: &str| {
+                if self.loading.get_untracked() {
+                    self.failed(format!("The page could not be loaded again: {e}"));
+                }
+            })
+            // After `on_error`, which hears it too.
+            .on_process_terminated(move |_: &str| {
+                self.failed("The page stopped. Reload loads it again.".into())
+            })
+    }
+
+    fn failed(self, why: String) {
+        batch(|| {
+            self.loading.set(false);
+            self.trouble.set(Some(why));
+        });
+    }
+
+    /// The quiet line over the page, when there is something to say.
+    fn line(self) -> Option<View> {
+        let p = palette();
+        let words = self.trouble.get().or_else(|| {
+            let words = "The page's file changed again just after it was loaded. \
+                         Reload shows it as it is now.";
+            self.overtaken.get().then(|| words.into())
+        })?;
+        Some(
+            view()
+                .flex_none()
+                .px(px(look::PANE_PAD_X))
+                .py(px(look::GAP_6))
+                .bg(look::liquid::washed(p.chrome))
+                .test_id("viewer-said")
+                .child(
+                    text(words)
+                        .text_size(move || px(look::small()))
+                        .text_color(p.muted),
+                ),
+        )
+    }
+
+    /// Reads `page` again at each press on Reload, for as long as it shows.
+    fn follow_reload(self, wb: &Workbench, page: Page, source: Memo<Source>) {
+        let (wb, reloads) = (wb.clone(), wb.viewer.reloads);
+        let before = reloads.get_untracked();
+        effect(move || {
+            if reloads.get() == before {
+                return;
+            }
+            let (wb, page) = (wb.clone(), page.clone());
+            // Ends with this effect: at the next press, and as another page
+            // is shown.
+            spawn(async move {
+                if let Some(Ok(address)) = source.get_untracked() {
+                    self.reload(&wb, &page, address).await;
+                }
+            });
+        });
+    }
+
+    async fn reload(self, wb: &Workbench, page: &Page, address: String) {
+        let at = self.at.get_untracked();
+        let linked = (at.as_deref()).is_some_and(|now| web_result::is_another(&address, now));
+        // A page behind a link is read again whatever became of the file.
+        let (Page::File(path), false) = (page, linked) else {
+            return self.load(at, address);
+        };
+        let Some(daemon) = wb.daemon() else {
+            return self.failed("The page's file could not be read again: not connected".into());
+        };
+        let stat = || async {
+            let (paths, pixels) = (vec![path.clone()], false);
+            let stat = daemon.call::<Vec<FileStat>>(Call::StatFiles { paths, pixels });
+            let stat = stat.await?.into_iter().next();
+            Ok::<_, anyhow::Error>(stat.and_then(|stat| Some((stat.mtime_ms?, stat.size))))
+        };
+        let read = async {
+            let Some(was) = stat().await? else {
+                return Ok(None);
+            };
+            let now = crate::workbench::page_source(&daemon, page.clone(), None).await?;
+            Ok::<_, anyhow::Error>(Some((was, now)))
+        };
+        let (was, now) = match read.await {
+            Ok(Some(read)) => read,
+            // The page that shows is all there is of it now.
+            Ok(None) => {
+                let gone = "The page's file isn't there any more, so the page stays as it was.";
+                return self.failed(gone.into());
+            }
+            Err(err) => {
+                return self.failed(format!("The page's file could not be read again: {err:#}"));
+            }
+        };
+        self.overtaken.set(false);
+        if now == address {
+            self.load(at, address);
+        } else {
+            // A link on disk (`latest.html`) leads to another file by now.
+            self.at.set(None);
+            self.loading.set(true);
+            wb.pages.update(|pages| {
+                pages.insert(crate::workbench::page_key(page), Picture::Ready(now, None));
+            });
+        }
+        timer(AFTER).await;
+        if matches!(stat().await, Ok(Some(now)) if now != was) {
+            // This is why, if it could not be loaded.
+            batch(|| {
+                self.trouble.set(None);
+                self.overtaken.set(true);
+            });
+        }
+    }
+
+    /// Has WebKit read the page again. It reloads nothing where none loaded.
+    fn load(self, at: Option<String>, address: String) {
+        self.loading.set(true);
+        if at.is_some() {
+            self.view.reload();
+        } else if let Some(load) = WebLoad::new(address, Vec::new()) {
+            self.view.load(load);
+        }
+    }
 }
 
 /// Fetches a page kept elsewhere into the workbench's pages, as the
@@ -596,7 +789,12 @@ fn fetch(wb: &Workbench, page: &Page) {
         return;
     }
     let key = crate::workbench::page_key(page);
-    if wb.pages.with_untracked(|p| p.contains_key(&key)) {
+    let pages = wb.pages;
+    // One that could not be read is asked for again.
+    let has = move |key: &str| {
+        pages.with_untracked(|p| !matches!(p.get(key), None | Some(Picture::Failed(_))))
+    };
+    if has(&key) {
         return;
     }
     let Some(daemon) = wb.daemon() else {
@@ -605,12 +803,11 @@ fn fetch(wb: &Workbench, page: &Page) {
     let near = wb
         .notebook
         .with_untracked(|n| n.as_ref().map(|n| n.path.clone()));
-    let pages = wb.pages;
     let page = page.clone();
     let wb2 = wb.clone();
     wb.task(async move {
         // Marked first, off the drawing, so it is fetched once.
-        if pages.with_untracked(|p| p.contains_key(&key)) {
+        if has(&key) {
             return;
         }
         pages.update(|p| {

@@ -111,6 +111,14 @@ wins.
   says so and opens nothing (Juanjose, 2026-12-25). What follows a `#` is
   looked for only when the link names the document it stands in; another
   file opens as it does from Files. No other kind of address opens anything.
+- Reload in the Viewer (Juanjose, 2026-12-31) reads a web page of the project
+  again, with the pictures, styles, scripts and data it names, and the reader
+  stays where they were in it. After a link was followed it reads the page
+  they are at. When the file is gone the page stays as it was, and one quiet
+  line over it says so. Such a line also tells that the file was written again
+  just as it was read, that the page could not be loaded, or that it stopped,
+  as a very large one may. No page reloads by itself. A result of R or Python
+  that is a page has no file to read again: Reload leaves it as it is.
 - File history (Juanjose, 2026-11-18): Files and the command palette open a
   tab with saved and opened versions on the left and a diff against the
   current file on the right. Restore is one undoable editor edit, not a

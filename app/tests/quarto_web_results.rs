@@ -26,7 +26,7 @@ use std::fs;
 use std::time::{Duration, Instant};
 
 use nsh_core::geometry::px;
-use nsh_core::{EventKind, EventPayload, NodeId, PayloadValue};
+use nsh_core::{Command, EventKind, EventPayload, NodeId, PayloadValue};
 use nsh_testing::{LayoutNode, TouchAction, TouchPointer};
 
 use crate::{common, support};
@@ -341,6 +341,14 @@ fn a_page_stays_as_the_reader_left_it() {
         .press("id:result-EGFR-0 >> id:result-open-viewer")
         .unwrap();
     p.until("the Viewer's column", |s| width(s) < beside + 1.0);
+    // Its Reload leaves a result given as text alone: there is no file to
+    // read again, and WebKit would show it empty.
+    p.s.wait_for("id:viewer-page");
+    p.s.app.clear_commands();
+    p.s.app.press("id:viewer-reload").unwrap();
+    p.s.app.wait(Duration::from_millis(500)).unwrap();
+    let told = p.s.app.screen().sent(&Command::Reload);
+    assert!(!told, "the Viewer reloaded a result given as text");
 
     // Once a link in it was followed, there is a way back, which makes the
     // result anew and runs nothing. A place in the same page needs none.

@@ -226,7 +226,12 @@ async fn answer<W: AsyncWriteExt + Unpin>(
     );
     writer.write_all(head.as_bytes()).await?;
     if request.method == "GET" {
-        tokio::io::copy(&mut opened, writer).await?;
+        let sent = tokio::io::copy(&mut opened, writer).await?;
+        // Written again while it was read: no other answer can follow this
+        // one, and who asked can tell that it isn't whole.
+        if sent != length {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
     }
     writer.flush().await
 }
@@ -415,6 +420,54 @@ mod tests {
         // A folder's address is its index.html.
         let folder = url.path.trim_end_matches("index.html");
         assert_eq!(get(url.port, folder).await.1, "<b>DT</b>");
+    }
+
+    /// A report is often written again while the Viewer reads it. An answer
+    /// that isn't as long as it said ends the connection: a page would wait
+    /// for the rest of one cut short for ever, and the next answer would
+    /// start behind what is too much of one that has grown.
+    #[tokio::test]
+    async fn a_file_written_while_it_is_read_ends_the_connection() {
+        // More than the connection holds, so that the daemon is still
+        // reading it as it changes.
+        const LONG: u64 = 16 << 20;
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("report.html");
+        let written = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&file)
+            .unwrap();
+        written.set_len(LONG).unwrap();
+        let pages = Pages::open(tmp.path()).unwrap();
+        let url = pages.serve(&file).await.unwrap();
+        for (change, said) in [("grown", LONG), ("cut short", LONG + 5)] {
+            let stream = TcpStream::connect(("127.0.0.1", url.port)).await.unwrap();
+            let mut stream = BufReader::new(stream);
+            let ask = format!("GET {} HTTP/1.1\r\nHost: x\r\n\r\n", url.path);
+            stream.write_all(ask.as_bytes()).await.unwrap();
+            let mut head = String::new();
+            while !head.ends_with("\r\n\r\n") {
+                assert_ne!(stream.read_line(&mut head).await.unwrap(), 0, "{head}");
+            }
+            assert!(
+                head.contains(&format!("Content-Length: {said}\r\n")),
+                "{head}"
+            );
+            // The Viewer's Reload reads a page and what it names anew only
+            // because none of it is kept.
+            assert!(head.contains("Cache-Control: no-store\r\n"), "{head}");
+            if change == "grown" {
+                std::io::Write::write_all(&mut &written, b"later").unwrap();
+            } else {
+                written.set_len(9).unwrap();
+            }
+            let mut body = tokio::io::sink();
+            let body = tokio::io::copy(&mut stream, &mut body);
+            let body = tokio::time::timeout(std::time::Duration::from_secs(60), body).await;
+            let body = body.unwrap_or_else(|_| panic!("{change}: the connection stays open"));
+            assert_eq!(body.unwrap() > said, change == "grown", "{change}");
+        }
     }
 
     #[test]
