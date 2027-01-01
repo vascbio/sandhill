@@ -146,6 +146,10 @@ struct HandIvars {
 }
 
 define_class!(
+    /// The hand: it lies over the PDF or picture view, its next responder,
+    /// which it moves and which gets all that it doesn't take itself (the
+    /// wheel, two fingers, a right click). Not inside it: a PDF view has
+    /// gestures of its own, which take a press on any view in it to select.
     // SAFETY: This transparent NSView only handles pointing events and cursor
     // rects. Its ivars and AppKit calls stay on the main thread.
     #[unsafe(super = NSView)]
@@ -175,6 +179,17 @@ define_class!(
             let point: NSPoint = unsafe { msg_send![event, locationInWindow] };
             self.ivars().last.set(Some(point));
             self.update_cursor();
+            // The keys go to a PDF that is pressed, as without the hand.
+            unsafe {
+                let root: Option<Retained<AnyObject>> = msg_send![self, nextResponder];
+                let window: Option<Retained<AnyObject>> = msg_send![self, window];
+                if let (Some(root), Some(window)) = (root, window) {
+                    let takes: bool = msg_send![&*root, acceptsFirstResponder];
+                    if takes {
+                        let _: bool = msg_send![&*window, makeFirstResponder: &*root];
+                    }
+                }
+            }
         }
 
         #[unsafe(method(mouseDragged:))]
@@ -185,7 +200,7 @@ define_class!(
             };
             self.update_cursor();
             unsafe {
-                let root: Option<Retained<AnyObject>> = msg_send![self, superview];
+                let root: Option<Retained<AnyObject>> = msg_send![self, nextResponder];
                 let Some(clip) = root.and_then(|root| clip(&root)) else {
                     return;
                 };
@@ -452,15 +467,14 @@ struct Inner {
     kind: Kind,
     zoom: Cell<Option<f64>>,
     scale: Cell<f64>,
-    hand: Cell<bool>,
-    hand_view: Retained<HandView>,
     viewport: Cell<NSSize>,
 }
 
-#[derive(Default)]
 struct HostIvars {
     inner: RefCell<Option<Rc<Inner>>>,
     next: RefCell<Option<Next>>,
+    /// Over them both, and hidden until it is chosen.
+    hand: Retained<HandView>,
 }
 
 define_class!(
@@ -485,8 +499,27 @@ define_class!(
 
 impl Host {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let allocated = Self::alloc(mtm).set_ivars(HostIvars::default());
-        unsafe { msg_send![super(allocated), initWithFrame: NSRect::ZERO] }
+        let hand = HandView::new(mtm);
+        let allocated = Self::alloc(mtm).set_ivars(HostIvars {
+            inner: RefCell::default(),
+            next: RefCell::default(),
+            hand: hand.clone(),
+        });
+        // SAFETY: NSView's own messages.
+        unsafe {
+            let host: Retained<Self> = msg_send![super(allocated), initWithFrame: NSRect::ZERO];
+            let _: () = msg_send![&*hand, setHidden: true];
+            let _: () = msg_send![&*host, addSubview: &*hand];
+            host
+        }
+    }
+
+    /// Shows `inner`, which is among its views already, and has the hand move
+    /// it.
+    fn shows(&self, inner: Rc<Inner>) {
+        // SAFETY: NSResponder's own message.
+        let _: () = unsafe { msg_send![&*self.ivars().hand, setNextResponder: &*inner.root] };
+        *self.ivars().inner.borrow_mut() = Some(inner);
     }
 
     fn inner(&self) -> Option<Rc<Inner>> {
@@ -500,6 +533,33 @@ impl Host {
             _ => None,
         };
         self.inner().into_iter().chain(coming)
+    }
+
+    /// Lays the hand over what shows, if anything does, or takes it away.
+    fn set_hand(&self, hand: bool) {
+        let hand = hand && self.inner().is_some();
+        let view = &self.ivars().hand;
+        // SAFETY: on AppKit's main thread; public selectors with their native
+        // types.
+        unsafe {
+            let hidden: bool = msg_send![&**view, isHidden];
+            if hidden != hand {
+                return;
+            }
+            let _: () = msg_send![&**view, setHidden: !hand];
+            if !hand {
+                view.ivars().last.set(None);
+                let cursor: Retained<AnyObject> = msg_send![
+                    class(c"NSCursor").expect("AppKit provides NSCursor"),
+                    arrowCursor
+                ];
+                let _: () = msg_send![&*cursor, set];
+            }
+            let window: Option<Retained<AnyObject>> = msg_send![self, window];
+            if let Some(window) = window {
+                let _: () = msg_send![&*window, invalidateCursorRectsForView: &**view];
+            }
+        }
     }
 
     /// `next` takes the place of what shows once it can be seen ([`Self::turn`]).
@@ -558,13 +618,13 @@ impl Host {
             }
             let _: () = msg_send![&*shown.root, removeFromSuperview];
         }
-        *self.ivars().inner.borrow_mut() = Some(new);
+        self.shows(new);
     }
 }
 
 impl Inner {
     /// Opens `file` (a cached copy) as a PDF or a picture.
-    fn open(file: &str, pdf: bool, mtm: MainThreadMarker) -> Result<Self> {
+    fn open(file: &str, pdf: bool, _: MainThreadMarker) -> Result<Self> {
         // SAFETY: on AppKit's main thread; public AppKit/PDFKit selectors
         // with their native types.
         let (root, kind) = unsafe {
@@ -611,8 +671,6 @@ impl Inner {
             kind,
             zoom: Cell::new(None),
             scale: Cell::new(1.),
-            hand: Cell::new(false),
-            hand_view: HandView::new(mtm),
             viewport: Cell::new(NSSize::ZERO),
         })
     }
@@ -758,35 +816,6 @@ impl Inner {
         }
     }
 
-    fn set_hand(&self, hand: bool) {
-        self.hand.set(hand);
-        unsafe {
-            let parent: *mut AnyObject = msg_send![&*self.hand_view, superview];
-            if hand && parent.is_null() {
-                let bounds: NSRect = msg_send![&*self.root, bounds];
-                let _: () = msg_send![&*self.hand_view, setFrame: bounds];
-                let _: () = msg_send![&*self.root, addSubview: &*self.hand_view, positioned: 1isize, relativeTo: None::<&NSView>];
-            } else if !hand && !parent.is_null() {
-                self.hand_view.ivars().last.set(None);
-                let _: () = msg_send![&*self.hand_view, removeFromSuperview];
-                let cursor: Retained<AnyObject> = msg_send![
-                    class(c"NSCursor").expect("AppKit provides NSCursor"),
-                    arrowCursor
-                ];
-                let _: () = msg_send![&*cursor, set];
-            } else {
-                return;
-            }
-            let window: Option<Retained<AnyObject>> = msg_send![&*self.root, window];
-            if let Some(window) = window {
-                let _: () = msg_send![&*window, invalidateCursorRectsForView: &*self.root];
-                if hand {
-                    let _: () = msg_send![&*window, invalidateCursorRectsForView: &*self.hand_view];
-                }
-            }
-        }
-    }
-
     /// The pane's chrome colour behind a PDF's pages, as today's.
     fn set_dark(&self, dark: bool) {
         if !matches!(self.kind, Kind::Pdf { .. }) {
@@ -892,18 +921,20 @@ impl Preview {
                 unsafe {
                     let bounds: NSRect = msg_send![&*self.host, bounds];
                     let _: () = msg_send![&*inner.root, setFrame: bounds];
-                    let _: () = msg_send![&*self.host, addSubview: &*inner.root];
+                    // NSWindowBelow.
+                    let _: () = msg_send![&*self.host, addSubview: &*inner.root,
+                        positioned: -1isize, relativeTo: &*self.host.ivars().hand];
                     inner.resized(bounds.size);
                 }
                 inner.set_dark(self.dark);
                 inner.set_zoom(self.zoom);
                 inner.set_page(self.page);
-                inner.set_hand(self.hand);
                 if let Some(id) = &self.id {
                     let host = Weak::from_retained(&self.host);
                     LIVE.with(|l| l.borrow_mut().insert(id.clone(), host));
                 }
-                *self.host.ivars().inner.borrow_mut() = Some(inner);
+                self.host.shows(inner);
+                self.host.set_hand(self.hand);
                 self.ctx.emit("loaded", Value::Null);
             }
             Err(err) => self.ctx.emit("failed", Value::String(format!("{err:#}"))),
@@ -942,7 +973,6 @@ impl Preview {
         }
         new.set_dark(self.dark);
         new.zoom.set(self.zoom);
-        new.set_hand(self.hand);
         let (place, since) = (shown.place(), Instant::now());
         new.go_to(place);
         self.host.waits(Next::Pdf { new, place, since });
@@ -976,7 +1006,7 @@ impl NativeComponent for Preview {
             }
             "hand" => {
                 self.hand = value.and_then(Value::as_bool).unwrap_or(false);
-                self.host.views().for_each(|view| view.set_hand(self.hand));
+                self.host.set_hand(self.hand);
             }
             "dark" => {
                 self.dark = value.and_then(Value::as_bool).unwrap_or(false);
@@ -989,6 +1019,10 @@ impl NativeComponent for Preview {
 
 impl Drop for Preview {
     fn drop(&mut self) {
+        // A view doesn't keep its next responder, which goes now.
+        // SAFETY: NSResponder's own message.
+        let _: () =
+            unsafe { msg_send![&*self.host.ivars().hand, setNextResponder: None::<&AnyObject>] };
         if let Some(id) = &self.id {
             LIVE.with(|l| l.borrow_mut().remove(id));
         }
@@ -1021,7 +1055,16 @@ pub fn register(components: &nsh_platform_macos::Components) {
 mod tests {
     use std::io::Write as _;
 
-    use super::{Refused, along, check};
+    use std::rc::Rc;
+    use std::time::{Duration, Instant};
+
+    use nsh_platform_macos::objc2_app_kit::NSView;
+    use nsh_platform_macos::objc2_foundation::{NSPoint, NSSize};
+    use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
+    use objc2::{DefinedClass, MainThreadMarker, msg_send};
+
+    use super::{HandView, Host, Inner, LONGEST, Next, Refused, along, check, class, scrolled};
 
     /// A PNG of `size`, one bit to a pixel, made of `parts`: a name and what
     /// it holds.
@@ -1096,6 +1139,120 @@ mod tests {
             ("locked.pdf", locked, Err("it needs a password".to_string())),
         ] {
             assert_eq!(says(name, bytes), told, "{name}");
+        }
+    }
+
+    /// The hand gets the press over a PDF and a picture, and moves them: also
+    /// one whose file was written again. Without it they get it themselves.
+    #[test]
+    fn the_hand_moves_a_pdf_as_it_does_a_picture() {
+        // SAFETY: no other thread has these views, as in nsh's own tests.
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let pdf = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n\
+            2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n\
+            3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj\n\
+            trailer<</Root 1 0 R>>\n%%EOF\n";
+        let picture = resvg::tiny_skia::Pixmap::new(200, 100).unwrap();
+        let picture = picture.encode_png().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        for (name, bytes) in [("plate.pdf", &pdf[..]), ("plate.png", &picture)] {
+            let file = dir.path().join(name);
+            std::fs::write(&file, bytes).unwrap();
+            let open = || {
+                let file = file.to_str().unwrap();
+                let view = Inner::open(file, name.ends_with(".pdf"), mtm).unwrap();
+                // SAFETY: NSView's own message.
+                let _: () =
+                    unsafe { msg_send![&*view.root, setFrameSize: NSSize::new(400., 300.)] };
+                Rc::new(view)
+            };
+            let host = Host::new(mtm);
+            // SAFETY: NSView's and NSEvent's own messages, as AppKit sends them.
+            let reached = || unsafe {
+                let at = NSPoint::new(200., 150.);
+                let hit: Option<Retained<NSView>> = msg_send![&*host, hitTest: at];
+                hit.expect("a press reaches something")
+            };
+            let drag = |by: NSPoint| unsafe {
+                let hand = reached();
+                let from = NSPoint::new(200., 150.);
+                for (kind, at) in [
+                    (1_usize, from),
+                    (6, NSPoint::new(from.x + by.x, from.y + by.y)),
+                    (2, NSPoint::new(from.x + by.x, from.y + by.y)),
+                ] {
+                    let event: Retained<AnyObject> = msg_send![class(c"NSEvent").unwrap(),
+                        mouseEventWithType: kind, location: at, modifierFlags: 0_usize,
+                        timestamp: 0_f64, windowNumber: 0_isize, context: None::<&AnyObject>,
+                        eventNumber: 0_isize, clickCount: 1_isize, pressure: 1_f32];
+                    let _: () = match kind {
+                        1 => msg_send![&*hand, mouseDown: &*event],
+                        6 => msg_send![&*hand, mouseDragged: &*event],
+                        _ => msg_send![&*hand, mouseUp: &*event],
+                    };
+                }
+            };
+            let place = || unsafe { scrolled(&host.inner().unwrap().root) };
+            let is_hand = |view: &NSView| view.downcast_ref::<HandView>().is_some();
+            let within = |view: &NSView| -> bool {
+                // SAFETY: NSView's own message.
+                unsafe { msg_send![view, isDescendantOf: &*host.inner().unwrap().root] }
+            };
+
+            let shown = open();
+            // SAFETY: NSView's own messages.
+            unsafe {
+                let _: () = msg_send![&*host, setFrameSize: NSSize::new(400., 300.)];
+                let _: () = msg_send![&*host, addSubview: &*shown.root,
+                    positioned: -1_isize, relativeTo: &*host.ivars().hand];
+            }
+            shown.resized(NSSize::new(400., 300.));
+            shown.set_zoom(Some(8.));
+            host.set_hand(true);
+            assert!(!is_hand(&reached()), "{name}: nothing to move yet");
+            host.shows(shown);
+            assert!(within(&reached()), "{name}: without the hand");
+
+            host.set_hand(true);
+            // A PDF view's gestures take a press on any view in it.
+            assert!(
+                is_hand(&reached()) && !within(&reached()),
+                "{name}: the hand"
+            );
+            let before = place();
+            drag(NSPoint::new(-90., -60.));
+            let after = place();
+            assert!(
+                after.x > before.x && after.y != before.y,
+                "{name}: {before:?} {after:?}"
+            );
+
+            if name.ends_with(".pdf") {
+                let (new, place_then) = (open(), host.inner().unwrap().place());
+                // SAFETY: NSView's own message; NSWindowBelow.
+                let _: () = unsafe {
+                    msg_send![&*host, addSubview: &*new.root, positioned: -1_isize,
+                        relativeTo: &*host.inner().unwrap().root]
+                };
+                new.go_to(place_then);
+                let since = Instant::now() - LONGEST - Duration::from_secs(1);
+                host.waits(Next::Pdf {
+                    new: new.clone(),
+                    place: place_then,
+                    since,
+                });
+                let until = Instant::now() + Duration::from_secs(20);
+                while !Rc::ptr_eq(&host.inner().unwrap(), &new) {
+                    assert!(Instant::now() < until, "the new one never showed");
+                    host.turn();
+                }
+                assert!(is_hand(&reached()), "the hand stays over the new one");
+                let before = place();
+                drag(NSPoint::new(90., 60.));
+                assert!(place().x < before.x, "and moves it");
+            }
+            host.set_hand(false);
+            assert!(within(&reached()), "{name}: the hand is put away");
         }
     }
 

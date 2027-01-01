@@ -41,7 +41,9 @@ wins.
   without external references (pictures embedded in the SVG are drawn).
   Opening previews never starts a kernel. Their toolbar reads Fit, the zoom,
   Actual Size, and a hand button that toggles dragging the page or picture
-  (Juanjose, 2026-11-14).
+  (Juanjose, 2026-11-14). With the hand a drag in a PDF moves the page, as in a
+  picture, and selects nothing; without it a drag selects its text (Juanjose,
+  2027-01-01).
   A picture or a PDF in such a tab shows its file as it is now, within about
   a second or as its tab comes back, by the rule for the pictures of rendered
   Markdown (below): what shows stays until all of the new one is written, and
