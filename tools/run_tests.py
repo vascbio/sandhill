@@ -30,6 +30,8 @@ ON_MAC = sys.platform == "darwin"
 # More tests than FULL, each a process of its own, are a full run.
 LOCK = os.environ.get("SANDHILL_TESTS_LOCK", "/private/tmp/sandhill-full-tests.lock")
 FULL = 100
+# With `--second-go`, at most this many that failed run again.
+A_BAD_MOMENT = 10
 
 # These check that an answer comes within one to four seconds while a kernel is
 # busy. They run last, and never more than FEW beside each other.
@@ -84,7 +86,7 @@ class Asked:
     """The arguments: what cargo builds, and which tests run and how."""
 
     def __init__(self, args):
-        self.both = self.programs = self.shown = False
+        self.both = self.programs = self.shown = self.second_go = False
         self.at_once = None
         # Something this script doesn't know is left to cargo.
         self.cargos = False
@@ -97,6 +99,8 @@ class Asked:
             words = [arg]
             if arg == "--both":
                 self.both = True
+            elif arg == "--second-go":
+                self.second_go = True
             elif arg == "--no-fail-fast":
                 # It always runs them all.
                 pass
@@ -329,6 +333,23 @@ def run(jobs, at_once, folder, shown):
     return ended
 
 
+def second_go(ended, folder):
+    """Runs each that failed once more, by itself, and gives those that passed
+    then: some fail now and then on a busy computer. Many that failed are no
+    bad moment, and stay failed."""
+    failed = [job for job in ended if not job.ok]
+    if not failed or len(failed) > A_BAD_MOMENT:
+        return []
+    say("\nOnce more, each by itself:")
+    for job in failed:
+        job.room = 1
+    run(failed, 1, folder, False)
+    passed = [job.label for job in failed if job.ok]
+    if passed and "GITHUB_ACTIONS" in os.environ:
+        say(f"::warning title=Passed only the second time::{', '.join(passed)}")
+    return passed
+
+
 def follow(job):
     """Shows what the only test prints while it runs, and waits for its end."""
     pid = status = 0
@@ -411,6 +432,9 @@ def add_times(file, ended):
 def again(ended, asked):
     """A line for each package that runs only its failed tests again."""
     found = {}
+    # On Liquid Glass or without it, if this run was told which.
+    look = os.environ.get("SANDHILL_LIQUID")
+    look = f"SANDHILL_LIQUID={look} " if look else ""
     for job in ended:
         if not job.ok:
             program = job.program
@@ -423,10 +447,10 @@ def again(ended, asked):
         chosen = ["--exact", *tests] if len(tests) < FULL else []
         hand = ["--include-ignored"] if asked.by_hand else []
         line = ["-p", package, *programs, *asked.kept, "--", *hand, *chosen]
-        yield f"{inside}{os.path.relpath(SCRIPT, folder)} {' '.join(line)}"
+        yield f"{inside}{look}{os.path.relpath(SCRIPT, folder)} {' '.join(line)}"
 
 
-def report(ended, programs, documented, asked, at_once, minutes):
+def report(ended, programs, documented, asked, at_once, minutes, by_itself):
     """Says what came of the run, and whether all is well."""
     named = sum(len(program.tests) for program in programs) + documented
     by_hand = sum(len(program.by_hand) for program in programs)
@@ -444,7 +468,12 @@ def report(ended, programs, documented, asked, at_once, minutes):
     if len(slowest) > 10:
         lines = [f"{job.seconds:6.1f} s  {job.label}" for job in slowest[:10]]
         say("\n  ".join(["The ten slowest:", *lines]))
-    for what, tests in (("Failed:", failed), ("Never ended:", lost)):
+    told = (
+        ("Failed:", failed),
+        ("Never ended:", lost),
+        ("Passed only the second time, by itself:", by_itself),
+    )
+    for what, tests in told:
         if tests:
             more = [f"and {len(tests) - FULL:,} more"] if len(tests) > FULL else []
             say("\n  ".join([what, *tests[:FULL], *more]))
@@ -479,6 +508,7 @@ def tests(args, folder):
     jobs = jobs_of(programs, asked, at_once, read_times(times))
     with tempfile.TemporaryDirectory(prefix="sandhill-tests-") as output, memory_disk(jobs):
         ended = run(jobs, at_once, output, asked.shown)
+        by_itself = second_go(ended, output) if asked.second_go else []
     add_times(times, ended)
     # As cargo does, unless some programs were named. Only a library has any.
     libraries = {program.folder for program in programs if program.chosen_by == "--lib"}
@@ -486,7 +516,8 @@ def tests(args, folder):
         libraries = set()
     documented = [documentation(*side) for side in sides if side[0] in libraries]
     minutes = (time.time() - began) / 60
-    well = report(ended, programs, sum(n for _, n in documented), asked, at_once, minutes)
+    examples = sum(n for _, n in documented)
+    well = report(ended, programs, examples, asked, at_once, minutes, by_itself)
     if lock:
         lock.close()
     return 0 if well and not any(failed for failed, _ in documented) else 101

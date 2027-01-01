@@ -13,6 +13,9 @@ cores (`SANDHILL_TESTS_AT_ONCE` or `-- --test-threads` says another number).
   runs only those again, the ten slowest, and which tests were skipped and
   what was missing. On GitHub the last also goes to the run's summary page.
 - A test that was named and didn't end fails the run.
+- With `--second-go`, each test that failed runs once more by itself, and only
+  one that fails again fails the run. Those that passed then are named. When
+  more than 10 failed, none runs again.
 - A full run on a Mac waits until no other goes on, through
   `/private/tmp/sandhill-full-tests.lock`. A few named tests don't wait.
 - The seconds of each test are kept beside the repository's history

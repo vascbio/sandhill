@@ -89,11 +89,59 @@ jobs:
             . -> target
             app -> target
       - name: Build the test daemon
+        id: daemon
         run: cargo build --locked --release -p sandhill-daemon
       - name: Test the app
         working-directory: app
         run: ../tools/test.sh --locked --no-fail-fast
         env:
+          SANDHILL_DAEMON: ${{ github.workspace }}/target/release/sandhilld
+      # The tests draw Sandhill without Liquid Glass, whatever Mac they run
+      # on, unless SANDHILL_LIQUID=1 asks for it, so pushes never try that
+      # look. Here the app's big tests run once more with it.
+      #
+      # What it finds: on glass, a press or a key that doesn't reach its
+      # place, a wrong colour or fill, text that lies under the tabs, lost
+      # work. What it can't find: how the glass itself looks. A test's window
+      # is never on a screen, so macOS draws no glass in it, and whether a text
+      # can be read over a desktop has to be looked at in a real window. For
+      # the same reason the switch does the same on every macOS. This runner
+      # has macOS 26, the first with Liquid Glass.
+      #
+      # It has no R, so about 190 of the 300 big tests, most of them the
+      # Guides', are skipped here as in the step above and check nothing. They
+      # run on glass only on a Mac with R:
+      # `cd app && SANDHILL_LIQUID=1 ../tools/test.sh --test all`.
+      #
+      # The small tests stay out. Those of the glass's own numbers run on
+      # every push without the switch, and five others fail with it though
+      # nothing is wrong: two are about the look without glass, one asks for
+      # a colour where no window is, and two look for a button's fill, which
+      # glass does without.
+      #
+      # It uses the programs built above, so it takes about as long as the big
+      # tests themselves: 12 to 15 minutes. Some of them fail now and then on
+      # a busy Mac. One that fails here runs again by itself, and only one
+      # that fails twice fails this step: a fault of the glass look does so
+      # each time. One that fails in the step above as well is not the glass's.
+      - name: Test the app on Liquid Glass
+        if: ${{ !cancelled() && steps.daemon.outcome == 'success' }}
+        timeout-minutes: 60
+        working-directory: app
+        run: |
+          echo "## The app on Liquid Glass" >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          ../tools/test.sh --locked --no-fail-fast --second-go --test all || status=$?
+          if [ "$status" = 0 ]; then
+            verdict="The big tests pass with the Liquid Glass look."
+          else
+            verdict="The big tests fail with the Liquid Glass look. The log of the step \"Test the app on Liquid Glass\" names them."
+            echo "::error title=On Liquid Glass::$verdict"
+          fi
+          printf '\n%s\n' "$verdict" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+        env:
+          SANDHILL_LIQUID: "1"
           SANDHILL_DAEMON: ${{ github.workspace }}/target/release/sandhilld
       - name: Check that no test wrote into the real ~/.sandhill
         # A new runner has none and the steps above make none, so whatever

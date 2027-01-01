@@ -151,9 +151,10 @@ its date.
   committed with, or comes with a fix. A counterexample is told to
   Juanjose, fixed with its own example test holding the shrunk input,
   and proptest's `proptest-regressions/` files are committed. Pushes
-  run 256 cases; the weekly Deep checks workflow runs 10,000 and
-  Kani's proofs. Fixes on screen, with a real kernel or about timing
-  keep their screen and real-kernel tests instead.
+  run 256 cases; the weekly Deep checks workflow runs 10,000,
+  Kani's proofs and the app's big tests on Liquid Glass. Fixes on
+  screen, with a real kernel or about timing keep their screen and
+  real-kernel tests instead.
 - Output building (`crates/daemon/src/outputs.rs`) and finding Quarto chunks
   and their ids (`crates/daemon/src/qmd.rs`) live in the daemon crate, and
   the app uses them from there. A change gets a case in
