@@ -1681,7 +1681,7 @@ impl Agents {
                 let started = c
                     .entries
                     .range(after + 1..)
-                    .any(|(_, e)| e.event["kind"] == "session");
+                    .any(|(_, e)| e.event["kind"] == "session" && e.event["source"] != "afresh");
                 let screen = c.screen.clone()?;
                 let read = screen
                     .offset()

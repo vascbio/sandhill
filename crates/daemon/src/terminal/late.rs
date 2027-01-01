@@ -56,7 +56,7 @@ pub fn kept(dir: &Path) -> Vec<(PathBuf, String)> {
 pub fn told(files: &[PathBuf]) {
     for file in files {
         if let Err(err) = std::fs::remove_file(file) {
-            tracing::warn!("a Guide result that was told is still kept: {err}");
+            tracing::warn!("what was told with a message is still kept: {err}");
         }
     }
 }

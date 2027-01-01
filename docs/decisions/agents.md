@@ -379,6 +379,29 @@ differs, this wins.
   about this notebook). Opening a conversation, from
   History or a new one, shows its end, as before. Before, every piece of
   a reply took the conversation back to its end.
+- An agent's own record (Juanjose, 2027-01-01, Q1750 "A"): Claude Code and
+  Codex each keep a record of a conversation in the home folder, and Sandhill
+  keeps a copy of it with the project. Sandhill changes nothing that an agent
+  wrote there. It puts its copy back only where that very file is missing, or
+  adds at the file's end what the copy has beyond it. Before, it put the copy
+  over any shorter file of the conversation. Codex goes on in a second file
+  once a turn is taken out, so the second time such a conversation was opened
+  again, the second file's copy went over the first, and Codex said "cycle
+  detected" and no longer opened it. When an agent can't go on with its own
+  record (damaged, or on another computer), the same conversation opens all
+  the same and the agent starts anew in it. A line in the chat says so, and
+  what it knows now: what both said, not the files, code and results it saw.
+  With the next message it gets the chat as text, and begins its answer with
+  what it knows again and what it no longer has. Codex gets the text itself:
+  it cuts the middle out of what a command prints beyond 10,000 tokens, so
+  reading a file would lose part of a long chat. Claude Code reads the file.
+  When that message is taken out again, or a version starts before it, the
+  next one brings the text anew. Sandhill doesn't ask before that: nothing is
+  read until a message is sent, the text is without the steps (11,000 tokens
+  or so for Juanjose's 1,090 entries), less than the agent's own record would
+  have brought back, and of a very long chat only the last 200,000 bytes go
+  with it (50,000 tokens or so). A damaged record stays as it is: Sandhill
+  doesn't try to mend it.
 - Pictures in answers (Juanjose, 2026-12-31): an answer shows the project's
   pictures, fetched and drawn as those of notebooks and Markdown files are
   (`files.md`), at their own size up to the text's width. Their address counts

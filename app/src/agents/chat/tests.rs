@@ -416,6 +416,24 @@ fn resumed_once_when_the_turns_between_were_taken_out() {
     );
 }
 
+/// The daemon says what the agent knows when it couldn't go on with its own
+/// record (`sandhill_daemon::chats`).
+#[test]
+fn an_agent_that_starts_afresh_says_so_where_it_does() {
+    let said = "Codex's own record of this conversation couldn't be opened.";
+    let chat = build(
+        &entries(vec![
+            json!({"turn": "t1", "kind": "prompt", "text": "one", "at_ms": 1}),
+            json!({"kind": "session", "source": "afresh", "text": said, "at_ms": 2}),
+            json!({"kind": "session", "source": "startup", "at_ms": 3}),
+            json!({"turn": "t2", "kind": "prompt", "text": "two", "at_ms": 4}),
+        ]),
+        false,
+    );
+    assert_eq!(kinds(&chat), ["user", "footer", "note", "user", "footer"]);
+    assert!(matches!(&chat.items[2], Item::Note { text, .. } if text == said));
+}
+
 #[test]
 fn shows_questions_codex_requests_and_errors() {
     let chat = build(

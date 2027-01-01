@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 76007138a1ed5b50156d16a3eca49ae49591459aa6a50a72f0cc498fd5e8249e # shrinks to steps = [TakesOut { after: 1, told: true }, Syncs, Reopens]

@@ -20,8 +20,10 @@
 //!   allow from then on (`Bash(npm test:*)`, `files in /data`).
 //! - `stop {turn}`: the agent finished its turn.
 //! - `session {source, model?}`: the agent's session started, resumed,
-//!   was cleared or compacted.
+//!   was cleared or compacted; `afresh {text}` when it couldn't go on with its
+//!   own record and starts anew, with what the user is told (`chats`).
 
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -96,7 +98,7 @@ pub fn before_turn(entries: &[ChatEntry], turn: &str) -> Option<Vec<Value>> {
     let at = entries
         .iter()
         .position(|e| e.event["kind"] == "prompt" && e.event["turn"] == turn)?;
-    let earlier: std::collections::HashSet<&str> = entries[..at]
+    let earlier: HashSet<&str> = entries[..at]
         .iter()
         .filter(|e| e.event["kind"] == "prompt")
         .filter_map(|e| e.event["turn"].as_str())
@@ -112,6 +114,32 @@ pub fn before_turn(entries: &[ChatEntry], turn: &str) -> Option<Vec<Value>> {
             .map(|(_, e)| e.event.clone())
             .collect(),
     )
+}
+
+/// The turns that were taken out of a conversation (Codex's Undo last
+/// exchange, Edit and Resend, Remove, Edit), as the app reads them (`build`
+/// in its `agents/chat.rs`): all that a `revert` entry names, unless Claude
+/// Code started again with them back.
+pub fn taken_out(entries: &[ChatEntry]) -> HashSet<String> {
+    let texts = |value: &Value| -> Vec<String> {
+        let list = value.as_array().into_iter().flatten();
+        list.filter_map(Value::as_str).map(str::to_owned).collect()
+    };
+    let of = |kind: &'static str| entries.iter().filter(move |e| e.event["kind"] == kind);
+    let returned: HashSet<String> = of("returned")
+        .flat_map(|e| texts(&e.event["ops"]))
+        .collect();
+    of("revert")
+        .filter(|e| (e.event["op"].as_str()).is_none_or(|op| !returned.contains(op)))
+        .flat_map(|e| match e.event["turns"].is_array() {
+            true => texts(&e.event["turns"]),
+            false => e.event["turn"]
+                .as_str()
+                .map(str::to_owned)
+                .into_iter()
+                .collect(),
+        })
+        .collect()
 }
 
 /// What a Claude Code hook's input adds to the conversation, if anything.

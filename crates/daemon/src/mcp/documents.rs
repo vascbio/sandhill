@@ -54,7 +54,22 @@ pub struct Prompt {
     pub report: Value,
     /// The Guide results it tells (`terminal::late`), to be let go once the
     /// message has gone.
-    pub late: Vec<PathBuf>,
+    late: Vec<PathBuf>,
+    /// The terminal's folder when it tells an agent that started afresh what
+    /// was said before (`chats`).
+    earlier: Option<PathBuf>,
+}
+
+impl Prompt {
+    /// The message went, as `turn`: what it told once isn't told again.
+    pub(crate) fn gone(&self, turn: &str) {
+        crate::terminal::late::told(&self.late);
+        if let Some(dir) = &self.earlier
+            && let Err(err) = crate::chats::note_told(dir, turn)
+        {
+            tracing::warn!("what an agent was told of the earlier chat is told again: {err:#}");
+        }
+    }
 }
 
 impl Tools {
@@ -157,12 +172,20 @@ impl Tools {
         if !choices.refs.is_empty() {
             report["refs"] = Value::Null;
         }
+        // An agent that started afresh gets the earlier chat, last: it is long.
+        let note = self
+            .terminal_dir
+            .as_deref()
+            .and_then(crate::chats::note_kept);
+        let earlier = self.terminal_dir.clone().filter(|_| note.is_some());
+        lines.extend(note);
         Prompt {
             context: (!lines.is_empty()).then(|| lines.join("\n")),
             refs: choices.refs,
             place: (place.as_object().is_some_and(|p| !p.is_empty())).then_some(place),
             report,
             late,
+            earlier,
         }
     }
 

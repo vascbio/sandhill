@@ -110,6 +110,16 @@ pub async fn run(mut options: Options) -> Result<i32> {
     if let Err(err) = bridge.start(&options, false).await {
         let message = format!("Codex couldn't start its conversation: {err:#}");
         println!("{message}");
+        let refused = record_refused(&err);
+        if refused && let Some(thread) = &options.thread {
+            // The next start doesn't ask for it again (`chats::prepare`).
+            (bridge.report(json!({"thread": thread, "refused": thread}))).await;
+        }
+        let message = match (refused, &options.thread) {
+            (false, _) => message,
+            (true, Some(_)) => REFUSED.into(),
+            (true, None) => REFUSED_COPY.into(),
+        };
         bridge.chat(json!({"kind": "error", "text": message})).await;
         let _ = child.start_kill();
     } else if let Some(prompt) = options.prompt.clone().filter(|p| !p.trim().is_empty()) {
@@ -200,6 +210,21 @@ pub async fn run(mut options: Options) -> Result<i32> {
             }
         }
     }
+}
+
+/// What the user is told when Codex can't read its own record of the
+/// conversation, and of one that it was to copy.
+const REFUSED: &str = "Codex couldn't open its own record of this conversation: part of it is damaged or missing. What you both said is still here, above. Send a message, and Codex starts anew and reads it first.";
+const REFUSED_COPY: &str = "Codex couldn't copy this conversation: part of its own record of it is damaged or missing. Go back to the conversation itself and send a message there: Codex starts anew and reads what you both said first.";
+
+/// Whether Codex couldn't read a thread's files. It says "invalid paginated
+/// history lineage for …: cycle detected" or "missing source rollout", "failed
+/// to scan paginated model context lineage", "no rollout found for …".
+fn record_refused(err: &anyhow::Error) -> bool {
+    let said = format!("{err:#}");
+    ["history lineage", "context lineage", "no rollout found"]
+        .iter()
+        .any(|words| said.contains(words))
 }
 
 /// Both interfaces use the same overrides, without app-server's subcommand:

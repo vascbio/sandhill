@@ -217,6 +217,13 @@ async fn a_codex_version_forks_through_the_turn_before_the_message_it_changes() 
     let was = s.until(&source.id, done(2)).await;
     let asked = turns(&was);
     assert_eq!(asked.len(), 2);
+    // Codex had started afresh, and was told of the earlier chat with the
+    // first message (`chats`).
+    let note = |id: &str| (s.state.join("terminals").join(id)).join("earlier-note.json");
+    let told =
+        |id: &str| -> Value { serde_json::from_slice(&fs::read(note(id)).unwrap()).unwrap() };
+    let noted = json!({"note": "What was said before.", "told": asked[0]});
+    fs::write(note(&source.id), noted.to_string()).unwrap();
 
     // The second message, edited: a version from the turn before it,
     // with the name the conversation was given.
@@ -266,6 +273,7 @@ async fn a_codex_version_forks_through_the_turn_before_the_message_it_changes() 
     assert_eq!(forks.len(), 1);
     assert_eq!(forks[0]["lastTurnId"], asked[0].as_str());
     assert_eq!(s.chat(&source.id), was);
+    assert_eq!(told(&v.id), noted, "Codex's copy has the message with it");
 
     // The first message, edited: a new thread, nothing copied.
     let w = s
@@ -280,6 +288,7 @@ async fn a_codex_version_forks_through_the_turn_before_the_message_it_changes() 
         NEW_FIRST
     );
     assert_eq!(s.lines("forks.jsonl").len(), 1);
+    assert_eq!(told(&w.id)["told"], turns(&chat)[0], "told anew");
 
     // A version of a version belongs with the first conversation. Started
     // without a message, as the app does: its message goes once Codex has

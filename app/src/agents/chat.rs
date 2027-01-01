@@ -1091,8 +1091,11 @@ fn revert_note(revert: &Value, back: Option<&Value>) -> String {
     text
 }
 
-fn session_note(event: &Value) -> Option<&'static str> {
+fn session_note(event: &Value) -> Option<&str> {
     match str_of(event, "source") {
+        // The agent couldn't go on with its own record; the daemon says why
+        // and what the agent knows now.
+        Some("afresh") => str_of(event, "text"),
         Some("compact") => Some("Conversation compacted"),
         Some("clear") => Some("Conversation cleared"),
         Some("resume") => Some("Conversation resumed"),

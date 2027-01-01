@@ -112,13 +112,17 @@ impl Bridge {
         {
             // Notifications may update context during the revert, but only a
             // subsequent usage notification is authoritative for the new counts.
-            Ok(_) => {
+            Ok(reverted) => {
                 let event = {
                     let mut state = self.state.lock().unwrap();
                     state.turn = None;
                     state.reverted(&turn, op, what)
                 };
                 self.chat(event).await;
+                // Codex goes on in a new file.
+                if let Some(path) = reverted["thread"]["path"].as_str() {
+                    self.report(json!({"transcript": path})).await;
+                }
             }
             Err(err) => {
                 self.state.lock().unwrap().turn = None;
@@ -187,7 +191,7 @@ impl Bridge {
         if prompt.report.as_object().is_some_and(|r| !r.is_empty()) {
             self.report(prompt.report.clone()).await;
         }
-        let place = prompt.place;
+        let place = prompt.place.clone();
         let mut params = params;
         params["input"] = json!(input);
         if shown {
@@ -196,8 +200,8 @@ impl Bridge {
         self.report(json!({"state": "busy"})).await;
         match self.rpc.call("turn/start", params).await {
             Ok(started) => {
-                crate::terminal::late::told(&prompt.late);
                 let turn = started["turn"]["id"].as_str().unwrap_or("").to_string();
+                prompt.gone(&turn);
                 {
                     let mut state = self.state.lock().unwrap();
                     // A fast turn can complete before its start reply is handled.

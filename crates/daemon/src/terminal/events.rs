@@ -71,7 +71,7 @@ pub async fn run(args: &[String], socket: &Path) -> Result<()> {
             if let Some(context) = &prompt.context {
                 println!("{context}");
             }
-            super::late::told(&prompt.late);
+            prompt.gone("");
             if prompt.report.as_object().is_some_and(|r| !r.is_empty()) {
                 let _ = send(terminal.as_deref(), prompt.report).await;
             }
@@ -131,11 +131,13 @@ async fn hook(terminal: &Path, project: Option<String>, socket: &Path) -> Result
             if let Some(context) = &prompt.context {
                 println!("{context}");
             }
-            super::late::told(&prompt.late);
+            let event = chat::from_claude(&input, at_ms, prompt.place.clone());
+            let turn = event.as_ref().and_then(|e| e["turn"].as_str());
+            prompt.gone(turn.unwrap_or_default());
             if prompt.report.as_object().is_some_and(|r| !r.is_empty()) {
                 let _ = send(Some(terminal), prompt.report).await;
             }
-            add_chat(terminal, chat::from_claude(&input, at_ms, prompt.place)).await;
+            add_chat(terminal, event).await;
             reported
         }
         "PermissionRequest" => {

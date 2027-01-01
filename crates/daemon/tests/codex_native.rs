@@ -7,7 +7,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use base64::Engine;
-use sandhill_daemon::terminal::{Launch, Terminals, ToHost};
+use sandhill_daemon::chats::{self, Homes};
+use sandhill_daemon::terminal::{Adopted, Launch, Terminals, ToHost};
 use sandhill_proto::{AgentOptions, ServerMessage};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -743,6 +744,10 @@ for line in sys.stdin:
         assert params['approvalPolicy'] == 'on-request'
         assert params['sandbox'] == 'workspace-write'
         assert params['developerInstructions']
+        if params.get('threadId') == 'damaged-thread':
+            send(dict(id=request['id'], error=dict(code=-32600,
+                message='invalid paginated history lineage for damaged-thread: cycle detected')))
+            continue
         if method == 'thread/start':
             assert 'threadId' not in params
             thread = 'context-thread'
@@ -792,7 +797,9 @@ for line in sys.stdin:
         # Before any turn: it and every turn after it go, as Codex does.
         del turns[ids.index(params['beforeTurnId']):]
         save()
-        result = dict(thread=dict(id=thread, turns=turns))
+        # Codex goes on in a new file.
+        result = dict(thread=dict(id=thread, turns=turns,
+                                  path=f'/sessions/{thread}_{len(ids)}.jsonl'))
         after = 'usage'
     else:
         raise AssertionError('unexpected RPC: ' + method)
@@ -990,6 +997,7 @@ for line in sys.stdin:
         &mut output,
         |entries, _, agent| {
             agent["status"]["total"]["input"] == 12000
+                && agent["transcript"] == "/sessions/context-thread_2.jsonl"
                 && entries
                     .iter()
                     .any(|e| e["kind"] == "revert" && e["turn"] == "turn-3")
@@ -1240,6 +1248,136 @@ for line in sys.stdin:
     .await
     .unwrap();
     terminals.close(&failed.id).await.unwrap();
+    codex_starts_afresh_when_its_record_is_damaged(&terminals, dir.path(), &fake).await;
+}
+
+/// Codex can't read its own record: the user is told in plain words, without
+/// Codex's, and the next start tells Codex to read the chat first, once. The
+/// message shows as the user wrote it.
+async fn codex_starts_afresh_when_its_record_is_damaged(
+    terminals: &Terminals,
+    dir: &Path,
+    fake: &Path,
+) {
+    let said = [
+        json!({"kind": "prompt", "turn": "old-1", "text": "Which genes?"}),
+        json!({"kind": "text", "turn": "old-1", "message": "m", "text": "ACTB."}),
+    ];
+    let said = (said.iter().enumerate()).map(|(seq, event)| json!({"seq": seq, "event": event}));
+    let chat = dir.join("earlier.jsonl");
+    std::fs::write(&chat, said.map(|e| format!("{e}\n")).collect::<String>()).unwrap();
+    let id = "0a1b2c3d4e5f";
+    let mut report = serde_json::Map::new();
+    report.insert("thread".into(), json!("damaged-thread"));
+    let adopted = Adopted {
+        id: id.into(),
+        kind: "codex".into(),
+        title: "Codex".into(),
+        name: None,
+        project: dir.to_string_lossy().into_owned(),
+        options: AgentOptions::default(),
+        created_ms: 1,
+        ended_ms: 2,
+        report,
+        version: None,
+    };
+    terminals.adopt(adopted, &chat).unwrap();
+    let chat = || -> Vec<Value> {
+        let entries = sandhill_daemon::terminal::chat::read(&terminals.dir(id).unwrap(), 0);
+        entries.into_iter().map(|e| e.event).collect()
+    };
+    let wait = async |what: &str, ready: &dyn Fn() -> bool| {
+        tokio::time::timeout(TIMEOUT, async {
+            while !ready() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{what}: {:#?}", chat()));
+    };
+    let launch = context_launch(dir, fake, None, Some("damaged-thread"));
+    let keep = &sandhill_daemon::agents::RESUME_KEYS;
+    terminals.restart(id, launch, keep).await.unwrap();
+    wait("it ends", &|| !terminals.info(id).unwrap().running).await;
+    let error = chat().pop().unwrap();
+    assert_eq!(error["kind"], "error");
+    let words = error["text"].as_str().unwrap();
+    assert!(
+        words.starts_with("Codex couldn't open its own record"),
+        "{words}"
+    );
+    assert!(!words.contains("lineage"), "{words}");
+
+    let homes = Homes {
+        claude: dir.join(".claude"),
+        codex: dir.join(".codex"),
+    };
+    let info = terminals.info(id).unwrap();
+    let resume = chats::prepare(terminals, &info, &homes, "this-mac").unwrap();
+    assert_eq!(resume.id, None);
+    let afresh = resume.afresh.unwrap();
+    // Started twice before a message: the user is told once.
+    for _ in 0..2 {
+        let launch = context_launch(dir, fake, None, None);
+        (terminals.restart_afresh(id, launch, keep, Some(&afresh)))
+            .await
+            .unwrap();
+    }
+    let told = |event: &Value| event["source"] == "afresh" && event["text"] == afresh.said;
+    assert_eq!(
+        chat().iter().filter(|e| told(e)).count(),
+        1,
+        "{:#?}",
+        chat()
+    );
+    let turns = || -> Vec<Value> {
+        let said = chat().into_iter().filter(|e| e["kind"] == "prompt");
+        said.map(|e| e["turn"].clone()).collect()
+    };
+    let says = ["Go on", "And then?", "Start over", "And in mouse?"];
+    for (text, stops) in says.into_iter().zip(1..) {
+        wait("it is ready", &|| {
+            terminals.info(id).unwrap().agent.unwrap()["status"]["total"].is_object()
+        })
+        .await;
+        if text == "Start over" {
+            // The message that told it is taken out, and what Codex knew.
+            let undo = json!({"kind": "undo", "turn": turns()[1], "op": "op", "what": "stopped"});
+            command(terminals, id, undo).await;
+            wait("it is taken out", &|| {
+                chat().iter().any(|e| e["kind"] == "revert")
+            })
+            .await;
+        }
+        command(terminals, id, json!({"kind": "say", "text": text})).await;
+        wait("it answers", &|| {
+            let chat = chat();
+            let count = |kind: &str| chat.iter().filter(|e| e["kind"] == kind).count();
+            count("stop") == stops && count("prompt") == stops + 1
+        })
+        .await;
+    }
+    let inputs: Vec<Value> = (records(dir).into_iter())
+        .filter(|r| r["method"] == "turn/start")
+        .map(|r| r["params"]["input"].clone())
+        .collect();
+    // Codex gets what was said with the message, once.
+    assert!(afresh.note.contains("Which genes?") && afresh.note.contains("ACTB."));
+    for (input, text) in inputs[inputs.len() - says.len()..].iter().zip(says) {
+        assert_eq!(input[0]["text"], text);
+        if ["Go on", "Start over"].contains(&text) {
+            assert_eq!(input[1]["text"], afresh.note, "{text}");
+        } else {
+            assert!(!input.to_string().contains("your own record"), "{input}");
+        }
+    }
+    let prompts: Vec<Value> = (chat().into_iter())
+        .filter(|e| e["kind"] == "prompt")
+        .map(|e| e["text"].clone())
+        .collect();
+    assert_eq!(prompts[0], "Which genes?");
+    assert_eq!(prompts[1..], says);
+    terminals.close(id).await.unwrap();
 }
 
 async fn start_context_conversation(
@@ -1249,6 +1387,11 @@ async fn start_context_conversation(
     fork: Option<String>,
     thread: Option<&str>,
 ) -> sandhill_proto::TerminalInfo {
+    let launch = context_launch(dir, codex, fork, thread);
+    terminals.start(launch).await.unwrap()
+}
+
+fn context_launch(dir: &Path, codex: &Path, fork: Option<String>, thread: Option<&str>) -> Launch {
     let options = AgentOptions {
         fork,
         ..AgentOptions::default()
@@ -1265,19 +1408,16 @@ async fn start_context_conversation(
     if let Some(thread) = thread {
         args.extend(["--thread".into(), thread.into()]);
     }
-    terminals
-        .start(Launch {
-            kind: "codex".into(),
-            title: "Codex context".into(),
-            program: env!("CARGO_BIN_EXE_sandhilld").into(),
-            args,
-            env: vec![("HOME".into(), dir.to_string_lossy().into())],
-            cwd: dir.to_path_buf(),
-            project: None,
-            options,
-            size: None,
-            job: None,
-        })
-        .await
-        .unwrap()
+    Launch {
+        kind: "codex".into(),
+        title: "Codex context".into(),
+        program: env!("CARGO_BIN_EXE_sandhilld").into(),
+        args,
+        env: vec![("HOME".into(), dir.to_string_lossy().into())],
+        cwd: dir.to_path_buf(),
+        project: None,
+        options,
+        size: None,
+        job: None,
+    }
 }

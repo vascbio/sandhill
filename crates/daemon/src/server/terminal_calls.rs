@@ -108,7 +108,7 @@ impl Daemon {
         );
         let chat = crate::terminal::chat::before_turn(&self.terminals.chat(source)?, turn)
             .context("That message is no longer in the conversation.")?;
-        let resume = chats::prepare(&info, &self.homes, &self.machine)?
+        let resume = chats::prepare(&self.terminals, &info, &self.homes, &self.machine)?
             .id
             .context("The agent no longer has this conversation here, so no version was made.")?;
         Ok(NewVersion {
@@ -178,11 +178,7 @@ impl Daemon {
             anyhow::bail!("This terminal cannot be restarted.");
         }
         // It may have run on another machine, or have to start afresh.
-        let resume = chats::prepare(&info, &self.homes, &self.machine)?;
-        let prompt = match &resume.note {
-            Some(note) => Some(chats::with_note(note, prompt.as_deref())),
-            None => prompt,
-        };
+        let resume = chats::prepare(&self.terminals, &info, &self.homes, &self.machine)?;
         let cwd = PathBuf::from(&info.cwd);
         let context = crate::agents::Context {
             executable: &self.options.executable,
@@ -203,7 +199,9 @@ impl Daemon {
         self.name_trust(&mut launch).await?;
         let keep = &crate::agents::RESUME_KEYS;
         Ok(serde_json::to_value(
-            self.terminals.restart(&terminal, launch, keep).await?,
+            self.terminals
+                .restart_afresh(&terminal, launch, keep, resume.afresh.as_ref())
+                .await?,
         )?)
     }
 }

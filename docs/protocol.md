@@ -1372,7 +1372,9 @@ to `.sandhill/agents/<terminal id>/`, which `.sandhill/.gitignore` lists:
 - `chat.jsonl`: the chat entries, as the terminal keeps them.
 - `session.jsonl`: the agent's own copy of the conversation, from the
   `transcript` path the agent reports (Claude Code's transcript, Codex's
-  rollout).
+  newest rollout). `session_file` is that file's name. When another file
+  takes its place and the old one isn't on this machine, its copy stays as
+  `session-<ms>.jsonl`.
 
 Both files only grow, so the longer copy is the newer, and the daemon copies
 what one side has beyond the other: this machine's news to the folder, or
@@ -1383,13 +1385,29 @@ news, else the one that wrote last, writes `conversation.json`.
 machine as its `project` and `cwd`) for each conversation in the folder
 that this machine doesn't have; `list_terminals` does again for the projects
 opened since the daemon started. `restart_terminal` first puts
-`session.jsonl` back where the agent looks (Claude Code's
+`session.jsonl` back, under its own name, where the agent looks (Claude Code's
 `~/.claude/projects/<the path, every character but letters and digits made
 a dash>/<session>.jsonl`, or under Codex's `~/.codex/sessions/`) and resumes
-it. Without that copy, the agent starts afresh and its first message says
-to read
-`.sandhill/agents/<id>/earlier.md`, the chat as text. It fails while
-`conversation.json` says another machine runs the conversation.
+it. A file that is there gets only what the copy has after its end; what an
+agent wrote is never changed. Codex keeps a thread in one file, and after
+each turn taken out (`thread/revert`) goes on in a new one that holds only
+what came after and names the file it goes on from, so `session.jsonl` isn't
+put where the files before it aren't.
+
+An agent starts afresh in the same chat when its record isn't on this
+machine, when one of a Codex thread's files goes on from itself, is gone or
+is too short, or when Codex refused the thread at the last start (its report
+then has `refused`: the thread). The chat gets `{kind: "session", source:
+"afresh", text}`, whose `text` tells the user what the agent knows now, and
+the agent is told with the next message, outside the message's own text.
+`.sandhill/agents/<id>/earlier.md` is the chat as text, without the agent's
+steps and the turns taken out: Codex gets that text with the message, Claude
+Code is told to read the file (the last 200,000 bytes of a longer one). What
+is told, and the turn it was told with, is in the terminal's
+`earlier-note.json`; once that turn is taken out, the next message tells it
+again, as does the first message of a version that starts before it.
+`restart_terminal` fails while `conversation.json` says another machine runs
+the conversation.
 `close_terminal` removes the folder's copy too, all but a
 `conversation.json` with `removed_ms` and the machine that removed it (no
 title or chat). For a Codex conversation it then archives the

@@ -252,6 +252,8 @@ struct Seed {
     chat: Vec<Value>,
     /// The name its conversation was given, which a version keeps.
     name: Option<String>,
+    /// What its agent, or the one it copies, is told of an earlier chat.
+    note: Option<crate::chats::Note>,
 }
 
 /// A conversation from another machine, to make an ended terminal of (see
@@ -318,10 +320,13 @@ impl Terminals {
         chat: Vec<Value>,
         name: Option<String>,
     ) -> Result<TerminalInfo> {
+        let note = (self.paths(&version.source).ok())
+            .and_then(|source| crate::chats::note_for_version(source.dir(), &chat));
         let seed = Seed {
             version,
             chat,
             name,
+            note,
         };
         self.start_with(launch, self.own_folder(), true, Some(seed))
             .await
@@ -397,6 +402,9 @@ impl Terminals {
             for event in &seed.chat {
                 log.append(event.clone())?;
             }
+            if let Some(note) = &seed.note {
+                note.keep(paths.dir())?;
+            }
         }
         std::fs::write(paths.meta(), serde_json::to_vec_pretty(&meta)?)?;
         write_report(&paths, serde_json::Map::new(), &launch.options)?;
@@ -419,6 +427,18 @@ impl Terminals {
     /// `keep` names of the agent's report stay. A program still running is
     /// ended first.
     pub async fn restart(&self, id: &str, launch: Launch, keep: &[&str]) -> Result<TerminalInfo> {
+        self.restart_afresh(id, launch, keep, None).await
+    }
+
+    /// The same for an agent that may have to start `afresh`: the chat says
+    /// so, and the agent is told with the next message.
+    pub async fn restart_afresh(
+        &self,
+        id: &str,
+        launch: Launch,
+        keep: &[&str],
+        afresh: Option<&crate::chats::Afresh>,
+    ) -> Result<TerminalInfo> {
         let paths = self.paths(id)?;
         if self.info(id)?.running {
             self.send(id, ToHost::Hangup).await?;
@@ -469,6 +489,13 @@ impl Terminals {
         if let Some(account) = switched {
             chat::ChatLog::open(paths.dir())?.append(serde_json::json!({
                 "kind": "account", "account": account.id, "name": account.name, "at_ms": now_ms()
+            }))?;
+        }
+        if let Some(afresh) = afresh
+            && crate::chats::keep_note(paths.dir(), &afresh.note)?
+        {
+            chat::ChatLog::open(paths.dir())?.append(serde_json::json!({
+                "kind": "session", "source": "afresh", "text": afresh.said, "at_ms": now_ms()
             }))?;
         }
         self.spawn_host(&paths, &launch, self.own_folder().as_deref(), true)
