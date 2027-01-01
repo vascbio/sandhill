@@ -1,8 +1,10 @@
 //! A guided project opens with the Guide tab available, with the left column
 //! hidden, the Console minimized and the right column on the AI, which
 //! says how to sign in while no agent is (Juanjose, 2026-12-07, question
-//! 821). The full layout opens every pane. Switching never changes
-//! widths. Each project's panes are remembered on this Mac, in the app's
+//! 821). The full layout is an ordinary project's: every pane open, the
+//! left column on Files, and the file last looked at in the middle, or the
+//! Guide while none is open (Juanjose, 2027-01-01, question 1745).
+//! Switching never changes widths. Each project's panes are remembered on this Mac, in the app's
 //! settings file, except that every window opens with the Console
 //! minimized (Juanjose, 2026-11-29); records from before the window's
 //! design are read once into its places, guided ones the old rule left
@@ -10,6 +12,7 @@
 //! Plots, which went on 2026-12-07, opens on the AI with the rest as saved.
 
 use nsh_core::prelude::*;
+use sandhill_proto::{Call, FileStat};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -18,7 +21,7 @@ use crate::layout::{
     Vertical,
 };
 use crate::quick::GuideRecord;
-use crate::workbench::Workbench;
+use crate::workbench::{Workbench, restorable};
 
 /// The panes' record since Juanjose's design for the window (2026-11-28):
 /// one tab per side column. Records without it are read once into the new
@@ -128,7 +131,9 @@ impl Panes {
         }
     }
 
-    /// The full layout: every pane open, the tabs as they were.
+    /// The full layout: every pane open as in an ordinary project, the left
+    /// column on Files (Juanjose, 2027-01-01, question 1745), the other tabs
+    /// as they were.
     pub fn full(self) -> Self {
         Self {
             guided: false,
@@ -136,6 +141,7 @@ impl Panes {
             show_right: true,
             console: true,
             middle: Vertical::Split,
+            left_tab: LeftTab::Files,
             ..self
         }
     }
@@ -356,19 +362,75 @@ impl Workbench {
         });
     }
 
-    /// View → Guided Layout and Full Layout: which panes are open changes,
-    /// never the widths. Only guided projects have the guided layout.
+    /// The title bar's Guided | Full, View → Guided Layout and Full Layout,
+    /// and the ☰ menu: which panes are open and what the middle shows
+    /// change, never the widths. Only guided projects have the guided
+    /// layout. The layout already there chosen again opens (or hides) its
+    /// panes, and what shows stays.
     pub fn use_guided_layout(&self, guided: bool) {
         if self.with_quick_untracked(|_| ()).is_none() {
             return;
         }
         let l = self.layout;
-        let panes = Panes::of_untracked(&l, &self.guide);
-        let panes = if guided { panes.guided() } else { panes.full() };
-        panes.apply(&l, &self.guide);
-        if guided {
+        let now = Panes::of_untracked(&l, &self.guide);
+        let panes = match (guided, now.guided) {
+            (true, _) => now.guided(),
+            (false, true) => now.full(),
+            (false, false) => Panes {
+                left_tab: now.left_tab,
+                ..now.full()
+            },
+        };
+        batch(|| {
+            panes.apply(&l, &self.guide);
             l.show_middle.set(true);
-        }
+            l.unfill();
+            if guided == now.guided {
+                return;
+            }
+            if !guided {
+                self.show_last_file();
+            } else if self.guide_tab_visible_untracked() {
+                self.select_guide();
+            }
+        });
+    }
+
+    /// The file last looked at comes in front of the Guide, as its tab
+    /// brings it; a table, a diff or another tab in front stays. In a
+    /// project opened again with a table or a web page shown last, which
+    /// don't show by themselves, it is the last tab of another kind. A file
+    /// that is gone from disk gives the Guide its place back.
+    fn show_last_file(&self) {
+        let last = || {
+            self.tabs
+                .with_untracked(|tabs| tabs.iter().rfind(|t| restorable(t)).cloned())
+        };
+        let file = self.open_file.get_untracked().or_else(last);
+        let (true, Some(file)) = (self.guide_selected(), file) else {
+            return;
+        };
+        crate::window::show_file(self, file.clone());
+        let (Some(daemon), Some(path)) = (self.daemon(), self.join(&file)) else {
+            return;
+        };
+        let stat = daemon.call::<Vec<FileStat>>(Call::StatFiles {
+            paths: vec![path],
+            pixels: false,
+        });
+        let (wb, project) = (self.clone(), self.project_path());
+        self.task(async move {
+            let stat = stat.await;
+            let gone = matches!(stat.as_deref(), Ok([file, ..]) if file.mtime_ms.is_none());
+            if gone
+                && wb.project_path() == project
+                && !wb.guide.guided.get_untracked()
+                && wb.open_file.get_untracked().as_ref() == Some(&file)
+                && !untracked(|| wb.page_covered())
+            {
+                wb.select_guide();
+            }
+        });
     }
 }
 
@@ -447,12 +509,18 @@ mod tests {
             left_width: 320.,
             right_part: 0.37,
             console_share: 0.3,
+            right_tab: RightTab::Help,
             ..Panes::first(true)
         };
         let full = dragged.full();
         assert!(!full.guided);
-        assert!(full.show_left && full.show_right);
+        assert!(full.show_left && full.show_right && full.console);
         assert_eq!(full.middle, Vertical::Split);
+        // On Files, not on the guided layout's Variables (question 1745).
+        assert_eq!(
+            (full.left_tab, full.right_tab),
+            (LeftTab::Files, RightTab::Help)
+        );
         let back = full.guided();
         assert!(!back.show_left);
         for panes in [full, back] {

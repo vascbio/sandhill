@@ -260,12 +260,16 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
     // The panes are remembered for this project once they change, in the
     // shared settings, as today's app writes them.
     let path = made.canonicalize().unwrap().to_string_lossy().into_owned();
-    // The ☰ menu: Full layout opens every pane, Guided layout goes back.
+    // The ☰ menu: Full layout opens every pane, the left column on Files
+    // (Juanjose, 2027-01-01, question 1745); Guided layout goes back.
     app.press("id:main-menu").unwrap();
     app.press("id:mm-guided-layout").unwrap();
     wait_settings(&home, |s| {
         let panes = &s["projectPanes"]["local"][path.as_str()];
-        panes["guided"] == false && panes["files"] == true && panes["middle"] == "split"
+        panes["guided"] == false
+            && panes["files"] == true
+            && panes["leftTab"] == "files"
+            && panes["middle"] == "split"
     });
     app.press("id:main-menu").unwrap();
     app.press("id:mm-guided-layout").unwrap();

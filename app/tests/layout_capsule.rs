@@ -8,6 +8,10 @@
 //!   Start with has no row for the step; a switch takes the step's chip
 //!   off and brings it back at once. Ask AI still brings its chip, and it
 //!   stays across a switch.
+//! - Full is an ordinary project's layout (Juanjose, 2027-01-01, Q1745):
+//!   the left column on Files, the Console open, and the file last looked
+//!   at in the middle; the Guide while no file is open or the file is gone.
+//!   Guided brings the Guide back to the front.
 //! - At size 18 in the narrowest right column the capsule's words give
 //!   way, nothing in the title bar's part reaches over the middle or the
 //!   buttons, and the Guide chip ends in "…" inside the message box
@@ -17,6 +21,7 @@
 //! RNA-seq analysis of made-up human (LNCaP) counts and a Codex stand-in;
 //! it never contacts a provider and sends nothing.
 
+use std::path::Path;
 use std::time::Duration;
 
 use nsh_core::geometry::{Bounds, Points, point, px, size};
@@ -63,9 +68,66 @@ fn left_column_open(app: &Headless) -> bool {
     bounds(app, "id:left-column").is_some()
 }
 
+/// How tall the Console stands: its title row alone when it is folded.
+fn console_height(app: &Headless) -> f32 {
+    bounds(app, "id:console-panel").map_or(0.0, |b| b.size.height.0)
+}
+
+/// Full and Guided with a file open behind the Guide, and with the file
+/// gone: what the middle, the left column and the Console show.
+fn full_shows_the_last_file(app: &mut Headless, project: &str) {
+    let guide = "id:guide-header";
+    let files = "id:left-column >> text:notes.R";
+    let script = "text:/^EGFR <- 2/";
+    wait_for(app, guide);
+    let folded = console_height(app);
+
+    // No file open yet: the Guide stays, beside the project's files.
+    app.press("id:layout-full").unwrap();
+    wait_for(app, files);
+    assert!(bounds(app, guide).is_some(), "no file is open");
+    assert!(console_height(app) > folded + 50.0, "the Console is folded");
+    app.press(files).unwrap();
+    wait_for(app, script);
+
+    // Another left tab and the Console folded by hand: each switch from
+    // Guided opens Full the same way, on the file.
+    app.press("id:tab-packages").unwrap();
+    wait_gone(app, files);
+    app.press("id:layout-guided").unwrap();
+    wait_for(app, guide);
+    wait_gone(app, script);
+    assert!(!left_column_open(app));
+    assert!((console_height(app) - folded).abs() < 1.0);
+    app.press("id:layout-full").unwrap();
+    wait_for(app, script);
+    wait_for(app, files);
+    wait_gone(app, guide);
+    assert!(console_height(app) > folded + 50.0, "the Console is folded");
+
+    // The Guide's tab is there, and Full pressed again leaves it in front.
+    app.press("id:guide-tab").unwrap();
+    wait_for(app, guide);
+    app.press("id:layout-full").unwrap();
+    app.wait(Duration::from_millis(500)).unwrap();
+    assert!(bounds(app, guide).is_some(), "Full again left the Guide");
+
+    // The file deleted while the Guide shows: the Guide stays.
+    app.press("id:layout-guided").unwrap();
+    wait_for(app, guide);
+    std::fs::remove_file(Path::new(project).join("notes.R")).unwrap();
+    app.press("id:layout-full").unwrap();
+    wait_for(app, "id:tab-files");
+    wait_gone(app, script);
+    wait_for(app, guide);
+    app.press("id:layout-guided").unwrap();
+    wait_for(app, guide);
+}
+
 #[test]
 fn the_layout_capsule_switches_and_the_ai_follows() {
     let Some(w) = world(true) else { return };
+    std::fs::write(Path::new(&w.project).join("notes.R"), "EGFR <- 2\n").unwrap();
     // General's Interface size at its largest.
     let settings = w.home.join(sandhill_proto::APP_PATH);
     std::fs::create_dir_all(&settings).unwrap();
@@ -130,6 +192,8 @@ fn the_layout_capsule_switches_and_the_ai_follows() {
     app.press("id:layout-full").unwrap();
     app.wait(Duration::from_millis(300)).unwrap();
     assert!(app.screen().matches(FIGURE_CHIP).unwrap());
+    app.press("id:layout-guided").unwrap();
+    full_shows_the_last_file(&mut app, &w.project);
 
     // The narrowest right column at size 18, in the guided layout with the
     // step's chip in a new conversation's box.

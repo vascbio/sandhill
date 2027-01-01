@@ -868,7 +868,21 @@ differs, this wins.
   2026-12-21 the title bar's Guided | Full capsule switches them too, and
   the layout also decides whether the AI pane adds the Guide chip by
   itself and shows Start with's row for the step: only in the guided
-  layout (Juanjose, Q1542–Q1544; `agents.md`, "The Guide chip").] Close
+  layout (Juanjose, Q1542–Q1544; `agents.md`, "The Guide chip").]
+  [Replaced on 2027-01-01 (Juanjose, Q1745, after "从Guided布局换到Full布局怎么只是打开左边栏？和完整布局不一样"):
+  "opens or collapses panes". Guided to Full, by the capsule, the View
+  menu or the ☰ menu, now opens the project as an ordinary one: the left
+  column on Files (it stayed on the guided layout's Variables), the file
+  last looked at in the middle, the Console open, and the right column
+  open on the tab it has. The Guide stays in front while no file is open
+  or the file is gone from disk, and a table or a diff in front stays too.
+  Full to Guided brings the Guide back to the front, with the left column
+  hidden, the Console folded and the right column on the AI, as before.
+  Each switch does the same whatever was picked or folded by hand since;
+  the layout already there chosen again opens its panes and leaves what
+  shows. An explored table's session is no exception: a table's tab isn't
+  a file, so its Guide stays. Widths never change, and a project still
+  opens in its last layout with the Console folded (2026-11-29).] Close
   Guide and Show Guide in the project's menu hide and bring back the tab.
   Only that menu's choice to hide the Guide is remembered. Older saved
   settings that say it was closed are ignored, since Close Tab and the
