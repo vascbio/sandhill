@@ -95,6 +95,14 @@ again when the copy is made from a newer release.
 - `src/text.rs` (`prepare`): a text that the editor measures and that names no
   language is in the one nsh-base's copy gives (`nsh_base::measured_language`,
   2026-12-31). Why, and when it can go, is in that copy's `SANDHILL.md`.
+- `src/image.rs` (`stays`): from one file of this Mac to another, a view
+  keeps the picture it shows until the new one is decoded, as a browser does
+  (2026-12-31). The release empties the view first: a figure drawn again was
+  blank for a moment, about a tenth of a second for one of 6000 by 4000
+  pixels. One that fails to load still empties it. Pictures of the web, of
+  the app's own and in an address (`data:`), and views with a placeholder, are
+  as in the release. The tests' driver decodes no pictures: check a change
+  here in a window.
 - `src/selectable_view.rs`: three clicks on a document of lines
   (`SelectionDocument`, below) select all of it, as they select a whole
   text elsewhere (2026-12-25; since 2026-12-13 as part of the change that

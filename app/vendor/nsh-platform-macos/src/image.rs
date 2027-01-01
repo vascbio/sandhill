@@ -1881,6 +1881,9 @@ pub(crate) struct ImageState {
     /// The placeholder's lease and load, until the image shows.
     placeholder_lease: DisplayLease,
     placeholder_load: Option<Load>,
+    /// Sandhill: the picture of the source before this one still shows
+    /// ([`stays`]), its lease in place of a placeholder's.
+    before: bool,
     /// Waiting for a size to decode at.
     pending: bool,
     /// The surface holds a [`SizeWait`] for this view: at most one.
@@ -1892,6 +1895,17 @@ pub(crate) struct ImageState {
 /// Sets up an image view.
 pub(crate) fn create(view: &NshView) {
     view.state_mut().image = Some(Box::default());
+}
+
+/// Sandhill: whether what `image` shows stays until `source` shows, as in a
+/// browser: from one file of this Mac to another, as when a figure was drawn
+/// again. Without it the view is blank while the new file is decoded.
+fn stays(image: &ImageState, source: Option<&ImageSource>) -> bool {
+    let file = |s: Option<&ImageSource>| s.is_some_and(|s| s.uri.starts_with('/'));
+    (image.image.is_some() || image.before)
+        && image.options.placeholder.is_none()
+        && file(image.source.as_ref())
+        && file(source)
 }
 
 /// An image view's source changed.
@@ -1918,16 +1932,24 @@ pub(crate) fn set(
         } else {
             image.generation += 1;
             image.placeholder_epoch += 1;
+            let stays = stays(image, source);
+            let shown = std::mem::take(&mut image.lease);
+            if !stays {
+                image.placeholder_lease = DisplayLease::none();
+            } else if image.image.is_some() {
+                image.placeholder_lease = shown;
+            }
+            image.before = stays;
             image.image = None;
-            image.lease = DisplayLease::none();
             image.load = None;
             image.refresh = None;
             image.asked = 0;
-            image.placeholder_lease = DisplayLease::none();
             image.placeholder_load = None;
             image.source = source.cloned();
             image.pending = image.source.is_some() || image.options.placeholder.is_some();
-            s.decor_mut().set_image(None, 0.0);
+            if !stays {
+                s.decor_mut().set_image(None, 0.0);
+            }
             true
         }
     };
@@ -2507,6 +2529,7 @@ fn loaded(
                 // The image shows: the placeholder is no longer needed.
                 image.placeholder_lease = DisplayLease::none();
                 image.placeholder_load = None;
+                image.before = false;
                 let natural = natural(picture.natural, image.source.as_ref());
                 let fade = match image.options.fade_ms {
                     Some(ms) if waited && ms > 0.0 => ms as f64 / 1000.0,
@@ -2518,6 +2541,11 @@ fn loaded(
             Err(message) => {
                 let uri = image.source.as_ref().map_or("", |s| &*s.uri);
                 log::warn!("image `{uri}` failed: {message}");
+                // Sandhill: the picture before it doesn't stand for it.
+                if std::mem::take(&mut image.before) {
+                    image.placeholder_lease = DisplayLease::none();
+                    s.decor_mut().set_image(None, 0.0);
+                }
             }
         }
         (events, id)
